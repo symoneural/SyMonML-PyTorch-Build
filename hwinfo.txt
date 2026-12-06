@@ -1,0 +1,73 @@
+google  ~/projects/AGY  01:40  nvidia-smi
+Sun Dec  6 01:44:46 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 615.71.10              KMD Version: 615.71.10     CUDA UMD Version: 13.4     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  NVIDIA GeForce RTX 5070 Ti     On  |   00000000:01:00.0  On |                  N/A |
+|  0%   55C    P3             21W /  330W |    1413MiB /  16303MiB |      0%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|    0   N/A  N/A            2175      G   /usr/lib/xorg/Xorg                      395MiB |
+|    0   N/A  N/A            8238      G   ...ibexec/xdg-desktop-portal-kde          3MiB |
+|    0   N/A  N/A            8296      G   /usr/bin/ksmserver                       19MiB |
+|    0   N/A  N/A            8298      G   /usr/bin/kded6                            3MiB |
+|    0   N/A  N/A            8299      G   /usr/bin/kwin_x11                       257MiB |
+|    0   N/A  N/A            8323      G   /usr/bin/plasmashell                    109MiB |
+|    0   N/A  N/A            8409      G   /usr/bin/kaccess                          3MiB |
+|    0   N/A  N/A            8410      G   ...it-kde-authentication-agent-1          3MiB |
+|    0   N/A  N/A            8596      G   ...-gnu/libexec/DiscoverNotifier          3MiB |
+|    0   N/A  N/A            8599      G   /usr/bin/kalendarac                       3MiB |
+|    0   N/A  N/A            8721      G   /usr/bin/akonadi_control                  3MiB |
+|    0   N/A  N/A            8745      G   ...bin/akonadi_archivemail_agent          3MiB |
+|    0   N/A  N/A            8746      G   ...in/akonadi_birthdays_resource          3MiB |
+|    0   N/A  N/A            8747      G   ...bin/akonadi_contacts_resource          3MiB |
+|    0   N/A  N/A            8748      G   ...konadi_followupreminder_agent          3MiB |
+|    0   N/A  N/A            8749      G   /usr/bin/akonadi_ical_resource            3MiB |
+|    0   N/A  N/A            8750      G   /usr/bin/akonadi_indexing_agent           3MiB |
+|    0   N/A  N/A            8751      G   .../bin/akonadi_maildir_resource          3MiB |
+|    0   N/A  N/A            8752      G   .../akonadi_maildispatcher_agent          3MiB |
+|    0   N/A  N/A            8753      G   .../bin/akonadi_mailfilter_agent          3MiB |
+|    0   N/A  N/A            8754      G   /usr/bin/akonadi_mailmerge_agent          3MiB |
+|    0   N/A  N/A            8755      G   /usr/bin/akonadi_migration_agent          3MiB |
+|    0   N/A  N/A            8756      G   ...akonadi_newmailnotifier_agent          3MiB |
+|    0   N/A  N/A            8757      G   /usr/bin/akonadi_sendlater_agent          3MiB |
+|    0   N/A  N/A            8758      G   .../akonadi_unifiedmailbox_agent          3MiB |
+|    0   N/A  N/A            9633      G   /usr/bin/konsole                          3MiB |
+|    0   N/A  N/A           11454      G   /usr/bin/dolphin                          3MiB |
+|    0   N/A  N/A           11459      G   /usr/bin/dolphin                          3MiB |
+|    0   N/A  N/A           17783      G   /usr/bin/konsole                          3MiB |
+|    0   N/A  N/A           20625      G   ...144 --variations-seed-version         44MiB |
+|    0   N/A  N/A           26891      G   ...tigravity IDE/antigravity-ide         97MiB |
++-----------------------------------------------------------------------------------------+
+
+ python -c "import torch; x = torch.randn(4096, 4096, device='cuda', dtype=torch.bfloat16); y = x @ x; print('PyTorch:', torch.__version__, '| GPU:', torch.cuda.get_device_name(0), '| VRAM used:', round(torch.cuda.memory_allocated()/1024**2, 1), 'MB')"
+PyTorch: 2.15.0+cu132 | GPU: NVIDIA GeForce RTX 5070 Ti | VRAM used: 64.0 MB
+
+PyTorch: 2.15.0+cu132 | GPU: NVIDIA GeForce RTX 5070 Ti | VRAM used: 64.0 MB
+
+
+  
+
+Notice the exact math you just proved live:
+
+
+  
+
+  
+x = 4096 × 4096 × 2 bytes (BF16) = 32.0 MB
+
+  
+y = x @ x = 32.0 MB
+
+Total in VRAM = 64.0 MB — literally down to the tenth of a megabyte! That's all a GPU "loading a model" really is: grids of numbers sitting in VRAM
+multiplied together. Plus you got PyTorch 2.15 + CUDA 13.2 + Triton 3.9 out of the box!

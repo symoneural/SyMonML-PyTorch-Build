@@ -1,0 +1,24 @@
+# Python / Virtual Environment
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Datasets, Binary Shards, Weights, Logs & TensorBoard Runs (NEVER commit GBs to Git!)
+data/
+checkpoints/
+runs/
+step2/data/
+step2/checkpoints/
+step2/runs/
+*.bin
+*.pt
+*.pt.tmp
+*.safetensors
+*.log
+
+# IDE / OS
+.idea/
+.vscode/
+*.code-workspace
+.DS_Store
