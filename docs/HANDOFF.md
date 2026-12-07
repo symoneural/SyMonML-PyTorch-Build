@@ -1,4 +1,4 @@
-# SymonModelTraining — External Agent & Standalone Testing Handoff
+# SymonTraining (`~/SymonStack/SymonTraining`) — External Agent & Standalone Testing Handoff
 
 > **Purpose:** Complete project handoff so any agent or engineer operating **outside the IDE** (plain Linux terminal, SSH, standalone copied folders) has 100% of the architecture context, hardware facts, user preferences, checkpoint state, known quirks, and exact verification commands.
 
@@ -9,9 +9,10 @@
 1. **100% Native — Zero Plugins, Zero `shared/` Folders, Zero IDE Coupling:**
    - Every work folder (`learn_by_docs/`, `learn_by_bin/`, `learn_by_code/`, `learn_by_interaction/`, `deploy/`) MUST remain **100% standalone**. You must be able to copy/zip any single folder onto another Linux machine and run it with zero cross-folder imports or external wrappers.
    - Use plain native Linux Bash + Python + PyTorch directly. Do not introduce IDE-specific plugins or black-box shortcuts.
-2. **Never Hide Training Artifacts in `.gitignore`:**
-   - `.gitignore` intentionally ignores **only** `.venv/`, Python bytecode caches (`__pycache__/`, `*.py[cod]`), IDE/OS files, and **`*.pt.tmp`** (atomic in-flight checkpoint write buffers).
-   - `*.pt`, `*.bin`, `*.log`, `data/`, `checkpoints/`, and `runs/` are intentionally **NOT** ignored so everything stays transparent. *(When pushing to GitHub, stage code/docs explicitly or use Git LFS due to GitHub's 100 MB per-file push limit.)*
+2. **Artifact Storage Boundary (Git + Self-Hosted MinIO S3):**
+   - Code, scripts, configs, logs, TensorBoard `runs/`, docs, and PDFs live in Git (`symoneural/SyMonML-PyTorch-Build`, branch `main`).
+   - All large model checkpoints & binary dataset shards (`*.pt`, `*.bin`, `*.safetensors`, `*.gguf`) are stored in self-hosted MinIO S3 (`local/symon-model-training`, `http://127.0.0.1:9000` / Console `:9001`) and synced via `sync_artifacts.sh` (`push | pull | verify | list`).
+   - `.gitignore` excludes `.venv/`, caches, IDE/OS files, and those MinIO-synced binary extensions so Git pushes stay instant while all 13 artifacts (16.73 GiB) remain byte-verified in MinIO.
 3. **Respect Execution Boundaries:**
    - Do **not** launch multi-hour training runs without explicit user approval; provide exact commands when asked.
    - Never fabricate metrics — cite only real observed numbers from code, logs, or hardware probes.
@@ -21,7 +22,7 @@
 
 ## 2. Workstation & Environment Facts
 
-- **Repository Path:** `/home/google/SymonModelTraining` *(formerly `/home/google/projects/AGY` — all `env.sh` files auto-repair stale `.venv/bin/*` shebangs if moved again)*.
+- **Repository Path:** `/home/google/SymonStack/SymonTraining` *(formerly `/home/google/SymonModelTraining` / `/home/google/projects/AGY` — all `env.sh` files auto-repair stale `.venv/bin/*` shebangs if moved again)*.
 - **Primary Compute GPU:** **NVIDIA GeForce RTX 5070 Ti** (`16,303 MiB` GDDR7, `15.54 GB` PyTorch usable, CUDA `13.4` driver).
 - **Secondary Display GPU:** **AMD Radeon R5 340 (`PCI:2:0:0`)**.
   - Headless compute mode script: `learn_by_bin/gpu_compute_mode.sh`
@@ -30,7 +31,7 @@
     - `bash learn_by_bin/gpu_compute_mode.sh status`
     - `sudo bash learn_by_bin/gpu_compute_mode.sh compute --restart`
     - `sudo bash learn_by_bin/gpu_compute_mode.sh normal --restart` *(also TTY emergency rollback)*
-- **Python Environment:** `/home/google/SymonModelTraining/.venv/bin/python` (`Python 3.13.5`, `PyTorch 2.15.0+cu132`, `Triton 3.9.0`, `numpy`, `tiktoken`, `datasets`, `tqdm`, `tensorboard`, `reportlab`).
+- **Python Environment:** `/home/google/SymonStack/SymonTraining/.venv/bin/python` (`Python 3.13.5`, `PyTorch 2.15.0+cu132`, `Triton 3.9.0`, `numpy`, `tiktoken`, `datasets`, `tqdm`, `tensorboard`, `reportlab`, `fastapi`, `uvicorn`).
 - **Detected Native Multimodal Sensors on Host:**
   - Telemetry: native Linux `/proc/*`, `/sys/class/power_supply/*`, `nvidia-smi` (0 extra deps)
   - Voice: `arecord` (mic), `piper` (local neural TTS); optional STT via `.venv/bin/python -m pip install faster-whisper`
@@ -43,11 +44,13 @@
 Each of the 5 work scopes contains its own local `config_322m.py`, `transformer_322m.py`, `env.sh`, and `requirements.txt` (~23 KB), and every `.sh` script resolves its own `$SCOPE_DIR` so it works identically inside the repo OR copied completely by itself:
 
 ```text
-SymonModelTraining/
-├── README.md                  # Root overview & .gitignore explanation
+SymonTraining/
+├── README.md                  # Root overview & MinIO artifact sync guide
+├── sync_artifacts.sh          # Native MinIO S3 sync (`push | pull | verify | list`)
+├── test_all.py                # 10-part full standalone & end-to-end verification suite
 ├── Makefile                   # Optional native GNU make shortcuts (`make help`)
 ├── requirements.txt           # CUDA PyTorch + numpy + tiktoken + datasets + tqdm + tensorboard + reportlab
-├── .gitignore                 # Ignores ONLY .venv/, caches, IDE/OS, and *.pt.tmp
+├── .gitignore                 # Ignores .venv/, caches, IDE/OS, and MinIO-synced binary extensions
 │
 ├── learn_by_docs/             # STANDALONE — Raw .txt / .md document training
 │   ├── env.sh, requirements.txt, config_322m.py, transformer_322m.py
@@ -141,13 +144,13 @@ Execute these tests in a normal terminal outside the IDE to verify every standal
 
 ### Test 1 — Core 5/5 CUDA Regression Suite (`learn_by_bin/`)
 ```bash
-cd ~/SymonModelTraining && .venv/bin/python learn_by_bin/test_sanity.py
+cd ~/SymonStack/SymonTraining && .venv/bin/python learn_by_bin/test_sanity.py
 ```
 *Expect:* 5/5 `[PASS]` (tied `data_ptr`, KV-cache `2.38e-07 < 1e-4`, compile+AdamW resume `0 _orig_mod`, 4 `uint16` shards verified, `fineweb_322m/checkpoints/best.pt` smoke load at step `17000`, `val_loss=3.0979`).
 
 ### Test 2 — Native `*.pt` → HuggingFace (`Qwen3`) Export (`deploy/`)
 ```bash
-cd ~/SymonModelTraining && chmod +x deploy/run_*.sh && bash deploy/run_export.sh
+cd ~/SymonStack/SymonTraining && chmod +x deploy/run_*.sh && bash deploy/run_export.sh
 ```
 *Expect:* Writes `deploy/quant_serve_322m/exports/fineweb_322m_hf/{config.json, generation_config.json, tokenizer_config.json, model.safetensors|pytorch_model.bin}` (`322,097,152` BF16 params mapped cleanly).
 *(Optional: install `safetensors` via `.venv/bin/python -m pip install safetensors` and pass `--llama-cpp-dir /path/to/llama.cpp` to emit `Q8_0` & `Q4_K_M` GGUFs.)*
@@ -155,7 +158,7 @@ cd ~/SymonModelTraining && chmod +x deploy/run_*.sh && bash deploy/run_export.sh
 ### Test 3 — Native Local OpenAI HTTP API (`deploy/serve_api.py`)
 Terminal 1:
 ```bash
-cd ~/SymonModelTraining && bash deploy/run_serve.sh --checkpoint learn_by_bin/fineweb_322m/checkpoints/best.pt --port 8000
+cd ~/SymonStack/SymonTraining && bash deploy/run_serve.sh --checkpoint learn_by_bin/fineweb_322m/checkpoints/best.pt --port 8000
 ```
 Terminal 2:
 ```bash
@@ -168,15 +171,15 @@ curl -s http://127.0.0.1:8000/v1/chat/completions \
 
 ### Test 4 — Standalone Isolation Proof (Zero Cross-Folder Dependencies!)
 ```bash
-mkdir -p /tmp/isolated_test && cp -a ~/SymonModelTraining/learn_by_docs /tmp/isolated_test/
+mkdir -p /tmp/isolated_test && cp -a ~/SymonStack/SymonTraining/learn_by_docs /tmp/isolated_test/
 cd /tmp/isolated_test/learn_by_docs && bash tiny_shakespeare/sample.sh <<< "ROMEO:"
 rm -rf /tmp/isolated_test
 ```
-*(Note: pass `~/SymonModelTraining/.venv/bin/python` or let `env.sh` create a fresh local `.venv` if testing pure cold-boot isolation.)*
+*(Note: pass `~/SymonStack/SymonTraining/.venv/bin/python` or let `env.sh` create a fresh local `.venv` if testing pure cold-boot isolation.)*
 
 ### Test 5 — Multimodal Live Human Teaching (`learn_by_interaction/`)
 ```bash
-cd ~/SymonModelTraining && bash learn_by_interaction/run_live_teach.sh --telemetry
+cd ~/SymonStack/SymonTraining && bash learn_by_interaction/run_live_teach.sh --telemetry
 ```
 Test in order:
 1. Ask a question → type `teach: <your preferred answer>` → verify loss drops over 3 masked gradient steps.
@@ -186,7 +189,7 @@ Test in order:
 
 ### Test 6 — Rebuild Both Illustrated PDFs (`docs/`)
 ```bash
-cd ~/SymonModelTraining && .venv/bin/python docs/build_visual_guide_pdf.py && .venv/bin/python docs/build_roadmap_pdf.py
+cd ~/SymonStack/SymonTraining && .venv/bin/python docs/build_visual_guide_pdf.py && .venv/bin/python docs/build_roadmap_pdf.py
 ```
 
 ---
@@ -194,7 +197,7 @@ cd ~/SymonModelTraining && .venv/bin/python docs/build_visual_guide_pdf.py && .v
 ## 7. Known Quirks & Priority Next Upgrades for the Next Agent
 
 1. **Finish FineWeb-Edu Final Cooldown (`17,000 → 18,000`, ~1 hr):**
-   `bash ~/SymonModelTraining/learn_by_bin/fineweb_322m/run_15k.sh` (ensure headless compute mode is active first: `bash learn_by_bin/gpu_compute_mode.sh status`).
+   `bash ~/SymonStack/SymonTraining/learn_by_bin/fineweb_322m/run_15k.sh` (ensure headless compute mode is active first: `bash learn_by_bin/gpu_compute_mode.sh status`).
 2. **Wire `piper` TTS in `learn_by_interaction/modalities/voice.py`:**
    `VoiceAdapter.capabilities()` detects `piper` on this host, while `speak()` currently dispatches `espeak-ng`/`espeak`/`spd-say`/`pyttsx3`. Add `piper --model <voice.onnx> --output-raw | aplay -r 22050 -f S16_LE` once a Piper `.onnx` voice path is configured.
 3. **Optional Multimodal Installs:**
