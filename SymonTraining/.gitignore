@@ -1,0 +1,20 @@
+# Python / Virtual Environment
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Model weights & binary dataset shards — synced via MinIO / S3 (see sync_artifacts.sh)
+# Run: bash sync_artifacts.sh pull   (restore all .pt/.bin/.safetensors/.gguf artifacts)
+# Run: bash sync_artifacts.sh push   (upload all local artifacts to bucket)
+# Run: bash sync_artifacts.sh verify (byte-verify all local artifacts against bucket)
+*.pt
+*.pt.tmp
+*.bin
+*.safetensors
+*.gguf
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store

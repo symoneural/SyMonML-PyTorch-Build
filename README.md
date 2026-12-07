@@ -1,62 +1,32 @@
-# SymonTraining (`~/SymonStack/SymonTraining`)
+# SymonStack — Standalone Native AI Server, Bridges & Portal
 
-Decoder-only Transformers built, trained, taught live via multimodal human interaction, exported to HuggingFace/GGUF, and served locally in pure PyTorch on a single **NVIDIA GeForce RTX 5070 Ti (16 GB)**.
-*(GitHub repository: `symoneural/SyMonML-PyTorch-Build`, branch `main` · Large checkpoints & dataset shards synced via self-hosted MinIO S3 using `sync_artifacts.sh`.)*
+Location-independent architecture on Linux (RTX 5070 Ti):
+every component communicates strictly over clean transport contracts (`HTTP/REST/SSE`, `MCP stdio / HTTP`, `S3 HTTP`) — zero `shared/` folders, zero cross-folder Python imports, zero Node/npm bloat.
 
-## 5 Truly Standalone Work Folders + `docs/` (Zero `shared/` Coupling!)
+## Three Clean Zones (No Server/Client Confusion)
 
-**Every single work folder below is 100% self-contained** — you can copy, zip, or deploy **any one folder by itself** onto another machine, cloud GPU, or edge device and run it immediately with zero cross-folder dependencies. Each folder ships its own `env.sh`, `requirements.txt`, `config_322m.py`, and `transformer_322m.py` (~23 KB total):
+1. **`engine/` — Headless Server Core** (owns compute and storage)
+   - `engine/storage/` (Port **`9000`** / UI **`9001`**): Self-hosted MinIO S3 object storage (`~/minio-data`). Isolated behind HTTP S3 API (zero AGPL linkage into proprietary code).
+   - `engine/api/` (Port **`9100`**): Custom FastAPI + Uvicorn REST/SSE server (OpenAI chat completions with token streaming, checkpoint hot-swap from local/MinIO, live teaching + persistent memory, private RTX 5070 Ti telemetry & capacity advisories).
+   - `engine/cpp/` (Port **`9200`**): Dedicated native C++ / `llama.cpp` GGUF inference hook (CUDA `sm_120a`).
+2. **`SymonTraining/` — Standalone Model Training Repo** (its own Git repo `symoneural/SyMonML-PyTorch-Build`, branch `main` + MinIO `sync_artifacts.sh`)
+   - 5 standalone scopes (`learn_by_docs/`, `learn_by_bin/`, `learn_by_code/`, `learn_by_interaction/`, `deploy/`) + `docs/` + `test_all.py`.
+3. **`bridges/` — Client↔Server Crossovers** (calls upstream APIs/services as a *client*, serves clean MCP/HTTP locally as a *server*)
+   - `bridges/symon-mcp/` (Port **`9300`** + **`stdio`**): Native MCP server exposing `generate`, `chat`, `teach_correction`, `search_memory`, `list_minio_artifacts`, `sync_minio_artifact`, and `gpu_telemetry`.
+   - Drop future bridges (`bridges/kalshi/` `:9301`, `bridges/weather/` `:9302`, etc.) right beside it.
+4. **`portal/` — Decoupled Web App / Website** (Port **`8000`**)
+   - Zero-bloat custom HTML5 + CSS (SyMoNeuRaL obsidian/emerald palette) + vanilla ES modules.
+   - Talks **only** over HTTP/SSE to `engine/api` and `bridges/` — can be hosted anywhere without changing a line of server code.
 
-```text
-SymonTraining/
-├── learn_by_docs/         # 100% standalone — Raw .txt / .md training (tiny_shakespeare, custom_docs_lora, synthetic_textbooks)
-├── learn_by_bin/          # 100% standalone — High-speed uint16 .bin pretraining (tinystories_322m, fineweb_322m, long_context_322m, moe_sparse_600m)
-├── learn_by_code/         # 100% standalone — Code LoRA + GRPO verifiable Python/math RL
-├── learn_by_interaction/  # 100% standalone — Live human teaching (text, voice, vision, device telemetry + private sysadmin monitor + SFT & DPO)
-├── deploy/                # 100% standalone — *.pt -> HuggingFace (Qwen3) & GGUF exporter + native OpenAI HTTP API server
-├── docs/                  # Project-wide theory, evidence, *.pt guide, 10-track checklist, assessment & BOTH illustrated PDFs
-├── sync_artifacts.sh      # Native MinIO S3 artifact sync (`push | pull | verify | list` -> local/symon-model-training)
-├── test_all.py            # 10-part full standalone & end-to-end verification suite
-├── Makefile               # Optional native command shortcuts (`make help`)
-├── README.md
-├── requirements.txt
-└── .gitignore             # Ignores .venv, caches & MinIO-synced binaries (*.pt, *.bin, *.safetensors, *.gguf)
-```
-
----
-
-## Quick Native Commands
+## Quick Commands
 
 ```bash
-# Run 5/5 CUDA regression tests
-.venv/bin/python learn_by_bin/test_sanity.py
+# Check every app's port and live UP/DOWN status
+bash ~/SymonStack/ports.sh
 
-# Live human-in-the-loop multimodal teaching (text, voice, vision, telemetry)
-.venv/bin/python -u learn_by_interaction/live_teach.py --telemetry
+# Run full end-to-end verification suite
+~/SymonStack/.venv/bin/python ~/SymonStack/verify_stack.py
 
-# Export fineweb_322m best.pt -> HuggingFace Qwen3 (.safetensors) / GGUF
-.venv/bin/python deploy/export_hf_and_gguf.py
-
-# Serve any *.pt directly as a local OpenAI HTTP API (0.65 GB VRAM)
-.venv/bin/python deploy/serve_api.py
-
-# Finish FineWeb-Edu final cooldown (17k -> 18k @ 15.3 GiB, 30.7k tok/s)
-bash learn_by_bin/fineweb_322m/run_15k.sh
-
-# Rebuild BOTH illustrated PDFs in docs/
-.venv/bin/python docs/build_visual_guide_pdf.py
-.venv/bin/python docs/build_roadmap_pdf.py
+# Launch API (:9100), MCP HTTP (:9300), and Portal (:8000) together
+bash ~/SymonStack/start_stack.sh
 ```
-
----
-
-## Artifact Storage (Self-Hosted MinIO S3) & `.gitignore`
-
-- **Code, scripts, configs, logs, TensorBoard runs & docs** are tracked directly in Git (`origin/main`).
-- **Large model weights & binary shards (`*.pt`, `*.bin`, `*.safetensors`, `*.gguf`)** are stored in self-hosted MinIO S3 (`local/symon-model-training` on `http://127.0.0.1:9000`, Web Console `:9001`) and synced with [`sync_artifacts.sh`](sync_artifacts.sh):
-  ```bash
-  bash sync_artifacts.sh verify   # Byte-verify all local artifacts against MinIO
-  bash sync_artifacts.sh push     # Upload local artifacts to MinIO
-  bash sync_artifacts.sh pull     # Restore all artifacts from MinIO on a fresh clone
-  ```
-- [`.gitignore`](.gitignore) excludes `.venv/`, caches, IDE/OS metadata, and the MinIO-synced binary extensions so `git push origin main` completes in ~1 second.

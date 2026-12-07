@@ -1,0 +1,66 @@
+# Drop-in Caddy configuration for https://symoneural.com
+# ========================================================
+# 1. Set your first-time admin password(s) locally in your terminal BEFORE opening Caddy:
+#      bash ~/SymonStack/engine/api/set_password.sh gmcdonald@symoneural.com
+#      bash ~/SymonStack/engine/api/set_password.sh symonsayadmin@symoneural.com
+#
+# 2. Place these handle blocks inside `symoneural.com, www.symoneural.com { ... }`
+#    in /etc/caddy/Caddyfile, then validate & reload:
+#      sudo caddy validate --config /etc/caddy/Caddyfile
+#      sudo systemctl reload caddy
+
+symoneural.com, www.symoneural.com {
+    # Existing routes (keep if still in use)
+    handle /docs* {
+        reverse_proxy 127.0.0.1:65080
+    }
+    handle /openapi.json* {
+        reverse_proxy 127.0.0.1:65080
+    }
+    handle /symon_links/* {
+        reverse_proxy 127.0.0.1:65080
+    }
+
+    # SyMoNeuRaL Administration (/administration), SymonTraining (/symontraining),
+    # Portal (/portal) & Public Under-Construction Landing Page (/)
+    handle /administration* {
+        reverse_proxy 127.0.0.1:8000 {
+            flush_interval -1
+        }
+    }
+
+    handle /symontraining* {
+        reverse_proxy 127.0.0.1:8000 {
+            flush_interval -1
+        }
+    }
+
+    handle /symonchat* {
+        reverse_proxy 127.0.0.1:8000 {
+            flush_interval -1
+        }
+    }
+
+    handle /api/billing/webhook {
+        reverse_proxy 127.0.0.1:9100
+    }
+
+    handle /portal* {
+        reverse_proxy 127.0.0.1:8000 {
+            flush_interval -1
+        }
+    }
+
+    # Example for protecting ANY future standalone app at https://symoneural.com/<slug>:
+    # handle /kalshi* {
+    #     forward_auth 127.0.0.1:9100 {
+    #         uri /api/auth/check
+    #     }
+    #     reverse_proxy 127.0.0.1:9301
+    # }
+
+    # Public Under-Construction Landing Page (/) with Login -> /administration/
+    handle {
+        reverse_proxy 127.0.0.1:8000
+    }
+}

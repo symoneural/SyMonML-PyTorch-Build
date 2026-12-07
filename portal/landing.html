@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SyMoNeuRaL — Sovereign Native AI</title>
+  <link rel="stylesheet" href="css/symon.css" />
+  <style>
+    html { scroll-behavior: smooth; }
+    body {
+      height: auto; min-height: 100vh; display: flex; flex-direction: column;
+      background:
+        radial-gradient(ellipse 75% 45% at 50% -10%, rgba(46, 224, 138, 0.16), transparent 65%),
+        #0b0d0c;
+    }
+    .pub-nav {
+      position: sticky; top: 0; z-index: 30;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      padding: 14px 32px;
+      background: rgba(11, 13, 12, 0.84);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid rgba(40, 48, 43, 0.8);
+    }
+    .pub-menu { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+    .pub-menu a { color: var(--dim); text-decoration: none; font-weight: 600; font-size: 13.5px; }
+    .pub-menu a:hover { color: var(--fg); }
+    .pub-menu a.cta-nav {
+      padding: 8px 16px; border-radius: 9px;
+      background: var(--accent); color: var(--ink); font-weight: 700;
+    }
+    .pub-menu a.cta-nav:hover { background: var(--accent-hover); color: var(--ink); }
+
+    .pub-wrap { max-width: 1120px; width: 100%; margin: 0 auto; padding: 64px 24px 80px; flex: 1; }
+    .hero-center { text-align: center; max-width: 780px; margin: 0 auto 48px; }
+    .status-chip {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 14px; border-radius: 999px;
+      border: 1px solid rgba(46, 224, 138, 0.35);
+      background: rgba(46, 224, 138, 0.08);
+      color: var(--accent); font-family: var(--mono); font-size: 11.5px; font-weight: 700;
+      margin-bottom: 20px;
+    }
+    .hero-center h1 {
+      margin: 0 0 18px; font-size: clamp(34px, 5.2vw, 56px);
+      line-height: 1.07; letter-spacing: -0.03em;
+    }
+    .hero-center h1 span {
+      background: linear-gradient(90deg, #2ee08a, #8bf5be);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .hero-center p {
+      margin: 0 auto 28px; max-width: 58ch; color: var(--dim); font-size: 16.5px; line-height: 1.65;
+    }
+    .hero-ctas { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+    .hero-ctas a { padding: 12px 22px; font-size: 14.5px; border-radius: 10px; text-decoration: none; }
+
+    /* Sleek Mock Product Preview */
+    .preview-shell {
+      max-width: 860px; margin: 0 auto 72px;
+      border-radius: 16px; overflow: hidden;
+      border: 1px solid #2b3630; background: #121614;
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55);
+    }
+    .preview-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 11px 16px; background: #161b18; border-bottom: 1px solid var(--line);
+      font-family: var(--mono); font-size: 11.5px; color: var(--dim);
+    }
+    .preview-dots { display: flex; gap: 6px; }
+    .preview-dots i { width: 10px; height: 10px; border-radius: 50%; background: #2d3832; display: block; }
+    .preview-body { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+    .pv-user {
+      align-self: flex-end; background: #1b2e24; border: 1px solid #2d513d;
+      padding: 10px 15px; border-radius: 16px 16px 4px 16px; font-size: 14px;
+    }
+    .pv-asst { display: flex; gap: 12px; align-items: flex-start; }
+    .pv-asst .txt {
+      background: #181e1b; border: 1px solid var(--line); border-radius: 14px;
+      padding: 14px 16px; font-size: 13.5px; color: #dde6e0; line-height: 1.6; max-width: 640px;
+    }
+
+    .sec-head { text-align: center; max-width: 620px; margin: 0 auto 30px; }
+    .sec-head h2 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.02em; }
+    .sec-head p { margin: 0; color: var(--dim); font-size: 14.5px; }
+
+    .pillar-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 72px; }
+    .pillar {
+      background: #121614; border: 1px solid var(--line); border-radius: 14px; padding: 22px;
+    }
+    .pillar-tag { font-family: var(--mono); font-size: 11px; color: var(--accent); letter-spacing: 0.08em; text-transform: uppercase; }
+    .pillar h3 { margin: 8px 0 8px; font-size: 16.5px; }
+    .pillar p { margin: 0; color: var(--dim); font-size: 13.5px; line-height: 1.6; }
+
+    .pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; margin-bottom: 48px; }
+    .tier {
+      background: #121614; border: 1px solid var(--line); border-radius: 16px; padding: 26px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .tier.popular {
+      border-color: var(--accent);
+      background: linear-gradient(160deg, rgba(46, 224, 138, 0.09), #121614 55%);
+    }
+    .tier-price { font-size: 36px; font-weight: 800; font-family: var(--mono); color: var(--fg); }
+    .tier-tok { font-family: var(--mono); font-size: 13px; color: var(--accent); font-weight: 700; }
+    .tier ul { margin: 6px 0 14px; padding-left: 18px; color: var(--dim); font-size: 13px; line-height: 1.8; flex: 1; }
+    .tier a { text-align: center; text-decoration: none; padding: 10px; border-radius: 10px; }
+
+    .pub-footer {
+      border-top: 1px solid var(--line); background: #101311;
+      padding: 20px 32px; display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--dim);
+    }
+    .pub-footer a { color: var(--accent); text-decoration: none; font-family: var(--mono); }
+  </style>
+</head>
+<body>
+  <header class="pub-nav">
+    <div class="brand">
+      <div class="brand-mark">S</div>
+      <span><b>SyMoNeuRaL</b></span>
+    </div>
+    <nav class="pub-menu" aria-label="Main navigation">
+      <a href="#architecture">Architecture</a>
+      <a href="#pricing">Pricing</a>
+      <a href="/symonchat/">SymonChat</a>
+      <a class="cta-nav" href="/administration/">Login</a>
+    </nav>
+  </header>
+
+  <main class="pub-wrap">
+    <section class="hero-center">
+      <div class="status-chip"><i class="dot warn"></i> ACTIVE LAB BUILD · UNDER CONSTRUCTION</div>
+      <h1>Sovereign AI built <span>from the weights up.</span></h1>
+      <p>
+        SyMoNeuRaL trains compact, modern Transformers from scratch on dedicated GPU hardware — pairing
+        zero-bloat native inference with continuous human teaching and simple pay-as-you-go chat access.
+      </p>
+      <div class="hero-ctas">
+        <a class="btn btn-primary" href="/symonchat/">Open SymonChat →</a>
+        <a class="btn btn-link" href="/administration/">Admin Login</a>
+      </div>
+    </section>
+
+    <section class="preview-shell" aria-label="SymonChat preview">
+      <div class="preview-bar">
+        <div class="preview-dots"><i></i><i></i><i></i></div>
+        <span>symoneural.com/symonchat</span>
+        <span style="color:var(--accent);">● LIVE SSE STREAMING</span>
+      </div>
+      <div class="preview-body">
+        <div class="pv-user">What makes SyMoNeuRaL different from wrapper apps?</div>
+        <div class="pv-asst">
+          <div class="brand-mark" style="flex-shrink:0;">S</div>
+          <div class="txt">
+            Every layer of the stack is engineered natively — from our custom 322M RoPE + 4:1 GQA + QK-Norm
+            Transformer trained from scratch, to native CUDA C++ and PyTorch serving, MCP tool bridges, and
+            self-hosted S3 checkpoint storage with zero third-party model lock-in.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <div class="sec-head">
+        <h2>Engineered for Speed, Ownership &amp; Clarity</h2>
+        <p>Four clean, decoupled subsystems built natively in Linux, Python, PyTorch, and CUDA C++.</p>
+      </div>
+      <div class="pillar-grid">
+        <article class="pillar">
+          <div class="pillar-tag">01 · Neural Core</div>
+          <h3>From-Scratch 322M Architecture</h3>
+          <p>Pre-RMSNorm, 4:1 Grouped-Query Attention, per-head QK-Norm, RoPE, and SwiGLU — mathematically aligned with Qwen3 for native GGUF &amp; CUDA serving.</p>
+        </article>
+        <article class="pillar">
+          <div class="pillar-tag">02 · Live Adaptation</div>
+          <h3>Continuous Human Teaching</h3>
+          <p>Assistant-masked instruction SFT and interactive correction memory so the model steadily improves on real conversations without losing core knowledge.</p>
+        </article>
+        <article class="pillar">
+          <div class="pillar-tag">03 · Native Runtime</div>
+          <h3>PyTorch + C++ CUDA Inference</h3>
+          <p>Token-by-token SSE streaming backed by both hot-swappable PyTorch checkpoints and native CUDA GGUF inference via llama.cpp.</p>
+        </article>
+        <article class="pillar">
+          <div class="pillar-tag">04 · Governance</div>
+          <h3>Sovereign Storage &amp; Access</h3>
+          <p>Byte-verified self-hosted S3 checkpoints, strict role-based route protection, and transparent token-metered billing powered by Stripe.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="pricing">
+      <div class="sec-head">
+        <h2>Simple Prepaid Token Packs</h2>
+        <p>No forced monthly subscriptions — pay only for the tokens you use on SymonChat.</p>
+      </div>
+      <div class="pricing-grid">
+        <div class="tier">
+          <strong>Starter Pack</strong>
+          <div class="tier-price">$5</div>
+          <div class="tier-tok">250,000 tokens</div>
+          <ul>
+            <li>Instant delivery via Stripe Checkout</li>
+            <li>Real-time SSE streaming chat</li>
+            <li>Transparent per-message ledger</li>
+          </ul>
+          <a class="btn" href="/symonchat/">Get Started</a>
+        </div>
+        <div class="tier popular">
+          <div class="row" style="justify-content:space-between;">
+            <strong>Pro Pack</strong>
+            <span class="badge up">BEST VALUE</span>
+          </div>
+          <div class="tier-price">$15</div>
+          <div class="tier-tok">1,000,000 tokens</div>
+          <ul>
+            <li>4× the tokens for everyday chat &amp; coding</li>
+            <li>Multi-conversation saved history</li>
+            <li>Never expires while your account is active</li>
+          </ul>
+          <a class="btn btn-primary" href="/symonchat/">Choose Pro →</a>
+        </div>
+        <div class="tier">
+          <strong>Power Pack</strong>
+          <div class="tier-price">$40</div>
+          <div class="tier-tok">3,000,000 tokens</div>
+          <ul>
+            <li>Built for heavy commercial workloads</li>
+            <li>Lowest effective cost per token</li>
+            <li>Instant top-ups anytime</li>
+          </ul>
+          <a class="btn" href="/symonchat/">Choose Power</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="pub-footer">
+    <span>© 2026 SyMoNeuRaL · SymonSaysLLC — Active Build</span>
+    <div class="row">
+      <a href="/symonchat/">SymonChat</a>
+      <a href="/administration/">Administration →</a>
+    </div>
+  </footer>
+</body>
+</html>

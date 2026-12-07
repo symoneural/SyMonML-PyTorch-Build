@@ -4,15 +4,29 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 
-# Model weights & binary dataset shards — synced via MinIO / S3 (see sync_artifacts.sh)
-# Run: bash sync_artifacts.sh pull   (restore all .pt/.bin/.safetensors/.gguf artifacts)
-# Run: bash sync_artifacts.sh push   (upload all local artifacts to bucket)
-# Run: bash sync_artifacts.sh verify (byte-verify all local artifacts against bucket)
+# Model weights & binary dataset shards — synced via MinIO / S3 (see SymonTraining/sync_artifacts.sh)
+# Run: bash SymonTraining/sync_artifacts.sh pull   (restore all .pt/.bin/.safetensors/.gguf artifacts)
+# Run: bash SymonTraining/sync_artifacts.sh push   (upload all local artifacts to bucket)
+# Run: bash SymonTraining/sync_artifacts.sh verify (byte-verify all local artifacts against bucket)
 *.pt
 *.pt.tmp
 *.bin
 *.safetensors
 *.gguf
+
+# Runtime SQLite databases, local C++ build trees, & cached training datasets
+engine/api/data/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+engine/cpp/src/
+engine/cpp/build/
+SymonTraining/learn_by_interaction/sft_chat_322m/data/
+SymonTraining/learn_by_interaction/sft_chat_322m/checkpoints/
+SymonTraining/learn_by_interaction/sft_chat_322m/runs/
+
+# Local third-party agent skills
+.agents/
 
 # IDE / OS
 .idea/

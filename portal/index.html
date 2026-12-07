@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SyMoNeuRaL Portal</title>
+  <link rel="stylesheet" href="css/symon.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">S</div>
+        <span><b>SyMoNeuRaL</b> Portal</span>
+      </div>
+      <div class="status-strip">
+        <span class="pill"><i id="dot-api" class="dot"></i> API :9100</span>
+        <span class="pill"><i id="dot-cpp" class="dot"></i> C++ :9200</span>
+        <span class="pill"><i id="dot-mcp" class="dot"></i> MCP :9300</span>
+        <span class="pill"><i id="dot-minio" class="dot"></i> MinIO :9000</span>
+        <span class="pill" id="active-model-pill">model: —</span>
+        <a class="btn btn-sm btn-link" href="/administration/">Admin</a>
+      </div>
+    </header>
+
+    <aside class="sidebar">
+      <button class="nav-btn active" data-view="home">
+        <span>Overview &amp; Landing</span><span class="nav-tag">:8000</span>
+      </button>
+      <button class="nav-btn" data-view="training">
+        <span>SymonTraining</span><span class="nav-tag">GPU</span>
+      </button>
+      <button class="nav-btn" data-view="chat">
+        <span>Chat &amp; Playground</span><span class="nav-tag">SSE</span>
+      </button>
+      <button class="nav-btn" data-view="teach">
+        <span>Live Teaching</span><span class="nav-tag">MEM</span>
+      </button>
+      <button class="nav-btn" data-view="mcp">
+        <span>MCP Bridge</span><span class="nav-tag">:9300</span>
+      </button>
+      <button class="nav-btn" data-view="admin">
+        <span>Sysadmin &amp; Ports</span><span class="nav-tag">SYS</span>
+      </button>
+
+      <div class="sidebar-footer">
+        <div><strong>Engine API URL</strong></div>
+        <input id="cfg-api-url" type="text" />
+        <div><strong>MCP Bridge URL</strong></div>
+        <input id="cfg-mcp-url" type="text" />
+        <button class="btn btn-sm" id="btn-save-endpoints" style="width:100%;">Save &amp; Reconnect</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- VIEW 0: LANDING / OVERVIEW -->
+      <section id="view-home" class="view active">
+        <div class="hero card">
+          <div class="hero-copy">
+            <span class="eyebrow">LOCAL NATIVE AI STACK · ZERO BLOAT</span>
+            <h1>SyMoNeuRaL Control Center</h1>
+            <p>
+              Decoupled 4-zone architecture running natively on your RTX 5070 Ti:
+              PyTorch 322M Qwen3-compatible inference, live assistant-masked teaching,
+              native MCP JSON-RPC bridge, C++ GGUF slot, and self-hosted MinIO S3 storage.
+            </p>
+            <div class="row" style="margin-top:14px;">
+              <button class="btn btn-primary" data-jump="training">Control SymonTraining →</button>
+              <button class="btn" data-jump="chat">Chat Playground</button>
+              <button class="btn" data-jump="teach">Live Teaching</button>
+              <button class="btn" data-jump="mcp">MCP Bridge</button>
+              <a class="btn btn-link" href="docs" target="_blank" rel="noopener">API Swagger</a>
+            </div>
+          </div>
+          <div class="hero-metrics">
+            <div class="stat">
+              <div class="stat-label">Active Model</div>
+              <div class="stat-val" id="home-model" style="font-size:15px;">—</div>
+              <div class="stat-sub" id="home-params">awaiting API :9100</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">Compute GPU</div>
+              <div class="stat-val" id="home-gpu" style="font-size:15px;">—</div>
+              <div class="stat-sub" id="home-vram">—</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">Artifact Vault</div>
+              <div class="stat-val" id="home-minio" style="font-size:15px;">—</div>
+              <div class="stat-sub">local/symon-model-training</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">Taught Memory</div>
+              <div class="stat-val" id="home-mem" style="font-size:15px;">0</div>
+              <div class="stat-sub" id="home-cpp">C++ :9200 offline</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card zone-card" data-jump="chat">
+            <div class="row" style="justify-content:space-between;">
+              <h2>Zone 1 · Inference &amp; Chat</h2>
+              <span class="badge up">SSE :9100 / :9200</span>
+            </div>
+            <p class="zone-desc">
+              Token-by-token streaming with hot-swappable local PyTorch <code>*.pt</code> checkpoints
+              and passthrough streaming to native CUDA <code>llama-server</code>.
+            </p>
+          </div>
+
+          <div class="card zone-card" data-jump="teach">
+            <div class="row" style="justify-content:space-between;">
+              <h2>Zone 2 · Live Teaching &amp; Memory</h2>
+              <span class="badge up">SQLITE + JSONL</span>
+            </div>
+            <p class="zone-desc">
+              Capture ground-truth corrections with assistant-only loss masking (<code>-100</code>)
+              and optional live AdamW micro-updates mirrored directly into <code>SymonTraining</code>.
+            </p>
+          </div>
+
+          <div class="card zone-card" data-jump="mcp">
+            <div class="row" style="justify-content:space-between;">
+              <h2>Zone 3 · Native MCP Bridge</h2>
+              <span class="badge up">HTTP :9300 + STDIO</span>
+            </div>
+            <p class="zone-desc">
+              7 native JSON-RPC 2.0 tools (<code>generate</code>, <code>chat</code>, <code>teach_correction</code>,
+              <code>search_memory</code>, MinIO inventory/sync, and GPU telemetry).
+            </p>
+          </div>
+
+          <div class="card zone-card" data-jump="admin">
+            <div class="row" style="justify-content:space-between;">
+              <h2>Zone 4 · Sysadmin &amp; Port Map</h2>
+              <span class="badge up">LIVE PROBE</span>
+            </div>
+            <p class="zone-desc">
+              Private RTX 5070 Ti VRAM/thermals, hardware capacity advisories, live root
+              <code>PORT</code> discovery, and one-click MinIO S3 verification.
+            </p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+            <h2 style="margin:0;">Live Stack Services</h2>
+            <button class="btn btn-sm" id="btn-refresh-home">Refresh Status</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Service</th><th>Role</th><th>Port</th><th>Status</th><th>Endpoint</th></tr></thead>
+              <tbody id="home-ports-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 1: SYMONTRAINING CONTROL (/symontraining) -->
+      <section id="view-training" class="view">
+        <div class="view-head">
+          <div>
+            <h1>SymonTraining Web Control</h1>
+            <p>Launch curated tests, exports, MinIO syncs, and RTX 5070 Ti training presets with live SSE logs &amp; Ctrl+C safe checkpoints.</p>
+          </div>
+          <div class="row">
+            <button class="btn btn-sm" id="btn-unload-model">Unload Serving GPU</button>
+            <button class="btn btn-sm" id="btn-refresh-training">Refresh</button>
+          </div>
+        </div>
+
+        <div id="train-auth-banner" class="card auth-banner" style="display:none;">
+          <div class="row" style="justify-content:space-between;">
+            <div>
+              <strong>Admin Token Required</strong>
+              <span style="color:var(--dim);margin-left:8px;font-size:12px;"><code>SYMON_ADMIN_TOKEN</code> is active on this host. Unlock to launch or stop jobs.</span>
+            </div>
+            <div class="row">
+              <input id="train-admin-token" type="password" placeholder="Paste Bearer token..." style="width:220px;" />
+              <button class="btn btn-primary btn-sm" id="btn-save-token">Unlock</button>
+              <button class="btn btn-sm" id="btn-clear-token">Lock</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- FULL REAL-TIME COMPUTE TELEMETRY -->
+        <div class="grid-4" style="margin-bottom:12px;">
+          <div class="stat">
+            <div class="stat-label">RTX 5070 Ti VRAM</div>
+            <div class="stat-val" id="tr-gpu-vram">—</div>
+            <div class="meter"><div id="tr-vram-bar" class="meter-fill" style="width:0%"></div></div>
+            <div class="stat-sub" id="tr-gpu-mode">checking compute mode...</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">GPU Util · Power · Temp</div>
+            <div class="stat-val" id="tr-gpu-util">—</div>
+            <div class="stat-sub" id="tr-gpu-clocks">SM — MHz · Fan —%</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Host CPU · RAM · SSD</div>
+            <div class="stat-val" id="tr-host-ram">—</div>
+            <div class="meter"><div id="tr-ram-bar" class="meter-fill" style="width:0%"></div></div>
+            <div class="stat-sub" id="tr-host-cpu">CPU load — · SSD free —</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Serving Model · Active Job</div>
+            <div class="stat-val" id="tr-active-job" style="font-size:15px;">Idle</div>
+            <div class="stat-sub" id="tr-active-meta">GPU ready</div>
+            <div class="stat-sub" id="tr-serving-model">model: —</div>
+            <div class="stat-sub" id="tr-serving-vram" style="display:none;"></div>
+            <div class="stat-sub" id="tr-dataset-count" style="display:none;"></div>
+            <div class="stat-sub" id="tr-dataset-tokens" style="display:none;"></div>
+          </div>
+        </div>
+
+        <!-- LIVE TRAINING COUNTERS, LOSS CURVE & SAMPLE RESPONSES -->
+        <div class="card" style="margin-bottom:16px;">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+            <div>
+              <h2 style="margin:0;">Live Training Counters &amp; Responses</h2>
+              <div id="tr-stage-label" class="mono" style="font-size:12px;color:var(--accent);margin-top:2px;">Idle — launch a short smoke test or 2-day pipeline below</div>
+            </div>
+            <span id="tr-eta-pill" class="pill">ETA: —</span>
+          </div>
+          <div class="meter" style="height:10px;margin:8px 0 12px;">
+            <div id="tr-progress-bar" class="meter-fill" style="width:0%"></div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi"><span class="kpi-lbl">Step</span><strong id="kpi-step">—</strong></div>
+            <div class="kpi"><span class="kpi-lbl">Train Loss</span><strong id="kpi-loss">—</strong></div>
+            <div class="kpi"><span class="kpi-lbl">Val Loss / PPL</span><strong id="kpi-val">—</strong></div>
+            <div class="kpi"><span class="kpi-lbl">Throughput</span><strong id="kpi-tps">—</strong></div>
+            <div class="kpi"><span class="kpi-lbl">LR / Grad Norm</span><strong id="kpi-lr">—</strong></div>
+            <div class="kpi"><span class="kpi-lbl">Tokens Seen</span><strong id="kpi-tok">—</strong></div>
+          </div>
+
+          <div class="grid-2" style="margin-top:14px;">
+            <div>
+              <div class="job-section-label">Live Loss Curve</div>
+              <div id="tr-loss-chart" class="loss-chart">Waiting for step metrics...</div>
+            </div>
+            <div>
+              <div class="job-section-label">Live Model Sample Responses</div>
+              <div id="tr-samples-feed" class="samples-feed">Sample responses generated during eval intervals will appear here live...</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+              <h2 style="margin:0;">Curated Job Launcher</h2>
+              <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);cursor:pointer;">
+                <input id="tr-unload-first" type="checkbox" checked /> Unload serving model before GPU jobs
+              </label>
+            </div>
+
+            <div class="job-section-label">Verification, Export &amp; MinIO</div>
+            <div id="tr-jobs-quick" class="job-grid"></div>
+
+            <div class="job-section-label" style="margin-top:14px;">Short Training Runs</div>
+            <div id="tr-jobs-short" class="job-grid"></div>
+
+            <div class="row" style="justify-content:space-between;margin-top:14px;margin-bottom:6px;">
+              <div class="job-section-label" style="margin:0;">Multi-Hour Training Presets (Gated)</div>
+              <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--amber);cursor:pointer;">
+                <input id="tr-confirm-long" type="checkbox" /> Confirm multi-hour GPU run
+              </label>
+            </div>
+            <div id="tr-jobs-long" class="job-grid"></div>
+            <div id="tr-launch-status" class="mono" style="margin-top:10px;font-size:12px;color:var(--dim);"></div>
+          </div>
+
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+              <h2 style="margin:0;">Live Training Console</h2>
+              <div class="row">
+                <span id="tr-console-badge" class="badge">IDLE</span>
+                <button class="btn btn-sm btn-danger" id="btn-stop-job" disabled>Ctrl+C Safe Stop</button>
+              </div>
+            </div>
+            <pre id="tr-console" class="output console-tall">Select a job on the left or click a recent run below to stream live output.</pre>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h2>Datasets &amp; Checkpoint Tracks</h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Track / Scope</th><th>Checkpoints</th><th>Best Metric</th><th>Action</th></tr></thead>
+                <tbody id="tr-tracks-tbody"></tbody>
+              </table>
+            </div>
+            <div id="tr-datasets-strip" class="row" style="margin-top:12px;"></div>
+          </div>
+
+          <div class="card">
+            <h2>Recent Job Runs</h2>
+            <div class="table-wrap" style="max-height:280px;overflow-y:auto;">
+              <table>
+                <thead><tr><th>Run</th><th>Status</th><th>Elapsed</th><th>Log</th></tr></thead>
+                <tbody id="tr-jobs-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: CHAT & PLAYGROUND -->
+      <section id="view-chat" class="view">
+        <div class="view-head">
+          <div>
+            <h1>Chat &amp; Playground</h1>
+            <p>Token-by-token SSE streaming against hot-swappable local PyTorch checkpoints or C++ llama-server.</p>
+          </div>
+          <div class="row">
+            <select id="model-select" title="Active local checkpoint"></select>
+            <button class="btn btn-sm" id="btn-load-model">Hot-Swap GPU</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div id="chat-log" class="chat-log"></div>
+          <div class="row" style="margin-bottom:10px;">
+            <label>Backend
+              <select id="chat-backend">
+                <option value="pytorch">PyTorch (:9100)</option>
+                <option value="cpp">C++ llama-server (:9200)</option>
+              </select>
+            </label>
+            <label>Max tokens <input id="chat-max-tokens" type="number" value="160" min="16" max="1024" style="width:82px;" /></label>
+            <label>Temp <input id="chat-temp" type="number" value="0.7" step="0.1" min="0" max="2" style="width:72px;" /></label>
+            <button class="btn btn-sm" id="btn-clear-chat" style="margin-left:auto;">Clear</button>
+          </div>
+          <div class="row">
+            <textarea id="chat-input" rows="2" placeholder="Ask your local model anything... (Ctrl+Enter to send)" style="flex:1;"></textarea>
+            <button class="btn btn-primary" id="btn-send-chat" style="height:56px;">Send</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: LIVE TEACHING STUDIO -->
+      <section id="view-teach" class="view">
+        <div class="view-head">
+          <div>
+            <h1>Live Teaching Studio</h1>
+            <p>Save verified corrections to SQLite + training JSONL, with optional live GPU AdamW micro-update.</p>
+          </div>
+          <div class="row" id="modality-pills"></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h2>Teach / Correct Pair</h2>
+            <label style="display:block;margin-bottom:8px;">User Prompt
+              <textarea id="teach-prompt" rows="2" placeholder="What the user asked..."></textarea>
+            </label>
+            <label style="display:block;margin-bottom:8px;">Model Reply (optional)
+              <textarea id="teach-model-reply" rows="2" placeholder="What the model answered..."></textarea>
+            </label>
+            <label style="display:block;margin-bottom:8px;">Desired Response (Ground Truth)
+              <textarea id="teach-desired" rows="3" placeholder="The exact response you want the model to learn..."></textarea>
+            </label>
+            <div class="row" style="margin-bottom:10px;">
+              <input id="teach-tags" type="text" placeholder="tags (e.g. facts, tone, code)" style="flex:1;" />
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                <input id="teach-apply-update" type="checkbox" /> Apply live GPU update
+              </label>
+            </div>
+            <div class="row">
+              <button class="btn btn-primary" id="btn-save-teach">Save Correction</button>
+              <span id="teach-status" class="mono" style="color:var(--dim);font-size:12px;"></span>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Persistent Memory</h2>
+            <div class="row" style="margin-bottom:10px;">
+              <input id="mem-search" type="text" placeholder="Search taught memory..." style="flex:1;" />
+              <button class="btn btn-sm" id="btn-mem-search">Search</button>
+            </div>
+            <div class="table-wrap" style="max-height:360px;overflow-y:auto;">
+              <table>
+                <thead><tr><th>#</th><th>Prompt</th><th>Desired</th><th>Update</th></tr></thead>
+                <tbody id="mem-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: MCP BRIDGE & TOOLS -->
+      <section id="view-mcp" class="view">
+        <div class="view-head">
+          <div>
+            <h1>MCP Bridge &amp; Tool Runner</h1>
+            <p>Live JSON-RPC 2.0 discovery &amp; invocation against <code>bridges/symon-mcp</code> (HTTP :9300 + silent stdio).</p>
+          </div>
+          <button class="btn btn-sm" id="btn-refresh-mcp">Discover Tools</button>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h2>Registered MCP Tools</h2>
+            <div class="row" style="margin-bottom:10px;">
+              <select id="mcp-tool-select" style="flex:1;"></select>
+              <button class="btn btn-primary" id="btn-run-mcp">Run Tool</button>
+            </div>
+            <p id="mcp-tool-desc" style="color:var(--dim);margin:0 0 10px;font-size:13px;"></p>
+            <label style="display:block;">Arguments (JSON)
+              <textarea id="mcp-tool-args" rows="6" style="font-family:var(--mono);font-size:12px;">{}</textarea>
+            </label>
+          </div>
+
+          <div class="card">
+            <h2>JSON-RPC 2.0 Response</h2>
+            <pre id="mcp-output" class="output">Click "Discover Tools" or "Run Tool" to invoke the MCP bridge.</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: PRIVATE SYSADMIN & PORT MAP -->
+      <section id="view-admin" class="view">
+        <div class="view-head">
+          <div>
+            <h1>Sysadmin Console &amp; Live Port Map</h1>
+            <p>Private RTX 5070 Ti hardware telemetry, capacity advisories, MinIO S3 artifacts, and every app's PORT.</p>
+          </div>
+          <button class="btn btn-sm" id="btn-refresh-admin">Refresh Now</button>
+        </div>
+
+        <div class="grid-4" style="margin-bottom:16px;">
+          <div class="stat">
+            <div class="stat-label">GPU</div>
+            <div class="stat-val" id="stat-gpu" style="font-size:15px;">—</div>
+            <div class="stat-sub" id="stat-temp">—</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">VRAM Usage</div>
+            <div class="stat-val" id="stat-vram">—</div>
+            <div class="meter"><div id="vram-meter" class="meter-fill" style="width:0%"></div></div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">MinIO Bucket</div>
+            <div class="stat-val" id="stat-minio">—</div>
+            <div class="stat-sub" id="stat-minio-sub">local/symon-model-training</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Taught Memory</div>
+            <div class="stat-val" id="stat-mem">—</div>
+            <div class="stat-sub" id="stat-updates">live updates: 0</div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h2>Live Machine Port Map (from root PORT files)</h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>App</th><th>Role</th><th>Port</th><th>Status</th><th>Endpoint</th></tr></thead>
+                <tbody id="ports-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Private Hardware &amp; Capacity Advisories</h2>
+            <pre id="advisories-out" class="output">No capacity advisories triggered.</pre>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+            <h2 style="margin:0;">MinIO S3 Artifacts (<code>local/symon-model-training</code>)</h2>
+            <div class="row">
+              <button class="btn btn-sm" data-sync="verify">Verify</button>
+              <button class="btn btn-sm" data-sync="push">Push Local → MinIO</button>
+              <button class="btn btn-sm" data-sync="pull">Pull MinIO → Local</button>
+            </div>
+          </div>
+          <div id="sync-status" class="mono" style="font-size:12px;color:var(--dim);margin-bottom:8px;"></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Object Key</th><th>Size (MB)</th></tr></thead>
+              <tbody id="artifacts-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
