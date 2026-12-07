@@ -250,6 +250,39 @@
       .mobile-menu-btn { display: inline-flex; }
       .starter-grid { grid-template-columns: 1fr; }
     }
+    /* Plugin picker: the composer owns the entry point on all screen sizes. */
+    .plugin-trigger { white-space: nowrap; }
+    .plugin-sheet {
+      color: var(--fg); background: var(--rail-bg); border: 1px solid var(--border-hi);
+      border-radius: 18px; width: min(560px, calc(100% - 24px)); max-width: none;
+      max-height: 85vh; max-height: 85dvh; padding: 18px; overflow: auto;
+      box-shadow: 0 18px 64px #0008;
+    }
+    .plugin-sheet::backdrop { background: #0009; }
+    .plugin-sheet [hidden] { display: none; }
+    .plugin-sheet h2 { margin: 0; font-size: 20px; text-transform: none; color: inherit; }
+    .plugin-head, .plugin-tabs, .plugin-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .plugin-head { justify-content: space-between; margin-bottom: 14px; }
+    .plugin-sheet .btn, .plugin-trigger { min-height: 44px; }
+    .plugin-sheet .btn:focus-visible, .plugin-trigger:focus-visible { outline: 2px solid var(--accent); }
+    .plugin-search { width: 100%; margin-bottom: 10px; }
+    .plugin-tabs .btn[aria-pressed="true"] { background: var(--panel-raised); border-color: var(--accent); }
+    .plugin-actions { margin-bottom: 12px; }
+    .plugin-list { list-style: none; padding: 0; margin: 12px 0; }
+    .plugin-list li { padding: 12px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+    .plugin-list li p, .plugin-help { margin: 4px 0; color: var(--dim); }
+    .plugin-list .btn { margin-top: 6px; }
+    .plugin-form-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+    .plugin-message { min-height: 1.5em; margin-bottom: 0; }
+    .plugin-sheet input, .composer textarea { min-width: 0; }
+    @media (max-width: 820px) {
+      .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+      .composer textarea { grid-column: 1 / -1; width: 100%; font-size: 16px; }
+      .composer .plugin-trigger { justify-self: start; }
+      .composer .send-circle { width: 44px; height: 44px; }
+      .plugin-sheet { margin: auto auto max(12px, env(safe-area-inset-bottom)); }
+      .plugin-sheet input { font-size: 16px; }
+    }
   </style>
 </head>
 <body>
@@ -403,6 +436,7 @@
       <div class="composer-wrap">
         <div class="composer">
           <textarea id="sc-input" rows="1" placeholder="Message Symon... (Enter to send, Shift+Enter for new line)"></textarea>
+          <button id="btn-sc-plugins" class="btn btn-sm plugin-trigger" type="button" aria-haspopup="dialog" aria-controls="sc-plugins">＋ Add plugins</button>
           <button id="btn-sc-send" class="send-circle" type="button" title="Send message">↑</button>
         </div>
         <div class="composer-foot">
@@ -444,6 +478,36 @@
     </div>
   </div>
 
+  <dialog class="plugin-sheet" id="sc-plugins" aria-labelledby="sc-plugins-title">
+    <header class="plugin-head">
+      <h2 id="sc-plugins-title">Plugins</h2>
+      <button class="btn btn-sm" type="button" id="sc-plugins-close">Close</button>
+    </header>
+    <div class="plugin-actions">
+      <button class="btn btn-sm" type="button" id="sc-plugins-browse" aria-pressed="true">Browse plugins</button>
+      <button class="btn btn-sm" type="button" id="sc-plugins-custom" aria-pressed="false">Add custom MCP server</button>
+    </div>
+    <section id="sc-plugins-directory" aria-label="Plugin directory">
+      <input class="plugin-search" id="sc-plugins-search" type="search" aria-label="Search plugins" placeholder="Search plugins" maxlength="100">
+      <div class="plugin-tabs" role="group" aria-label="Plugin scope">
+        <button class="btn btn-sm" type="button" data-plugin-scope="public" aria-pressed="false">Public</button>
+        <button class="btn btn-sm" type="button" data-plugin-scope="workspace" aria-pressed="true">SyMoNeuRaL</button>
+        <button class="btn btn-sm" type="button" data-plugin-scope="personal" aria-pressed="false">Personal</button>
+      </div>
+      <ul id="sc-plugins-list" class="plugin-list"></ul>
+      <p id="sc-plugins-empty" class="plugin-help" hidden></p>
+    </section>
+    <form id="sc-plugins-form" hidden>
+      <label class="field"><span>Name</span><input id="sc-plugin-name" required maxlength="80" placeholder="Custom Tool"></label>
+      <label class="field"><span>Description (optional)</span><input id="sc-plugin-description" maxlength="200"></label>
+      <label class="field"><span>MCP server URL</span><input id="sc-plugin-url" type="url" inputmode="url" autocapitalize="none" spellcheck="false" maxlength="500" required placeholder="https://example.com/mcp"></label>
+      <p class="plugin-help">Saved in this browser only. This does not connect the server to chat. Do not enter credentials or tokens.</p>
+      <div class="plugin-form-actions"><button class="btn btn-primary" type="submit">Save server</button></div>
+    </form>
+    <p id="sc-plugins-message" class="plugin-message" role="status"></p>
+  </dialog>
+
   <script type="module" src="../js/chat_app.js"></script>
+  <script type="module" src="../js/plugin_picker.js"></script>
 </body>
 </html>
