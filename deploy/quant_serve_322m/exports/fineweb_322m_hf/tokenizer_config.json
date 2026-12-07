@@ -1,0 +1,9 @@
+{
+  "tokenizer_class": "GPT2Tokenizer",
+  "bos_token": "<|endoftext|>",
+  "eos_token": "<|endoftext|>",
+  "unk_token": "<|endoftext|>",
+  "model_max_length": 1024,
+  "vocab_size": 50257,
+  "note": "Standard OpenAI GPT-2 BPE (tiktoken gpt2, 50,257 real tokens padded to 50,304)."
+}

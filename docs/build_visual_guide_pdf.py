@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
 Generate the 100%-accurate 11-page illustrated PDF reference guide for
-SymonModelTraining (Step 1 Tiny 10.75M -> Step 2/3 Modern FineWeb-Edu 322.1M)
-directly into docs/Transformer_Visual_Reference_Guide.pdf using live data from
-step2/fineweb_322m.log.
+SymonModelTraining (Tiny Transformer 10.75M -> Modern FineWeb-Edu 322.1M)
+directly into docs/common/Transformer_Visual_Reference_Guide.pdf using live data from
+runs/fineweb_322m/fineweb_322m.log.
 
 Usage:
-  python3 docs/build_visual_guide_pdf.py
+  python3 scripts/common/build_visual_guide_pdf.py
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ from reportlab.platypus import (
 # ---------------------------------------------------------------------------
 ROOT_DIR = Path(__file__).resolve().parent.parent
 OUT_PDF = ROOT_DIR / "docs" / "Transformer_Visual_Reference_Guide.pdf"
-LOG_PATH = ROOT_DIR / "step2" / "fineweb_322m.log"
+LOG_PATH = ROOT_DIR / "learn_by_bin" / "fineweb_322m" / "runs" / "fineweb_322m.log"
 
 FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")
 pdfmetrics.registerFont(TTFont("Sans", str(FONT_DIR / "DejaVuSans.ttf")))
@@ -209,7 +209,7 @@ def draw_five_stage_flow() -> Drawing:
     d.add(String(12, 84, "THE 5-STAGE HARDWARE & DATA PIPELINE (HOW YOUR MODEL ACTUALLY RUNS)", fontName="Sans-Bold", fontSize=7.8, fillColor=NAVY))
 
     stages = [
-        ("1. NVMe SSD", "Raw Text / .bin", "input.txt (1.1 MB)\ntrain.bin (4.77 GB)", TEAL, TINT_TEAL),
+        ("1. NVMe SSD", "Raw Text / .bin", "tiny_shakespeare.txt\ntrain.bin (4.77 GB)", TEAL, TINT_TEAL),
         ("2. System RAM", "Memmap & Batch", "numpy.memmap\n0 RAM spike (uint16)", SKY, colors.HexColor("#F0F9FF")),
         ("3. PCIe Bus", "Host → GPU Copy", "pin_memory()\nnon_blocking=True", AMBER, TINT_AMBER),
         ("4. RTX 5070 Ti", "16 GB VRAM Compute", "BF16 + Triton + GQA\n14.51 GB @ 30.7k tok/s", INDIGO, TINT_INDIGO),
@@ -777,7 +777,7 @@ class GuideDocTemplate(BaseDocTemplate):
         canvas.drawString(MARGIN_X, PAGE_H - 66, "Transformer Visual Reference Guide")
         canvas.setFillColor(colors.HexColor("#CBD5E1"))
         canvas.setFont("Sans", 10.2)
-        canvas.drawString(MARGIN_X, PAGE_H - 86, "From Step 1 Tiny Transformer (10.75M) to Step 2/3 Modern FineWeb-Edu (322.1M)")
+        canvas.drawString(MARGIN_X, PAGE_H - 86, "From Tiny Transformer (10.75M · TinyShakespeare) to Modern 322M (FineWeb-Edu 2.5B)")
         canvas.setFont("Sans-Oblique", 8.5)
         canvas.setFillColor(colors.HexColor("#94A3B8"))
         canvas.drawString(MARGIN_X, PAGE_H - 106, "Plain-English Intuition  •  Architecture Diagrams  •  VRAM & Scaling Math  •  Real Training Curves  •  Complete Master Index")
@@ -796,7 +796,7 @@ class GuideDocTemplate(BaseDocTemplate):
         canvas.setFont("Sans-Bold", 7.3)
         canvas.drawString(MARGIN_X, PAGE_H - 28, "SYMONMODELTRAINING — TRANSFORMER VISUAL REFERENCE GUIDE")
         canvas.setFont("Sans", 7.3)
-        canvas.drawRightString(PAGE_W - MARGIN_X, PAGE_H - 28, "Step 1 (10.75M)  →  Step 2/3 Modern (322.1M)  •  RTX 5070 Ti")
+        canvas.drawRightString(PAGE_W - MARGIN_X, PAGE_H - 28, "Tiny Transformer (10.75M)  →  Modern 322M (322.1M)  •  RTX 5070 Ti")
         canvas.setStrokeColor(LIGHT_LINE)
         canvas.setLineWidth(0.7)
         canvas.line(MARGIN_X, PAGE_H - 34, PAGE_W - MARGIN_X, PAGE_H - 34)
@@ -822,9 +822,9 @@ def build_pdf():
     story.append(Spacer(1, 102))
     story.append(callout_box(
         "What This Guide Clears Up (100% Verified Against Your Live SymonModelTraining Build)",
-        "• <b>Why CONTEXT_LEN is 256 in Step 1 vs. 1,024 in Step 2</b> — and why it isn't fixed at 1,024 (<b>Page 2</b>).<br/>"
+        "• <b>Why CONTEXT_LEN is 256 in Tiny 10.75M vs. 1,024 in Modern 322M</b> — and why it isn't fixed at 1,024 (<b>Page 2</b>).<br/>"
         "• <b>Where N_HEADS comes from</b> when you picture D_MODEL as columns and N_LAYERS as rows (<b>Page 2</b>).<br/>"
-        "• <b>What self.qkv and pos_emb actually do</b> — and how Step 2 upgrades them to GQA + RoPE (<b>Page 3</b>).<br/>"
+        "• <b>What self.qkv and pos_emb actually do</b> — and how Modern 322M upgrades them to GQA + RoPE (<b>Page 3</b>).<br/>"
         "• <b>Parameter scaling math</b> (10.75M → 2× depth → 4× width → 353M vs. 322.1M actual) (<b>Page 4</b>).<br/>"
         "• <b>How BATCH_SIZE (64 vs. 8×16 vs. 9×14 @ 15,288 MiB) was determined</b> on your 16 GB RTX 5070 Ti (<b>Pages 5–6</b>).<br/>"
         "• <b>Plain-English definitions of allow_tf32, BF16, torch.no_grad(), numpy.memmap, grad_ckpt, 32 MB CUDA test</b> (<b>Page 8</b>) + a <b>Full 5-Column Master Index</b> (<b>Pages 9–11</b>).",
@@ -834,9 +834,9 @@ def build_pdf():
     story.append(draw_five_stage_flow())
     story.append(Paragraph("Figure 1: End-to-end journey of text from NVMe SSD through System RAM and PCIe onto your RTX 5070 Ti's Tensor Cores, and back to SSD checkpoints.", ST["caption"]))
     story.append(Spacer(1, 2))
-    story.append(Paragraph("<b>Step 1 vs. Step 2/3 — Side-by-Side Architecture & Training Scorecard</b>", ST["h2"]))
+    story.append(Paragraph("<b>Tiny Transformer (10.75M) vs. Modern 322M — Side-by-Side Architecture & Training Scorecard</b>", ST["h2"]))
 
-    score_headers = ["Component / Knob", "Plain-English Role", "Step 1 (Tiny Shakespeare)", "Step 2/3 (FineWeb-Edu 322M)", "Why It Changed"]
+    score_headers = ["Component / Knob", "Plain-English Role", "Tiny 10.75M (Shakespeare)", "Modern 322M (FineWeb-Edu)", "Why It Changed"]
     score_rows = [
         ["Parameters", "Total learnable brain weights", "10,745,088 (~10.75M)", "322,097,152 (~322.10M)", "30× larger real language model"],
         ["Tokenizer & Vocab", "How text splits into IDs", "Char-level (65 chars)", "GPT-2 BPE (50,257 → 50,304)", "~4.6× denser tokens; padded ×128"],
@@ -883,15 +883,15 @@ def build_pdf():
         "Instead, PyTorch takes that same row of <b>D_MODEL</b> columns and <b>slices it vertically into N_HEADS independent lanes</b> via "
         "<font name='Mono' color='#2B44B8'>q.view(B, T, n_heads, head_dim)</font>. Because it's just a reshape, <b>changing N_HEADS adds ZERO parameters!</b> "
         "Engineers standardize on <b>head_dim = 64</b> (cleanly aligned with GPU Tensor Cores): "
-        "<b>Step 1:</b> <font name='Mono'>384 ÷ 64 = 6 heads</font> &nbsp;|&nbsp; <b>Step 2:</b> <font name='Mono'>1,024 ÷ 64 = 16 Query heads</font> (sharing <b>4 KV heads</b> via 4:1 GQA).",
+        "<b>Tiny 10.75M:</b> <font name='Mono'>384 ÷ 64 = 6 heads</font> &nbsp;|&nbsp; <b>Modern 322M:</b> <font name='Mono'>1,024 ÷ 64 = 16 Query heads</font> (sharing <b>4 KV heads</b> via 4:1 GQA).",
         ST["body"],
     ))
     story.append(Spacer(1, 2))
     story.append(callout_box(
-        "2. Clearing Up the CONTEXT_LEN Mystery: Why 256 in Step 1 vs. 1,024 in Step 2?",
-        "You weren't imagining things! <b>Both numbers exist in your project — just in different files:</b><br/>"
-        "• <b>Step 1 (<font name='Mono'>step1_tiny_transformer.py</font>): <font name='Mono'>CONTEXT_LEN = 256</font></b> — character-level on 1.1 MB TinyShakespeare (~45 words = 5–6 lines of play dialogue; trains in 14s using 1.6 GB VRAM).<br/>"
-        "• <b>Step 2 (<font name='Mono'>step2/config.py</font>): <font name='Mono'>context_len = 1024</font></b> — GPT-2 BPE subwords (~4.6 chars/tok → ~750–800 English words per window!).<br/>"
+        "2. Clearing Up the CONTEXT_LEN Mystery: Why 256 in Tiny 10.75M vs. 1,024 in Modern 322M?",
+        "You weren't imagining things! <b>Both numbers exist in your project — just in different models:</b><br/>"
+        "• <b>Tiny Transformer (<font name='Mono'>train/tiny_transformer/train_tiny.py</font>): <font name='Mono'>CONTEXT_LEN = 256</font></b> — character-level on 1.1 MB TinyShakespeare (~45 words = 5–6 lines of play dialogue; trains in ~30s using 1.6 GB VRAM).<br/>"
+        "• <b>Modern 322M (<font name='Mono'>config/common/config_322m.py</font>): <font name='Mono'>context_len = 1024</font></b> — GPT-2 BPE subwords (~4.6 chars/tok → ~750–800 English words per window!).<br/>"
         "• <b>Does it <i>have</i> to be 1,024?</b> No — it's purely a speed/VRAM knob (attention grows quadratically O(T²), so 1,024 → 2,048 roughly doubles activation VRAM).",
         bg=TINT_TEAL, bar=TEAL,
     ))
@@ -904,7 +904,7 @@ def build_pdf():
         ["H × D_h (Heads)", "Specialist lanes", "Slices C into H lanes of D_h=64 so attention tracks multiple cues", "N_HEADS / n_heads", "6×64 | 16Q/4KV × 64"],
         ["L (Layers)", "Stacked rows", "How many rounds of (Attention → MLP) refine the vectors", "N_LAYERS / n_layers", "6 | 24"],
     ]
-    tbl_dim = build_styled_table(["Axis", "Plain Analogy", "What It Controls", "Code Variable", "Step 1 | Step 2"], dim_rows, [72, 92, 186, 100, 90], header_bg=DARK_SLATE)
+    tbl_dim = build_styled_table(["Axis", "Plain Analogy", "What It Controls", "Code Variable", "Tiny 10.75M | 322M"], dim_rows, [72, 92, 186, 100, 90], header_bg=DARK_SLATE)
     tbl_dim.setStyle(TableStyle([("TOPPADDING", (0, 1), (-1, -1), 2.8), ("BOTTOMPADDING", (0, 1), (-1, -1), 2.8)]))
     story.append(tbl_dim)
     story.append(PageBreak())
@@ -916,13 +916,13 @@ def build_pdf():
     story.append(Paragraph("Figure 3: How self.qkv turns each normalized token vector into Query, Key, and Value streams, applies the causal no-peeking mask across parallel heads, and stitches them back through out_proj.", ST["caption"]))
     story.append(Spacer(1, 2))
     story.append(Paragraph(
-        "<b>Why Step 1 uses <font name='Mono'>self.qkv = nn.Linear(384, 3 * 384, bias=False)</font>:</b> "
+        "<b>Why Tiny 10.75M uses <font name='Mono'>self.qkv = nn.Linear(384, 3 * 384, bias=False)</font>:</b> "
         "Every token needs three different projections of itself: a <b>Query (Q)</b> (<i>what I'm searching for</i>), a <b>Key (K)</b> (<i>what label I advertise</i>), "
         "and a <b>Value (V)</b> (<i>the content I hand over if matched</i>). "
-        "Instead of launching 3 separate GPU matrix multiplies, Step 1 packs all three side-by-side into <font name='Mono'>self.qkv</font> (<font name='Mono'>384 → 1,152</font>) and slices with <font name='Mono'>.chunk(3, dim=-1)</font>. "
+        "Instead of launching 3 separate GPU matrix multiplies, <font name='Mono'>train/tiny_transformer/train_tiny.py</font> packs all three side-by-side into <font name='Mono'>self.qkv</font> (<font name='Mono'>384 → 1,152</font>) and slices with <font name='Mono'>.chunk(3, dim=-1)</font>. "
         "Then <font name='Mono'>F.scaled_dot_product_attention(..., is_causal=True)</font> runs PyTorch's fused FlashAttention kernel so each token only attends to earlier tokens.<br/><br/>"
-        "<b>How Step 2 upgrades it (<font name='Mono'>GroupedQueryAttention</font> in <font name='Mono'>step2/model.py</font>):</b> "
-        "In Step 2, Q has 16 heads (<font name='Mono'>1,024</font> wide) while K and V have 4 heads (<font name='Mono'>256</font> wide) — so Step 2 uses separate "
+        "<b>How Modern 322M upgrades it (<font name='Mono'>GroupedQueryAttention</font> in <font name='Mono'>architectures/modern_dense/model_322m.py</font>):</b> "
+        "In Modern 322M, Q has 16 heads (<font name='Mono'>1,024</font> wide) while K and V have 4 heads (<font name='Mono'>256</font> wide) — so it uses separate "
         "<font name='Mono'>self.wq</font>, <font name='Mono'>self.wk</font>, <font name='Mono'>self.wv</font>, and <font name='Mono'>self.wo</font>, plus <b>QK-Norm</b> (<font name='Mono'>q_norm</font>/<font name='Mono'>k_norm</font>) to prevent BF16 logit spikes!",
         ST["body"],
     ))
@@ -971,7 +971,7 @@ def build_pdf():
         "<b>(2) Optimization Smoothness (<font name='Mono'>Effective Batch</font>):</b> how many total tokens to average per optimizer update (~129K–131K tokens for a 322M model).<br/>"
         "• In <b>Step 1</b> (10.75M, ctx=256), 64 windows only took <b>1.60 GB</b> — so <font name='Mono'>BATCH_SIZE=64</font> needed zero accumulation.<br/>"
         "• In <b>Step 2/3</b> (322.1M, ctx=1024), static FP32 state takes <b>4.80 GB</b>, each uncheckpointed sequence adds <b>+0.86 GB</b>, and <font name='Mono'>train.py</font>'s persistent gradient buffer adds <b>+1.20 GB</b> on micro-steps 2..N. "
-        "That makes <b><font name='Mono'>micro_batch=9 × grad_accum=14 = 129,024 tok/step</font></b> (`14.51 GB` PyTorch / `15,288 MiB` `nvidia-smi` / `30,712 tok/s`) the exact max-VRAM ceiling on headless 16 GB!",
+        "That makes <b><font name='Mono'>micro_batch=9 × grad_accum=14 = 129,024 tok/step</font></b> (<b>14.51 GB</b> PyTorch / <b>15,288 MiB</b> <font name='Mono'>nvidia-smi</font> / <b>30,712 tok/s</b>) the exact max-VRAM ceiling on headless 16 GB!",
         ST["body"],
     ))
     story.append(Spacer(1, 4))
@@ -979,12 +979,12 @@ def build_pdf():
     story.append(Paragraph("Figure 7: Gradient accumulation loops 14 micro-batches of 9 through one shared 1.20 GB gradient buffer before calling optimizer.step() once per 129,024 tokens.", ST["caption"]))
     story.append(Spacer(1, 4))
     story.append(draw_sweep_chart())
-    story.append(Paragraph("Figure 8: Your verified RTX 5070 Ti sweep across all TrainingScripts/ presets — from 8.0 GiB checkpointed (24.4k tok/s) up to 15.3 GiB mb=9 (30.7k tok/s).", ST["caption"]))
+    story.append(Paragraph("Figure 8: Your verified RTX 5070 Ti sweep across all training_scripts/ presets — from 8.0 GiB checkpointed (24.4k tok/s) up to 15.3 GiB mb=9 (30.7k tok/s).", ST["caption"]))
     story.append(Spacer(1, 3))
     story.append(callout_box(
         "Switching VRAM Presets Mid-Run Is Always Safe via --resume",
-        "You proved this live at step 8,500 by resuming from <font name='Mono'>mb=8 × accum=16</font> (`14.4 GiB`, `30.5k tok/s`) straight into <font name='Mono'>mb=9 × accum=14</font> (`15.3 GiB`, `30.7k tok/s`) via <font name='Mono'>TrainingScripts/05_step3_fineweb_322m_mb9_15k.sh</font> with zero checkpoint changes! "
-        "Whenever you need VRAM free for dual monitors or other apps, swap to <font name='Mono'>06_*_10k.sh</font> (`~9.8 GiB`) or <font name='Mono'>07_*_8k.sh</font> (`~8.0 GiB`).",
+        "You proved this live at step 8,500 by resuming from <font name='Mono'>mb=8 × accum=16</font> (14.4 GiB, 30.5k tok/s) straight into <font name='Mono'>mb=9 × accum=14</font> (15.3 GiB, 30.7k tok/s) via <font name='Mono'>training_scripts/fineweb_322m/train_mb9_15k.sh</font> with zero checkpoint changes! "
+        "Whenever you need VRAM free for dual monitors or other apps, swap to <font name='Mono'>train_mb4_10k.sh</font> (~9.8 GiB) or <font name='Mono'>train_mb16_ckpt_8k.sh</font> (~8.0 GiB).",
         bg=TINT_AMBER, bar=AMBER,
     ))
     story.append(PageBreak())
@@ -1019,14 +1019,14 @@ def build_pdf():
         "3. nvidia-smi Type: C vs. Type: G — And Why Headless Compute Mode Reclaimed 1.36 GB",
         "When you ran <font name='Mono'>watch -n 0.5 nvidia-smi</font>, you saw two process types:<br/>"
         "• <b><font name='Mono'>Type: G</font> (Graphics):</b> Desktop windows (<font name='Mono'>Xorg</font>, <font name='Mono'>kwin_x11</font>, <font name='Mono'>plasmashell</font>, IDE) using ~<b>1,413 MiB</b> on the RTX 5070 Ti.<br/>"
-        "• <b><font name='Mono'>Type: C</font> (CUDA Compute):</b> Your PyTorch <font name='Mono'>python</font> training process driving Tensor Cores at <b>100% GPU-Util</b> (`2,114–2,206 MiB` Step 1; `14,422 MiB` `mb=8`; **`15,288 MiB`** `mb=9`).<br/>"
-        "• <b>Your <font name='Mono'>scripts/gpu-display-mode.sh compute</font> upgrade:</b> Moves X11 + Mesa onto your secondary AMD Radeon R5 340, dropping RTX 5070 Ti idle VRAM <b>1,413 MiB → 18 MiB</b> (<b>+1.36 GB reclaimed</b>, 4–5 W idle) and unlocking `mb=9` at `30.7k BPE tok/s`!",
+        "• <b><font name='Mono'>Type: C</font> (CUDA Compute):</b> Your PyTorch <font name='Mono'>python</font> training process driving Tensor Cores at <b>100% GPU-Util</b> (2,114–2,206 MiB Step 1; 14,422 MiB <font name='Mono'>mb=8</font>; <b>15,288 MiB</b> <font name='Mono'>mb=9</font>).<br/>"
+        "• <b>Your <font name='Mono'>scripts/gpu-display-mode.sh compute</font> upgrade:</b> Moves X11 + Mesa onto your secondary AMD Radeon R5 340, dropping RTX 5070 Ti idle VRAM <b>1,413 MiB → 18 MiB</b> (<b>+1.36 GB reclaimed</b>, 4–5 W idle) and unlocking <font name='Mono'>mb=9</font> at <b>30.7k BPE tok/s</b>!",
         bg=TINT_CORAL, bar=CORAL,
     ))
     story.append(PageBreak())
 
     # PAGE 7
-    story.append(section_header("06", "Your Real Training Curves & Lab Milestones", "Actual curves plotted directly from step2/fineweb_322m.log and your verified docs/evidence.md measurements.", EMERALD))
+    story.append(section_header("06", "Your Real Training Curves & Lab Milestones", "Actual curves plotted directly from runs/fineweb_322m/fineweb_322m.log and your verified docs/common/evidence.md measurements.", EMERALD))
     story.append(Spacer(1, 7))
     story.append(draw_real_loss_curve(steps, losses, evals))
     story.append(Paragraph(f"Figure 10: Live FineWeb-Edu 322M learning trajectory from step 1 (loss 11.05) through step {max_s:,} (best val_loss {best_ev[1]:.4f}, ppl {best_ev[2]:.2f} at step {best_ev[0]:,}), showing the mb=8 → mb=9 upgrade at 8.5k and WSD cosine cooldown.", ST["caption"]))
@@ -1064,7 +1064,7 @@ def build_pdf():
          "<b>What it does:</b> Memory-maps <font name='Mono'>train.bin</font> (4.77 GB = 2.5B tokens as 2-byte <font name='Mono'>uint16</font> IDs) straight from NVMe SSD.<br/>"
          "<b>Why it matters:</b> The OS pages in only the exact 1,024-token slices requested by <font name='Mono'>get_batch()</font> — <b>near-zero System RAM usage</b> even for multi-billion-token datasets!"),
         ("grad_ckpt=False (Activation Checkpointing)", PURPLE, TINT_PURPLE,
-         "<b>What it is:</b> When <font name='Mono'>True</font> (<font name='Mono'>07_*_8k.sh</font>), PyTorch drops layer activations during forward and recomputes them in backward — cutting VRAM to ~8.0 GiB at a ~20% speed cost.<br/>"
+         "<b>What it is:</b> When <font name='Mono'>True</font> (<font name='Mono'>train_mb16_ckpt_8k.sh</font>), PyTorch drops layer activations during forward and recomputes them in backward — cutting VRAM to ~8.0 GiB at a ~20% speed cost.<br/>"
          "<b>Why yours is False:</b> At <font name='Mono'>micro_batch=8–9</font> on a headless RTX 5070 Ti, full activations fit cleanly under 14.8 GB, giving <b>30.7k tok/s</b>!"),
         ("ce_chunk_size=2048 & per-block torch.compile", CORAL, TINT_CORAL,
          "<b>Chunked CE:</b> A full <font name='Mono'>(9, 1024, 50304)</font> FP32 logits tensor would spike VRAM by &gt;1.8 GB! Computing loss in 2,048-token chunks keeps logits tiny (~200 MB).<br/>"
@@ -1088,9 +1088,9 @@ def build_pdf():
     story.append(PageBreak())
 
     # PAGES 9-11: MASTER INDEX
-    story.append(section_header("08", "Complete Master Index — Every Term, Variable & Value in Your Build", "Tech Name  |  Common Name  |  What It Does  |  Code Variable / API  |  Current Value (Step 1 → Step 2/3)", NAVY))
+    story.append(section_header("08", "Complete Master Index — Every Term, Variable & Value in Your Build", "Tech Name  |  Common Name  |  What It Does  |  Code Variable / API  |  Value (Tiny 10.75M → Modern 322M)", NAVY))
     story.append(Spacer(1, 5))
-    idx_headers = ["Tech Name", "Common Name", "Function / What It Does", "Variable / API", "Current Value (S1 → S2)"]
+    idx_headers = ["Tech Name", "Common Name", "Function / What It Does", "Variable / API", "Tiny 10.75M → 322M"]
     idx_widths = [86, 82, 166, 102, 104]
 
     def add_index_section(label, color, rows):
@@ -1149,7 +1149,7 @@ def build_pdf():
         ["BF16 Autocast", "Half-size fast math", "Runs ops in 16-bit Brain Float (8 exponent bits = FP32 range, half memory).", "torch.amp.autocast('cuda', bf16)", "Enabled in both S1 & S2"],
         ["TF32 Matmul Mode", "Fast FP32 Tensor Cores", "Allows FP32 matmuls to use 19-bit TensorFloat-32 precision on NVIDIA GPUs.", "backends.cuda.matmul.allow_tf32", "True"],
         ["Triton Compilation", "GPU kernel fusion", "Compiles Python/PyTorch ops into fused CUDA/Triton kernels (+22% / +72%).", "USE_COMPILE / compile_blocks()", "True (per-block in Step 2)"],
-        ["Activation Ckpting", "Recompute to save VRAM", "Discards forward activations and recomputes in backward (~8.0 GiB preset).", "use_grad_checkpoint (--grad-ckpt)", "False (True in 07_*_8k.sh)"],
+        ["Activation Ckpting", "Recompute to save VRAM", "Discards forward activations and recomputes in backward (~8.0 GiB preset).", "use_grad_checkpoint (--grad-ckpt)", "False (True in train_mb16_ckpt_8k.sh)"],
         ["Chunked Cross-Ent", "Anti-logits-spike loss", "Computes CE loss in 2,048-token slices so (B,T,50304) logits never fill VRAM.", "ce_chunk_size / _chunked_ce_loss", "2,048 tokens (saves >1.5 GB)"],
         ["Expandable Alloc", "Anti-fragmentation", "Tells PyTorch's CUDA allocator to grow segments cleanly without OOM gaps.", "PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True"],
         ["VRAM Safety Guard", "Auto-abort ceiling", "Checks reserved VRAM on step 1 and halts safely before hitting hard OOM.", "max_vram_gb", "14.8 GB (card: 15.54 GB)"],
@@ -1160,13 +1160,13 @@ def build_pdf():
         ["GPU Telemetry", "Live VRAM meter", "Measures active live PyTorch tensors vs peak high-water mark after GPU sync.", "memory_allocated / max_memory_*", "S1: 1.60 GB | S2: 14.51 GB"],
         ["CUDA Sync Barrier", "Wait for GPU queue", "Forces CPU to wait until queued async GPU kernels finish before timing/VRAM.", "torch.cuda.synchronize()", "Called every step & vram_mb()"],
         ["nvidia-smi Type C/G", "Compute vs Graphics", "Type C = PyTorch CUDA training; Type G = desktop GUI windows sharing VRAM.", "watch -n 0.5 nvidia-smi", "S1: 2.1G | S2: 15,288 MiB"],
-        ["Headless GPU Mode", "AMD-only display mode", "Moves X11 + Mesa onto AMD R5 340 so RTX 5070 Ti drops 1,413 → 18 MiB idle.", "scripts/gpu-display-mode.sh", "+1.36 GB reclaimed (30.7k/s)"],
+        ["Headless GPU Mode", "AMD-only display mode", "Moves X11 + Mesa onto AMD R5 340 so RTX 5070 Ti drops 1,413 → 18 MiB idle.", "scripts/common/gpu-display-mode.sh", "+1.36 GB reclaimed (30.7k/s)"],
         ["Resumable Ckpt", "Full pause/resume save", "Atomic save of FP32 weights + FP32 AdamW states + step + tokens_seen.", "latest.pt (--resume)", "3.7 GB (Step 2/3 FineWeb)"],
-        ["Best Inference Ckpt", "Lightweight chat weights", "BF16-only weights saved whenever val_loss sets a new record; loads in <1s.", "best.pt (step2/sample.py)", "713 MB SSD → 614.5 MB VRAM"],
+        ["Best Inference Ckpt", "Lightweight chat weights", "BF16-only weights saved whenever val_loss sets a new record; loads in <1s.", "checkpoints/*/best.pt", "713 MB SSD → 614.5 MB VRAM"],
         ["Run Summary JSON", "Reproducibility record", "Saves final step, tokens, best val_loss, peak VRAM, GPU/driver/torch versions.", "run_summary.json", "Updated on every clean exit"],
-        ["TensorBoard Logs", "Live web dashboard", "Streams loss, LR, gnorm, tok/s, and VRAM scalars for browser graphing.", "SummaryWriter (step2/runs/)", "tensorboard --logdir step2/runs"],
-        ["Sleep Inhibit", "Keep PC awake", "Prevents Linux desktop auto-suspend during overnight runs.", "systemd-inhibit --what=sleep", "Built into TrainingScripts/"],
-        ["Training Launchers", "Ready-to-run presets", "Portable .sh scripts for Step 1, Step 2, and all 4 FineWeb-Edu VRAM modes.", "TrainingScripts/*.sh", "8 scripts (8k/10k/14k/15k)"],
+        ["TensorBoard Logs", "Live web dashboard", "Streams loss, LR, gnorm, tok/s, and VRAM scalars for browser graphing.", "SummaryWriter (runs/)", "tensorboard --logdir runs"],
+        ["Sleep Inhibit", "Keep PC awake", "Prevents Linux desktop auto-suspend during overnight runs.", "systemd-inhibit --what=sleep", "Built into training_scripts/"],
+        ["Training Launchers", "Ready-to-run presets", "Mirrored .sh folders (common, tiny_transformer, tinystories, fineweb).", "training_scripts/*/*.sh", "12 scripts (4 folders)"],
     ])
 
     story.append(Spacer(1, 6))

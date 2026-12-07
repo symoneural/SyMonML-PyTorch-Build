@@ -1,6 +1,6 @@
 # Transformer Engineering Theory & Reference (`SymonModelTraining`)
 
-Core mental models, architectural choices, RTX 5070 Ti VRAM math, and the verified roadmap for training a Transformer from scratch.
+Core mental models, architectural choices, RTX 5070 Ti VRAM math, `*.pt` checkpoint internals, and the roadmap for training decoder-only Transformers from scratch.
 
 ---
 
@@ -8,20 +8,20 @@ Core mental models, architectural choices, RTX 5070 Ti VRAM math, and the verifi
 
 ### A. Model ↔ Hardware (How VRAM Works)
 Like a video game loading textures and meshes from **SSD → System RAM → GPU VRAM** so parallel cores can run shaders:
-- An AI checkpoint file on SSD (`.pt`, `.safetensors`, `.gguf`) is just giant grids of numbers (**tensors** = learned weights and biases).
+- An AI checkpoint file on SSD (`.pt`, `.safetensors`, `.gguf`) is just giant grids of numbers (**tensors** = learned weights and biases). See [`checkpoints/README.md`](../checkpoints/README.md) for the exact internal structure of every `.pt` file in this repository.
 - `model.to("cuda")` copies those tensors from **SSD → RAM → PCIe → GPU VRAM**.
 - **Inference** multiplies input tokens through those weight matrices layer by layer to produce next-token probabilities:
-  - `Inference VRAM ≈ weights + KV-cache` (`96 MB` in Step 1, `0.65 GB` in Step 2 — **17–22× smaller** than training!).
+  - `Inference VRAM ≈ weights + KV-cache` (`96 MB` for Tiny 10.75M, `0.65 GB` for Modern 322M — **17–22× smaller** than training!).
 - **Training** runs the same forward pass, *plus* keeps intermediate math (**activations**), computes nudges (**gradients**), and tracks **optimizer states** (`m` + `v`):
-  - `Training VRAM = weights + activations + gradients + optimizer states` (`1,639 MB` in Step 1, `13.66–14.51 GB` in Step 2).
+  - `Training VRAM = weights + activations + gradients + optimizer states` (`1,602–1,639 MB` for Tiny 10.75M, `13.66–14.51 GB` for Modern 322M).
 
 ### B. Geometry Mental Model: Columns, Rows, Context & Where `N_HEADS` Comes From
-- **`D_MODEL` (columns / width):** Number of features describing each token (`384` in Step 1, `1,024` in Step 2).
-- **`N_LAYERS` (rows / depth):** Stacked Transformer blocks (`6` in Step 1, `24` in Step 2).
-- **`CONTEXT_LEN` (lookback window):** How many past tokens fit in one sequence (`256` characters ≈ 45 words in Step 1; `1,024` BPE tokens ≈ 750–800 words in Step 2). It is a memory/speed knob (attention scales as $O(T^2)$), not a fixed constant.
+- **`D_MODEL` (columns / width):** Number of features describing each token (`384` in Tiny 10.75M, `1,024` in Modern 322M).
+- **`N_LAYERS` (rows / depth):** Stacked Transformer blocks (`6` in Tiny 10.75M, `24` in Modern 322M).
+- **`CONTEXT_LEN` (lookback window):** How many past tokens fit in one sequence (`256` characters ≈ 45 words in Tiny 10.75M; `1,024` BPE tokens ≈ 750–800 words in Modern 322M). It is a memory/speed knob (attention scales as $O(T^2)$), not a fixed constant.
 - **`N_HEADS` (where it comes from!):** Does **not** add columns or parameters — it **slices `D_MODEL` vertically** into parallel specialist lanes via `.view(B, T, n_heads, head_dim)`. Standardizing on **`head_dim = 64`** (ideal for GPU Tensor Cores) directly sets `N_HEADS = D_MODEL ÷ 64`:
-  - Step 1: `384 ÷ 64 = 6` heads (MHA)
-  - Step 2: `1,024 ÷ 64 = 16` Query heads sharing `4` Key/Value heads (**4:1 GQA**, shrinking inference KV-cache 4×)
+  - Tiny 10.75M: `384 ÷ 64 = 6` heads (MHA)
+  - Modern 322M: `1,024 ÷ 64 = 16` Query heads sharing `4` Key/Value heads (**4:1 GQA**, shrinking inference KV-cache 4×)
 
 ### C. Model ↔ UI ↔ Cloud ↔ MCP (Who Is the Client?)
 > **The model itself is NOT an MCP client, NOT a server, and does NOT talk to UIs, files, or the internet.**
@@ -51,9 +51,9 @@ At its core, a model is a pure standalone math function in VRAM: `token IDs in �
 | **Encoder-only** | Full bidirectional (no autoregressive generation) | Embeddings, semantic search, classification, reranking | BERT, RoBERTa, ModernBERT |
 | **Vision / Multimodal (ViT / DiT)** | Splits images into patches (visual tokens) | Image classification (ViT), diffusion (DiT), vision-language (VLM) | ViT, DiT, Flux, SigLIP |
 
-### Classic (Step 1) vs. Modern (Step 2) Internals
+### Tiny 10.75M (`train/train_tiny.py`) vs. Modern 322M (`model/model_322m.py`) Internals
 - **Position info:** Learned `pos_emb` table (`256 × 384`) → **RoPE** (`rope_theta = 10,000.0`, zero params, rotates `Q` and `K` pairs so `Q·K` encodes relative distance `i − j`).
-- **Normalization:** **Pre-RMSNorm** + Step 2 **QK-Norm** (per-head RMSNorm on `Q` and `K` prevents BF16 attention spikes).
+- **Normalization:** **Pre-RMSNorm** + Modern 322M **QK-Norm** (per-head RMSNorm on `Q` and `K` prevents BF16 attention spikes).
 - **MLP / FFN:** 2-matrix `4×` GELU (`8d²` params) → **SwiGLU** 3-matrix gated MLP (`gate_proj`, `up_proj`, `down_proj`, `d_ff = 2,816`).
 - **Attention:** Fused `self.qkv` MHA (`6` heads) → **4:1 GQA** (`wq` `16` heads, `wk`/`wv` `4` heads) via fused `F.scaled_dot_product_attention(..., enable_gqa=True)`.
 
@@ -61,8 +61,8 @@ At its core, a model is a pure standalone math function in VRAM: `token IDs in �
 
 ## 3. Parameter Count Math
 
-### Exact Breakdown — Step 1 (`10.75M`) vs. Step 2 (`322.10M`)
-| Component | Step 1 (`6L, d=384, v=65`) | Step 2 (`24L, d=1024, v=50,304`) |
+### Exact Breakdown — Tiny 10.75M vs. Modern 322.1M
+| Component | Tiny 10.75M (`6L, d=384, v=65`) | Modern 322M (`24L, d=1024, v=50,304`) |
 | :--- | ---: | ---: |
 | `token_emb` (tied with `lm_head`) | `24,960` | `51,511,296` *(tying saves 51.5M!)* |
 | `pos_emb` / `RoPE` | `98,304` | `0` *(non-trainable cos/sin buffers)* |
@@ -95,28 +95,19 @@ Training VRAM splits into five measured buckets:
 ### Practical Tiers Under a 16 GB RTX 5070 Ti
 | Tier | Model Size | Optimizer & Techniques | Peak PyTorch VRAM | Reality Check |
 | :--- | :--- | :--- | :--- | :--- |
-| **Sweet spot** *(Built & Running!)* | **~250M–400M** | Fused AdamW + BF16 + `grad_ckpt=False` (`mb=8–9`) + chunked CE | `13.66–14.51 GB` (`14.4–15.3 GiB` `smi`) | `30.5k–30.8k BPE tok/s`; trains 2.34B tokens in ~21h |
+| **Sweet spot** *(Built & Trained!)* | **~250M–400M** | Fused AdamW + BF16 + `grad_ckpt=False` (`mb=8–9`) + chunked CE | `13.66–14.51 GB` (`14.4–15.3 GiB` `smi`) | `30.5k–30.8k BPE tok/s`; trains 2.34B tokens in ~21h |
 | **High-capacity** | **~500M–650M** | Standard AdamW + `--grad-ckpt` + grad accum | `~13.5–14.5 GB` | Slower tok/s; wants ~10B–13B tokens for Chinchilla-optimal quality |
 | **Max-parameter** | **~750M–1.0B** | 8-bit AdamW (`bitsandbytes`/`torchao`) + `--grad-ckpt` + `mb=1–2` | `~13.5–14.8 GB` | Fits in VRAM, but 15B–20B tokens on 1 GPU takes days |
 
 ---
 
-## 5. Core Training & Inference Mechanics (Proved Live)
+## 5. Core Training, Inference & Checkpoint Mechanics (Proved Live)
 
-- **Base Model vs. Chat Model:** Pretraining builds a base text-completion model; chat/instruction behavior comes in Step 4 via Supervised Fine-Tuning (SFT) + optional DPO/RL.
-- **Training vs. Inference VRAM (`eval()` + `@torch.no_grad()`):** Disabling dropout and the autograd graph cuts VRAM **17×** in Step 1 (`1,639 → 96 MB`) and **21–22×** in Step 2 (`13.66–14.51 GB → 0.65 GB`).
-- **Overfitting & Best-Validation Checkpointing:** Always monitor `val_loss` on held-out tokens and only overwrite `best.pt` on a new low (caught Step 1 overfitting at step `2,250 → 2,500`).
+- **Base Model vs. Chat Model:** Pretraining builds a base text-completion model; chat/instruction behavior comes next via Supervised Fine-Tuning (SFT) + optional DPO/RL.
+- **Training vs. Inference VRAM (`eval()` + `@torch.no_grad()`):** Disabling dropout and the autograd graph cuts VRAM **17×** in Tiny 10.75M (`1,639 → 96 MB`) and **21–22×** in Modern 322M (`13.66–14.51 GB → 0.65 GB`).
+- **Overfitting & Best-Validation Checkpointing:** Always monitor `val_loss` on held-out tokens and only overwrite `best.pt` on a new low (caught Tiny Transformer overfitting at step `2,250 → 2,500`).
 - **WSD Schedule (`Warmup → Stable → Decay`):** Flat peak LR (`6e-4`) lets you pause, change `micro_batch`/`grad_accum`, or extend training seamlessly via `--resume`; the final cosine cooldown (`16,200 → 18,000`) visibly sharpens validation loss (`3.1600 → 3.0979` at step `17,000`, `train_loss < 3.0`!).
-- **Per-Block `torch.compile` + Fused AdamW:** Compiling each `ModernTransformerBlock` individually (Meta `torchtitan` pattern) fuses RMSNorm, RoPE, and SwiGLU into Triton kernels in ~6–8s (`+22%` in Step 1, `+66–72%` in Step 2) without triggering whole-model chunk-unroll OOMs.
+- **Per-Block `torch.compile` + Fused AdamW:** Compiling each `ModernTransformerBlock` individually (Meta `torchtitan` pattern) fuses RMSNorm, RoPE, and SwiGLU into Triton kernels in ~6–8s (`+22%` in Tiny 10.75M, `+66–72%` in Modern 322M) without triggering whole-model chunk-unroll OOMs.
 - **BPE + `uint16` `.bin` + `numpy.memmap`:** Packs ~4.0–4.6 chars/token into 2-byte unsigned ints (`0..65,535`) streamed straight from NVMe with near-zero System RAM overhead.
-- **KV-Cache Prefill vs. Decode (`step2/sample.py`):** Always separate `use_cache` from `kv_cache is not None` so prefill (`T > 1`, `is_causal=True`) populates the initial 4:1 GQA `(K, V)` cache (`24 MB` full `ctx=1024`), then single-token decode (`T = 1`, `is_causal=False`) runs in $O(1)$ per step with `temperature`, `top_k`, and `top_p` sampling (`52.8–54.5 BPE tok/s`).
-- **Checkpoint Compatibility (`clean_state_dict()`):** Always save unwrapped weights (zero `_orig_mod.` keys) alongside `model_config` and `tokenizer`.
-
----
-
-## 6. Project Roadmap Status
-
-- **Step 1 `[Done]`:** Minimal `10.75M` PyTorch Transformer (`step1_tiny_transformer.py` + `sample.py`) proving SSD → RAM → VRAM → training → checkpoint → inference live.
-- **Step 2 `[Done]`:** Modern `322.10M` Decoder-only architecture (`step2/`: RoPE, RMSNorm, QK-Norm, 4:1 GQA, SwiGLU, tied embeddings, `ctx=1024`, `uint16` memmap, per-block `torch.compile`, chunked CE, WSD schedule, KV-cached streaming sampler, 5/5 CUDA regression tests, headless AMD display mode).
-- **Step 3 `[97% Complete — Step 17,460 / 18,000]`:** Full `~2.34B`-token FineWeb-Edu pretraining run (`val_loss = 3.0979`, `ppl = 22.15` at step `17,000`; `mb=9 × accum=14` running at `15,288 MiB` / `30.7k tok/s`, finishing in ~38 min).
-- **Step 4 `[Next]`:** Instruction/chat SFT fine-tuning on the finished `fineweb_322m/best.pt` base model + optional local HTTP API & chat UI (~50 lines) to see Model ↔ Server ↔ UI wiring firsthand.
+- **KV-Cache Prefill vs. Decode (`sample/sample_322m.py`):** Always separate `use_cache` from `kv_cache is not None` so prefill (`T > 1`, `is_causal=True`) populates the initial 4:1 GQA `(K, V)` cache (`24 MB` full `ctx=1024`), then single-token decode (`T = 1`, `is_causal=False`) runs in $O(1)$ per step with `temperature`, `top_k`, and `top_p` sampling (`52.8–54.5 BPE tok/s`).
+- **Checkpoint Compatibility (`*.pt`):** Always strip `_orig_mod.` compile keys via `raw_model.state_dict()` / `clean_state_dict()`, save atomically via `.pt.tmp → replace()`, and bundle `model_config` + tokenizer metadata. See [`checkpoints/README.md`](../checkpoints/README.md) for every `.pt` file's exact schema and byte breakdown.

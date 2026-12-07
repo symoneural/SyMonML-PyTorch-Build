@@ -1,0 +1,7 @@
+{
+  "final_step": 7385,
+  "tokens_seen": 967835648,
+  "best_val_loss": 3.2088,
+  "peak_alloc_gb": 13.33,
+  "reserved_gb": 13.66
+}

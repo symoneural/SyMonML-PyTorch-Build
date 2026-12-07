@@ -15,7 +15,7 @@ One-line test creating a BF16 matrix on CUDA and multiplying it by itself (`y = 
 
 ---
 
-## 2. Live `nvidia-smi` Capture During Step 1 Training
+## 2. Live `nvidia-smi` Capture During Tiny Transformer Training
 
 ```text
 PID 40606  |  Type: C  |  python  |  2206MiB
@@ -27,10 +27,10 @@ GPU-Util: 100%  |  Pwr: 292W / 330W  |  Temp: 84C  |  Fan: 85%  |  VRAM: 3515MiB
 
 ---
 
-## 3. Step 1 Training & Inference — `step1_tiny_transformer.py` & `sample.py`
+## 3. Tiny Transformer (`10.75M` · `train/train_tiny.py` & `sample/sample_tiny.py`)
 
-Trained a **10.75M-parameter** decoder-only Transformer (`D_MODEL=384`, `N_HEADS=6`, `N_LAYERS=6`, `CONTEXT_LEN=256`, `BATCH_SIZE=64`) on TinyShakespeare:
-- **Exact 41.0 MB weight round-trip:** `10,745,088 × 4 bytes (FP32)` = `41.0 MB` in RAM → `41.0 MB` in VRAM → `41.0 MB` on SSD (`checkpoints/step1_tiny_transformer.pt`).
+Trained a **10.75M-parameter** decoder-only Transformer (`D_MODEL=384`, `N_HEADS=6`, `N_LAYERS=6`, `CONTEXT_LEN=256`, `BATCH_SIZE=64`) on `data/tiny_shakespeare/tiny_shakespeare.txt`:
+- **Exact 41.0 MB weight round-trip:** `10,745,088 × 4 bytes (FP32)` = `41.0 MB` in RAM → `41.0 MB` in VRAM → `41.0 MB` on SSD (`checkpoints/tiny_transformer/best.pt`).
 
 ### Why 41 MB of Weights Became 1,639 MB PyTorch / 2,206 MiB `nvidia-smi`
 | Memory Bucket | Size | Notes |
@@ -43,7 +43,7 @@ Trained a **10.75M-parameter** decoder-only Transformer (`D_MODEL=384`, `N_HEADS
 | CUDA context + PyTorch caching pool | `~567 MB` | Process overhead visible in `nvidia-smi` |
 | **Total `python` process (`nvidia-smi`)** | **`2,206 MiB`** | `2,114 MiB` with `torch.compile` |
 
-### Step 1 Run 1 vs. Run 2 (`torch.compile` + Fused AdamW + 2,500 Steps) & Inference
+### Uncompiled vs. Compiled (`torch.compile` + Fused AdamW, 2,500 Steps) & Inference
 | Metric | Run 1 (Uncompiled, 600 steps) | Run 2 (`torch.compile`, 2,500 steps) | Inference (`sample.py`) |
 | :--- | ---: | ---: | ---: |
 | Throughput | `~685,000 chars/s` | **`~830,000–846,000 chars/s`** (`+22%`) | Interactive |
@@ -53,14 +53,14 @@ Trained a **10.75M-parameter** decoder-only Transformer (`D_MODEL=384`, `N_HEADS
 
 ---
 
-## 4. Step 2A Data Shards — TinyStories & FineWeb-Edu (`uint16` BPE)
+## 4. Tokenized `uint16` BPE Shards (`data/`)
 
 | Shard | Tokens | Documents | Chars/Tok | Size on SSD | Build Time |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| `step2/data/tinystories/train.bin` | `473,992,006` | `2,119,489` | `4.01` | `904.1 MB` | `93.7s` (`5.27M tok/s`) |
-| `step2/data/tinystories/val.bin` | `4,765,918` | `21,990` | `4.01` | `9.1 MB` | — |
-| `step2/data/fineweb-edu/train.bin` | `2,500,000,000` | `2,421,760` | `4.60` | `4,768.4 MB` | `399.2s` (`6.33M tok/s`) |
-| `step2/data/fineweb-edu/val.bin` | `5,000,000` | `5,120` | `4.60` | `9.5 MB` | — |
+| `data/tinystories/train.bin` | `473,992,006` | `2,119,489` | `4.01` | `904.1 MB` | `93.7s` (`5.27M tok/s`) |
+| `data/tinystories/val.bin` | `4,765,918` | `21,990` | `4.01` | `9.1 MB` | — |
+| `data/fineweb-edu/train.bin` | `2,500,000,000` | `2,421,760` | `4.60` | `4,768.4 MB` | `399.2s` (`6.33M tok/s`) |
+| `data/fineweb-edu/val.bin` | `5,000,000` | `5,120` | `4.60` | `9.5 MB` | — |
 
 *(Note: HF streaming's background prefetch thread can trigger a harmless teardown `exit 134` after `.bin` files are already flushed and closed — always run `prepare_data.py` and `train.py` as separate commands rather than chaining with `&&`.)*
 
@@ -78,11 +78,11 @@ Moved X11 (`99-amd-compute-mode.conf`) and Mesa OpenGL (`__GLX_VENDOR_LIBRARY_NA
 
 ---
 
-## 6. Step 2B Full Speed & VRAM Sweep (322.10M Params, `ctx=1024`, Headless RTX 5070 Ti)
+## 6. Modern 322M Full Speed & VRAM Sweep (`ctx=1024`, Headless RTX 5070 Ti)
 
 Exact parameters: **`322,097,152`** (`1.20 GB` FP32 weights in VRAM; `4.80 GB` static FP32 weights + grads + AdamW `m`/`v`).
 
-### Preflight Benchmarks (`step2/model.py`, 3-step dry run) & Live `train.py` Measurements
+### Preflight Benchmarks (`model/model_322m.py`) & Live `train/train_322m.py` Measurements
 | Config | `grad_ckpt` | `ce_chunk` | `compile` | `model.py` Alloc / Res | `train.py` Alloc / Res | `nvidia-smi` | Steady Speed | Verdict |
 | :--- | :---: | ---: | :---: | :---: | :---: | :---: | ---: | :--- |
 | `mb=8` baseline | On | `256` | Off | `5.51 / 5.85 GB` | — | — | `17,822 tok/s` | Baseline PASS |
@@ -95,22 +95,22 @@ Exact parameters: **`322,097,152`** (`1.20 GB` FP32 weights in VRAM; `4.80 GB` s
 
 **Key VRAM discovery proved live:**
 - Each uncheckpointed `1,024`-token sequence adds **`+0.86 GB`** (`12.13 → 12.99 → 13.85 GB` for `mb = 8 → 9 → 10`).
-- `train.py` adds an exact **`+1.20 GB`** above `model.py`'s single-step preflight (`12.13 → 13.33 GB` at `mb=8`, `12.99 → 14.19 GB` at `mb=9`) because during gradient-accumulation micro-steps `2..N`, the `1.20 GB` FP32 gradient tensor from micro-step 1 remains resident in VRAM alongside the forward activations!
-- Therefore **`mb=9 × accum=14`** (`14.19 / 14.51 GB` PyTorch, `15,288 MiB` `nvidia-smi`, `~1.0 GiB` safety margin below `16,303 MiB`) is the exact practical max-VRAM sweet spot on this 16 GB RTX 5070 Ti!
+- `train.py` adds an exact **`+1.20 GB`** above `model.py`'s single-step preflight (`12.13 → 13.33 GB` at `mb=8`, `12.99 → 14.19 GB` at `mb=9`) because during gradient-accumulation micro-steps `2..N`, the `1.20 GB` FP32 gradient tensor from micro-step 1 remains resident in VRAM alongside the forward activations.
+- Therefore **`mb=9 × accum=14`** (`14.19 / 14.51 GB` PyTorch, `15,288 MiB` `nvidia-smi`, `~1.0 GiB` safety margin below `16,303 MiB`) is the practical max-VRAM sweet spot on this 16 GB RTX 5070 Ti.
 
 ---
 
-## 7. Step 2C TinyStories 100-Step Smoke Run & Step 2D Inference (`step2/sample.py`)
+## 7. TinyStories Smoke Run, KV-Cached Inference & Sanity Suite
 
-- **100-step TinyStories smoke test (`13.1M` tokens, ~7 min):** `30,565 tok/s`, `13.33 / 13.66 GB` PyTorch (`14,422 MiB` `nvidia-smi`, `277 W`, `67°C`).
+- **TinyStories 100-step smoke test (`13.1M` tokens, ~7 min):** `30,565 tok/s`, `13.33 / 13.66 GB` PyTorch (`14,422 MiB` `nvidia-smi`, `277 W`, `67°C`).
   - **Live phase transition caught at step 55:** `gnorm` spiked `0.44 → 3.82` as attention/grammar circuits snapped in, dropping perplexity from **`253.95` (step 50) → `65.28` (step 100, `val_loss 4.1787`)**.
-- **Step 2D KV-cached streaming inference (`step2/sample.py` on BF16 `best.pt`):**
+- **KV-cached streaming inference (`sample/sample_322m.py` on BF16 `best.pt`):**
   - `712.7 MB` on SSD → **`614.5 MB` (`0.60 GB`)** tied weights in VRAM → **`661.5–666.6 MB` (`0.65 GB`)** peak with 4:1 GQA KV-cache (**~21–22× smaller** than training!), streaming at **`52.8–54.5 BPE tok/s`**.
-- **Step 2E Automated Sanity Suite (`step2/test_sanity.py`):** **5/5 PASSED** on CUDA (tied `data_ptr`, KV-cache `max_abs_diff = 2.38e-07`, compile+resume `0` `_orig_mod` keys, 4 `uint16` shards verified, `best.pt` load).
+- **Automated CUDA Sanity Suite (`test_sanity/test_sanity.py`):** **5/5 PASSED** on CUDA (tied `data_ptr`, KV-cache `max_abs_diff = 2.38e-07`, compile+resume `0` `_orig_mod` keys, 4 `uint16` shards verified, `checkpoints/fineweb_322m/best.pt` load at step `17,000`, `val_loss = 3.0979`).
 
 ---
 
-## 8. Step 3B FineWeb-Edu 322M Pretraining — Verified Milestones (Steps 1 → 17,460 / 18,000)
+## 8. FineWeb-Edu 322M Pretraining — Verified Milestones (Steps 1 → 17,460 / 18,000)
 
 Ran seamlessly across two batch presets with zero instability (`mb=8 × accum=16` for steps `1–8,500`, then upgraded to `mb=9 × accum=14` for steps `8,501–18,000`):
 
@@ -128,5 +128,5 @@ Ran seamlessly across two batch presets with zero instability (`mb=8 × accum=16
 | `13,500` | `1,759.1M` | `9 × 14` | `6.00e-04` | `3.1787` | `24.01` | `30,696 tok/s` | `14.19 / 14.51 GB` | NEW BEST |
 | `14,000` | `1,823.6M` | `9 × 14` | `6.00e-04` | `3.1671` | `23.74` | `30,707 tok/s` | `14.19 / 14.51 GB` | NEW BEST |
 | `16,000` | `2,081.7M` | `9 × 14` | `6.00e-04` | `3.1600` | `23.57` | `30,706 tok/s` | `14.19 / 14.51 GB` | Pre-cooldown plateau (`16,200` starts decay) |
-| **`17,000`** | **`2,210.7M`** | **`9 × 14`** | **`3.77e-04`** | **`3.0979`** | **`22.15`** | **`30,709 tok/s`** | **`14.19 / 14.51 GB`** | **NEW BEST — WSD cooldown drop!** |
-| `17,460` | `2,270.1M` | `9 × 14` | `1.71e-04` | *(live `train 2.945`)* | — | `30,686 tok/s` | `14.19 / 14.51 GB` | ~38 min left to step `18,000`! |
+| **`17,000`** | **`2,210.7M`** | **`9 × 14`** | **`3.77e-04`** | **`3.0979`** | **`22.15`** | **`30,709 tok/s`** | **`14.19 / 14.51 GB`** | **NEW BEST (`best.pt` saved) — WSD cooldown drop!** |
+| `17,460` | `2,270.1M` | `9 × 14` | `1.71e-04` | *(logged `train 2.945`)* | — | `30,686 tok/s` | `14.19 / 14.51 GB` | Ready to resume final 1,000 cooldown steps (`17k → 18k`) |
