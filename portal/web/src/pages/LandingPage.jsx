@@ -1,4 +1,13 @@
-import React from "react";
+import React, { useState } from "react";
+import AppShell, { BottomTabBar } from "../components/AppShell.jsx";
+import {
+  IconCard,
+  IconChat,
+  IconHome,
+  IconLayers,
+  IconShield,
+  IconSwatch,
+} from "../components/Icons.jsx";
 
 const PILLARS = [
   {
@@ -28,7 +37,6 @@ const TIERS = [
     name: "Starter",
     price: "$5",
     tokens: "250,000 tokens",
-    cta: "Get Starter",
     featured: false,
     items: [
       "Instant delivery via Stripe Checkout",
@@ -40,7 +48,6 @@ const TIERS = [
     name: "Pro",
     price: "$15",
     tokens: "1,000,000 tokens",
-    cta: "Choose Pro",
     featured: true,
     items: [
       "4× tokens for daily chat & code",
@@ -52,7 +59,6 @@ const TIERS = [
     name: "Power",
     price: "$40",
     tokens: "3,000,000 tokens",
-    cta: "Choose Power",
     featured: false,
     items: [
       "Lowest effective token rate",
@@ -62,59 +68,130 @@ const TIERS = [
   },
 ];
 
+const TITLES = {
+  home: "SyMoNeuRaL",
+  stack: "Architecture",
+  pricing: "Pricing",
+};
+
 export default function LandingPage() {
+  const [view, setView] = useState("home");
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const selectView = (next) => {
+    setView(next);
+    setDrawerOpen(false);
+  };
+
+  const bottomTabs = [
+    { id: "home", label: "Home", icon: <IconHome /> },
+    { id: "stack", label: "Stack", icon: <IconLayers /> },
+    { id: "pricing", label: "Pricing", icon: <IconCard /> },
+    { id: "chat", label: "Chat", icon: <IconChat />, href: "/symonchat/" },
+  ];
+
+  const sidebarBody = (
+    <>
+      <div className="drawer-section">
+        <div className="drawer-section-label">Explore</div>
+        <button
+          type="button"
+          className={`drawer-item ${view === "home" ? "active" : ""}`}
+          onClick={() => selectView("home")}
+        >
+          <span className="drawer-item-icon"><IconHome /></span>
+          <span>Overview</span>
+        </button>
+        <button
+          type="button"
+          className={`drawer-item ${view === "stack" ? "active" : ""}`}
+          onClick={() => selectView("stack")}
+        >
+          <span className="drawer-item-icon"><IconLayers /></span>
+          <span>Architecture</span>
+        </button>
+        <button
+          type="button"
+          className={`drawer-item ${view === "pricing" ? "active" : ""}`}
+          onClick={() => selectView("pricing")}
+        >
+          <span className="drawer-item-icon"><IconCard /></span>
+          <span>Prepaid Pricing</span>
+        </button>
+      </div>
+
+      <div className="drawer-section">
+        <div className="drawer-section-label">Apps</div>
+        <a className="drawer-item" href="/symonchat/">
+          <span className="drawer-item-icon"><IconChat /></span>
+          <span>SymonChat</span>
+        </a>
+        <a className="drawer-item" href="/design-preview/">
+          <span className="drawer-item-icon"><IconSwatch /></span>
+          <span>Design Preview</span>
+        </a>
+        <a className="drawer-item" href="/administration/">
+          <span className="drawer-item-icon"><IconShield /></span>
+          <span>Administration</span>
+        </a>
+      </div>
+    </>
+  );
+
   return (
-    <div className="landing-shell">
-      <header className="landing-nav">
-        <div className="landing-nav-inner">
-          <a className="brand" href="/">
-            <span className="brand-mark">S</span>
-            <span>SyMoNeuRaL</span>
-          </a>
-          <nav className="landing-links" aria-label="Primary">
-            <a className="nav-link" href="#architecture">Overview</a>
-            <a className="nav-link" href="#pricing">Pricing</a>
-            <a className="nav-link" href="/symonchat/">SymonChat</a>
-            <a className="btn btn-primary btn-sm" href="/administration/">Sign in</a>
-          </nav>
-        </div>
-      </header>
+    <AppShell
+      title={TITLES[view] || "SyMoNeuRaL"}
+      drawerOpen={drawerOpen}
+      onToggleDrawer={() => setDrawerOpen((v) => !v)}
+      onCloseDrawer={() => setDrawerOpen(false)}
+      sidebarBody={sidebarBody}
+      sidebarFooter={
+        <span className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>
+          © 2026 SymonSaysLLC
+        </span>
+      }
+      topRight={
+        <a className="btn btn-primary btn-sm" href="/symonchat/">
+          Sign in
+        </a>
+      }
+      bottomBar={<BottomTabBar tabs={bottomTabs} activeId={view} onSelect={selectView} />}
+    >
+      {view === "home" && (
+        <div className="screen-pane">
+          <section className="hero-block" style={{ marginBottom: 24 }}>
+            <div className="status-pill">
+              <span className="status-dot ok" />
+              <span>Sovereign Local AI · Active Build</span>
+            </div>
+            <h1>Sovereign AI, built from the weights up.</h1>
+            <p style={{ marginBottom: 0 }}>
+              Dedicated local inference and custom model training paired with transparent,
+              prepaid token access — no subscriptions, no cloud lock-in.
+            </p>
+          </section>
 
-      <main className="landing-main">
-        <section className="hero-block">
-          <div className="status-pill">
-            <span className="status-dot ok" />
-            <span>Sovereign Local AI · Active Build</span>
-          </div>
-          <h1>Sovereign AI, built from the weights up.</h1>
-          <p>
-            Dedicated local inference and custom model training paired with transparent,
-            prepaid token access — no subscriptions, no cloud lock-in.
-          </p>
-          <div className="hero-actions">
-            <a className="btn btn-primary" href="/symonchat/">Open SymonChat</a>
-            <a className="btn" href="/administration/">Administration</a>
-          </div>
-        </section>
-
-        <section className="preview-frame" aria-label="SymonChat preview">
-          <div className="preview-bar">
-            <span className="mono">symoneural.com/symonchat</span>
-            <span>Illustrative preview</span>
-          </div>
-          <div className="preview-body">
-            <div className="pv-user">What makes SyMoNeuRaL different from wrapper apps?</div>
-            <div className="pv-asst">
-              <span className="brand-mark">S</span>
-              <div className="pv-asst-text">
-                Every layer runs natively on dedicated hardware — custom PyTorch training,
-                local C++ GGUF serving, atomic token accounting, and self-hosted artifact storage.
+          <section className="preview-frame" style={{ marginBottom: 0 }} aria-label="SymonChat preview">
+            <div className="preview-bar">
+              <span className="mono">symoneural.com/symonchat</span>
+              <span>Illustrative preview</span>
+            </div>
+            <div className="preview-body">
+              <div className="pv-user">What makes SyMoNeuRaL different from wrapper apps?</div>
+              <div className="pv-asst">
+                <span className="brand-mark">S</span>
+                <div className="pv-asst-text">
+                  Every layer runs natively on dedicated hardware — custom PyTorch training,
+                  local C++ GGUF serving, atomic token accounting, and self-hosted artifact storage.
+                </div>
               </div>
             </div>
-          </div>
-        </section>
+          </section>
+        </div>
+      )}
 
-        <section id="architecture" className="section">
+      {view === "stack" && (
+        <div className="screen-pane">
           <div className="section-head">
             <h2>Architecture</h2>
             <p>Four decoupled native subsystems.</p>
@@ -128,12 +205,14 @@ export default function LandingPage() {
               </article>
             ))}
           </div>
-        </section>
+        </div>
+      )}
 
-        <section id="pricing" className="section">
+      {view === "pricing" && (
+        <div className="screen-pane">
           <div className="section-head">
             <h2>Prepaid Token Packs</h2>
-            <p>Pay only for tokens you use in SymonChat.</p>
+            <p>Purchase packs inside SymonChat via Stripe Checkout.</p>
           </div>
           <div className="pricing-grid">
             {TIERS.map((t) => (
@@ -144,29 +223,16 @@ export default function LandingPage() {
                 </div>
                 <div className="tier-price">{t.price}</div>
                 <div className="tier-tokens">{t.tokens}</div>
-                <ul className="tier-list">
+                <ul className="tier-list" style={{ marginBottom: 0 }}>
                   {t.items.map((item) => (
                     <li key={item}>{item}</li>
                   ))}
                 </ul>
-                <a className={`btn ${t.featured ? "btn-primary" : ""}`} href="/symonchat/">
-                  {t.cta}
-                </a>
               </div>
             ))}
           </div>
-        </section>
-      </main>
-
-      <footer className="landing-footer">
-        <div className="landing-footer-inner">
-          <span>© 2026 SyMoNeuRaL · SymonSaysLLC</span>
-          <div className="landing-footer-links">
-            <a href="/symonchat/">SymonChat</a>
-            <a href="/administration/">Administration</a>
-          </div>
         </div>
-      </footer>
-    </div>
+      )}
+    </AppShell>
   );
 }

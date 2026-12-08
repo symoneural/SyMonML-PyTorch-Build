@@ -1,31 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import AppShell from "../components/AppShell.jsx";
+import { TopBar, Toolbar } from "../components/TopBar.jsx";
 import ChatComposer from "../components/ChatComposer.jsx";
 import CreditsDialog from "../components/CreditsDialog.jsx";
 import HistoryDialog from "../components/HistoryDialog.jsx";
 import PluginPickerDialog from "../components/PluginPickerDialog.jsx";
-
-const STARTERS = [
-  {
-    title: "Explain a concept",
-    subtitle: "How transformers use attention in plain English",
-    prompt: "Explain how neural transformers use attention in plain English.",
-  },
-  {
-    title: "Write Python code",
-    subtitle: "Parse a CSV file and summarize column averages",
-    prompt: "Write a clean Python function to parse a CSV file and summarize column averages.",
-  },
-  {
-    title: "Systems advice",
-    subtitle: "5 practical tips for a reliable Linux server",
-    prompt: "Give me 5 practical tips for designing a fast, reliable Linux server.",
-  },
-  {
-    title: "Brainstorm copy",
-    subtitle: "Short tagline for a private local AI assistant",
-    prompt: "Help me brainstorm a short, memorable product tagline for a private local AI assistant.",
-  },
-];
+import {
+  IconCard,
+  IconClock,
+  IconHome,
+  IconLogOut,
+  IconNewChat,
+  IconShield,
+  IconSliders,
+  IconSwatch,
+} from "../components/Icons.jsx";
 
 function basePrefix() {
   const origin = window.location.origin;
@@ -640,15 +629,20 @@ export default function SymonChatPage() {
         className="auth-screen"
         style={{ display: authReady && !user ? "flex" : "none" }}
       >
-        <header className="auth-header">
-          <a className="brand" href="/">
-            <span className="brand-mark">S</span>
-            <span>SymonChat</span>
-          </a>
-          <a className="btn btn-sm" href="/">
-            ← SyMoNeuRaL
-          </a>
-        </header>
+        <TopBar
+          className="topbar-fluid"
+          left={
+            <a className="brand" href="/">
+              <span className="brand-mark">S</span>
+              <span>SymonChat</span>
+            </a>
+          }
+          right={
+            <a className="btn btn-sm" href="/">
+              ← SyMoNeuRaL
+            </a>
+          }
+        />
 
         <div className="auth-center">
           <div className="auth-sheet">
@@ -763,293 +757,196 @@ export default function SymonChatPage() {
         </div>
       </div>
 
-      {/* CHAT WORKSPACE */}
-      <div
+      {/* CHAT WORKSPACE (Unified AppShell: Minimal Top Bar + Left Side Drawer + Bottom Composer Bar) */}
+      <AppShell
         id="sc-chat-view"
-        className="workspace"
         style={{ display: user ? "grid" : "none" }}
-      >
-        <div
-          className={`rail-backdrop ${railOpen ? "open" : ""}`}
-          onClick={() => setRailOpen(false)}
-        />
-
-        <aside id="sc-rail" className={`rail ${railOpen ? "open" : ""}`}>
-          <div className="rail-head">
-            <div className="rail-head-row">
-              <a className="brand" href="/">
-                <span className="brand-mark">S</span>
-                <span>SymonChat</span>
-              </a>
-              <a className="btn btn-ghost btn-sm" href="/">
-                Home
-              </a>
-            </div>
-            <button
-              id="btn-new-chat"
-              type="button"
-              className="btn new-chat-btn"
-              onClick={handleNewChat}
-            >
-              + New Chat
-            </button>
-          </div>
-
-          <div id="conv-list" className="conv-list">
-            {convs.length === 0 ? (
-              <div className="conv-empty">No conversations yet.</div>
-            ) : (
-              convs.map((c) => (
-                <div
-                  key={c.id}
-                  className={`conv-item ${c.id === activeConvId ? "active" : ""}`}
-                  onClick={() => {
-                    setActiveConvId(c.id);
-                    setRailOpen(false);
-                  }}
-                >
-                  <span className="conv-title">{c.title || "New Chat"}</span>
-                  <button
-                    type="button"
-                    className="conv-del"
-                    title="Delete chat"
-                    aria-label={`Delete ${c.title || "New Chat"}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDeleteConv(c.id);
-                    }}
-                  >
-                    ×
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-
-          <div className="rail-foot">
-            <div className="wallet-card">
-              <div className="wallet-top">
-                <span id="sc-balance-pill" className="wallet-bal">
-                  {wallet.unlimited ? (
-                    <>
-                      <span className="status-dot ok" />
-                      <span>UNLIMITED</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className={`status-dot ${balanceNum > 0 ? "ok" : "warn"}`} />
-                      <span>{balanceNum.toLocaleString()} tok</span>
-                    </>
-                  )}
-                </span>
-                <button
-                  id="btn-toggle-packs"
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => {
-                    setRailOpen(false);
-                    openPacksModal();
-                  }}
-                >
-                  Buy Tokens
-                </button>
-              </div>
-              <div id="sc-user-sub" className="wallet-email">
-                {user?.email || "—"}
-              </div>
-            </div>
-
-            <div className="rail-foot-actions">
+        title={<span id="active-conv-title">{activeConv?.title || "SymonChat"}</span>}
+        subtitle={<span id="sc-model-chip">{wallet.active_model_label || "Symon 322M"}</span>}
+        drawerOpen={railOpen}
+        onToggleDrawer={() => setRailOpen((v) => !v)}
+        onCloseDrawer={() => setRailOpen(false)}
+        sidebarHeader={
+          <a className="brand" href="/">
+            <span className="brand-mark">S</span>
+            <span>SymonChat</span>
+          </a>
+        }
+        sidebarBody={
+          <>
+            <div className="drawer-section">
+              <button
+                id="btn-rail-new-chat"
+                type="button"
+                className="drawer-item active"
+                onClick={handleNewChat}
+              >
+                <span className="drawer-item-icon"><IconNewChat /></span>
+                <span>New Chat</span>
+              </button>
+              <button
+                type="button"
+                className="drawer-item"
+                onClick={() => {
+                  setRailOpen(false);
+                  openPacksModal();
+                }}
+              >
+                <span className="drawer-item-icon"><IconCard /></span>
+                <span>Buy Tokens</span>
+              </button>
               <button
                 id="btn-toggle-ledger"
                 type="button"
-                className="btn btn-sm"
+                className="drawer-item"
                 onClick={() => {
                   setRailOpen(false);
                   openLedgerModal();
                 }}
               >
-                History
+                <span className="drawer-item-icon"><IconClock /></span>
+                <span>Usage History</span>
+              </button>
+              <button
+                ref={settingsBtnRef}
+                id="btn-settings"
+                type="button"
+                className="drawer-item"
+                aria-controls="settings-pop"
+                aria-expanded={String(settingsOpen)}
+                onClick={() => {
+                  setRailOpen(false);
+                  setSettingsOpen(true);
+                }}
+              >
+                <span className="drawer-item-icon"><IconSliders /></span>
+                <span>Parameters</span>
               </button>
               {isAdmin && (
-                <a id="sc-admin-link" className="btn btn-sm" href="/administration/">
-                  Admin
+                <a id="sc-admin-link" className="drawer-item" href="/administration/">
+                  <span className="drawer-item-icon"><IconShield /></span>
+                  <span>Administration</span>
                 </a>
               )}
-              <button
-                id="btn-sc-logout"
-                type="button"
-                className="btn btn-sm btn-danger"
-                onClick={handleLogout}
-              >
-                Sign Out
-              </button>
-            </div>
-          </div>
-        </aside>
-
-        <main className="stage">
-          <header className="stage-top">
-            <div className="stage-title">
-              <button
-                id="btn-mobile-rail"
-                type="button"
-                className="btn btn-sm mobile-menu-btn"
-                aria-label="Conversations"
-                onClick={() => setRailOpen((v) => !v)}
-              >
-                ☰
-              </button>
-              <span id="active-conv-title">{activeConv?.title || "New Chat"}</span>
-              <span id="sc-model-chip" className="model-chip">
-                {wallet.active_model_label || "Symon 322M"}
-              </span>
+              <a className="drawer-item" href="/design-preview/">
+                <span className="drawer-item-icon"><IconSwatch /></span>
+                <span>Design Preview</span>
+              </a>
+              <a className="drawer-item" href="/">
+                <span className="drawer-item-icon"><IconHome /></span>
+                <span>Home</span>
+              </a>
             </div>
 
+            <div className="drawer-section">
+              <div className="drawer-section-label">Recent</div>
+              <div id="conv-list">
+                {convs.length === 0 ? (
+                  <div className="conv-empty">No conversations yet.</div>
+                ) : (
+                  convs.map((c) => (
+                    <div
+                      key={c.id}
+                      className={`conv-item ${c.id === activeConvId ? "active" : ""}`}
+                      onClick={() => {
+                        setActiveConvId(c.id);
+                        setRailOpen(false);
+                      }}
+                    >
+                      <span className="conv-title">{c.title || "New Chat"}</span>
+                      <button
+                        type="button"
+                        className="conv-del"
+                        title="Delete chat"
+                        aria-label={`Delete ${c.title || "New Chat"}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteConv(c.id);
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </>
+        }
+        sidebarFooter={
+          <>
+            <div id="sc-user-sub" className="wallet-email">
+              {user?.email || "—"}
+            </div>
             <button
-              ref={settingsBtnRef}
-              id="btn-settings"
+              id="btn-sc-logout"
               type="button"
-              className="btn btn-sm"
-              aria-controls="settings-pop"
-              aria-expanded={String(settingsOpen)}
-              onClick={() => setSettingsOpen((v) => !v)}
+              className="bar-icon-btn"
+              title="Sign Out"
+              aria-label="Sign Out"
+              style={{ color: "var(--red)" }}
+              onClick={handleLogout}
             >
-              Parameters
+              <IconLogOut />
             </button>
-
-            <div
-              ref={settingsPopRef}
-              id="settings-pop"
-              className={`settings-pop ${settingsOpen ? "open" : ""}`}
-              role="group"
-              aria-labelledby="settings-label"
+          </>
+        }
+        topRight={
+          <>
+            <button
+              id="btn-new-chat"
+              type="button"
+              className="bar-icon-btn"
+              title="New Chat"
+              aria-label="New Chat"
+              onClick={handleNewChat}
             >
-              <div id="settings-label" className="settings-title">
-                Generation settings
-              </div>
-              <label className="field">
-                <span>Max Tokens</span>
-                <input
-                  id="sc-max-tokens"
-                  type="number"
-                  min={16}
-                  max={1024}
-                  value={maxTokens}
-                  onChange={(e) => setMaxTokens(e.target.value)}
-                />
-              </label>
-              <label className="field" style={{ marginBottom: 0 }}>
-                <span>Temperature (0.0 – 1.5)</span>
-                <input
-                  id="sc-temp"
-                  type="number"
-                  step={0.1}
-                  min={0}
-                  max={1.5}
-                  value={temperature}
-                  onChange={(e) => setTemperature(e.target.value)}
-                />
-              </label>
-            </div>
-          </header>
-
-          <div className="banner-slot">
+              <IconNewChat />
+            </button>
+            <button
+              id="btn-toggle-packs"
+              type="button"
+              className={`bar-pill ${!wallet.unlimited && balanceNum <= 0 ? "warn" : ""}`}
+              title="Token balance & top-up"
+              onClick={openPacksModal}
+            >
+              <span
+                className={`status-dot ${wallet.unlimited || balanceNum > 0 ? "ok" : "warn"}`}
+              />
+              <span id="sc-balance-pill">
+                {wallet.unlimited ? "UNLIMITED" : `${balanceNum.toLocaleString()} tok`}
+              </span>
+            </button>
+          </>
+        }
+        subBar={
+          <>
             {checkoutBanner.text && (
-              <div id="sc-checkout-banner" className={`notice ${checkoutBanner.kind}`}>
-                {checkoutBanner.text}
-              </div>
+              <Toolbar id="sc-checkout-banner" tone={checkoutBanner.kind} className="toolbar-fluid">
+                <span className={`toolbar-msg ${checkoutBanner.kind}`}>{checkoutBanner.text}</span>
+              </Toolbar>
             )}
-            <div
+            <Toolbar
               id="sc-zero-banner"
-              className="zero-strip"
-              style={{ display: !wallet.unlimited && balanceNum <= 0 ? "flex" : "none" }}
+              tone="warn"
+              className="toolbar-fluid"
+              style={{ display: !wallet.unlimited && balanceNum <= 0 ? "block" : "none" }}
             >
-              <div>
-                <strong>Token balance is 0.</strong>{" "}
-                <span style={{ color: "var(--fg-secondary)" }}>
-                  Add a Starter ($5), Pro ($15), or Power ($40) pack to chat.
-                </span>
-              </div>
+              <span className="toolbar-msg">
+                <strong>0 tokens remaining.</strong> Add a token pack to continue.
+              </span>
               <button
                 id="btn-zero-buy"
                 type="button"
                 className="btn btn-primary btn-sm"
                 onClick={openPacksModal}
               >
-                Buy Tokens
+                Add Credits
               </button>
-            </div>
-          </div>
-
-          <div ref={scrollRef} id="sc-scroll" className="thread-scroll">
-            {!activeConv || activeConv.messages.length === 0 ? (
-              <div id="sc-welcome" className="welcome">
-                <div className="welcome-logo">S</div>
-                <h2>How can Symon help?</h2>
-                <p>Dedicated local inference on SyMoNeuRaL hardware. Pick a prompt or start typing.</p>
-                <div className="starter-grid">
-                  {STARTERS.map((s) => (
-                    <button
-                      key={s.title}
-                      type="button"
-                      className="starter-card"
-                      onClick={() => sendMessage(s.prompt)}
-                    >
-                      <strong>{s.title}</strong>
-                      <span>{s.subtitle}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div id="sc-log" className="thread">
-                {activeConv.messages.map((m, i) =>
-                  m.role === "user" ? (
-                    <div key={`u-${i}`} className="turn user">
-                      <div className="bubble">{m.content}</div>
-                    </div>
-                  ) : (
-                    <div key={`a-${i}`} className="turn assistant">
-                      <div className="avatar">S</div>
-                      <div className="asst-col">
-                        <div
-                          className={`asst-body ${m.streaming ? "cursor-blink" : ""}`}
-                          style={
-                            m.tone === "warn"
-                              ? { color: "var(--amber)" }
-                              : m.tone === "err"
-                              ? { color: "var(--red)" }
-                              : undefined
-                          }
-                        >
-                          <MarkdownContent content={m.content} />
-                        </div>
-                        <div className="asst-meta">
-                          <span>{m.meta || ""}</span>
-                          {!m.streaming && m.content && (
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              style={{ minHeight: 24, padding: "0 6px", fontSize: 11 }}
-                              onClick={() => {
-                                navigator.clipboard?.writeText(m.content);
-                                setCopiedIdx(i);
-                                setTimeout(() => setCopiedIdx(-1), 1200);
-                              }}
-                            >
-                              {copiedIdx === i ? "Copied" : "Copy"}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  )
-                )}
-              </div>
-            )}
-          </div>
-
+            </Toolbar>
+          </>
+        }
+        bottomBar={
           <ChatComposer
             value={inputText}
             onChange={setInputText}
@@ -1059,7 +956,105 @@ export default function SymonChatPage() {
             buildNote={wallet.build_note || "Symon 322M · Training build"}
             inputRef={textareaRef}
           />
-        </main>
+        }
+      >
+        <div ref={scrollRef} id="sc-scroll" className="thread-scroll">
+          {!activeConv || activeConv.messages.length === 0 ? (
+            <div id="sc-welcome" className="welcome">
+              <div className="welcome-logo">S</div>
+              <h2>How can Symon help?</h2>
+              <p>Dedicated local inference on SyMoNeuRaL hardware.</p>
+            </div>
+          ) : (
+            <div id="sc-log" className="thread">
+              {activeConv.messages.map((m, i) =>
+                m.role === "user" ? (
+                  <div key={`u-${i}`} className="turn user">
+                    <div className="bubble">{m.content}</div>
+                  </div>
+                ) : (
+                  <div key={`a-${i}`} className="turn assistant">
+                    <div className="avatar">S</div>
+                    <div className="asst-col">
+                      <div
+                        className={`asst-body ${m.streaming ? "cursor-blink" : ""}`}
+                        style={
+                          m.tone === "warn"
+                            ? { color: "var(--amber)" }
+                            : m.tone === "err"
+                            ? { color: "var(--red)" }
+                            : undefined
+                        }
+                      >
+                        <MarkdownContent content={m.content} />
+                      </div>
+                      <div className="asst-meta">
+                        <span>{m.meta || ""}</span>
+                        {!m.streaming && m.content && (
+                          <button
+                            type="button"
+                            className="meta-copy"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(m.content);
+                              setCopiedIdx(i);
+                              setTimeout(() => setCopiedIdx(-1), 1200);
+                            }}
+                          >
+                            {copiedIdx === i ? "Copied" : "Copy"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )
+              )}
+            </div>
+          )}
+        </div>
+      </AppShell>
+
+      {/* Parameters Modal Sheet (opened cleanly from Side Drawer) */}
+      <div
+        id="settings-pop"
+        className={`modal-backdrop ${settingsOpen ? "open" : ""}`}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setSettingsOpen(false);
+        }}
+      >
+        <div ref={settingsPopRef} className="modal-card" style={{ maxWidth: 380 }} role="dialog" aria-labelledby="settings-label">
+          <div className="modal-head">
+            <div>
+              <h2 id="settings-label">Generation Parameters</h2>
+              <span className="modal-sub">{wallet.active_model_label || "Symon 322M"}</span>
+            </div>
+            <button type="button" className="btn btn-sm" onClick={() => setSettingsOpen(false)}>
+              Done
+            </button>
+          </div>
+          <label className="field">
+            <span>Max Tokens</span>
+            <input
+              id="sc-max-tokens"
+              type="number"
+              min={16}
+              max={1024}
+              value={maxTokens}
+              onChange={(e) => setMaxTokens(e.target.value)}
+            />
+          </label>
+          <label className="field" style={{ marginBottom: 0 }}>
+            <span>Temperature (0.0 – 1.5)</span>
+            <input
+              id="sc-temp"
+              type="number"
+              step={0.1}
+              min={0}
+              max={1.5}
+              value={temperature}
+              onChange={(e) => setTemperature(e.target.value)}
+            />
+          </label>
+        </div>
       </div>
 
       <CreditsDialog
