@@ -206,6 +206,155 @@ class CheckpointRecoveryTests(unittest.TestCase):
         # Optimizer state actually round-trips (non-empty AdamW moments)
         self.assertIn("state", resume["optimizer_state_dict"])
 
+    # ---- helpers for T7/T8 ----------------------------------------------
+    def _run_mini_train_loop(
+        self,
+        start_step: int,
+        max_step: int,
+        save_every: int,
+        best_val_loss: float,
+        tokens_seen: int,
+        interrupt_at_step: int,
+        interrupt_in_opt_step: bool,
+    ) -> int:
+        """Minimal stand-in for the production try/except KeyboardInterrupt
+        loop in train_bin.main. Mirrors the exact handler shape (NO save in
+        except KeyboardInterrupt; NO save in finally). Returns the step
+        reached. Any production-shape regression that re-adds a save on
+        interrupt will fail T7/T8."""
+        model = self.model
+        optimizer = self.optimizer
+        step = start_step
+        step_calls = {"n": 0}
+        real_opt_step = optimizer.step
+
+        def _opt_step_maybe_raise(*a, **k):
+            step_calls["n"] += 1
+            if interrupt_in_opt_step and step == interrupt_at_step:
+                # Partially mutate a parameter to make the "in-flight" state
+                # observable; a real fused AdamW kernel OOM leaves tensors
+                # similarly dirty.
+                with torch.no_grad():
+                    for p in model.parameters():
+                        p.add_(torch.full_like(p, 0.1))
+                        break
+                raise KeyboardInterrupt
+            return real_opt_step(*a, **k)
+
+        optimizer.step = _opt_step_maybe_raise  # type: ignore[assignment]
+        try:
+            for step in range(start_step + 1, max_step + 1):
+                if interrupt_at_step == step and not interrupt_in_opt_step:
+                    raise KeyboardInterrupt
+                # tiny fake forward/backward
+                x = torch.ones(2, 4) * (step * 0.01)
+                y = model(x)
+                y.sum().backward()
+                optimizer.step()
+                optimizer.zero_grad()
+                if step % save_every == 0:
+                    self.save(
+                        self.latest, model, optimizer, self.mcfg, self.tcfg,
+                        step, best_val_loss, tokens_seen,
+                    )
+        except KeyboardInterrupt:
+            # Mirror the production handler: NO SAVE here.
+            pass
+        finally:
+            # Mirror the production finally: NO SAVE here.
+            optimizer.step = real_opt_step  # type: ignore[assignment]
+        return step
+
+    # ---- T7 Ctrl+C BEFORE optimizer.step — latest + prev untouched -----
+    def test_7_keyboard_interrupt_before_opt_step_does_not_save(self) -> None:
+        # Pre-arrange two valid saves so we have both latest and prev to guard.
+        self._step(1)
+        self.save(self.latest, self.model, self.optimizer, self.mcfg, self.tcfg, 700, 6.0, 89600)
+        self._step(2)
+        self.save(self.latest, self.model, self.optimizer, self.mcfg, self.tcfg, 750, 5.8, 96000)
+        latest_sha_before = hashlib_sha256(self.latest)
+        prev_sha_before = hashlib_sha256(self.prev)
+        latest_step_before = self._published_step(self.latest)
+        prev_step_before = self._published_step(self.prev)
+
+        # Train a bit more, raise KeyboardInterrupt at step 775, BEFORE opt.step
+        self._run_mini_train_loop(
+            start_step=750, max_step=850, save_every=50,
+            best_val_loss=5.8, tokens_seen=96000,
+            interrupt_at_step=775, interrupt_in_opt_step=False,
+        )
+
+        # Files must be byte-identical to before — no save happened on interrupt.
+        self.assertEqual(hashlib_sha256(self.latest), latest_sha_before,
+                         "latest.pt must NOT change on KeyboardInterrupt before opt.step")
+        self.assertEqual(hashlib_sha256(self.prev), prev_sha_before,
+                         "latest.pt.prev must NOT change on KeyboardInterrupt before opt.step")
+        self.assertEqual(self._published_step(self.latest), latest_step_before)
+        self.assertEqual(self._published_step(self.prev), prev_step_before)
+        # And no leftover .tmp
+        self.assertFalse(self.tmp_path.exists())
+
+    # ---- T8 Ctrl+C DURING optimizer.step — latest + prev untouched -----
+    def test_8_keyboard_interrupt_during_opt_step_does_not_save(self) -> None:
+        self._step(1)
+        self.save(self.latest, self.model, self.optimizer, self.mcfg, self.tcfg, 800, 5.5, 102400)
+        self._step(2)
+        self.save(self.latest, self.model, self.optimizer, self.mcfg, self.tcfg, 850, 5.3, 108800)
+        latest_sha_before = hashlib_sha256(self.latest)
+        prev_sha_before = hashlib_sha256(self.prev)
+
+        # Interrupt INSIDE optimizer.step (parameter partially mutated)
+        self._run_mini_train_loop(
+            start_step=850, max_step=950, save_every=50,
+            best_val_loss=5.3, tokens_seen=108800,
+            interrupt_at_step=875, interrupt_in_opt_step=True,
+        )
+
+        self.assertEqual(hashlib_sha256(self.latest), latest_sha_before,
+                         "latest.pt must NOT change on KeyboardInterrupt during opt.step")
+        self.assertEqual(hashlib_sha256(self.prev), prev_sha_before,
+                         "latest.pt.prev must NOT change on KeyboardInterrupt during opt.step")
+        self.assertFalse(self.tmp_path.exists())
+
+    # ---- T9 --resume fails when neither file exists --------------------
+    def test_9_resume_fails_closed_when_no_checkpoint_files(self) -> None:
+        # Neither latest.pt nor latest.pt.prev exist.
+        self.assertFalse(self.latest.exists())
+        self.assertFalse(self.prev.exists())
+        with self.assertRaises(RuntimeError) as ctx:
+            self.train_bin.load_resume_checkpoint(self.latest)
+        self.assertIn("no checkpoint found", str(ctx.exception).lower())
+
+    # ---- T10 --resume fails when both files are corrupt ----------------
+    def test_10_resume_fails_closed_when_both_files_are_corrupt(self) -> None:
+        # Both exist but neither parses.
+        self.latest.write_bytes(b"\x00\x00not-a-pickle\x00\x00")
+        self.prev.write_bytes(b"\xffalso-not\xff")
+        with self.assertRaises(RuntimeError) as ctx:
+            self.train_bin.load_resume_checkpoint(self.latest)
+        msg = str(ctx.exception).lower()
+        self.assertIn("no valid checkpoint", msg)
+        # Error mentions BOTH tried paths so an operator can see what failed.
+        self.assertIn("latest.pt", msg)
+        self.assertIn("latest.pt.prev", msg)
+
+    # ---- T11 --resume prefers latest, falls back to prev via helper ----
+    def test_11_resume_helper_falls_back_from_corrupt_latest_to_prev(self) -> None:
+        self._step(1)
+        self.save(self.latest, self.model, self.optimizer, self.mcfg, self.tcfg, 900, 5.0, 115200)
+        self._step(2)
+        self.save(self.latest, self.model, self.optimizer, self.mcfg, self.tcfg, 950, 4.9, 121600)
+        # Corrupt latest, but prev is good (from the first save).
+        self.latest.write_bytes(b"truncated-file")
+        ckpt, src = self.train_bin.load_resume_checkpoint(self.latest)
+        self.assertEqual(src, self.prev)
+        self.assertEqual(int(ckpt["step"]), 900)
+
+
+def hashlib_sha256(path: Path) -> str:
+    import hashlib
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else ""
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

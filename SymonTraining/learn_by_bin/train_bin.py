@@ -272,6 +272,34 @@ def load_weights_only(
     return mcfg, clean_sd, ckpt
 
 
+def load_resume_checkpoint(latest_path: Path) -> tuple[dict, Path]:
+    """Load a resumable checkpoint, preferring latest.pt and falling back to
+    latest.pt.prev. Raises RuntimeError if neither file exists OR if neither
+    is loadable — --resume MUST NOT silently start fresh (that's what
+    omitting --resume is for). See train_bin tests for coverage.
+    """
+    prev_path = latest_path.with_suffix(".pt.prev")
+    last_err: str | None = None
+    for candidate in (latest_path, prev_path):
+        if not candidate.exists():
+            continue
+        try:
+            ckpt = torch.load(candidate, map_location="cpu", weights_only=False)
+            return ckpt, candidate
+        except Exception as exc:  # noqa: BLE001 — any torch.load error is a load failure
+            last_err = f"{candidate}: {exc}"
+            print(f"  WARN: torch.load({candidate}) failed ({exc})")
+    if last_err:
+        raise RuntimeError(
+            f"--resume: no valid checkpoint found; tried {latest_path} and {prev_path}; "
+            f"last error: {last_err}"
+        )
+    raise RuntimeError(
+        f"--resume: no checkpoint found at {latest_path} or {prev_path}. "
+        f"Omit --resume to start a fresh run, or populate one of these files first."
+    )
+
+
 REQUIRED_CKPT_KEYS = (
     "model_state_dict",
     "optimizer_state_dict",
@@ -514,24 +542,14 @@ def main() -> None:
             f"  Loaded weights from step {src_meta.get('step', '?')} | "
             f"ctx={mcfg.context_len} | rope_theta={mcfg.rope_theta:g} | tok/step={tokens_per_step:,}"
         )
-    elif args.resume and (latest_path.exists() or latest_path.with_suffix(".pt.prev").exists()):
-        # Resume preference: latest.pt (fresh) → latest.pt.prev (fallback). If
-        # latest.pt is present but torch.load raises (truncated, corrupt), try
-        # the prev file rather than aborting the run.
-        prev_path = latest_path.with_suffix(".pt.prev")
-        resume_ckpt = None
-        resume_src = None
-        if latest_path.exists():
-            try:
-                resume_ckpt = torch.load(latest_path, map_location="cpu", weights_only=False)
-                resume_src = latest_path
-            except Exception as exc:
-                print(f"  WARN: torch.load({latest_path}) failed ({exc}); falling back to .prev")
-        if resume_ckpt is None and prev_path.exists():
-            resume_ckpt = torch.load(prev_path, map_location="cpu", weights_only=False)
-            resume_src = prev_path
-        if resume_ckpt is None:
-            raise RuntimeError(f"--resume: neither {latest_path} nor {prev_path} is loadable")
+    elif args.resume:
+        # --resume must either resume or fail. It MUST NOT silently start
+        # fresh: that behaviour used to swallow a missing/corrupt checkpoint
+        # directory and begin training from step 0, losing the entire prior
+        # run without a visible failure. Use `load_resume_checkpoint` which
+        # tries latest.pt, falls back to latest.pt.prev, and raises when
+        # neither is valid.
+        resume_ckpt, resume_src = load_resume_checkpoint(latest_path)
         print(f"\nResuming from {resume_src} ...")
         mcfg = ModelConfig.from_dict(resume_ckpt["model_config"])
         if args.context_len is not None:
@@ -548,8 +566,6 @@ def main() -> None:
             f"  Loaded step {start_step:,} | tokens_seen={tokens_seen:,} | "
             f"best_val_loss={best_val_loss:.4f} | rng_restored={rng_restored}"
         )
-    elif args.resume:
-        print(f"\nNote: --resume passed but {latest_path} does not exist yet; starting fresh.")
 
     model = ModernTransformerLM(mcfg).to(device)
     if init_state_dict is not None:
@@ -671,11 +687,25 @@ def main() -> None:
                 print(f"  [CKPT] Saved resumable state -> {latest_path}")
 
     except KeyboardInterrupt:
-        print(f"\n[Ctrl+C] Saving safe resumable checkpoint at step {step} before exit...")
-        save_latest_checkpoint(
-            latest_path, model, optimizer, mcfg, tcfg, step, best_val_loss, tokens_seen
+        # Do NOT save on Ctrl+C. A KeyboardInterrupt can land anywhere in the
+        # step body — before optimizer.step() (parameters not yet updated this
+        # iteration) OR during optimizer.step() (fused AdamW mid-write, the
+        # tensors are in an indeterminate state). Publishing EITHER state as
+        # `latest.pt` would clobber the last verified periodic checkpoint
+        # with an inconsistent one.
+        #
+        # The recovery point is the most recent save_every-boundary save,
+        # which is the one still sitting at `latest_path` (or its preserved
+        # fallback at `latest.pt.prev`). Resume with:
+        #     python learn_by_bin/train_bin.py --resume ...
+        print(
+            f"\n[Ctrl+C] Interrupted at step {step}. NOT saving — would risk clobbering "
+            f"the last verified checkpoint with an in-flight step's state."
         )
-        print(f"  Saved {latest_path} — resume anytime with: python step2/train.py --resume")
+        print(
+            f"  Last verified periodic save: {latest_path} (save-every={tcfg.save_every}). "
+            f"Resume from there."
+        )
 
     finally:
         # Do NOT save here. A save in the outer `finally` can serialize state
