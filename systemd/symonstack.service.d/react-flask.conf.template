@@ -1,0 +1,39 @@
+# systemd drop-in template — secret-free.
+#
+# Install as the operator (NOT via git; this file lives in the repo as a
+# template only):
+#   mkdir -p ~/.config/systemd/user/symonstack.service.d/
+#   cp systemd/symonstack.service.d/react-flask.conf.template \
+#      ~/.config/systemd/user/symonstack.service.d/react-flask.conf
+#   systemctl --user daemon-reload
+#   systemctl --user restart symonstack
+#
+# Secrets (Stripe keys, webhook secret, DB paths) live in
+# ~/.config/symon/stripe.env, loaded via EnvironmentFile= in the main unit.
+# This drop-in sets ONLY non-secret knobs that gate chat-backend selection
+# and prevent the engine from racing training for GPU memory.
+#
+# Rationale for each key:
+#   SYMON_CHAT_DEFAULT_BACKEND=cpp
+#     Route /v1/chat/completions and /api/chat/guest to the CPU-only
+#     llama-server (:9200) serving the quantized Symon checkpoint, rather
+#     than the PyTorch model_hook that competes with the trainer for CUDA.
+#
+#   SYMON_AUTOLOAD=0
+#     Engine does NOT auto-load the PyTorch checkpoint onto CUDA on startup.
+#     An admin can still POST /api/models/load when the trainer is idle.
+#
+#   SYMON_CHAT_MODEL_LABEL / SYMON_CHAT_BUILD_NOTE
+#     Honest labels for the model that actually serves chat, surfaced in
+#     /api/chat/guest-status and the client UI. Edit to match the running
+#     quantized checkpoint on :9200.
+#
+# Not set here (intentionally): STRIPE_API_KEY, STRIPE_WEBHOOK_SECRET,
+# STRIPE_PRICE_*, SYMON_AUTH_DB, SYMON_BILLING_DB, SYMON_STRIPE_ENV — all
+# of those belong in EnvironmentFile= (stripe.env), not in a committed file.
+
+[Service]
+Environment=SYMON_CHAT_DEFAULT_BACKEND=cpp
+Environment=SYMON_AUTOLOAD=0
+Environment=SYMON_CHAT_MODEL_LABEL=fineweb_322m (Symon · Q8_0 CPU)
+Environment=SYMON_CHAT_BUILD_NOTE=SyMoNeuRaL fineweb_322m (Q8_0 CPU) · Stripe Sandbox

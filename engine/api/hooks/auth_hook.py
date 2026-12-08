@@ -70,6 +70,15 @@ INITIAL_ROUTES = (
 
 ADMIN_ONLY_SLUGS = ("/administration", "/symontraining", "/portal")
 
+
+def is_admin_only_route(slug: str) -> bool:
+    return any(slug == root or slug.startswith(root + "/") for root in ADMIN_ONLY_SLUGS)
+
+
+class AccessChangedError(ValueError):
+    """A reviewed change no longer matches the saved state."""
+
+
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _SLUG_RE = re.compile(r"^/[a-z0-9][a-z0-9/_-]{0,63}$")
 
@@ -533,7 +542,7 @@ class AuthAccessHook:
     def check_route_access(self, route_path: str, user: dict[str, Any] | None) -> dict[str, Any]:
         slug = normalize_route_slug(route_path)
         # Hard server-side lock: owner/admin routes NEVER allow customers or non-admins
-        if any(slug == s or slug.startswith(s + "/") for s in ADMIN_ONLY_SLUGS):
+        if is_admin_only_route(slug):
             if user is None:
                 return {"allowed": False, "status": 401, "reason": "login_required", "route": slug}
             if user["role"] not in ("owner", "admin"):
@@ -597,7 +606,10 @@ class AuthAccessHook:
             "created_utc": row["created_utc"],
             "password_updated_utc": row["password_updated_utc"],
             "route_ids": explicit_ids,
-            "accessible_routes": [dict(g) for g in grants],
+            "accessible_routes": [
+                dict(g) for g in grants
+                if row["role"] in ("owner", "admin") or not is_admin_only_route(g["slug"])
+            ],
         }
 
     def list_users(self) -> list[dict[str, Any]]:
@@ -656,6 +668,7 @@ class AuthAccessHook:
             for r in rows:
                 d = dict(r)
                 d["is_public"] = bool(d["is_public"])
+                d["admin_only"] = is_admin_only_route(d["slug"])
                 out.append(d)
             return out
 
@@ -669,6 +682,8 @@ class AuthAccessHook:
         description: str = "",
     ) -> dict[str, Any]:
         norm = normalize_route_slug(slug)
+        if is_public and is_admin_only_route(norm):
+            raise ValueError("Administrator-only routes cannot be made public.")
         now = datetime.now(timezone.utc).isoformat()
         with self._connect() as conn:
             try:
@@ -707,6 +722,8 @@ class AuthAccessHook:
             row = conn.execute("SELECT * FROM routes WHERE id = ?", (route_id,)).fetchone()
             if not row:
                 raise KeyError(f"Route not found: {route_id}")
+            if is_public is True and is_admin_only_route(row["slug"]):
+                raise ValueError("Administrator-only routes cannot be made public.")
             conn.execute(
                 """
                 UPDATE routes
@@ -732,25 +749,65 @@ class AuthAccessHook:
             row = conn.execute("SELECT slug FROM routes WHERE id = ?", (route_id,)).fetchone()
             if not row:
                 raise KeyError(f"Route not found: {route_id}")
-            if row["slug"] == "/administration":
-                raise ValueError("Cannot delete the protected /administration route.")
+            if row["slug"] in ADMIN_ONLY_SLUGS or row["slug"] == "/symonchat":
+                raise ValueError("Built-in routes cannot be removed from the registry.")
             cur = conn.execute("DELETE FROM routes WHERE id = ?", (route_id,))
             conn.commit()
             return cur.rowcount > 0
 
-    def set_user_route_access(self, user_id: int, route_id: int, allowed: bool) -> dict[str, Any]:
+    def get_user_access(self, user_id: int) -> dict[str, Any]:
         with self._connect() as conn:
-            if allowed:
-                conn.execute(
-                    "INSERT OR IGNORE INTO user_route_access (user_id, route_id) VALUES (?, ?)",
-                    (user_id, route_id),
-                )
-            else:
-                conn.execute(
-                    "DELETE FROM user_route_access WHERE user_id = ? AND route_id = ?",
-                    (user_id, route_id),
-                )
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            if row is None:
+                raise KeyError(f"User not found: {user_id}")
+            return self._format_user(conn, row)
+
+    def apply_user_route_access(self, user_id: int, changes: list[dict[str, Any]]) -> dict[str, Any]:
+        route_ids = [change["route_id"] for change in changes]
+        if not route_ids or len(set(route_ids)) != len(route_ids) or len(route_ids) > 100:
+            raise ValueError("Provide 1–100 distinct route changes.")
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            if user is None:
+                raise KeyError(f"User not found: {user_id}")
+            if not user["active"] or user["role"] in ("owner", "admin"):
+                raise ValueError("Route grants can only be edited for active non-admin accounts.")
+
+            # Validate the entire review against current state before changing any row.
+            for change in changes:
+                rid = change["route_id"]
+                route = conn.execute("SELECT * FROM routes WHERE id = ?", (rid,)).fetchone()
+                if route is None:
+                    raise KeyError(f"Route not found: {rid}")
+                if is_admin_only_route(route["slug"]) or route["is_public"]:
+                    raise ValueError(f"Access to {route['slug']} is set by its policy, not a user grant.")
+                previous = conn.execute(
+                    "SELECT 1 FROM user_route_access WHERE user_id = ? AND route_id = ?",
+                    (user_id, rid),
+                ).fetchone() is not None
+                expected = change.get("expected_allowed")
+                if expected is not None and previous != expected:
+                    raise AccessChangedError("Access changed since review. Refresh before applying.")
+
+            for change in changes:
+                rid = change["route_id"]
+                if change["allowed"]:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO user_route_access (user_id, route_id) VALUES (?, ?)",
+                        (user_id, rid),
+                    )
+                else:
+                    conn.execute(
+                        "DELETE FROM user_route_access WHERE user_id = ? AND route_id = ?",
+                        (user_id, rid),
+                    )
+            result = self._format_user(conn, user)
             conn.commit()
+            return result
+
+    def set_user_route_access(self, user_id: int, route_id: int, allowed: bool) -> dict[str, Any]:
+        self.apply_user_route_access(user_id, [{"route_id": route_id, "allowed": allowed}])
         return {"user_id": user_id, "route_id": route_id, "allowed": allowed}
 
     def list_sessions(self) -> list[dict[str, Any]]:

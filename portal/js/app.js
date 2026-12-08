@@ -536,9 +536,13 @@ function renderTrainingMetrics(metrics) {
 
 function renderComputeTelemetry(gpu, host, model) {
   const g = gpu || {};
-  if (g.vram_used_mb !== undefined && $("tr-gpu-vram")) {
-    $("tr-gpu-vram").textContent = `${(g.vram_used_mb / 1024).toFixed(2)} / ${(g.vram_total_mb / 1024).toFixed(1)} GB`;
-    const pct = Math.min(100, Number(g.vram_used_pct || 0));
+  const validVram = Number.isFinite(g.vram_used_mb) && g.vram_used_mb >= 0
+    && Number.isFinite(g.vram_total_mb) && g.vram_total_mb > 0;
+  if ($("tr-gpu-vram")) {
+    $("tr-gpu-vram").textContent = validVram
+      ? `${(g.vram_used_mb / 1024).toFixed(2)} / ${(g.vram_total_mb / 1024).toFixed(1)} GiB`
+      : "Unavailable";
+    const pct = validVram ? Math.min(100, g.vram_used_mb / g.vram_total_mb * 100) : 0;
     const bar = $("tr-vram-bar");
     if (bar) {
       bar.style.width = `${pct}%`;
@@ -546,10 +550,10 @@ function renderComputeTelemetry(gpu, host, model) {
     }
   }
   if ($("tr-gpu-util")) {
-    $("tr-gpu-util").textContent =
-      g.gpu_util_pct !== undefined
-        ? `${g.gpu_util_pct}% · ${g.power_w}W · ${g.temp_c}°C`
-        : g.gpu_name || "CPU";
+    const readings = [
+      [g.gpu_util_pct, "%"], [g.power_w, " W"], [g.temp_c, " °C"],
+    ].filter(([value]) => Number.isFinite(value)).map(([value, unit]) => `${value}${unit}`);
+    $("tr-gpu-util").textContent = readings.join(" · ") || "Unavailable";
   }
   if ($("tr-gpu-clocks")) {
     const sm = g.sm_clock_mhz !== undefined ? `${g.sm_clock_mhz} MHz` : "—";
@@ -567,10 +571,10 @@ function renderComputeTelemetry(gpu, host, model) {
     $("tr-host-cpu").textContent = `Load ${h.load_1m ?? "—"} (${h.cpu_cores ?? "?"}c) · SSD ${h.disk_free_gb ?? "—"} GB free`;
   }
 
-  if (model && $("tr-serving-model")) {
-    $("tr-serving-model").textContent = model.loaded
-      ? `serving: ${model.model_id} (${model.vram_allocated_mb} MB)`
-      : "serving: unloaded (GPU free)";
+  if ($("tr-serving-model")) {
+    $("tr-serving-model").textContent = model?.loaded === true
+      ? `Serving: ${model.model_id ?? "loaded"}`
+      : model?.loaded === false ? "Serving: unloaded" : "Serving: unavailable";
   }
 }
 
@@ -672,6 +676,22 @@ function renderJobButton(spec) {
   return btn;
 }
 
+function renderPortalJob(job) {
+  const running = job?.status === "running" || job?.status === "stopping";
+  $("tr-active-job").textContent = running ? job.job_id : "No portal-managed job";
+  $("tr-active-meta").textContent = running
+    ? `${job.status} · ${job.elapsed_sec}s · pid ${job.pid}`
+    : job ? `Last: ${job.job_id} (${job.status})` : "";
+}
+
+function setTrainingStatusStale(stale) {
+  const notice = $("tr-telemetry-state");
+  if (!notice) return;
+  notice.hidden = !stale;
+  const message = stale ? "Status refresh failed. Any readings shown are last seen." : "";
+  if (notice.textContent !== message) notice.textContent = message;
+}
+
 async function refreshTraining() {
   try {
     const [data, auth] = await Promise.all([
@@ -685,6 +705,7 @@ async function refreshTraining() {
     }
 
     renderComputeTelemetry(data.gpu, data.host, data.model);
+    setTrainingStatusStale(false);
     $("tr-gpu-mode").textContent = (data.gpu_compute_mode?.summary || "status unavailable").slice(0, 60);
     if (data.live_metrics?.metrics) {
       renderTrainingMetrics(data.live_metrics.metrics);
@@ -692,10 +713,7 @@ async function refreshTraining() {
 
     const jobs = data.jobs || [];
     const running = jobs.find((j) => j.status === "running" || j.status === "stopping");
-    $("tr-active-job").textContent = running ? running.job_id : "Idle";
-    $("tr-active-meta").textContent = running
-      ? `${running.status} · ${running.elapsed_sec}s · pid ${running.pid}`
-      : "GPU ready for next job";
+    renderPortalJob(running);
     if (running && !activeStreamRunId) {
       attachJobStream(running.run_id);
     }
@@ -792,6 +810,7 @@ async function refreshTraining() {
       }
     }
   } catch (err) {
+    setTrainingStatusStale(true);
     if ($("tr-launch-status")) $("tr-launch-status").textContent = `Training overview error: ${err.message}`;
   }
 }
@@ -846,15 +865,9 @@ setInterval(async () => {
     const live = await getTrainingLiveMetrics();
     renderComputeTelemetry(live.gpu, live.host, live.model);
     if (live.live_metrics?.metrics) renderTrainingMetrics(live.live_metrics.metrics);
-    if (live.live_metrics?.job) {
-      const j = live.live_metrics.job;
-      $("tr-active-job").textContent = j.status === "running" || j.status === "stopping" ? j.job_id : "Idle";
-      $("tr-active-meta").textContent =
-        j.status === "running" || j.status === "stopping"
-          ? `${j.status} · ${j.elapsed_sec}s · pid ${j.pid}`
-          : `last: ${j.job_id} (${j.status})`;
-    }
+    renderPortalJob(live.live_metrics?.job);
+    setTrainingStatusStale(false);
   } catch {
-    // ignore transient poll error
+    setTrainingStatusStale(true);
   }
 }, 2500);

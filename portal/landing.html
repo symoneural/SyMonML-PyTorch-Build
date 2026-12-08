@@ -9,34 +9,32 @@
     html { scroll-behavior: smooth; }
     body {
       height: auto; min-height: 100vh; display: flex; flex-direction: column;
-      background:
-        radial-gradient(ellipse 75% 45% at 50% -10%, rgba(46, 224, 138, 0.16), transparent 65%),
-        #0b0d0c;
+      background: var(--bg);
     }
     .pub-nav {
       position: sticky; top: 0; z-index: 30;
       display: flex; align-items: center; justify-content: space-between; gap: 16px;
       padding: 14px 32px;
-      background: rgba(11, 13, 12, 0.84);
+      background: var(--bg);
       backdrop-filter: blur(12px);
-      border-bottom: 1px solid rgba(40, 48, 43, 0.8);
+      border-bottom: 1px solid var(--line);
     }
     .pub-menu { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
     .pub-menu a { color: var(--dim); text-decoration: none; font-weight: 600; font-size: 13.5px; }
     .pub-menu a:hover { color: var(--fg); }
     .pub-menu a.cta-nav {
       padding: 8px 16px; border-radius: 9px;
-      background: var(--accent); color: var(--ink); font-weight: 700;
+      background: var(--action); color: var(--ink); font-weight: 700;
     }
-    .pub-menu a.cta-nav:hover { background: var(--accent-hover); color: var(--ink); }
+    .pub-menu a.cta-nav:hover { background: var(--action-hover); color: var(--ink); }
 
     .pub-wrap { max-width: 1120px; width: 100%; margin: 0 auto; padding: 64px 24px 80px; flex: 1; }
     .hero-center { text-align: center; max-width: 780px; margin: 0 auto 48px; }
     .status-chip {
       display: inline-flex; align-items: center; gap: 8px;
       padding: 6px 14px; border-radius: 999px;
-      border: 1px solid rgba(46, 224, 138, 0.35);
-      background: rgba(46, 224, 138, 0.08);
+      border: 1px solid var(--line);
+      background: var(--panel);
       color: var(--accent); font-family: var(--mono); font-size: 11.5px; font-weight: 700;
       margin-bottom: 20px;
     }
@@ -45,8 +43,7 @@
       line-height: 1.07; letter-spacing: -0.03em;
     }
     .hero-center h1 span {
-      background: linear-gradient(90deg, #2ee08a, #8bf5be);
-      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      color: var(--fg);
     }
     .hero-center p {
       margin: 0 auto 28px; max-width: 58ch; color: var(--dim); font-size: 16.5px; line-height: 1.65;
@@ -58,25 +55,24 @@
     .preview-shell {
       max-width: 860px; margin: 0 auto 72px;
       border-radius: 16px; overflow: hidden;
-      border: 1px solid #2b3630; background: #121614;
-      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55);
+      border: 1px solid var(--line); background: var(--panel);
     }
     .preview-bar {
       display: flex; align-items: center; justify-content: space-between;
-      padding: 11px 16px; background: #161b18; border-bottom: 1px solid var(--line);
+      padding: 11px 16px; background: var(--panel-raised); border-bottom: 1px solid var(--line);
       font-family: var(--mono); font-size: 11.5px; color: var(--dim);
     }
     .preview-dots { display: flex; gap: 6px; }
-    .preview-dots i { width: 10px; height: 10px; border-radius: 50%; background: #2d3832; display: block; }
+    .preview-dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--control-line); display: block; }
     .preview-body { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
     .pv-user {
-      align-self: flex-end; background: #1b2e24; border: 1px solid #2d513d;
+      align-self: flex-end; background: var(--panel-raised); border: 1px solid var(--line);
       padding: 10px 15px; border-radius: 16px 16px 4px 16px; font-size: 14px;
     }
     .pv-asst { display: flex; gap: 12px; align-items: flex-start; }
     .pv-asst .txt {
-      background: #181e1b; border: 1px solid var(--line); border-radius: 14px;
-      padding: 14px 16px; font-size: 13.5px; color: #dde6e0; line-height: 1.6; max-width: 640px;
+      background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+      padding: 14px 16px; font-size: 13.5px; color: var(--fg); line-height: 1.6; max-width: 640px;
     }
 
     .sec-head { text-align: center; max-width: 620px; margin: 0 auto 30px; }
@@ -85,7 +81,7 @@
 
     .pillar-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 72px; }
     .pillar {
-      background: #121614; border: 1px solid var(--line); border-radius: 14px; padding: 22px;
+      background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px;
     }
     .pillar-tag { font-family: var(--mono); font-size: 11px; color: var(--accent); letter-spacing: 0.08em; text-transform: uppercase; }
     .pillar h3 { margin: 8px 0 8px; font-size: 16.5px; }
@@ -93,12 +89,12 @@
 
     .pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; margin-bottom: 48px; }
     .tier {
-      background: #121614; border: 1px solid var(--line); border-radius: 16px; padding: 26px;
+      background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 26px;
       display: flex; flex-direction: column; gap: 10px;
     }
     .tier.popular {
-      border-color: var(--accent);
-      background: linear-gradient(160deg, rgba(46, 224, 138, 0.09), #121614 55%);
+      border-color: var(--control-line);
+      background: var(--panel-raised);
     }
     .tier-price { font-size: 36px; font-weight: 800; font-family: var(--mono); color: var(--fg); }
     .tier-tok { font-family: var(--mono); font-size: 13px; color: var(--accent); font-weight: 700; }
@@ -106,14 +102,14 @@
     .tier a { text-align: center; text-decoration: none; padding: 10px; border-radius: 10px; }
 
     .pub-footer {
-      border-top: 1px solid var(--line); background: #101311;
+      border-top: 1px solid var(--line); background: var(--panel);
       padding: 20px 32px; display: flex; justify-content: space-between; align-items: center;
       flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--dim);
     }
     .pub-footer a { color: var(--accent); text-decoration: none; font-family: var(--mono); }
   </style>
 </head>
-<body>
+<body class="public-page">
   <header class="pub-nav">
     <div class="brand">
       <div class="brand-mark">S</div>
@@ -145,7 +141,7 @@
       <div class="preview-bar">
         <div class="preview-dots"><i></i><i></i><i></i></div>
         <span>symoneural.com/symonchat</span>
-        <span style="color:var(--accent);">● LIVE SSE STREAMING</span>
+        <span>Illustrative chat preview</span>
       </div>
       <div class="preview-body">
         <div class="pv-user">What makes SyMoNeuRaL different from wrapper apps?</div>

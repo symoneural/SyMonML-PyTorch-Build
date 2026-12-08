@@ -28,6 +28,10 @@ SymonTraining/learn_by_interaction/sft_chat_322m/runs/
 # Local third-party agent skills
 .agents/
 
+# React / Vite frontend build artifacts
+portal/web/node_modules/
+portal/web/dist/
+
 # IDE / OS
 .idea/
 .vscode/

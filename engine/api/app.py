@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -36,9 +37,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS
+from hooks.auth_hook import AccessChangedError, AuthAccessHook, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS
 from hooks.billing_hook import BillingLedgerHook
-from hooks.cpp_hook import cpp_chat_completion, cpp_chat_completion_stream, cpp_health
+from hooks.cpp_hook import cpp_chat_completion, cpp_chat_completion_stream, cpp_health, cpp_models
 from hooks.minio_hook import list_artifacts, sync_action
 from hooks.model_hook import ModelRuntimeHook
 from hooks.teach_hook import TeachMemoryHook
@@ -57,6 +58,84 @@ APP_PORT = int(os.environ.get("API_PORT", str(_read_port())))
 AUTOLOAD = os.environ.get("SYMON_AUTOLOAD", "1") != "0"
 ADMIN_TOKEN = os.environ.get("SYMON_ADMIN_TOKEN", "").strip()
 REQUIRE_AUTH_ENV = os.environ.get("SYMON_REQUIRE_AUTH", "0") == "1"
+CHAT_DEFAULT_BACKEND = os.environ.get("SYMON_CHAT_DEFAULT_BACKEND", "pytorch").strip().lower() or "pytorch"
+CHAT_MODEL_LABEL = os.environ.get("SYMON_CHAT_MODEL_LABEL", "").strip()
+CHAT_BUILD_NOTE = os.environ.get("SYMON_CHAT_BUILD_NOTE", "").strip()
+GUEST_MAX_TURNS = int(os.environ.get("SYMON_GUEST_MAX_TURNS", "3"))
+GUEST_MAX_TOKENS = int(os.environ.get("SYMON_GUEST_MAX_TOKENS", "160"))
+GUEST_WINDOW_SECONDS = 24 * 3600
+GUEST_COOKIE_NAME = "symon_guest"
+
+_USER_CHAT_LOCKS_GUARD = threading.Lock()
+_USER_CHAT_LOCKS: dict[int, threading.Lock] = {}
+_GUEST_LOCK = threading.Lock()
+_GUEST_USAGE: dict[str, list[float]] = {}
+
+
+def _guest_client_ip(request: Request) -> str:
+    fwd = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    return fwd or (request.client.host if request.client else "127.0.0.1")
+
+
+def _guest_counts(ip: str, guest_id: str | None) -> int:
+    cutoff = time.time() - GUEST_WINDOW_SECONDS
+    with _GUEST_LOCK:
+        ip_ts = [t for t in _GUEST_USAGE.get(f"ip:{ip}", []) if t >= cutoff]
+        _GUEST_USAGE[f"ip:{ip}"] = ip_ts
+        used = len(ip_ts)
+        if guest_id:
+            cid_ts = [t for t in _GUEST_USAGE.get(f"cid:{guest_id}", []) if t >= cutoff]
+            _GUEST_USAGE[f"cid:{guest_id}"] = cid_ts
+            used = max(used, len(cid_ts))
+        return used
+
+
+def _guest_consume_turn(ip: str, guest_id: str) -> tuple[bool, int]:
+    now = time.time()
+    cutoff = now - GUEST_WINDOW_SECONDS
+    with _GUEST_LOCK:
+        ip_key = f"ip:{ip}"
+        cid_key = f"cid:{guest_id}"
+        ip_ts = [t for t in _GUEST_USAGE.get(ip_key, []) if t >= cutoff]
+        cid_ts = [t for t in _GUEST_USAGE.get(cid_key, []) if t >= cutoff]
+        used = max(len(ip_ts), len(cid_ts))
+        if used >= GUEST_MAX_TURNS:
+            _GUEST_USAGE[ip_key] = ip_ts
+            _GUEST_USAGE[cid_key] = cid_ts
+            return False, 0
+        ip_ts.append(now)
+        cid_ts.append(now)
+        _GUEST_USAGE[ip_key] = ip_ts
+        _GUEST_USAGE[cid_key] = cid_ts
+        return True, max(0, GUEST_MAX_TURNS - max(len(ip_ts), len(cid_ts)))
+
+
+def _get_user_chat_lock(user_id: int) -> threading.Lock:
+    with _USER_CHAT_LOCKS_GUARD:
+        lock = _USER_CHAT_LOCKS.get(user_id)
+        if lock is None:
+            lock = threading.Lock()
+            _USER_CHAT_LOCKS[user_id] = lock
+        return lock
+
+
+def _active_chat_meta() -> dict[str, str]:
+    backend = CHAT_DEFAULT_BACKEND if CHAT_DEFAULT_BACKEND in ("pytorch", "cpp") else "pytorch"
+    if CHAT_MODEL_LABEL:
+        label = CHAT_MODEL_LABEL
+    elif backend == "cpp":
+        models = (cpp_models().get("data") or [])
+        label = str(models[0].get("id")) if models and models[0].get("id") else "C++ GGUF Model"
+    else:
+        label = str(model_hook.model_id or "Symon 322M")
+    note = CHAT_BUILD_NOTE or (
+        f"{label} · Local C++ inference" if backend == "cpp" else f"{label} · Training build"
+    )
+    return {
+        "active_backend": backend,
+        "active_model_label": label,
+        "build_note": note,
+    }
 
 model_hook = ModelRuntimeHook(autoload=AUTOLOAD)
 teach_hook = TeachMemoryHook()
@@ -147,7 +226,7 @@ class ChatCompletionRequest(BaseModel):
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     top_p: float = Field(default=0.9, ge=0.05, le=1.0)
     stream: bool = False
-    backend: str = Field(default="pytorch", description="pytorch | cpp")
+    backend: str | None = Field(default=None, description="pytorch | cpp (defaults to SYMON_CHAT_DEFAULT_BACKEND)")
 
 
 class LoadModelRequest(BaseModel):
@@ -222,6 +301,17 @@ class SetAccessRequest(BaseModel):
     allowed: bool
 
 
+class RouteAccessChange(BaseModel):
+    route_id: int
+    allowed: bool
+    expected_allowed: bool
+
+
+class ApplyRouteAccessRequest(BaseModel):
+    user_id: int
+    changes: list[RouteAccessChange] = Field(min_length=1, max_length=100)
+
+
 class RegisterRequest(BaseModel):
     email: str
     password: str
@@ -235,6 +325,10 @@ class CreateApiTokenRequest(BaseModel):
 
 class CheckoutRequest(BaseModel):
     pack_id: str = Field(description="starter | pro | power")
+
+
+class VerifyCheckoutRequest(BaseModel):
+    session_id: str = Field(min_length=6, max_length=200)
 
 
 class AdminGrantTokensRequest(BaseModel):
@@ -495,6 +589,8 @@ def admin_update_route(
         return {"ok": True, "route": route}
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.delete("/api/admin/routes/{route_id}")
@@ -516,8 +612,29 @@ def admin_set_access(
     req: SetAccessRequest,
     _: dict[str, Any] = Depends(require_logged_in_admin),
 ) -> dict[str, Any]:
-    res = auth_hook.set_user_route_access(req.user_id, req.route_id, req.allowed)
-    return {"ok": True, **res}
+    try:
+        res = auth_hook.set_user_route_access(req.user_id, req.route_id, req.allowed)
+        return {"ok": True, **res}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.put("/api/admin/access/apply")
+def admin_apply_access(
+    req: ApplyRouteAccessRequest,
+    _: dict[str, Any] = Depends(require_logged_in_admin),
+) -> dict[str, Any]:
+    try:
+        user = auth_hook.apply_user_route_access(req.user_id, [change.model_dump() for change in req.changes])
+        return {"ok": True, "user": user}
+    except AccessChangedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/admin/sessions")
@@ -580,7 +697,27 @@ def billing_balance(user: dict[str, Any] = Depends(require_logged_in_user)) -> d
         "lifetime_purchased": wallet["lifetime_purchased"],
         "lifetime_spent": wallet["lifetime_spent"],
         "ledger": billing_hook.get_ledger(user_id=user["id"], limit=30),
+        **_active_chat_meta(),
     }
+
+
+@app.post("/api/billing/verify-session")
+def billing_verify_session(
+    req: VerifyCheckoutRequest,
+    user: dict[str, Any] = Depends(require_logged_in_user),
+) -> dict[str, Any]:
+    try:
+        res = billing_hook.verify_and_fulfill_session(req.session_id, expected_user_id=user["id"])
+        return {
+            **res,
+            "ledger": billing_hook.get_ledger(user_id=user["id"], limit=30),
+        }
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.post("/api/billing/checkout")
@@ -663,113 +800,408 @@ def unload_model() -> dict[str, Any]:
     return {"ok": True, "model": model_hook.unload_checkpoint()}
 
 
+@app.get("/api/chat/guest-status")
+def chat_guest_status(
+    request: Request,
+    symon_guest: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    ip = _guest_client_ip(request)
+    used = _guest_counts(ip, symon_guest)
+    return {
+        "ok": True,
+        "limit": GUEST_MAX_TURNS,
+        "used": used,
+        "remaining": max(0, GUEST_MAX_TURNS - used),
+        "max_tokens": GUEST_MAX_TOKENS,
+        **_active_chat_meta(),
+    }
+
+
+@app.post("/api/chat/guest")
+def chat_guest(
+    req: ChatCompletionRequest,
+    request: Request,
+    symon_guest: str | None = Cookie(default=None),
+):
+    """Limited free trial chat for unauthenticated landing visitors (3 turns / 24h, capped tokens)."""
+    ip = _guest_client_ip(request)
+    guest_id = (symon_guest or "").strip() or uuid.uuid4().hex
+    allowed, remaining = _guest_consume_turn(ip, guest_id)
+    if not allowed:
+        raise HTTPException(
+            status_code=402,
+            detail=f"You have used all {GUEST_MAX_TURNS} free guest messages. Sign in or create an account to continue.",
+        )
+
+    capped_msgs = [
+        {"role": m.role, "content": (m.content or "")[:800]}
+        for m in req.messages[-4:]
+        if m.role in ("user", "assistant", "system")
+    ]
+    if not capped_msgs:
+        raise HTTPException(status_code=400, detail="At least one message is required.")
+
+    capped_tokens = min(max(16, int(req.max_tokens or GUEST_MAX_TOKENS)), GUEST_MAX_TOKENS)
+    active_meta = _active_chat_meta()
+    backend = (req.backend or CHAT_DEFAULT_BACKEND or "pytorch").strip().lower()
+    is_https = (request.headers.get("x-forwarded-proto") or request.url.scheme).lower() == "https"
+
+    if backend == "cpp":
+        cpp_label = active_meta["active_model_label"]
+        payload = {
+            "messages": capped_msgs,
+            "max_tokens": capped_tokens,
+            "temperature": min(max(float(req.temperature or 0.7), 0.0), 1.2),
+            "stream": True,
+        }
+        try:
+            raw_stream = cpp_chat_completion_stream(payload)
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"engine/cpp unavailable: {exc}") from exc
+
+        def guest_sse():
+            t0 = time.perf_counter()
+            gen_chunks = 0
+            for raw_line in raw_stream:
+                text_line = raw_line.decode("utf-8", errors="replace") if isinstance(raw_line, (bytes, bytearray)) else str(raw_line)
+                stripped = text_line.strip()
+                if not stripped or not stripped.startswith("data:"):
+                    continue
+                payload_str = stripped[5:].strip()
+                if payload_str == "[DONE]":
+                    elapsed = max(time.perf_counter() - t0, 1e-3)
+                    meta_chunk = {
+                        "id": f"guest-{uuid.uuid4().hex[:10]}",
+                        "object": "chat.completion.chunk",
+                        "created": int(time.time()),
+                        "model": cpp_label,
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                        "usage": {
+                            "total_tokens": max(1, gen_chunks),
+                            "tok_per_sec": round(max(1, gen_chunks) / elapsed, 1),
+                            "guest_remaining": remaining,
+                        },
+                    }
+                    yield f"data: {json.dumps(meta_chunk)}\n\n"
+                    yield "data: [DONE]\n\n"
+                    continue
+                try:
+                    chunk = json.loads(payload_str)
+                except json.JSONDecodeError:
+                    continue
+                if chunk.get("model"):
+                    chunk["model"] = cpp_label
+                delta = ((chunk.get("choices") or [{}])[0].get("delta") or {}).get("content") or ""
+                if delta:
+                    gen_chunks += 1
+                if chunk.get("usage"):
+                    chunk["usage"]["guest_remaining"] = remaining
+                yield f"data: {json.dumps(chunk)}\n\n"
+
+        resp = StreamingResponse(guest_sse(), media_type="text/event-stream")
+        resp.set_cookie(
+            key=GUEST_COOKIE_NAME,
+            value=guest_id,
+            max_age=GUEST_WINDOW_SECONDS,
+            httponly=True,
+            samesite="lax",
+            secure=is_https,
+            path="/",
+        )
+        return resp
+
+    if model_hook.model is None:
+        raise HTTPException(status_code=503, detail="No model loaded.")
+
+    prompt_text = "\n".join(f"{m['role'].title()}: {m['content']}" for m in capped_msgs) + "\nAssistant:"
+    req_id = f"guest-{uuid.uuid4().hex[:10]}"
+
+    def pt_guest_sse():
+        for ev in model_hook.generate_stream(prompt_text, max_tokens=capped_tokens, temperature=req.temperature, top_p=req.top_p):
+            if ev["type"] == "delta":
+                yield f"data: {json.dumps({'id': req_id, 'choices': [{'index': 0, 'delta': {'content': ev['text']}, 'finish_reason': None}]})}\n\n"
+            elif ev["type"] == "done":
+                tot = ev["prompt_tokens"] + ev["completion_tokens"]
+                yield f"data: {json.dumps({'id': req_id, 'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'stop'}], 'usage': {'total_tokens': tot, 'tok_per_sec': ev.get('tok_per_sec', 0), 'guest_remaining': remaining}})}\n\n"
+        yield "data: [DONE]\n\n"
+
+    resp = StreamingResponse(pt_guest_sse(), media_type="text/event-stream")
+    resp.set_cookie(
+        key=GUEST_COOKIE_NAME,
+        value=guest_id,
+        max_age=GUEST_WINDOW_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=is_https,
+        path="/",
+    )
+    return resp
+
+
 @app.post("/v1/chat/completions")
 def chat_completions(
     req: ChatCompletionRequest,
     request: Request,
     symon_session: str | None = Cookie(default=None),
 ):
-    # Commercial token metering: owners/admins chat unlimited for testing; customers must have >0 tokens
+    # Commercial token metering: owners/admins chat unlimited for testing; customers must have >0 tokens.
+    # Serialize concurrent requests per metered customer so two low-balance requests cannot double-spend.
     user = _extract_session_user(request, symon_session)
     meter_user: dict[str, Any] | None = None
+    user_lock: threading.Lock | None = None
     if user is None:
         if REQUIRE_AUTH_ENV or _is_remote_host(request):
             raise HTTPException(status_code=401, detail="Please sign in at /symonchat/ to chat with Symon.")
     elif user["role"] not in ("owner", "admin"):
-        bal = billing_hook.get_balance(user["id"], user["email"])
-        if bal <= 0:
-            raise HTTPException(
-                status_code=402,
-                detail="Insufficient SymonChat tokens (balance: 0). Purchase a token pack to continue.",
-            )
-        meter_user = user
-
-    if req.backend == "cpp":
+        user_lock = _get_user_chat_lock(int(user["id"]))
+        user_lock.acquire()
         try:
-            if req.stream:
-                return StreamingResponse(
-                    cpp_chat_completion_stream(req.model_dump()),
-                    media_type="text/event-stream",
+            bal = billing_hook.get_balance(user["id"], user["email"])
+            if bal <= 0:
+                raise HTTPException(
+                    status_code=402,
+                    detail="Insufficient SymonChat tokens (balance: 0). Purchase a token pack to continue.",
                 )
-            return cpp_chat_completion(req.model_dump())
+            meter_user = user
+        except Exception:
+            user_lock.release()
+            raise
+
+    backend = (req.backend or CHAT_DEFAULT_BACKEND or "pytorch").strip().lower()
+    prompt_text = _format_messages(req.messages)
+    prompt_est = max(1, len(prompt_text) // 4)
+    active_meta = _active_chat_meta()
+
+    def _release_lock() -> None:
+        if user_lock is not None and user_lock.locked():
+            user_lock.release()
+
+    if backend == "cpp":
+        cpp_label = active_meta["active_model_label"]
+        if req.stream:
+            try:
+                raw_stream = cpp_chat_completion_stream(req.model_dump())
+            except Exception as exc:
+                _release_lock()
+                raise HTTPException(status_code=503, detail=f"engine/cpp unavailable: {exc}") from exc
+
+            def cpp_event_stream():
+                debited = False
+                generated_chunks = 0
+                generated_chars = 0
+                reported_usage: dict[str, Any] | None = None
+                last_model_id = cpp_label
+                stream_t0 = time.perf_counter()
+
+                def _record_debit(total_tok: int, note_model: str) -> int | None:
+                    nonlocal debited
+                    if debited or meter_user is None:
+                        return None
+                    w = billing_hook.deduct_tokens(
+                        user_id=meter_user["id"],
+                        email=meter_user["email"],
+                        tokens=max(1, int(total_tok)),
+                        note=f"stream:{note_model}",
+                    )
+                    debited = True
+                    return int(w["balance_tokens"])
+
+                try:
+                    for raw_line in raw_stream:
+                        text_line = raw_line.decode("utf-8", errors="replace") if isinstance(raw_line, (bytes, bytearray)) else str(raw_line)
+                        stripped = text_line.strip()
+                        if not stripped:
+                            continue
+                        if not stripped.startswith("data:"):
+                            yield f"{stripped}\n\n"
+                            continue
+                        payload_str = stripped[5:].strip()
+                        if payload_str == "[DONE]":
+                            if not debited and (generated_chunks > 0 or reported_usage is not None):
+                                u = reported_usage or {}
+                                p_tok = int(u.get("prompt_tokens") or prompt_est)
+                                c_tok = int(u.get("completion_tokens") or max(1, generated_chunks, generated_chars // 4))
+                                tot = int(u.get("total_tokens") or (p_tok + c_tok))
+                                elapsed = max(time.perf_counter() - stream_t0, 1e-3)
+                                tps = round(c_tok / elapsed, 1)
+                                rem = _record_debit(tot, last_model_id)
+                                usage_out: dict[str, Any] = {
+                                    "prompt_tokens": p_tok,
+                                    "completion_tokens": c_tok,
+                                    "total_tokens": tot,
+                                    "tok_per_sec": tps,
+                                }
+                                if rem is not None:
+                                    usage_out["remaining_tokens"] = rem
+                                synthetic = {
+                                    "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
+                                    "object": "chat.completion.chunk",
+                                    "created": int(time.time()),
+                                    "model": last_model_id,
+                                    "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                                    "usage": usage_out,
+                                }
+                                yield f"data: {json.dumps(synthetic)}\n\n"
+                            yield "data: [DONE]\n\n"
+                            continue
+                        try:
+                            chunk = json.loads(payload_str)
+                        except json.JSONDecodeError:
+                            yield f"data: {payload_str}\n\n"
+                            continue
+
+                        if chunk.get("model"):
+                            last_model_id = cpp_label
+                            chunk["model"] = cpp_label
+                        choices = chunk.get("choices") or []
+                        if choices:
+                            delta = choices[0].get("delta") or {}
+                            txt = delta.get("content") or ""
+                            if txt:
+                                generated_chunks += 1
+                                generated_chars += len(txt)
+                        if chunk.get("usage"):
+                            reported_usage = dict(chunk["usage"])
+                            p_tok = int(reported_usage.get("prompt_tokens") or prompt_est)
+                            c_tok = int(reported_usage.get("completion_tokens") or max(1, generated_chunks, generated_chars // 4))
+                            tot = int(reported_usage.get("total_tokens") or (p_tok + c_tok))
+                            elapsed = max(time.perf_counter() - stream_t0, 1e-3)
+                            reported_usage["prompt_tokens"] = p_tok
+                            reported_usage["completion_tokens"] = c_tok
+                            reported_usage["total_tokens"] = tot
+                            reported_usage.setdefault("tok_per_sec", round(c_tok / elapsed, 1))
+                            rem = _record_debit(tot, last_model_id)
+                            if rem is not None:
+                                reported_usage["remaining_tokens"] = rem
+                            chunk["usage"] = reported_usage
+                        yield f"data: {json.dumps(chunk)}\n\n"
+                finally:
+                    # Enforce single debit on partial/aborted streams when output was already delivered
+                    if not debited and meter_user is not None and generated_chunks > 0:
+                        est_comp = max(1, generated_chunks, generated_chars // 4)
+                        _record_debit(prompt_est + est_comp, f"{last_model_id}:partial")
+                    _release_lock()
+
+            return StreamingResponse(cpp_event_stream(), media_type="text/event-stream")
+
+        try:
+            res = cpp_chat_completion(req.model_dump())
+            u = res.get("usage") or {}
+            p_tok = int(u.get("prompt_tokens") or prompt_est)
+            reply_txt = ((res.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+            c_tok = int(u.get("completion_tokens") or max(1, len(reply_txt) // 4))
+            tot = int(u.get("total_tokens") or (p_tok + c_tok))
+            usage_out = {**u, "prompt_tokens": p_tok, "completion_tokens": c_tok, "total_tokens": tot}
+            if meter_user is not None:
+                w = billing_hook.deduct_tokens(
+                    user_id=meter_user["id"],
+                    email=meter_user["email"],
+                    tokens=tot,
+                    note=f"chat:{cpp_label}",
+                )
+                usage_out["remaining_tokens"] = w["balance_tokens"]
+            res["model"] = cpp_label
+            res["usage"] = usage_out
+            return res
         except Exception as exc:
             raise HTTPException(status_code=503, detail=f"engine/cpp unavailable: {exc}") from exc
+        finally:
+            _release_lock()
 
     if model_hook.model is None:
+        _release_lock()
         raise HTTPException(status_code=503, detail="No PyTorch checkpoint loaded. Call POST /api/models/load first.")
 
-    prompt = _format_messages(req.messages)
+    prompt = prompt_text
     req_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
     created = int(time.time())
     model_id = model_hook.model_id
 
     if req.stream:
         def event_stream():
-            for ev in model_hook.generate_stream(
-                prompt,
-                max_tokens=req.max_tokens,
-                temperature=req.temperature,
-                top_p=req.top_p,
-            ):
-                if ev["type"] == "delta":
-                    chunk = {
-                        "id": req_id,
-                        "object": "chat.completion.chunk",
-                        "created": created,
-                        "model": model_id,
-                        "choices": [{"index": 0, "delta": {"content": ev["text"]}, "finish_reason": None}],
-                    }
-                    yield f"data: {json.dumps(chunk)}\n\n"
-                elif ev["type"] == "done":
-                    total_tok = ev["prompt_tokens"] + ev["completion_tokens"]
-                    usage_obj: dict[str, Any] = {
-                        "prompt_tokens": ev["prompt_tokens"],
-                        "completion_tokens": ev["completion_tokens"],
-                        "total_tokens": total_tok,
-                        "tok_per_sec": ev["tok_per_sec"],
-                    }
-                    if meter_user is not None:
-                        w = billing_hook.deduct_tokens(
-                            user_id=meter_user["id"],
-                            email=meter_user["email"],
-                            tokens=total_tok,
-                            note=f"stream:{model_id}",
-                        )
-                        usage_obj["remaining_tokens"] = w["balance_tokens"]
-                    final_chunk = {
-                        "id": req_id,
-                        "object": "chat.completion.chunk",
-                        "created": created,
-                        "model": model_id,
-                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-                        "usage": usage_obj,
-                    }
-                    yield f"data: {json.dumps(final_chunk)}\n\n"
-                    yield "data: [DONE]\n\n"
+            debited = False
+            generated_chunks = 0
+            try:
+                for ev in model_hook.generate_stream(
+                    prompt,
+                    max_tokens=req.max_tokens,
+                    temperature=req.temperature,
+                    top_p=req.top_p,
+                ):
+                    if ev["type"] == "delta":
+                        generated_chunks += 1
+                        chunk = {
+                            "id": req_id,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": model_id,
+                            "choices": [{"index": 0, "delta": {"content": ev["text"]}, "finish_reason": None}],
+                        }
+                        yield f"data: {json.dumps(chunk)}\n\n"
+                    elif ev["type"] == "done":
+                        total_tok = ev["prompt_tokens"] + ev["completion_tokens"]
+                        usage_obj: dict[str, Any] = {
+                            "prompt_tokens": ev["prompt_tokens"],
+                            "completion_tokens": ev["completion_tokens"],
+                            "total_tokens": total_tok,
+                            "tok_per_sec": ev["tok_per_sec"],
+                        }
+                        if meter_user is not None and not debited:
+                            w = billing_hook.deduct_tokens(
+                                user_id=meter_user["id"],
+                                email=meter_user["email"],
+                                tokens=total_tok,
+                                note=f"stream:{model_id}",
+                            )
+                            debited = True
+                            usage_obj["remaining_tokens"] = w["balance_tokens"]
+                        final_chunk = {
+                            "id": req_id,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": model_id,
+                            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                            "usage": usage_obj,
+                        }
+                        yield f"data: {json.dumps(final_chunk)}\n\n"
+                        yield "data: [DONE]\n\n"
+            finally:
+                if not debited and meter_user is not None and generated_chunks > 0:
+                    billing_hook.deduct_tokens(
+                        user_id=meter_user["id"],
+                        email=meter_user["email"],
+                        tokens=prompt_est + generated_chunks,
+                        note=f"stream:{model_id}:partial",
+                    )
+                    debited = True
+                _release_lock()
 
         return StreamingResponse(event_stream(), media_type="text/event-stream")
 
-    res = model_hook.generate(
-        prompt,
-        max_tokens=req.max_tokens,
-        temperature=req.temperature,
-        top_p=req.top_p,
-    )
-    total_tok = res["prompt_tokens"] + res["completion_tokens"]
-    usage_obj = {
-        "prompt_tokens": res["prompt_tokens"],
-        "completion_tokens": res["completion_tokens"],
-        "total_tokens": total_tok,
-        "tok_per_sec": res["tok_per_sec"],
-    }
-    if meter_user is not None:
-        w = billing_hook.deduct_tokens(
-            user_id=meter_user["id"],
-            email=meter_user["email"],
-            tokens=total_tok,
-            note=f"chat:{model_id}",
+    try:
+        res = model_hook.generate(
+            prompt,
+            max_tokens=req.max_tokens,
+            temperature=req.temperature,
+            top_p=req.top_p,
         )
-        usage_obj["remaining_tokens"] = w["balance_tokens"]
+        total_tok = res["prompt_tokens"] + res["completion_tokens"]
+        usage_obj = {
+            "prompt_tokens": res["prompt_tokens"],
+            "completion_tokens": res["completion_tokens"],
+            "total_tokens": total_tok,
+            "tok_per_sec": res["tok_per_sec"],
+        }
+        if meter_user is not None:
+            w = billing_hook.deduct_tokens(
+                user_id=meter_user["id"],
+                email=meter_user["email"],
+                tokens=total_tok,
+                note=f"chat:{model_id}",
+            )
+            usage_obj["remaining_tokens"] = w["balance_tokens"]
+    finally:
+        _release_lock()
 
     return {
         "id": req_id,

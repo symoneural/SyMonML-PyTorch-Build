@@ -143,12 +143,14 @@ class BillingLedgerHook:
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path))
+        conn = sqlite3.connect(str(self.db_path), timeout=30.0)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout = 30000")
         return conn
 
     def _init_db(self) -> None:
         with self._connect() as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS token_wallets (
@@ -173,6 +175,10 @@ class BillingLedgerHook:
                     note TEXT DEFAULT '',
                     created_utc TEXT NOT NULL
                 );
+
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_ledger_purchase_ref
+                ON token_ledger(stripe_ref)
+                WHERE kind = 'purchase' AND stripe_ref != '';
 
                 CREATE TABLE IF NOT EXISTS stripe_events (
                     event_id TEXT PRIMARY KEY,
@@ -256,6 +262,7 @@ class BillingLedgerHook:
             raise ValueError("Credit tokens must be > 0.")
         now = datetime.now(timezone.utc).isoformat()
         with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             conn.execute(
                 """
                 INSERT OR IGNORE INTO token_wallets
@@ -299,6 +306,7 @@ class BillingLedgerHook:
         spend = max(1, int(tokens))
         now = datetime.now(timezone.utc).isoformat()
         with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             conn.execute(
                 """
                 INSERT OR IGNORE INTO token_wallets
@@ -311,6 +319,7 @@ class BillingLedgerHook:
             cur_bal = int(row["balance_tokens"])
             new_bal = max(0, cur_bal - spend)
             actual_delta = new_bal - cur_bal
+            actual_spend = -actual_delta
             conn.execute(
                 """
                 UPDATE token_wallets
@@ -320,7 +329,7 @@ class BillingLedgerHook:
                     updated_utc = ?
                 WHERE user_id = ?
                 """,
-                (email, new_bal, spend, now, user_id),
+                (email, new_bal, actual_spend, now, user_id),
             )
             conn.execute(
                 """
@@ -394,11 +403,17 @@ class BillingLedgerHook:
                 "Stripe is not configured on this server yet. Run `bash ~/SymonStack/engine/api/stripe_setup.sh` first."
             )
 
+        # Ensure Stripe substitutes the real Checkout Session ID on redirect so client reconciliation is atomic
+        final_success_url = success_url
+        if "{CHECKOUT_SESSION_ID}" not in final_success_url:
+            sep = "&" if "?" in final_success_url else "?"
+            final_success_url = f"{final_success_url}{sep}session_id={{CHECKOUT_SESSION_ID}}"
+
         # Omit payment_method_types so Stripe Dynamic Payment Methods work automatically
         form: dict[str, str] = {
             "mode": "payment",
             **CHECKOUT_INTEGRATION_SHAPE,
-            "success_url": success_url,
+            "success_url": final_success_url,
             "cancel_url": cancel_url,
             "customer_email": email,
             "client_reference_id": str(user_id),
@@ -444,7 +459,160 @@ class BillingLedgerHook:
             "mode": "live" if api_key.startswith(("rk_live_", "sk_live_")) else "test",
         }
 
-    # --- Stripe Webhook Handler (Idempotent, Sync + Async Fulfillment, HMAC-SHA256 Verified) ---
+    # --- Atomic Single-Transaction Stripe Checkout Fulfillment (Webhook + Redirect Reconcile) ---
+    def fulfill_checkout_session_object(
+        self,
+        obj: dict[str, Any],
+        *,
+        event_id: str = "",
+        event_type: str = "checkout.session.completed",
+    ) -> dict[str, Any]:
+        session_id = str(obj.get("id") or "").strip()
+        stripe_ref = session_id or event_id
+        now = datetime.now(timezone.utc).isoformat()
+        payment_status = str(obj.get("payment_status") or "").strip().lower()
+        is_paid_event = event_type in (
+            "checkout.session.completed",
+            "checkout.session.async_payment_succeeded",
+            "checkout.session.verify",
+        )
+
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if event_id:
+                seen = conn.execute("SELECT event_id FROM stripe_events WHERE event_id = ?", (event_id,)).fetchone()
+                if seen:
+                    conn.commit()
+                    return {"ok": True, "duplicate": True, "event_id": event_id, "session_id": session_id, "credited": None}
+
+            if stripe_ref and is_paid_event:
+                fulfilled = conn.execute(
+                    "SELECT 1 FROM token_ledger WHERE kind = 'purchase' AND stripe_ref = ?",
+                    (stripe_ref,),
+                ).fetchone()
+                if fulfilled:
+                    if event_id:
+                        conn.execute(
+                            "INSERT OR IGNORE INTO stripe_events (event_id, session_id, event_type, processed_utc) VALUES (?, ?, ?, ?)",
+                            (event_id, session_id, event_type, now),
+                        )
+                    conn.commit()
+                    return {"ok": True, "duplicate": True, "event_id": event_id, "session_id": session_id, "credited": None}
+
+            credited: dict[str, Any] | None = None
+            if is_paid_event and payment_status and payment_status != "unpaid":
+                meta = obj.get("metadata") or {}
+                user_id = int(meta.get("user_id") or obj.get("client_reference_id") or 0)
+                email = str(meta.get("email") or obj.get("customer_email") or "")
+                pack_id = str(meta.get("pack_id") or "")
+                tokens = int(meta.get("tokens") or (TOKEN_PACKS.get(pack_id, {}).get("tokens", 0)))
+                amount_cents = int(obj.get("amount_total") or TOKEN_PACKS.get(pack_id, {}).get("price_cents", 0))
+                if user_id > 0 and tokens > 0:
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO token_wallets
+                            (user_id, email, balance_tokens, lifetime_purchased, lifetime_spent, updated_utc)
+                        VALUES (?, ?, 0, 0, 0, ?)
+                        """,
+                        (user_id, email, now),
+                    )
+                    conn.execute(
+                        """
+                        UPDATE token_wallets
+                        SET email = COALESCE(NULLIF(?, ''), email),
+                            balance_tokens = balance_tokens + ?,
+                            lifetime_purchased = lifetime_purchased + ?,
+                            updated_utc = ?
+                        WHERE user_id = ?
+                        """,
+                        (email, tokens, tokens, now, user_id),
+                    )
+                    row = conn.execute("SELECT * FROM token_wallets WHERE user_id = ?", (user_id,)).fetchone()
+                    new_bal = int(row["balance_tokens"])
+                    conn.execute(
+                        """
+                        INSERT INTO token_ledger
+                            (user_id, email, delta_tokens, balance_after, kind, pack_id, amount_cents, stripe_ref, note, created_utc)
+                        VALUES (?, ?, ?, ?, 'purchase', ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            user_id,
+                            row["email"],
+                            tokens,
+                            new_bal,
+                            pack_id,
+                            amount_cents,
+                            stripe_ref,
+                            f"Stripe Checkout {pack_id or 'pack'} ({session_id or event_id})",
+                            now,
+                        ),
+                    )
+                    credited = dict(row)
+
+            if event_id:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO stripe_events (event_id, session_id, event_type, processed_utc)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (event_id, session_id, event_type, now),
+                )
+            conn.commit()
+
+        return {
+            "ok": True,
+            "duplicate": False,
+            "event_id": event_id,
+            "event_type": event_type,
+            "session_id": session_id,
+            "payment_status": payment_status,
+            "credited": credited,
+        }
+
+    def verify_and_fulfill_session(self, session_id: str, *, expected_user_id: int) -> dict[str, Any]:
+        sid = str(session_id or "").strip()
+        if not sid.startswith("cs_") or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" for c in sid):
+            raise ValueError("Invalid Stripe Checkout session id.")
+        cfg = _load_stripe_env()
+        api_key = _resolve_api_key(cfg)
+        if not api_key:
+            raise RuntimeError("Stripe is not configured on this server.")
+
+        auth_b64 = base64.b64encode(f"{api_key}:".encode("utf-8")).decode("ascii")
+        req = urllib.request.Request(
+            f"https://api.stripe.com/v1/checkout/sessions/{sid}",
+            headers={
+                "Authorization": f"Basic {auth_b64}",
+                "Stripe-Version": STRIPE_API_VERSION,
+            },
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Stripe API error ({exc.code}): {err_body[:300]}") from exc
+
+        meta = data.get("metadata") or {}
+        owner_id = int(meta.get("user_id") or data.get("client_reference_id") or 0)
+        if owner_id != int(expected_user_id):
+            raise PermissionError("Checkout session does not belong to the signed-in account.")
+
+        res = self.fulfill_checkout_session_object(data, event_id="", event_type="checkout.session.verify")
+        paid = str(data.get("payment_status") or "").lower() not in ("", "unpaid")
+        wallet = self.get_wallet(expected_user_id)
+        return {
+            "ok": True,
+            "session_id": sid,
+            "payment_status": data.get("payment_status") or "",
+            "paid": paid,
+            "duplicate": bool(res.get("duplicate")),
+            "credited": res.get("credited"),
+            "wallet": wallet,
+        }
+
+    # --- Stripe Webhook Handler (Idempotent, Atomic, HMAC-SHA256 Verified) ---
     def process_webhook_event(self, payload: bytes, sig_header: str | None) -> dict[str, Any]:
         cfg = _load_stripe_env()
         wh_secret = cfg.get("STRIPE_WEBHOOK_SECRET", "")
@@ -460,61 +628,4 @@ class BillingLedgerHook:
             raise ValueError("Missing Stripe event id.")
 
         obj = (event.get("data") or {}).get("object") or {}
-        session_id = str(obj.get("id") or "").strip()
-
-        now = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
-            seen = conn.execute("SELECT event_id FROM stripe_events WHERE event_id = ?", (event_id,)).fetchone()
-            if seen:
-                return {"ok": True, "duplicate": True, "event_id": event_id}
-            # Also guarantee strict one-time fulfillment per Checkout Session across sync + async events
-            if session_id and event_type in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
-                fulfilled = conn.execute(
-                    "SELECT 1 FROM token_ledger WHERE kind = 'purchase' AND stripe_ref = ?",
-                    (session_id,),
-                ).fetchone()
-                if fulfilled:
-                    conn.execute(
-                        "INSERT OR IGNORE INTO stripe_events (event_id, session_id, event_type, processed_utc) VALUES (?, ?, ?, ?)",
-                        (event_id, session_id, event_type, now),
-                    )
-                    conn.commit()
-                    return {"ok": True, "duplicate": True, "event_id": event_id, "session_id": session_id}
-
-        credited = None
-        if event_type in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
-            payment_status = obj.get("payment_status", "")
-            # Fulfill only when payment_status is not 'unpaid' (handles delayed-notification payment methods safely)
-            if payment_status and payment_status != "unpaid":
-                meta = obj.get("metadata") or {}
-                user_id = int(meta.get("user_id") or obj.get("client_reference_id") or 0)
-                email = str(meta.get("email") or obj.get("customer_email") or "")
-                pack_id = str(meta.get("pack_id") or "")
-                tokens = int(meta.get("tokens") or (TOKEN_PACKS.get(pack_id, {}).get("tokens", 0)))
-                amount_cents = int(obj.get("amount_total") or TOKEN_PACKS.get(pack_id, {}).get("price_cents", 0))
-                if user_id > 0 and tokens > 0:
-                    credited = self.credit_tokens(
-                        user_id=user_id,
-                        email=email,
-                        tokens=tokens,
-                        kind="purchase",
-                        pack_id=pack_id,
-                        amount_cents=amount_cents,
-                        stripe_ref=session_id or event_id,
-                        note=f"Stripe Checkout {pack_id or 'pack'} ({session_id})",
-                    )
-        elif event_type == "checkout.session.async_payment_failed":
-            # Recorded in stripe_events without granting tokens
-            credited = None
-
-        with self._connect() as conn:
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO stripe_events (event_id, session_id, event_type, processed_utc)
-                VALUES (?, ?, ?, ?)
-                """,
-                (event_id, session_id, event_type, now),
-            )
-            conn.commit()
-
-        return {"ok": True, "duplicate": False, "event_id": event_id, "event_type": event_type, "credited": credited}
+        return self.fulfill_checkout_session_object(obj, event_id=event_id, event_type=event_type)
