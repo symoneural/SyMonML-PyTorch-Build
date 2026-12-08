@@ -189,6 +189,83 @@ check_expected_trainers_alive() {
     return 0
 }
 
+# verify_trainers_unchanged_or_fail TRAIN_PATTERN WEB_SERVICE BASELINE_PIDS_SPACE_SEPARATED
+#   Fail-closed check called IMMEDIATELY BEFORE a restart (deploy or rollback).
+#   Discovers trainers right now and compares them to the baseline captured at
+#   the top of the script. Refuses if:
+#     * pgrep discovery itself fails (LOOKUP_FAIL)
+#     * any baseline pid is no longer in the current list (TRAINER_LOST)
+#     * any current pid (baseline or newly-appeared) lives in the web service's
+#       cgroup (ANY_UNSAFE)
+#     * any current pid's cgroup file is unreadable (UNVERIFIABLE)
+#   This catches the exact case where a trainer appeared AFTER the initial
+#   check (e.g. someone kicked off training between the preflight and the
+#   restart) and would be reaped by the service restart.
+verify_trainers_unchanged_or_fail() {
+    local train_pattern="$1" web_service="$2" baseline_str="${3:-}"
+    local -a baseline=()
+    if [[ -n "${baseline_str}" ]]; then
+        read -r -a baseline <<<"${baseline_str}"
+    fi
+
+    local current disc_rc
+    current=$(discover_trainer_pids "${train_pattern}")
+    disc_rc=$?
+    if [[ ${disc_rc} -eq 3 ]]; then
+        echo "REFUSE LOOKUP_FAIL (pre-restart recheck): pgrep errored looking up '${train_pattern}'"
+        echo "       cannot decide whether trainers moved; fail-closed"
+        return 1
+    fi
+    local -a current_arr=()
+    if [[ ${disc_rc} -eq 0 ]]; then
+        local p
+        while IFS= read -r p; do
+            [[ -n "${p}" ]] && current_arr+=("${p}")
+        done <<<"${current}"
+    fi
+
+    # Any baseline pid that is no longer in current → TRAINER_LOST.
+    local -a missing=()
+    local b c
+    for b in "${baseline[@]}"; do
+        local found=0
+        for c in "${current_arr[@]}"; do
+            [[ "${c}" == "${b}" ]] && { found=1; break; }
+        done
+        if [[ ${found} -eq 0 ]]; then
+            missing+=("${b}")
+        fi
+    done
+    if [[ ${#missing[@]} -gt 0 ]]; then
+        echo "REFUSE TRAINER_LOST (pre-restart recheck): baseline pid(s) no longer discovered: ${missing[*]}"
+        echo "       a trainer disappeared between the initial check and the restart"
+        return 1
+    fi
+
+    # Every current pid (baseline AND any newly-appeared) must be detached.
+    local any_refuse=0 new_count=0
+    for c in "${current_arr[@]}"; do
+        local in_baseline=0
+        for b in "${baseline[@]}"; do
+            [[ "${c}" == "${b}" ]] && { in_baseline=1; break; }
+        done
+        if [[ ${in_baseline} -eq 0 ]]; then
+            new_count=$((new_count + 1))
+            echo "   NEW trainer pid ${c} appeared after baseline check — subject to same cgroup rule"
+        fi
+        if ! assert_cgroup_safe_for_pid "${c}" "${web_service}"; then
+            any_refuse=1
+        fi
+    done
+    if [[ ${any_refuse} -ne 0 ]]; then
+        echo "REFUSE ANY_UNSAFE (pre-restart recheck): at least one current trainer is in '${web_service}' cgroup or has unreadable cgroup"
+        echo "       fail-closed; detach it first"
+        return 1
+    fi
+    echo "OK pre-restart recheck: ${#baseline[@]} baseline pid(s) still present and safe; ${new_count} new pid(s) also safe"
+    return 0
+}
+
 # check_source_files WORKTREE_DIR LIVE_DIR
 #   Confirm the files the deploy expects to copy are present on both sides.
 check_source_files() {

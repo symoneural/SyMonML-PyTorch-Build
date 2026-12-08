@@ -423,6 +423,126 @@ else
     _t T12-dry-run-writes-nothing 0 1
 fi
 
+# ---------------------------------------------------------------- T13 trainer appears
+echo
+echo "-- T13: trainer APPEARS between the initial check and the pre-restart recheck --"
+# Stateful pgrep: 1st call = no match (baseline is empty), 2nd+ call = one
+# matching pid that lives in the web service's cgroup. verify_trainers_
+# unchanged_or_fail must refuse on the 2nd call.
+cat >"${TMP}/cgroup_in_t13" <<EOF
+0::/user.slice/user-1000.slice/user@1000.service/app.slice/${WEB_FULL}
+EOF
+cat >"${TMP}/pgrep_seq_t13" <<'EOS'
+#!/bin/bash
+sf="${PGREP_STATE_FILE}"
+n=$(cat "$sf" 2>/dev/null || echo 0)
+n=$((n+1))
+echo "$n" > "$sf"
+case "$n" in
+    1) exit 1 ;;         # baseline: no trainer running
+    *) echo 777777 ;;    # recheck: a new trainer appeared, in the web cgroup
+esac
+EOS
+chmod +x "${TMP}/pgrep_seq_t13"
+: > "${TMP}/pgrep_state_t13"
+
+cat >"${TMP}/invoke_t13.sh" <<'EOS'
+#!/usr/bin/env bash
+source "${PREFLIGHT_REPO_ROOT}/scripts/lib/preflight.sh"
+# Capture baseline the same way deploy does.
+TRAIN_PIDS_PRE=()
+if _p=$(discover_trainer_pids "${PATTERN_ENV}"); then
+    while IFS= read -r x; do
+        [[ -n "$x" ]] && TRAIN_PIDS_PRE+=("$x")
+    done <<<"$_p"
+fi
+echo "baseline count: ${#TRAIN_PIDS_PRE[@]}"
+# Simulate "work happened"; now the pre-restart recheck:
+verify_trainers_unchanged_or_fail "${PATTERN_ENV}" "${SERVICE_ENV}" "${TRAIN_PIDS_PRE[*]}"
+EOS
+chmod +x "${TMP}/invoke_t13.sh"
+
+PREFLIGHT_REPO_ROOT="${REPO_ROOT}" \
+PREFLIGHT_PGREP="${TMP}/pgrep_seq_t13" \
+PGREP_STATE_FILE="${TMP}/pgrep_state_t13" \
+PREFLIGHT_CGROUP_MAP="777777:${TMP}/cgroup_in_t13" \
+PATTERN_ENV="any" SERVICE_ENV="${WEB_FULL}" \
+    bash "${TMP}/invoke_t13.sh" >"${TMP}/t13.out" 2>&1
+rc=$?
+cat "${TMP}/t13.out" | sed 's/^/   /'
+if grep -q 'baseline count: 0' "${TMP}/t13.out" \
+   && grep -q 'NEW trainer pid 777777 appeared' "${TMP}/t13.out" \
+   && grep -q 'REFUSE ANY_UNSAFE' "${TMP}/t13.out"; then
+    _t T13-trainer-appears-after-baseline-refuses 1 "${rc}"
+else
+    echo "   (expected: baseline=0, NEW trainer noted, REFUSE ANY_UNSAFE)"
+    _t T13-trainer-appears-after-baseline-refuses 1 "${rc}"
+fi
+
+# ---------------------------------------------------------------- T14 baseline disappears
+echo
+echo "-- T14: baseline trainer DISAPPEARS between initial check and recheck --"
+# 1st call: pid 555555 (detached, safe cgroup). 2nd call: no matches.
+cat >"${TMP}/cgroup_out_t14" <<'EOF'
+0::/user.slice/user-1000.slice/session-77.scope
+EOF
+cat >"${TMP}/pgrep_seq_t14" <<'EOS'
+#!/bin/bash
+sf="${PGREP_STATE_FILE}"
+n=$(cat "$sf" 2>/dev/null || echo 0)
+n=$((n+1))
+echo "$n" > "$sf"
+case "$n" in
+    1) echo 555555 ;;    # baseline: trainer running, safe
+    *) exit 1 ;;         # recheck: trainer disappeared
+esac
+EOS
+chmod +x "${TMP}/pgrep_seq_t14"
+: > "${TMP}/pgrep_state_t14"
+
+PREFLIGHT_REPO_ROOT="${REPO_ROOT}" \
+PREFLIGHT_PGREP="${TMP}/pgrep_seq_t14" \
+PGREP_STATE_FILE="${TMP}/pgrep_state_t14" \
+PREFLIGHT_CGROUP_MAP="555555:${TMP}/cgroup_out_t14" \
+PATTERN_ENV="any" SERVICE_ENV="${WEB_FULL}" \
+    bash "${TMP}/invoke_t13.sh" >"${TMP}/t14.out" 2>&1
+rc=$?
+cat "${TMP}/t14.out" | sed 's/^/   /'
+if grep -q 'baseline count: 1' "${TMP}/t14.out" \
+   && grep -q 'REFUSE TRAINER_LOST' "${TMP}/t14.out" \
+   && grep -qE 'no longer discovered: 555555' "${TMP}/t14.out"; then
+    _t T14-baseline-disappears-refuses 1 "${rc}"
+else
+    echo "   (expected: baseline=1, REFUSE TRAINER_LOST naming 555555)"
+    _t T14-baseline-disappears-refuses 1 "${rc}"
+fi
+
+# ---------------------------------------------------------------- T15 stable
+echo
+echo "-- T15: baseline unchanged between checks (control case) --"
+cat >"${TMP}/pgrep_seq_t15" <<'EOS'
+#!/bin/bash
+# Always returns the same single safe pid, regardless of call count.
+echo 333333
+EOS
+chmod +x "${TMP}/pgrep_seq_t15"
+cat >"${TMP}/cgroup_out_t15" <<'EOF'
+0::/user.slice/user-1000.slice/session-88.scope
+EOF
+PREFLIGHT_REPO_ROOT="${REPO_ROOT}" \
+PREFLIGHT_PGREP="${TMP}/pgrep_seq_t15" \
+PREFLIGHT_CGROUP_MAP="333333:${TMP}/cgroup_out_t15" \
+PATTERN_ENV="any" SERVICE_ENV="${WEB_FULL}" \
+    bash "${TMP}/invoke_t13.sh" >"${TMP}/t15.out" 2>&1
+rc=$?
+cat "${TMP}/t15.out" | sed 's/^/   /'
+if grep -q 'baseline count: 1' "${TMP}/t15.out" \
+   && grep -q '1 baseline pid(s) still present and safe; 0 new' "${TMP}/t15.out"; then
+    _t T15-stable-baseline-passes 0 "${rc}"
+else
+    _t T15-stable-baseline-passes 0 "${rc}"
+fi
+
 echo
 echo "===================================================================="
 echo "preflight tests: ${pass} pass, ${fail} fail"

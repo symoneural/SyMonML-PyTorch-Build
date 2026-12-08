@@ -233,6 +233,22 @@ if [[ "${SKIP_RESTART}" == "1" ]]; then
     exit 0
 fi
 
+# ---------- Pre-restart recheck (fail-closed) ----------
+# Run the same preflight AGAIN immediately before the restart. If a trainer
+# appeared between the initial check and now, if a baseline pid disappeared,
+# if any current trainer now shares the web service cgroup, or if pgrep
+# discovery itself fails, refuse without restarting. Files are already
+# written at this point — rollback cleans them up.
+echo "-- Pre-restart recheck --"
+if ! verify_trainers_unchanged_or_fail "${TRAIN_PATTERN}" "${WEB_SERVICE}.service" \
+        "${TRAIN_PIDS_PRE[*]}"; then
+    echo "FATAL: pre-restart trainer recheck refused; NOT restarting ${WEB_SERVICE}.service."
+    echo "       files are STAGED at ${LIVE} but the service was not touched."
+    echo "       to roll the files back:"
+    echo "         BACKUP=${BACKUP} bash ${REPO_ROOT}/scripts/rollback-react-flask.sh"
+    exit 25
+fi
+
 # ---------- Restart service ----------
 echo "-- Restarting ${WEB_SERVICE}.service --"
 systemctl --user restart "${WEB_SERVICE}"

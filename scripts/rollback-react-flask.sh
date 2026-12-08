@@ -69,6 +69,16 @@ fi
 # must not reap the trainer either.
 check_trainer_isolation "${TRAIN_PATTERN}" "${WEB_SERVICE}.service" || exit 12
 
+# Capture ALL baseline trainer pids for the pre-restart recheck + the
+# post-restart survival check.
+TRAIN_PIDS_PRE=()
+if _pids=$(discover_trainer_pids "${TRAIN_PATTERN}"); then
+    while IFS= read -r _pid; do
+        [[ -n "${_pid}" ]] && TRAIN_PIDS_PRE+=("${_pid}")
+    done <<<"${_pids}"
+fi
+echo "   baseline trainer pid(s): ${TRAIN_PIDS_PRE[*]:-none}"
+
 # Enumerate what the restore will do.
 # 1) Every regular file in BACKUP that is NOT under portal/web/dist/ is
 #    restored to the same relative path under LIVE (replaces whatever's
@@ -136,6 +146,17 @@ if [[ "${SKIP_RESTART}" == "1" ]]; then
     exit 0
 fi
 
+# Pre-restart recheck — same fail-closed check the deploy runs, applied right
+# before the rollback's own restart.
+echo "-- Pre-restart recheck --"
+if ! verify_trainers_unchanged_or_fail "${TRAIN_PATTERN}" "${WEB_SERVICE}.service" \
+        "${TRAIN_PIDS_PRE[*]}"; then
+    echo "FATAL: pre-restart trainer recheck refused; NOT restarting ${WEB_SERVICE}.service."
+    echo "       rollback files are restored on disk but the service was not touched."
+    echo "       detach any new trainer and re-run the rollback with SKIP_RESTART unset."
+    exit 25
+fi
+
 echo "-- Restarting ${WEB_SERVICE}.service --"
 systemctl --user restart "${WEB_SERVICE}"
 sleep 3
@@ -145,5 +166,13 @@ if ! curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/
     exit 11
 fi
 echo "   /health 200 OK"
+
+# Post-restart: every baseline trainer must still be alive. Rollback failing
+# to preserve the trainer is just as bad as deploy failing to.
+if ! check_expected_trainers_alive "${TRAIN_PIDS_PRE[@]}"; then
+    echo "FATAL: a baseline trainer pid disappeared across the rollback restart."
+    echo "       rollback MUST NOT report success; investigate ${WEB_SERVICE}.service."
+    exit 26
+fi
 
 echo "== rollback OK =="
