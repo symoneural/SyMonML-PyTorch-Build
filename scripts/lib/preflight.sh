@@ -4,19 +4,27 @@
 # Reusable preflight checks for scripts/deploy-react-flask.sh and
 # scripts/rollback-react-flask.sh. Dot-source this file, then call functions.
 #
-# Design: every function returns 0 on OK, 1 on FATAL. Echoes a one-line
-# diagnostic on stdout for each check. Non-interactive.
+# Design: every top-level function returns 0 on OK, 1 on FATAL. Each echoes
+# diagnostic lines on stdout. Non-interactive.
+#
+# Distinct failure signals the caller needs (printed as the first word of
+# the log line so machine-readable too):
+#   OK                — clean and safe
+#   REFUSE            — cgroup match / unreadable / unverifiable isolation
+#   LOOKUP_FAIL       — pgrep errored (not "no match" — that's vacuous OK)
+#   TRAINER_LOST     — an expected baseline PID is gone after restart
 #
 # Overrides for testing (never used in production):
 #   PREFLIGHT_PGREP        — command replacing `pgrep` (test harness)
 #   PREFLIGHT_CGROUP_FILE  — file path replacing /proc/<pid>/cgroup (test harness)
-# These exist so scripts/test-preflight.sh can inject mock state without needing
-# root or touching a real training process.
+#   PREFLIGHT_CGROUP_MAP   — "pid:file,pid:file,..." override for per-PID
+#                            cgroup lookups (used when a test needs several
+#                            trainers with different cgroup strings)
 #
-# Safe-path invariant for the deploy: every file this script writes lives under
-# one of: portal/ engine/api/ start_stack.sh .gitignore
-# SymonTraining/ (the dirty-with-training paths) is NOT in that list, so the
-# dirty training files are untouched by construction.
+# Safe-path invariant for the deploy: every file the deploy writes lives
+# under one of: portal/, engine/api/, start_stack.sh, .gitignore.
+# SymonTraining/ is not in that list, so training files are untouched by
+# construction.
 
 set -u
 
@@ -28,16 +36,157 @@ preflight::_pgrep() {
     fi
 }
 
+# preflight::_cgroup_of PID
+#   stdout: the cgroup string for PID (one line in cgroup v2, several in v1)
+#   rc:  0 = read ok
+#        2 = cannot read /proc/<pid>/cgroup (unverifiable)
 preflight::_cgroup_of() {
     local pid="$1"
+    # Per-PID map override takes precedence (test harness with multiple PIDs)
+    if [[ -n "${PREFLIGHT_CGROUP_MAP:-}" ]]; then
+        local entry
+        IFS=',' read -r -a entries <<<"${PREFLIGHT_CGROUP_MAP}"
+        for entry in "${entries[@]}"; do
+            local k="${entry%%:*}" v="${entry#*:}"
+            if [[ "${k}" == "${pid}" ]]; then
+                if [[ ! -r "${v}" ]]; then
+                    return 2
+                fi
+                cat "${v}"
+                return 0
+            fi
+        done
+        # No mapping for this PID → treat as unreadable
+        return 2
+    fi
     if [[ -n "${PREFLIGHT_CGROUP_FILE:-}" ]]; then
+        if [[ ! -r "${PREFLIGHT_CGROUP_FILE}" ]]; then
+            return 2
+        fi
         cat "${PREFLIGHT_CGROUP_FILE}"
-        return
+        return 0
     fi
     if [[ ! -r "/proc/${pid}/cgroup" ]]; then
         return 2
     fi
     cat "/proc/${pid}/cgroup"
+}
+
+# discover_trainer_pids TRAIN_PATTERN
+#   stdout: PIDs, one per line (empty if no match)
+#   rc:  0 = one or more matches
+#        2 = no match ("confirmed no-training run" — vacuous OK)
+#        3 = pgrep lookup failure (NOT a no-match)
+# Note: real pgrep exits 1 on no match. We fold exit 1 into rc=2. Any other
+# non-zero exit (including 2, 3, or 127 for a missing binary) is rc=3.
+discover_trainer_pids() {
+    local train_pattern="$1" out rc
+    out=$(preflight::_pgrep -f "${train_pattern}" 2>/dev/null)
+    rc=$?
+    if [[ ${rc} -eq 0 ]]; then
+        printf '%s\n' "${out}" | awk 'NF {print $1}'
+        return 0
+    elif [[ ${rc} -eq 1 ]]; then
+        return 2
+    else
+        return 3
+    fi
+}
+
+# assert_cgroup_safe_for_pid PID WEB_SERVICE
+#   rc: 0 if PID's cgroup string does NOT contain WEB_SERVICE
+#       1 if it DOES (unsafe), or if cgroup cannot be read.
+assert_cgroup_safe_for_pid() {
+    local pid="$1" web_service="$2" cg rc
+    cg=$(preflight::_cgroup_of "${pid}")
+    rc=$?
+    if [[ ${rc} -ne 0 ]]; then
+        echo "REFUSE PID ${pid}: cannot read cgroup (rc=${rc}); isolation unverifiable"
+        return 1
+    fi
+    if grep -qF -- "${web_service}" <<<"${cg}"; then
+        echo "REFUSE PID ${pid}: shares '${web_service}' cgroup:"
+        while IFS= read -r line; do
+            echo "       | ${line}"
+        done <<<"${cg}"
+        return 1
+    fi
+    local first_line
+    first_line=$(head -1 <<<"${cg}")
+    echo "OK PID ${pid}: cgroup '${first_line}' — detached from '${web_service}'"
+    return 0
+}
+
+# check_trainer_isolation TRAIN_PATTERN WEB_SERVICE_NAME
+#   Discover every matching trainer PID (not just the first). Refuse if ANY
+#   is in the web service's cgroup, or if ANY cgroup is unreadable, or if
+#   the pgrep lookup itself failed (distinct from no-match).
+#   Returns 0 on all-clear or on confirmed no-training. 1 on any refusal.
+#   Echoes a one-line "DISCOVERED N pids" summary on OK paths so the deploy
+#   log distinguishes "0 matches" from "N matches, all safe".
+check_trainer_isolation() {
+    local train_pattern="$1" web_service="$2"
+    local pids disc_rc any_refuse=0
+    pids=$(discover_trainer_pids "${train_pattern}")
+    disc_rc=$?
+    if [[ ${disc_rc} -eq 2 ]]; then
+        echo "OK DISCOVERED 0 pids matching '${train_pattern}' — confirmed no-training run (vacuous)"
+        return 0
+    elif [[ ${disc_rc} -eq 3 ]]; then
+        echo "REFUSE LOOKUP_FAIL: pgrep errored looking up '${train_pattern}'"
+        echo "       refusing restart: whether a trainer is running cannot be decided"
+        return 1
+    fi
+    local n
+    n=$(printf '%s\n' "${pids}" | awk 'NF' | wc -l)
+    echo "   DISCOVERED ${n} pid(s) matching '${train_pattern}': $(printf '%s ' ${pids})"
+    local pid
+    while IFS= read -r pid; do
+        [[ -z "${pid}" ]] && continue
+        if ! assert_cgroup_safe_for_pid "${pid}" "${web_service}"; then
+            any_refuse=1
+        fi
+    done <<<"${pids}"
+    if [[ ${any_refuse} -ne 0 ]]; then
+        echo "REFUSE: at least one trainer is unsafe; refusing restart of '${web_service}'"
+        echo "       detach first: setsid nohup <training command> & ; disown"
+        return 1
+    fi
+    echo "OK all ${n} trainer pid(s) are detached from '${web_service}'"
+    return 0
+}
+
+# check_expected_trainers_alive PID [PID ...]
+#   Called AFTER a restart with the baseline PIDs captured BEFORE the restart.
+#   Returns 0 if every baseline PID is still a running process (kill -0).
+#   Returns 1 with TRAINER_LOST signal otherwise.
+#   PREFLIGHT_KILL0 overrides the alive check for tests.
+check_expected_trainers_alive() {
+    local -a baseline=("$@")
+    if [[ ${#baseline[@]} -eq 0 ]]; then
+        echo "OK no baseline trainer pids were recorded — nothing to confirm alive"
+        return 0
+    fi
+    local pid lost=()
+    for pid in "${baseline[@]}"; do
+        local alive=0
+        if [[ -n "${PREFLIGHT_KILL0:-}" ]]; then
+            "${PREFLIGHT_KILL0}" "${pid}" && alive=1
+        else
+            kill -0 "${pid}" 2>/dev/null && alive=1
+        fi
+        if [[ ${alive} -ne 1 ]]; then
+            lost+=("${pid}")
+        fi
+    done
+    if [[ ${#lost[@]} -gt 0 ]]; then
+        echo "FAIL TRAINER_LOST: expected trainer pid(s) no longer exist: ${lost[*]}"
+        echo "       the restart reaped a trainer it was supposed to leave alone"
+        echo "       deploy MUST NOT report success; roll back and investigate"
+        return 1
+    fi
+    echo "OK every expected baseline trainer pid is still alive: ${baseline[*]}"
+    return 0
 }
 
 # check_source_files WORKTREE_DIR LIVE_DIR
@@ -58,61 +207,6 @@ check_source_files() {
         fi
     done
     echo "   source files present (worktree build + live checkout)"
-    return 0
-}
-
-# check_trainer_isolation TRAIN_PATTERN WEB_SERVICE_NAME
-#   Refuse the restart if any process matching TRAIN_PATTERN lives inside
-#   WEB_SERVICE_NAME's cgroup (systemd KillMode=control-group would reap it).
-#   Also refuses if we can't read /proc/<pid>/cgroup for a found trainer:
-#   isolation that can't be verified is treated as non-isolated.
-#   Passes (vacuously) if no process matches TRAIN_PATTERN.
-check_trainer_isolation() {
-    local train_pattern="$1" web_service="$2"
-    local pid cg rc
-    pid=$(preflight::_pgrep -f "${train_pattern}" 2>/dev/null | head -1)
-    if [[ -z "${pid}" ]]; then
-        echo "   no process matching '${train_pattern}' is running — isolation check vacuous"
-        return 0
-    fi
-    cg=$(preflight::_cgroup_of "${pid}")
-    rc=$?
-    if [[ ${rc} -ne 0 ]]; then
-        echo "FATAL: cannot read cgroup for trainer PID ${pid} (rc=${rc})"
-        echo "       trainer isolation cannot be verified; refusing restart"
-        return 1
-    fi
-    if grep -qF -- "${web_service}" <<<"${cg}"; then
-        echo "FATAL: trainer PID ${pid} shares '${web_service}' cgroup:"
-        while IFS= read -r line; do
-            echo "       | ${line}"
-        done <<<"${cg}"
-        echo "       restarting '${web_service}' would kill it (KillMode=control-group)."
-        echo "       detach first: setsid nohup <training command> & ; disown"
-        return 1
-    fi
-    local first_line
-    first_line=$(head -1 <<<"${cg}")
-    echo "   trainer PID ${pid} in cgroup '${first_line}' — detached from '${web_service}' ✓"
-    return 0
-}
-
-# check_training_still_running TRAIN_PATTERN [BASELINE_PID]
-#   Post-restart sanity: trainer is still running.
-#   If BASELINE_PID is given, also assert it's the SAME process.
-check_training_still_running() {
-    local train_pattern="$1" baseline_pid="${2:-}"
-    local now_pid
-    now_pid=$(preflight::_pgrep -f "${train_pattern}" 2>/dev/null | head -1)
-    if [[ -z "${now_pid}" ]]; then
-        echo "WARN: no process matching '${train_pattern}' running after restart"
-        return 1
-    fi
-    if [[ -n "${baseline_pid}" && "${now_pid}" != "${baseline_pid}" ]]; then
-        echo "WARN: trainer PID changed (${baseline_pid} -> ${now_pid}) — was it restarted?"
-        return 1
-    fi
-    echo "   trainer PID ${now_pid} is running"
     return 0
 }
 

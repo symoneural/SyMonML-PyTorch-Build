@@ -1,15 +1,26 @@
 #!/usr/bin/env bash
 # scripts/rollback-react-flask.sh
 #
-# Restore every file deploy-react-flask.sh backed up. Leaves the new files
-# (portal/flask_app.py, portal/web/, portal/requirements-flask.txt) on disk —
-# they just sit idle once run_portal.sh runs server.py again.
+# Restore every file deploy-react-flask.sh backed up, INCLUDING the previous
+# portal/web/dist tree (so a React→React rollback restores the exact previous
+# bundle hash, not just the vanilla HTML fallback).
 #
 # Usage:
 #   BACKUP=<path> bash scripts/rollback-react-flask.sh
 #   bash scripts/rollback-react-flask.sh BACKUP=<path>
+#   bash scripts/rollback-react-flask.sh BACKUP=<path> --dry-run
 #
-# Env overrides same as the deploy script.
+# Flags:
+#   --dry-run   : print what would change; write NOTHING; do NOT restart
+#
+# IMPORTANT distinction (same as deploy):
+#   --dry-run       : touches no filesystem state at all
+#   SKIP_RESTART=1  : fully writes the restored files; only the systemctl
+#                     restart is skipped. Use this to stage a rollback a
+#                     human will finalize with a manual restart. NOT a dry run.
+#
+# Preflight runs before any write: all-PID cgroup check (same code deploy
+# uses). Rollback refuses too if the restart would reap a trainer.
 
 set -euo pipefail
 
@@ -18,14 +29,15 @@ REPO_ROOT="$(cd "$(dirname "${SELF}")/.." && pwd)"
 # shellcheck source=lib/preflight.sh
 source "${REPO_ROOT}/scripts/lib/preflight.sh"
 
-# Allow BACKUP=xxx as positional arg form too
+DRY_RUN=0
 for arg in "$@"; do
     case "${arg}" in
         BACKUP=*) BACKUP="${arg#BACKUP=}" ;;
         LIVE=*) LIVE="${arg#LIVE=}" ;;
         WEB_SERVICE=*) WEB_SERVICE="${arg#WEB_SERVICE=}" ;;
         TRAIN_PATTERN=*) TRAIN_PATTERN="${arg#TRAIN_PATTERN=}" ;;
-        --help|-h) sed -n '2,15p' "${SELF}"; exit 0 ;;
+        --dry-run) DRY_RUN=1 ;;
+        --help|-h) sed -n '2,24p' "${SELF}"; exit 0 ;;
     esac
 done
 
@@ -46,24 +58,81 @@ echo "== rollback-react-flask =="
 echo "   backup  : ${BACKUP}"
 echo "   target  : ${LIVE}"
 echo "   service : ${WEB_SERVICE}"
+if [[ ${DRY_RUN} -eq 1 ]]; then
+    echo "   --dry-run: no files will be written, no service will be restarted"
+fi
+if [[ "${SKIP_RESTART}" == "1" && ${DRY_RUN} -eq 0 ]]; then
+    echo "   SKIP_RESTART=1 : files WILL be written; service will not be restarted"
+fi
 
-# Preflight: same cgroup check — must not reap trainer on rollback either.
+# Preflight: same cgroup check — rollback also restarts the service, so it
+# must not reap the trainer either.
 check_trainer_isolation "${TRAIN_PATTERN}" "${WEB_SERVICE}.service" || exit 12
 
-# Restore every backed-up file (relative path under BACKUP).
-restored=0
+# Enumerate what the restore will do.
+# 1) Every regular file in BACKUP that is NOT under portal/web/dist/ is
+#    restored to the same relative path under LIVE (replaces whatever's
+#    there, or creates if absent).
+# 2) If BACKUP has portal/web/dist, the LIVE portal/web/dist tree is
+#    REPLACED wholesale (not merged) so stale newer files don't linger.
+# 3) If BACKUP has portal/web/.no_previous_dist, the LIVE portal/web/dist
+#    is REMOVED (rollback target was pre-React).
+
+files_to_restore=()
 while IFS= read -r -d '' src; do
-    rel="${src#${BACKUP}/}"
+    files_to_restore+=("${src#${BACKUP}/}")
+done < <(find "${BACKUP}" -type f -not -path "${BACKUP}/portal/web/dist/*" -not -name '.no_previous_dist' -print0)
+
+has_dist_backup=0
+[[ -d "${BACKUP}/portal/web/dist" ]] && has_dist_backup=1
+has_no_prev_dist_marker=0
+[[ -f "${BACKUP}/portal/web/.no_previous_dist" ]] && has_no_prev_dist_marker=1
+
+echo "-- Plan --"
+echo "   ${#files_to_restore[@]} regular files will be restored (each replaces live copy)"
+if [[ ${has_dist_backup} -eq 1 ]]; then
+    echo "   portal/web/dist: WILL BE REPLACED from backup (React→React rollback)"
+elif [[ ${has_no_prev_dist_marker} -eq 1 ]]; then
+    echo "   portal/web/dist: WILL BE REMOVED (previous state had no React bundle)"
+else
+    echo "   portal/web/dist: untouched (no backup marker; previous rollback target unclear)"
+fi
+
+if [[ ${DRY_RUN} -eq 1 ]]; then
+    echo "   (dry-run) files that would be restored:"
+    for rel in "${files_to_restore[@]}"; do
+        echo "     - ${rel}"
+    done
+    [[ "${SKIP_RESTART}" != "1" ]] && echo "   would restart ${WEB_SERVICE}.service"
+    echo "== dry-run complete; nothing written =="
+    exit 0
+fi
+
+# ---------- Restore ----------
+restored=0
+for rel in "${files_to_restore[@]}"; do
+    src="${BACKUP}/${rel}"
     dest="${LIVE}/${rel}"
     mkdir -p "$(dirname "${dest}")"
     cp -a "${src}" "${dest}"
     echo "   restored ${rel}"
     restored=$((restored + 1))
-done < <(find "${BACKUP}" -type f -print0)
+done
+
+if [[ ${has_dist_backup} -eq 1 ]]; then
+    rm -rf "${LIVE}/portal/web/dist"
+    cp -a "${BACKUP}/portal/web/dist" "${LIVE}/portal/web/dist"
+    echo "   restored portal/web/dist (previous React bundle)"
+elif [[ ${has_no_prev_dist_marker} -eq 1 ]]; then
+    rm -rf "${LIVE}/portal/web/dist"
+    echo "   removed portal/web/dist (previous state had no React bundle)"
+fi
+
 echo "   ${restored} files restored"
 
 if [[ "${SKIP_RESTART}" == "1" ]]; then
-    echo "-- SKIP_RESTART=1: files restored, service NOT restarted --"
+    echo "-- SKIP_RESTART=1: files restored but service NOT restarted --"
+    echo "   NOTE: this is NOT a dry run. Finalize with: systemctl --user restart ${WEB_SERVICE}"
     exit 0
 fi
 
@@ -76,7 +145,5 @@ if ! curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/
     exit 11
 fi
 echo "   /health 200 OK"
-
-check_training_still_running "${TRAIN_PATTERN}" || true
 
 echo "== rollback OK =="

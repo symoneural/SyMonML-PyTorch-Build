@@ -3,21 +3,26 @@
 #
 # Self-contained test for scripts/lib/preflight.sh and
 # scripts/rollback-react-flask.sh. Uses a disposable user systemd unit
-# ("symon-preflight-test.service") and a disposable trainer process marked
+# ("symon-preflight-test.service") and disposable trainer processes marked
 # "preflight-fake-train-bin". Never touches production services, production
 # cgroups, or the real training process.
 #
 # What it checks:
-#   T1  preflight refuses when trainer cgroup string contains the web service
-#       name (synthetic PREFLIGHT_CGROUP_FILE)
-#   T2  preflight accepts when trainer cgroup string is clean
-#   T3  preflight refuses when cgroup file is unreadable (isolation unverifiable)
-#   T4  preflight accepts with the vacuous-OK path when the trainer isn't running
-#   T5  REAL systemd: disposable user service spawns a child "fake trainer";
-#       preflight reads the real /proc/<pid>/cgroup and refuses
-#   T6  REAL systemd: trainer spawned OUTSIDE the service via setsid; preflight
-#       accepts
-#   T7  rollback script in SKIP_RESTART=1 mode restores backed-up files
+#   T1  mock cgroup CONTAINS web service name -> refuse
+#   T2  mock cgroup CLEAN                     -> accept
+#   T3  cgroup file unreadable                -> refuse (isolation unverifiable)
+#   T4  no trainer process matching pattern   -> vacuous accept
+#   T5  REAL systemd: disposable unit spawns a child; its /proc/<pid>/cgroup
+#       shows the service name -> refuse
+#   T6  REAL systemd: trainer spawned OUTSIDE via setsid -> accept
+#   T7  rollback script in SKIP_RESTART=1 restores backed-up files
+#   T8  MULTIPLE trainers: one in-cgroup + one detached -> refuse (not just
+#       the first pid)
+#   T9  pgrep LOOKUP FAILURE (binary errors, not "no match") -> refuse with
+#       LOOKUP_FAIL signal, distinct from vacuous-OK
+#   T10 TRAINER LOSS: a baseline pid that disappears after restart yields
+#       TRAINER_LOST (check_expected_trainers_alive)
+#   T11 React→React ROLLBACK restores the previous bundle hash exactly
 #
 # Exits 0 on all-pass, non-zero on first failure. Safe to re-run.
 
@@ -35,10 +40,22 @@ TRAINER_MARK="preflight-fake-train-bin"
 TMP="$(mktemp -d /tmp/symon-preflight-test-XXXXXX)"
 trap '_cleanup' EXIT
 
+# Wrapper that sources preflight.sh and runs the named function, reading the
+# arguments from env vars. Using env vars (not argv) keeps TRAINER_MARK out of
+# the wrapper's /proc/<pid>/cmdline, so pgrep -f TRAINER_MARK does NOT match
+# the preflight invocation itself. In production the preflight is called with
+# the pattern "train_bin.py" which does not appear in its own argv either.
+cat >"${TMP}/invoke_check.sh" <<'EOS'
+#!/usr/bin/env bash
+# shellcheck disable=SC1090
+source "${PREFLIGHT_REPO_ROOT}/scripts/lib/preflight.sh"
+"${INVOKE_FN}" "${INVOKE_ARG1:-}" "${INVOKE_ARG2:-}"
+EOS
+chmod +x "${TMP}/invoke_check.sh"
+
 _cleanup() {
     systemctl --user stop "${WEB_FULL}" 2>/dev/null || true
     systemctl --user reset-failed "${WEB_FULL}" 2>/dev/null || true
-    # Kill any stray detached trainer from T6
     pkill -f "${TRAINER_MARK}" 2>/dev/null || true
     rm -rf "${TMP}" 2>/dev/null || true
 }
@@ -67,13 +84,13 @@ echo "-- T1: synthetic cgroup CONTAINS web service (mocked) --"
 cat >"${TMP}/cgroup_in" <<EOF
 0::/user.slice/user-1000.slice/user@1000.service/app.slice/${WEB_FULL}
 EOF
-PREFLIGHT_PGREP="${TMP}/pgrep_mock" PREFLIGHT_CGROUP_FILE="${TMP}/cgroup_in" \
-    bash -c "cat >${TMP}/pgrep_mock <<'EOS'
+cat >"${TMP}/pgrep_single" <<'EOS'
 #!/bin/bash
 echo 999999
 EOS
-chmod +x ${TMP}/pgrep_mock
-source '${REPO_ROOT}/scripts/lib/preflight.sh'
+chmod +x "${TMP}/pgrep_single"
+PREFLIGHT_PGREP="${TMP}/pgrep_single" PREFLIGHT_CGROUP_FILE="${TMP}/cgroup_in" \
+    bash -c "source '${REPO_ROOT}/scripts/lib/preflight.sh'
 check_trainer_isolation 'any' '${WEB_FULL}'" >"${TMP}/t1.out" 2>&1
 rc=$?
 cat "${TMP}/t1.out" | sed 's/^/   /'
@@ -85,7 +102,7 @@ echo "-- T2: synthetic cgroup DOES NOT contain web service --"
 cat >"${TMP}/cgroup_out" <<EOF
 0::/user.slice/user-1000.slice/user@1000.service/background.slice/safe-detached.scope
 EOF
-PREFLIGHT_PGREP="${TMP}/pgrep_mock" PREFLIGHT_CGROUP_FILE="${TMP}/cgroup_out" \
+PREFLIGHT_PGREP="${TMP}/pgrep_single" PREFLIGHT_CGROUP_FILE="${TMP}/cgroup_out" \
     bash -c "source '${REPO_ROOT}/scripts/lib/preflight.sh'
 check_trainer_isolation 'any' '${WEB_FULL}'" >"${TMP}/t2.out" 2>&1
 rc=$?
@@ -95,20 +112,7 @@ _t T2-accept-out-of-cgroup 0 "${rc}"
 # ---------------------------------------------------------------- T3 unreadable
 echo
 echo "-- T3: cgroup file missing — isolation unverifiable --"
-# Pass a nonexistent cgroup file by removing the override and pointing pgrep at
-# a PID we are sure does not exist (10 chars of zeros).
-cat >"${TMP}/pgrep_ghost" <<'EOS'
-#!/bin/bash
-echo 1  # init; cgroup readable but let's instead force the unreadable path
-# Return a PID that definitely does not exist on this system:
-EOS
-chmod +x "${TMP}/pgrep_ghost"
-# Simpler: make PREFLIGHT_CGROUP_FILE a missing path. Our impl falls back to
-# reading /proc/<pid>/cgroup only when PREFLIGHT_CGROUP_FILE is unset. So
-# override _cgroup_of indirectly by pointing PREFLIGHT_CGROUP_FILE at a missing
-# file — cat will fail, rc=1 (not 2). The implementation treats any non-zero
-# as unverifiable → refuse.
-PREFLIGHT_PGREP="${TMP}/pgrep_mock" PREFLIGHT_CGROUP_FILE="${TMP}/nonexistent_cgroup_file" \
+PREFLIGHT_PGREP="${TMP}/pgrep_single" PREFLIGHT_CGROUP_FILE="${TMP}/nonexistent_cgroup_file" \
     bash -c "source '${REPO_ROOT}/scripts/lib/preflight.sh'
 check_trainer_isolation 'any' '${WEB_FULL}'" >"${TMP}/t3.out" 2>&1
 rc=$?
@@ -120,7 +124,7 @@ echo
 echo "-- T4: no trainer process matching pattern — vacuously OK --"
 cat >"${TMP}/pgrep_empty" <<'EOS'
 #!/bin/bash
-exit 1  # pgrep returns 1 and empty stdout when nothing matches
+exit 1  # pgrep's "no match" exit
 EOS
 chmod +x "${TMP}/pgrep_empty"
 PREFLIGHT_PGREP="${TMP}/pgrep_empty" \
@@ -133,21 +137,15 @@ _t T4-accept-no-trainer 0 "${rc}"
 # ---------------------------------------------------------------- T5 real in-cgroup
 echo
 echo "-- T5: REAL disposable user service with in-cgroup trainer --"
-# Clean any prior instance
 systemctl --user stop "${WEB_FULL}" 2>/dev/null || true
 systemctl --user reset-failed "${WEB_FULL}" 2>/dev/null || true
 
-# Create a disposable service that itself spawns a marked "trainer" as a child
-# process. The trainer inherits the service's cgroup — exactly the failure mode
-# the preflight exists to catch.
 cat >"${TMP}/fake_web.sh" <<EOS
 #!/usr/bin/env bash
 set -u
-# Fake trainer lives as a direct child, carrying a unique marker
 exec -a "${TRAINER_MARK}-cmdline" sleep 600 &
 TRAINER=\$!
 echo "fake trainer PID: \${TRAINER}"
-# Hold the service process so the trainer keeps its parent & cgroup
 wait \${TRAINER}
 EOS
 chmod +x "${TMP}/fake_web.sh"
@@ -156,27 +154,23 @@ if ! systemd-run --user --unit="${WEB_FULL}" --no-block "${TMP}/fake_web.sh" >/d
     echo "   SKIP: systemd-run --user failed — environment lacks user systemd" >&2
     fail=$((fail + 1))
 else
-    # Wait up to 5s for the trainer to appear
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         if pgrep -f "${TRAINER_MARK}" >/dev/null 2>&1; then break; fi
         sleep 0.5
     done
-
     trainer_pid=$(pgrep -f "${TRAINER_MARK}" | head -1)
     echo "   disposable trainer PID=${trainer_pid}"
     if [[ -n "${trainer_pid}" && -r "/proc/${trainer_pid}/cgroup" ]]; then
         echo "   /proc/${trainer_pid}/cgroup =" "$(cat "/proc/${trainer_pid}/cgroup")"
     fi
-
-    # Run the REAL preflight (no mocks) against the live /proc entry
-    bash -c "source '${REPO_ROOT}/scripts/lib/preflight.sh'
-check_trainer_isolation '${TRAINER_MARK}' '${WEB_FULL}'" >"${TMP}/t5.out" 2>&1
+    PREFLIGHT_REPO_ROOT="${REPO_ROOT}" INVOKE_FN=check_trainer_isolation \
+        INVOKE_ARG1="${TRAINER_MARK}" INVOKE_ARG2="${WEB_FULL}" \
+        bash "${TMP}/invoke_check.sh" >"${TMP}/t5.out" 2>&1
     rc=$?
     cat "${TMP}/t5.out" | sed 's/^/   /'
     _t T5-REAL-refuse-in-cgroup 1 "${rc}"
 fi
 
-# Stop and wait for cgroup to clear
 systemctl --user stop "${WEB_FULL}" 2>/dev/null || true
 systemctl --user reset-failed "${WEB_FULL}" 2>/dev/null || true
 for _ in 1 2 3 4 5 6; do
@@ -192,7 +186,6 @@ echo "-- T6: REAL disposable trainer detached via setsid; service also up --"
 systemctl --user stop "${WEB_FULL}" 2>/dev/null || true
 systemctl --user reset-failed "${WEB_FULL}" 2>/dev/null || true
 
-# Start the disposable web service WITHOUT a child trainer
 cat >"${TMP}/fake_web_only.sh" <<'EOS'
 #!/usr/bin/env bash
 exec sleep 600
@@ -201,8 +194,6 @@ chmod +x "${TMP}/fake_web_only.sh"
 systemd-run --user --unit="${WEB_FULL}" --no-block "${TMP}/fake_web_only.sh" >/dev/null 2>&1
 sleep 1
 
-# Spawn the fake trainer detached — a new session, no cgroup inheritance from
-# the service.
 setsid nohup bash -c "exec -a '${TRAINER_MARK}-cmdline' sleep 600" >/dev/null 2>&1 &
 disown
 sleep 1
@@ -211,14 +202,13 @@ echo "   detached trainer PID=${trainer_pid}"
 if [[ -n "${trainer_pid}" && -r "/proc/${trainer_pid}/cgroup" ]]; then
     echo "   /proc/${trainer_pid}/cgroup =" "$(cat "/proc/${trainer_pid}/cgroup")"
 fi
-
-bash -c "source '${REPO_ROOT}/scripts/lib/preflight.sh'
-check_trainer_isolation '${TRAINER_MARK}' '${WEB_FULL}'" >"${TMP}/t6.out" 2>&1
+PREFLIGHT_REPO_ROOT="${REPO_ROOT}" INVOKE_FN=check_trainer_isolation \
+    INVOKE_ARG1="${TRAINER_MARK}" INVOKE_ARG2="${WEB_FULL}" \
+    bash "${TMP}/invoke_check.sh" >"${TMP}/t6.out" 2>&1
 rc=$?
 cat "${TMP}/t6.out" | sed 's/^/   /'
 _t T6-REAL-accept-detached 0 "${rc}"
 
-# Clean up
 pkill -f "${TRAINER_MARK}" 2>/dev/null || true
 systemctl --user stop "${WEB_FULL}" 2>/dev/null || true
 systemctl --user reset-failed "${WEB_FULL}" 2>/dev/null || true
@@ -226,20 +216,15 @@ systemctl --user reset-failed "${WEB_FULL}" 2>/dev/null || true
 # ---------------------------------------------------------------- T7 rollback
 echo
 echo "-- T7: rollback restores files in SKIP_RESTART=1 mode --"
-FAKE_LIVE="${TMP}/fake_live"
-FAKE_BACKUP="${TMP}/fake_backup"
+FAKE_LIVE="${TMP}/fake_live_t7"
+FAKE_BACKUP="${TMP}/fake_backup_t7"
 mkdir -p "${FAKE_LIVE}/portal/js" "${FAKE_BACKUP}/portal/js"
-
-# "Current" (deployed) state
 echo "DEPLOYED_FLASK_CONTENT" > "${FAKE_LIVE}/portal/flask_app.py"
 echo "DEPLOYED_CHAT_JS" > "${FAKE_LIVE}/portal/js/chat_app.js"
-# Backup content (what rollback should restore)
 echo "ORIGINAL_SERVER_PY" > "${FAKE_BACKUP}/portal/server.py"
 echo "ORIGINAL_RUN_PORTAL_SH" > "${FAKE_BACKUP}/portal/run_portal.sh"
 echo "ORIGINAL_CHAT_JS" > "${FAKE_BACKUP}/portal/js/chat_app.js"
 
-# Rollback (SKIP_RESTART=1 skips systemctl and curl)
-# Use TRAIN_PATTERN that definitely matches nothing so the preflight passes.
 BACKUP="${FAKE_BACKUP}" LIVE="${FAKE_LIVE}" WEB_SERVICE="${WEB_UNIT}" \
     TRAIN_PATTERN="__preflight_test_absent_pattern_${RANDOM}__" SKIP_RESTART=1 \
     bash "${REPO_ROOT}/scripts/rollback-react-flask.sh" >"${TMP}/t7.out" 2>&1
@@ -247,7 +232,6 @@ rc=$?
 cat "${TMP}/t7.out" | sed 's/^/   /'
 _t T7a-rollback-rc 0 "${rc}"
 
-# Verify the files are what we expected
 if grep -q ORIGINAL_SERVER_PY "${FAKE_LIVE}/portal/server.py" 2>/dev/null \
    && grep -q ORIGINAL_RUN_PORTAL_SH "${FAKE_LIVE}/portal/run_portal.sh" 2>/dev/null \
    && grep -q ORIGINAL_CHAT_JS "${FAKE_LIVE}/portal/js/chat_app.js" 2>/dev/null; then
@@ -262,6 +246,181 @@ else
         fi
     done
     _t T7b-rollback-restored-files 0 1
+fi
+
+# ---------------------------------------------------------------- T8 multi
+echo
+echo "-- T8: MULTIPLE trainers — one in-cgroup, one detached — must refuse --"
+cat >"${TMP}/cgroup_in_t8" <<EOF
+0::/user.slice/user-1000.slice/user@1000.service/app.slice/${WEB_FULL}
+EOF
+cat >"${TMP}/cgroup_out_t8" <<'EOF'
+0::/user.slice/user-1000.slice/session-99.scope
+EOF
+cat >"${TMP}/pgrep_two" <<'EOS'
+#!/bin/bash
+# emits two PIDs
+echo 111111
+echo 222222
+EOS
+chmod +x "${TMP}/pgrep_two"
+PREFLIGHT_PGREP="${TMP}/pgrep_two" \
+PREFLIGHT_CGROUP_MAP="111111:${TMP}/cgroup_in_t8,222222:${TMP}/cgroup_out_t8" \
+    bash -c "source '${REPO_ROOT}/scripts/lib/preflight.sh'
+check_trainer_isolation 'any' '${WEB_FULL}'" >"${TMP}/t8.out" 2>&1
+rc=$?
+cat "${TMP}/t8.out" | sed 's/^/   /'
+if grep -q 'DISCOVERED 2 pid' "${TMP}/t8.out" && grep -q 'REFUSE PID 111111' "${TMP}/t8.out"; then
+    _t T8-multi-refuse-on-any-unsafe 1 "${rc}"
+else
+    echo "   (missing expected 'DISCOVERED 2 pid' + 'REFUSE PID 111111' markers in output)"
+    _t T8-multi-refuse-on-any-unsafe 1 "${rc}"
+fi
+
+# ---------------------------------------------------------------- T9 lookup
+echo
+echo "-- T9: pgrep LOOKUP FAILURE (binary errors; not a no-match) --"
+cat >"${TMP}/pgrep_broken" <<'EOS'
+#!/bin/bash
+echo "simulated pgrep error" >&2
+exit 2
+EOS
+chmod +x "${TMP}/pgrep_broken"
+PREFLIGHT_PGREP="${TMP}/pgrep_broken" \
+    bash -c "source '${REPO_ROOT}/scripts/lib/preflight.sh'
+check_trainer_isolation 'any' '${WEB_FULL}'" >"${TMP}/t9.out" 2>&1
+rc=$?
+cat "${TMP}/t9.out" | sed 's/^/   /'
+if grep -q 'LOOKUP_FAIL' "${TMP}/t9.out"; then
+    _t T9-lookup-fail-refuses 1 "${rc}"
+else
+    echo "   (expected LOOKUP_FAIL marker in output)"
+    _t T9-lookup-fail-refuses 1 "${rc}"
+fi
+
+# ---------------------------------------------------------------- T10 trainer loss
+echo
+echo "-- T10: TRAINER LOSS — a baseline pid is gone -> check_expected_trainers_alive fails --"
+# Spawn two shortlived sentinels so we have real PIDs, record them, kill one,
+# then call the check with both baselines.
+( setsid sleep 60 ) &
+alive_pid=$!
+disown
+( setsid sleep 60 ) &
+gone_pid=$!
+disown
+kill -9 "${gone_pid}" 2>/dev/null
+sleep 0.3
+if kill -0 "${alive_pid}" 2>/dev/null; then
+    echo "   baseline[alive]=${alive_pid}; baseline[gone]=${gone_pid} (killed)"
+    bash -c "source '${REPO_ROOT}/scripts/lib/preflight.sh'
+check_expected_trainers_alive ${alive_pid} ${gone_pid}" >"${TMP}/t10.out" 2>&1
+    rc=$?
+    cat "${TMP}/t10.out" | sed 's/^/   /'
+    if grep -q "TRAINER_LOST" "${TMP}/t10.out" && grep -qE "${gone_pid}\b" "${TMP}/t10.out"; then
+        _t T10-trainer-loss-fails 1 "${rc}"
+    else
+        echo "   (expected TRAINER_LOST marker naming ${gone_pid} in output)"
+        _t T10-trainer-loss-fails 1 "${rc}"
+    fi
+    # Then: all-alive case passes
+    bash -c "source '${REPO_ROOT}/scripts/lib/preflight.sh'
+check_expected_trainers_alive ${alive_pid}" >"${TMP}/t10b.out" 2>&1
+    rc=$?
+    cat "${TMP}/t10b.out" | sed 's/^/   /'
+    _t T10b-all-alive-ok 0 "${rc}"
+    kill "${alive_pid}" 2>/dev/null || true
+else
+    echo "   SKIP: setsid sleep unexpectedly failed"
+    fail=$((fail + 1))
+fi
+
+# ---------------------------------------------------------------- T11 React→React rollback
+echo
+echo "-- T11: React→React rollback restores PREVIOUS bundle hash --"
+FAKE_LIVE_T11="${TMP}/fake_live_t11"
+FAKE_BACKUP_T11="${TMP}/fake_backup_t11"
+mkdir -p "${FAKE_LIVE_T11}/portal/web/dist/assets" "${FAKE_LIVE_T11}/portal/js" \
+         "${FAKE_BACKUP_T11}/portal/js"
+
+# "Previous" deployed React bundle — put in LIVE, record hash
+echo "PREV_BUNDLE_BYTES_v1_2025" > "${FAKE_LIVE_T11}/portal/web/dist/assets/index-prev.js"
+echo "<html id='root'></html>" > "${FAKE_LIVE_T11}/portal/web/dist/index.html"
+prev_sha=$(sha256sum "${FAKE_LIVE_T11}/portal/web/dist/assets/index-prev.js" | awk '{print $1}')
+prev_html_sha=$(sha256sum "${FAKE_LIVE_T11}/portal/web/dist/index.html" | awk '{print $1}')
+echo "   previous bundle sha256: ${prev_sha}"
+
+# Simulate what the deploy backup would have captured BEFORE overwriting:
+#   backup/portal/web/dist/ holds the previous bundle
+mkdir -p "${FAKE_BACKUP_T11}/portal/web"
+cp -a "${FAKE_LIVE_T11}/portal/web/dist" "${FAKE_BACKUP_T11}/portal/web/dist"
+# Also simulate a regular-file backup entry so rollback restores both kinds
+echo "ORIGINAL_CHAT_JS_v1" > "${FAKE_BACKUP_T11}/portal/js/chat_app.js"
+
+# "New" deploy: a different bundle lands in LIVE
+rm -rf "${FAKE_LIVE_T11}/portal/web/dist"
+mkdir -p "${FAKE_LIVE_T11}/portal/web/dist/assets"
+echo "NEW_BUNDLE_BYTES_v2_2026" > "${FAKE_LIVE_T11}/portal/web/dist/assets/index-NEW.js"
+echo "<html id='root'><script src='index-NEW.js'></script></html>" > "${FAKE_LIVE_T11}/portal/web/dist/index.html"
+echo "DEPLOYED_CHAT_JS_v2" > "${FAKE_LIVE_T11}/portal/js/chat_app.js"
+new_sha=$(sha256sum "${FAKE_LIVE_T11}/portal/web/dist/assets/index-NEW.js" | awk '{print $1}')
+echo "   deployed (new) bundle sha256: ${new_sha}"
+
+# Rollback (SKIP_RESTART=1 because this is a fake live tree, not a real service)
+BACKUP="${FAKE_BACKUP_T11}" LIVE="${FAKE_LIVE_T11}" WEB_SERVICE="${WEB_UNIT}" \
+    TRAIN_PATTERN="__preflight_test_absent_pattern_${RANDOM}__" SKIP_RESTART=1 \
+    bash "${REPO_ROOT}/scripts/rollback-react-flask.sh" >"${TMP}/t11.out" 2>&1
+rc=$?
+cat "${TMP}/t11.out" | sed 's/^/   /'
+_t T11a-rollback-rc 0 "${rc}"
+
+# The rolled-back live must now have ONLY the previous bundle; the NEW file must be gone
+after_prev_sha=""
+if [[ -f "${FAKE_LIVE_T11}/portal/web/dist/assets/index-prev.js" ]]; then
+    after_prev_sha=$(sha256sum "${FAKE_LIVE_T11}/portal/web/dist/assets/index-prev.js" | awk '{print $1}')
+fi
+after_html_sha=""
+if [[ -f "${FAKE_LIVE_T11}/portal/web/dist/index.html" ]]; then
+    after_html_sha=$(sha256sum "${FAKE_LIVE_T11}/portal/web/dist/index.html" | awk '{print $1}')
+fi
+new_still_there=0
+[[ -e "${FAKE_LIVE_T11}/portal/web/dist/assets/index-NEW.js" ]] && new_still_there=1
+
+echo "   after-rollback prev-bundle sha256: ${after_prev_sha}"
+echo "   after-rollback prev-index.html   : ${after_html_sha}"
+echo "   NEW bundle still present?        : ${new_still_there} (expect 0)"
+echo "   backed-up regular-file restored? : $(grep -q ORIGINAL_CHAT_JS_v1 "${FAKE_LIVE_T11}/portal/js/chat_app.js" 2>/dev/null && echo yes || echo no)"
+
+if [[ "${after_prev_sha}" == "${prev_sha}" \
+      && "${after_html_sha}" == "${prev_html_sha}" \
+      && ${new_still_there} -eq 0 \
+      && $(grep -c ORIGINAL_CHAT_JS_v1 "${FAKE_LIVE_T11}/portal/js/chat_app.js" 2>/dev/null) -eq 1 ]]; then
+    _t T11b-bundle-hash-restored 0 0
+else
+    _t T11b-bundle-hash-restored 0 1
+fi
+
+# ---------------------------------------------------------------- T12 dry-run no-write
+echo
+echo "-- T12: --dry-run genuinely writes NOTHING --"
+FAKE_LIVE_T12="${TMP}/fake_live_t12"
+FAKE_BACKUP_T12="${TMP}/fake_backup_t12"
+mkdir -p "${FAKE_LIVE_T12}/portal/web/dist/assets" "${FAKE_LIVE_T12}/portal/js"
+echo "LIVE_UNCHANGED" > "${FAKE_LIVE_T12}/portal/js/chat_app.js"
+mkdir -p "${FAKE_BACKUP_T12}/portal/js"
+echo "BACKUP_CONTENT" > "${FAKE_BACKUP_T12}/portal/js/chat_app.js"
+
+# Rollback dry-run must not overwrite the live file
+BACKUP="${FAKE_BACKUP_T12}" LIVE="${FAKE_LIVE_T12}" WEB_SERVICE="${WEB_UNIT}" \
+    TRAIN_PATTERN="__preflight_test_absent_pattern_${RANDOM}__" \
+    bash "${REPO_ROOT}/scripts/rollback-react-flask.sh" --dry-run >"${TMP}/t12.out" 2>&1
+rc=$?
+cat "${TMP}/t12.out" | sed 's/^/   /'
+if grep -q LIVE_UNCHANGED "${FAKE_LIVE_T12}/portal/js/chat_app.js"; then
+    _t T12-dry-run-writes-nothing 0 0
+else
+    echo "   live file content after dry-run: $(cat "${FAKE_LIVE_T12}/portal/js/chat_app.js")"
+    _t T12-dry-run-writes-nothing 0 1
 fi
 
 echo

@@ -5,27 +5,45 @@
 # checkout WITHOUT touching training files or restarting a web service that
 # would reap an in-cgroup trainer.
 #
-# Usage (defaults suit this repo's layout):
-#   bash scripts/deploy-react-flask.sh                         # deploy with defaults
-#   bash scripts/deploy-react-flask.sh --help                  # usage
+# Usage:
+#   bash scripts/deploy-react-flask.sh                 # normal deploy
+#   bash scripts/deploy-react-flask.sh --dry-run       # genuinely no-write
+#   SKIP_RESTART=1 bash scripts/deploy-react-flask.sh  # STAGES files (still
+#                                                      # writes!) and skips
+#                                                      # the systemctl restart
+#   bash scripts/deploy-react-flask.sh --help
 #
-# Env overrides:
-#   WT                 = source worktree (default: this script's repo root)
-#   LIVE               = live checkout (default: /home/google/SymonStack)
-#   BACKUP             = backup target  (default: $WT/.deploy-backup/<timestamp>)
-#   WEB_SERVICE        = user systemd unit to restart (default: symonstack)
-#   TRAIN_PATTERN      = pgrep -f pattern for the trainer  (default: train_bin.py)
-#   SKIP_RESTART=1     = stage all file changes but do not restart (for dry runs)
+# Env overrides (all optional):
+#   WT              = source worktree  (default: this script's repo root)
+#   LIVE            = live checkout    (default: /home/google/SymonStack)
+#   BACKUP          = backup target    (default: $WT/.deploy-backup/<ts>)
+#   WEB_SERVICE     = user systemd unit to restart (default: symonstack)
+#   TRAIN_PATTERN   = pgrep -f pattern for the trainer (default: train_bin.py)
+#   SKIP_RESTART=1  = write files but do NOT restart (see warning below)
 #
-# The script:
-#   1. Preflights source/live file presence AND training isolation.
-#   2. Copies files out of $WT and into $LIVE (plain cp -a; no git on live).
-#   3. Switches portal/run_portal.sh to launch flask_app.py.
-#   4. Smoke-tests `import flask_app`.
-#   5. Restarts $WEB_SERVICE and verifies health, guest routes, React entry.
-#   6. Reports trainer still running under its original PID.
+# Flags:
+#   --dry-run   : print what would change; write NOTHING; do NOT restart
 #
-# ROLLBACK: scripts/rollback-react-flask.sh with the same BACKUP path.
+# IMPORTANT distinction:
+#   --dry-run       : touches no filesystem state at all
+#   SKIP_RESTART=1  : fully writes the backup AND the new files; only the
+#                     systemctl restart is skipped. Use this to stage a
+#                     deploy that a human will finalize with a manual
+#                     restart. It is NOT a dry run.
+#
+# Preflight (before any write):
+#   1. Source files present on both sides.
+#   2. Trainer isolation: every pgrep -f TRAIN_PATTERN hit must live in a
+#      cgroup whose string does NOT contain WEB_SERVICE.service.
+#      Discovery failure, unreadable cgroup, or any hit in the web service's
+#      cgroup is a hard refusal.
+#
+# Post-restart verification:
+#   /health 200, 2 guest routes exposed, / serves React, AND every baseline
+#   trainer pid captured pre-restart is still alive. A missing trainer is a
+#   TRAINER_LOST failure — deploy exits non-zero (rollback indicated).
+#
+# ROLLBACK: scripts/rollback-react-flask.sh BACKUP=<path>
 
 set -euo pipefail
 
@@ -34,54 +52,122 @@ REPO_ROOT="$(cd "$(dirname "${SELF}")/.." && pwd)"
 # shellcheck source=lib/preflight.sh
 source "${REPO_ROOT}/scripts/lib/preflight.sh"
 
+DRY_RUN=0
+for arg in "$@"; do
+    case "${arg}" in
+        --dry-run) DRY_RUN=1 ;;
+        --help|-h) sed -n '2,38p' "${SELF}"; exit 0 ;;
+    esac
+done
+
 WT="${WT:-${REPO_ROOT}}"
 LIVE="${LIVE:-/home/google/SymonStack}"
-# BACKUP defaults to a timestamped dir under the WORKTREE so the repo has a
-# local, discoverable copy. Override to use an external path if you prefer.
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 BACKUP="${BACKUP:-${WT}/.deploy-backup/${STAMP}}"
 WEB_SERVICE="${WEB_SERVICE:-symonstack}"
 TRAIN_PATTERN="${TRAIN_PATTERN:-train_bin.py}"
 SKIP_RESTART="${SKIP_RESTART:-0}"
 
-if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
-    sed -n '2,32p' "${SELF}"
-    exit 0
-fi
-
 echo "== deploy-react-flask @ ${STAMP} =="
-echo "   source  : ${WT}"
-echo "   target  : ${LIVE}"
-echo "   backup  : ${BACKUP}"
-echo "   service : ${WEB_SERVICE}  (user)"
-echo "   trainer : pattern '${TRAIN_PATTERN}'"
+echo "   source   : ${WT}"
+echo "   target   : ${LIVE}"
+echo "   backup   : ${BACKUP}"
+echo "   service  : ${WEB_SERVICE}  (user)"
+echo "   trainer  : pattern '${TRAIN_PATTERN}'"
+if [[ ${DRY_RUN} -eq 1 ]]; then
+    echo "   --dry-run: no files will be written, no service will be restarted"
+fi
+if [[ "${SKIP_RESTART}" == "1" && ${DRY_RUN} -eq 0 ]]; then
+    echo "   SKIP_RESTART=1 : files WILL be written; service will not be restarted"
+fi
 
 # ---------- Preflight ----------
 echo "-- Preflight --"
 check_source_files "${WT}" "${LIVE}" || exit 11
 check_trainer_isolation "${TRAIN_PATTERN}" "${WEB_SERVICE}.service" || exit 12
 
-TRAIN_PID_PRE=$(pgrep -f "${TRAIN_PATTERN}" 2>/dev/null | head -1 || true)
+# Capture ALL baseline trainer PIDs for post-restart verification.
+TRAIN_PIDS_PRE=()
+if _pids=$(discover_trainer_pids "${TRAIN_PATTERN}"); then
+    while IFS= read -r _pid; do
+        [[ -n "${_pid}" ]] && TRAIN_PIDS_PRE+=("${_pid}")
+    done <<<"${_pids}"
+fi
 PRE_STEP=$(tail -1 "${LIVE}/SymonTraining/learn_by_bin/fineweb_322m/runs/fineweb_322m.log" 2>/dev/null \
     | grep -oE 'step [0-9]+/[0-9]+' | head -1 || echo "unknown")
-echo "   trainer PID baseline=${TRAIN_PID_PRE:-none} ${PRE_STEP}"
+echo "   baseline trainer pid(s): ${TRAIN_PIDS_PRE[*]:-none} ${PRE_STEP}"
+
+# ---------- Plan the file set (used by both dry-run and the real deploy) ----------
+NEW_FILES=(
+    portal/flask_app.py
+    portal/requirements-flask.txt
+)
+UPDATED_FILES=(
+    engine/api/app.py
+    engine/api/hooks/auth_hook.py
+    engine/api/hooks/billing_hook.py
+    engine/api/hooks/cpp_hook.py
+    portal/landing.html portal/symonchat.html portal/administration.html portal/index.html
+    portal/css/symon.css
+    portal/js/app.js portal/js/chat_app.js portal/js/admin_app.js
+    .gitignore
+)
+WEB_SUBDIRS=(index.html package.json pnpm-lock.yaml vite.config.js src dist)
+
+if [[ ${DRY_RUN} -eq 1 ]]; then
+    echo "-- Dry run plan --"
+    echo "   would create backup dir : ${BACKUP}"
+    echo "   would back up portal/run_portal.sh (launcher) + current portal/web/dist (React bundle)"
+    for f in portal/landing.html portal/symonchat.html portal/administration.html portal/index.html \
+             portal/css/symon.css portal/js/app.js portal/js/chat_app.js portal/js/admin_app.js \
+             portal/server.py portal/run_portal.sh \
+             "${UPDATED_FILES[@]}"; do
+        if [[ -f "${LIVE}/${f}" ]]; then
+            echo "   would back up: ${f}"
+        fi
+    done
+    echo "   would write NEW: ${NEW_FILES[*]}"
+    echo "   would write UPDATED: ${UPDATED_FILES[*]}"
+    echo "   would copy portal/web subtrees: ${WEB_SUBDIRS[*]}"
+    echo "   would rewrite portal/run_portal.sh to launch flask_app.py"
+    if [[ "${SKIP_RESTART}" != "1" ]]; then
+        echo "   would restart ${WEB_SERVICE}.service"
+    fi
+    echo "== dry-run complete; nothing written =="
+    exit 0
+fi
 
 mkdir -p "${BACKUP}"
 
 # ---------- Backup originals ----------
+# Includes: the vanilla portal/* files + portal/server.py (rollback target),
+# the current portal/run_portal.sh (so rollback restores the launcher), and
+# — new in this revision — the current portal/web/dist tree. The dist backup
+# is what makes a React→React rollback restore the previous bundle hash.
 echo "-- Backup --"
 for f in portal/landing.html portal/symonchat.html portal/administration.html portal/index.html \
          portal/css/symon.css portal/js/app.js portal/js/chat_app.js portal/js/admin_app.js \
          portal/server.py portal/run_portal.sh \
          engine/api/app.py \
          engine/api/hooks/auth_hook.py engine/api/hooks/billing_hook.py engine/api/hooks/cpp_hook.py \
-         start_stack.sh .gitignore; do
+         start_stack.sh .gitignore portal/flask_app.py portal/requirements-flask.txt; do
     dest="${BACKUP}/${f}"
     if [[ -f "${LIVE}/${f}" ]]; then
         mkdir -p "$(dirname "${dest}")"
         [[ -f "${dest}" ]] || cp -a "${LIVE}/${f}" "${dest}"
     fi
 done
+if [[ -d "${LIVE}/portal/web/dist" ]]; then
+    mkdir -p "${BACKUP}/portal/web"
+    [[ -d "${BACKUP}/portal/web/dist" ]] || cp -a "${LIVE}/portal/web/dist" "${BACKUP}/portal/web/dist"
+    echo "   backed up previous portal/web/dist (React→React rollback-ready)"
+else
+    # Mark absence so rollback knows the previous state had no React dist.
+    : > "${BACKUP}/portal/web/.no_previous_dist" 2>/dev/null || true
+    mkdir -p "${BACKUP}/portal/web"
+    : > "${BACKUP}/portal/web/.no_previous_dist"
+    echo "   no previous portal/web/dist to back up (first React deploy)"
+fi
 echo "   backup complete in ${BACKUP}"
 
 # ---------- Copy files ----------
@@ -90,7 +176,7 @@ cp -a "${WT}/portal/flask_app.py"           "${LIVE}/portal/flask_app.py"
 cp -a "${WT}/portal/requirements-flask.txt" "${LIVE}/portal/requirements-flask.txt"
 
 mkdir -p "${LIVE}/portal/web"
-for sub in index.html package.json pnpm-lock.yaml vite.config.js src dist; do
+for sub in "${WEB_SUBDIRS[@]}"; do
     if [[ -e "${WT}/portal/web/${sub}" ]]; then
         rm -rf "${LIVE}/portal/web/${sub}"
         cp -a "${WT}/portal/web/${sub}" "${LIVE}/portal/web/${sub}"
@@ -140,8 +226,10 @@ print('   flask_app imports OK; %d url rules' % len(flask_app.app.url_map._rules
 "
 
 if [[ "${SKIP_RESTART}" == "1" ]]; then
-    echo "-- SKIP_RESTART=1: stopping before service restart --"
-    echo "== staged OK; files in place at ${LIVE}, not yet live =="
+    echo "-- SKIP_RESTART=1: files are STAGED on disk; service was NOT restarted --"
+    echo "   NOTE: this is NOT a dry run. Backup is at ${BACKUP}; files are in place."
+    echo "   Finalize with:   systemctl --user restart ${WEB_SERVICE}"
+    echo "   Rollback with:   BACKUP=${BACKUP} bash ${REPO_ROOT}/scripts/rollback-react-flask.sh"
     exit 0
 fi
 
@@ -172,9 +260,15 @@ if ! curl -sS --max-time 5 http://127.0.0.1:8000/ | head -c 500 | grep -q 'id="r
 fi
 echo "   / serves React entry"
 
+# Baseline-pid aliveness — a trainer that disappeared is a DEPLOY FAILURE.
+if ! check_expected_trainers_alive "${TRAIN_PIDS_PRE[@]}"; then
+    echo "FATAL: one or more baseline trainer pid(s) disappeared across the restart."
+    echo "       deploy MUST NOT report success; running rollback is strongly advised."
+    exit 24
+fi
+
 POST_STEP=$(tail -1 "${LIVE}/SymonTraining/learn_by_bin/fineweb_322m/runs/fineweb_322m.log" 2>/dev/null \
     | grep -oE 'step [0-9]+/[0-9]+' | head -1 || echo "unknown")
-check_training_still_running "${TRAIN_PATTERN}" "${TRAIN_PID_PRE:-}" || true
 echo "   trainer was ${PRE_STEP}, now ${POST_STEP}"
 
 echo "== deploy OK =="
