@@ -266,6 +266,62 @@ verify_trainers_unchanged_or_fail() {
     return 0
 }
 
+# capture_and_validate_trainer_baseline TRAIN_PATTERN WEB_SERVICE
+#   One-step baseline capture + isolation validation. Populates the global
+#   BASELINE_PIDS array. Return value distinguishes:
+#     rc=0  discovery succeeded (0 pids explicitly OR >0 pids) AND every
+#           captured pid lives in a cgroup that does NOT contain WEB_SERVICE
+#           AND every captured pid's cgroup file is readable.
+#     rc=1  BASELINE_LOOKUP_FAIL (pgrep errored) OR BASELINE_UNSAFE (at
+#           least one baseline pid is in the web service cgroup or has an
+#           unreadable cgroup).
+#   Callers MUST exit before any file write when this returns 1.
+#   An empty baseline is accepted ONLY on the explicit-no-match path
+#   (discover_trainer_pids rc=2). A pgrep error (rc=3) is NEVER silently
+#   treated as "no training running".
+capture_and_validate_trainer_baseline() {
+    local train_pattern="$1" web_service="$2" pids rc
+    BASELINE_PIDS=()
+    pids=$(discover_trainer_pids "${train_pattern}")
+    rc=$?
+    case ${rc} in
+        0)
+            local p
+            while IFS= read -r p; do
+                [[ -n "${p}" ]] && BASELINE_PIDS+=("${p}")
+            done <<<"${pids}"
+            echo "   baseline captured: ${#BASELINE_PIDS[@]} pid(s) matching '${train_pattern}': ${BASELINE_PIDS[*]}"
+            ;;
+        2)
+            echo "   baseline captured: 0 pid(s); discovery EXPLICITLY returned no matches (confirmed no-training run)"
+            BASELINE_PIDS=()
+            ;;
+        3)
+            echo "FAIL BASELINE_LOOKUP_FAIL: pgrep errored looking up '${train_pattern}'"
+            echo "       cannot distinguish 'no trainer' from 'lookup failed'; refusing to proceed"
+            echo "       no files have been written and no service will be restarted"
+            return 1
+            ;;
+        *)
+            echo "FAIL BASELINE_LOOKUP_FAIL: discover_trainer_pids returned unexpected rc=${rc}"
+            return 1
+            ;;
+    esac
+    local any_refuse=0 pid
+    for pid in "${BASELINE_PIDS[@]}"; do
+        if ! assert_cgroup_safe_for_pid "${pid}" "${web_service}"; then
+            any_refuse=1
+        fi
+    done
+    if [[ ${any_refuse} -ne 0 ]]; then
+        echo "FAIL BASELINE_UNSAFE: at least one baseline trainer is in '${web_service}' cgroup or has unreadable cgroup"
+        echo "       no files have been written and no service will be restarted"
+        return 1
+    fi
+    echo "   baseline validated: all ${#BASELINE_PIDS[@]} pid(s) safe"
+    return 0
+}
+
 # check_source_files WORKTREE_DIR LIVE_DIR
 #   Confirm the files the deploy expects to copy are present on both sides.
 check_source_files() {

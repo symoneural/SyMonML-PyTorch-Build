@@ -65,19 +65,15 @@ if [[ "${SKIP_RESTART}" == "1" && ${DRY_RUN} -eq 0 ]]; then
     echo "   SKIP_RESTART=1 : files WILL be written; service will not be restarted"
 fi
 
-# Preflight: same cgroup check — rollback also restarts the service, so it
-# must not reap the trainer either.
-check_trainer_isolation "${TRAIN_PATTERN}" "${WEB_SERVICE}.service" || exit 12
-
-# Capture ALL baseline trainer pids for the pre-restart recheck + the
-# post-restart survival check.
-TRAIN_PIDS_PRE=()
-if _pids=$(discover_trainer_pids "${TRAIN_PATTERN}"); then
-    while IFS= read -r _pid; do
-        [[ -n "${_pid}" ]] && TRAIN_PIDS_PRE+=("${_pid}")
-    done <<<"${_pids}"
+# Preflight: capture AND validate the trainer baseline in one step. An
+# empty baseline is accepted only when discovery EXPLICITLY returned no
+# matches. A pgrep error exits BEFORE any file restore or service restart.
+if ! capture_and_validate_trainer_baseline "${TRAIN_PATTERN}" "${WEB_SERVICE}.service"; then
+    echo "FATAL: trainer baseline could not be captured and validated (see above)."
+    echo "       rollback exited before any file restore and before any service restart."
+    exit 10
 fi
-echo "   baseline trainer pid(s): ${TRAIN_PIDS_PRE[*]:-none}"
+TRAIN_PIDS_PRE=("${BASELINE_PIDS[@]}")
 
 # Enumerate what the restore will do.
 # 1) Every regular file in BACKUP that is NOT under portal/web/dist/ is

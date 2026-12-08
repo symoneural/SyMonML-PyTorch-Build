@@ -543,6 +543,138 @@ else
     _t T15-stable-baseline-passes 0 "${rc}"
 fi
 
+# ---------------------------------------------------------------- T16 baseline capture failure
+echo
+echo "-- T16: deploy exits BEFORE any write when baseline capture fails (LOOKUP) --"
+# Minimum fixture: fake WT with the two source-file checks satisfied, and a
+# fake LIVE with the two live-file checks satisfied. A broken pgrep forces
+# capture_and_validate_trainer_baseline to return BASELINE_LOOKUP_FAIL. The
+# deploy must exit non-zero AND leave the fake LIVE byte-identical.
+FAKE_WT_T16="${TMP}/fake_wt_t16"
+FAKE_LIVE_T16="${TMP}/fake_live_t16"
+FAKE_BACKUP_T16="${TMP}/fake_backup_t16"
+mkdir -p "${FAKE_WT_T16}/portal/web/dist" "${FAKE_WT_T16}/portal"
+echo "fake-flask" > "${FAKE_WT_T16}/portal/flask_app.py"
+mkdir -p "${FAKE_LIVE_T16}/portal"
+echo "ORIGINAL_SERVER_PY_T16" > "${FAKE_LIVE_T16}/portal/server.py"
+echo "ORIGINAL_START_STACK_T16" > "${FAKE_LIVE_T16}/start_stack.sh"
+chmod +x "${FAKE_LIVE_T16}/start_stack.sh"
+
+# Snapshot live state before: hash every file byte-for-byte
+before_sha=$(find "${FAKE_LIVE_T16}" -type f -print0 | sort -z | xargs -0 sha256sum 2>/dev/null | sha256sum | awk '{print $1}')
+
+# Broken pgrep (exit 2 = LOOKUP_FAIL, not no-match)
+cat >"${TMP}/pgrep_broken_t16" <<'EOS'
+#!/bin/bash
+echo "simulated pgrep lookup failure" >&2
+exit 2
+EOS
+chmod +x "${TMP}/pgrep_broken_t16"
+
+WT="${FAKE_WT_T16}" LIVE="${FAKE_LIVE_T16}" BACKUP="${FAKE_BACKUP_T16}" \
+    WEB_SERVICE="${WEB_UNIT}" TRAIN_PATTERN="any" \
+    PREFLIGHT_PGREP="${TMP}/pgrep_broken_t16" \
+    bash "${REPO_ROOT}/scripts/deploy-react-flask.sh" >"${TMP}/t16.out" 2>&1
+rc=$?
+
+after_sha=$(find "${FAKE_LIVE_T16}" -type f -print0 | sort -z | xargs -0 sha256sum 2>/dev/null | sha256sum | awk '{print $1}')
+
+cat "${TMP}/t16.out" | sed 's/^/   /'
+echo "   deploy exit code: ${rc} (expect 10)"
+echo "   live sha256 BEFORE: ${before_sha}"
+echo "   live sha256 AFTER : ${after_sha}"
+echo "   backup dir exists?: $([[ -e "${FAKE_BACKUP_T16}" ]] && echo yes || echo no) (expect no)"
+
+# Pass conditions:
+#   * rc == 10 (BASELINE_LOOKUP_FAIL exit code)
+#   * before_sha == after_sha (no writes to LIVE)
+#   * BASELINE_LOOKUP_FAIL marker in output
+#   * backup dir NOT created (pre-check exit beats the mkdir)
+t16_ok=1
+[[ "${rc}" == "10" ]] || t16_ok=0
+[[ "${before_sha}" == "${after_sha}" ]] || t16_ok=0
+grep -q 'BASELINE_LOOKUP_FAIL' "${TMP}/t16.out" || t16_ok=0
+[[ ! -e "${FAKE_BACKUP_T16}" ]] || t16_ok=0
+if [[ ${t16_ok} -eq 1 ]]; then
+    _t T16-baseline-lookup-fail-exits-before-writes 0 0
+else
+    _t T16-baseline-lookup-fail-exits-before-writes 0 1
+fi
+
+# ---------------------------------------------------------------- T17 explicit no-match control
+echo
+echo "-- T17: explicit NO-MATCH baseline is accepted (control for T16) --"
+# Same fixture, but pgrep exits 1 (no match — not an error). Deploy should
+# proceed past baseline capture; we halt at SKIP_RESTART so no systemctl
+# runs. Files WILL be written (this is NOT a dry run). We assert the
+# deploy exits 0 and that BASELINE_PIDS was captured as explicitly empty.
+FAKE_WT_T17="${TMP}/fake_wt_t17"
+FAKE_LIVE_T17="${TMP}/fake_live_t17"
+FAKE_BACKUP_T17="${TMP}/fake_backup_t17"
+mkdir -p "${FAKE_WT_T17}/portal/web/dist" "${FAKE_WT_T17}/portal" \
+         "${FAKE_WT_T17}/engine/api/hooks" "${FAKE_WT_T17}/portal/css" \
+         "${FAKE_WT_T17}/portal/js"
+echo "fake-flask-v2" > "${FAKE_WT_T17}/portal/flask_app.py"
+echo "fake-req"      > "${FAKE_WT_T17}/portal/requirements-flask.txt"
+echo "fake-app-py"   > "${FAKE_WT_T17}/engine/api/app.py"
+echo "fake-auth"     > "${FAKE_WT_T17}/engine/api/hooks/auth_hook.py"
+echo "fake-billing"  > "${FAKE_WT_T17}/engine/api/hooks/billing_hook.py"
+echo "fake-cpp"      > "${FAKE_WT_T17}/engine/api/hooks/cpp_hook.py"
+for f in landing.html symonchat.html administration.html index.html; do
+    echo "fake-${f}" > "${FAKE_WT_T17}/portal/${f}"
+done
+echo "fake-css" > "${FAKE_WT_T17}/portal/css/symon.css"
+for f in app.js chat_app.js admin_app.js; do
+    echo "fake-${f}" > "${FAKE_WT_T17}/portal/js/${f}"
+done
+echo "fake-gitignore" > "${FAKE_WT_T17}/.gitignore"
+
+mkdir -p "${FAKE_LIVE_T17}/portal" "${FAKE_LIVE_T17}/.venv/bin"
+echo "ORIGINAL_SERVER_PY_T17" > "${FAKE_LIVE_T17}/portal/server.py"
+echo "ORIGINAL_START_STACK_T17" > "${FAKE_LIVE_T17}/start_stack.sh"
+# Minimal .venv/bin/python shim so the "import flask_app" step succeeds.
+cat >"${FAKE_LIVE_T17}/.venv/bin/python" <<'EOS'
+#!/usr/bin/env bash
+# Fake python just enough for the deploy's smoke test
+if [[ "$1" == "-c" ]]; then
+    # Pretend the import worked; print the expected shape of the smoke-test line
+    echo "   flask_app imports OK; 2 url rules"
+    exit 0
+fi
+exit 1
+EOS
+chmod +x "${FAKE_LIVE_T17}/.venv/bin/python"
+
+# pgrep that exits 1 (no match) — explicit confirmed-no-training
+cat >"${TMP}/pgrep_nomatch_t17" <<'EOS'
+#!/bin/bash
+exit 1
+EOS
+chmod +x "${TMP}/pgrep_nomatch_t17"
+
+# SKIP_RESTART=1 so no real systemctl; files WILL be written to fake live
+SKIP_RESTART=1 WT="${FAKE_WT_T17}" LIVE="${FAKE_LIVE_T17}" BACKUP="${FAKE_BACKUP_T17}" \
+    WEB_SERVICE="${WEB_UNIT}" TRAIN_PATTERN="any" \
+    PREFLIGHT_PGREP="${TMP}/pgrep_nomatch_t17" \
+    bash "${REPO_ROOT}/scripts/deploy-react-flask.sh" >"${TMP}/t17.out" 2>&1
+rc=$?
+cat "${TMP}/t17.out" | sed 's/^/   /'
+echo "   deploy exit code: ${rc} (expect 0)"
+echo "   new file at live? portal/flask_app.py: $([[ -f ${FAKE_LIVE_T17}/portal/flask_app.py ]] && echo yes || echo no)"
+
+t17_ok=1
+[[ "${rc}" == "0" ]] || t17_ok=0
+grep -q 'EXPLICITLY returned no matches' "${TMP}/t17.out" || t17_ok=0
+# SKIP_RESTART still writes: the fake flask_app.py must now be at the fake live
+[[ -f "${FAKE_LIVE_T17}/portal/flask_app.py" ]] || t17_ok=0
+# and the backup must have been created
+[[ -d "${FAKE_BACKUP_T17}" ]] || t17_ok=0
+if [[ ${t17_ok} -eq 1 ]]; then
+    _t T17-explicit-no-match-proceeds 0 0
+else
+    _t T17-explicit-no-match-proceeds 0 1
+fi
+
 echo
 echo "===================================================================="
 echo "preflight tests: ${pass} pass, ${fail} fail"

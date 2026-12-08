@@ -82,20 +82,23 @@ if [[ "${SKIP_RESTART}" == "1" && ${DRY_RUN} -eq 0 ]]; then
 fi
 
 # ---------- Preflight ----------
+# Two checks, strictly before any disk write:
+#   1. Source files present on both sides.
+#   2. Capture-and-validate the trainer baseline in ONE step. An empty
+#      baseline is accepted only when discovery EXPLICITLY returned no
+#      matches. A pgrep error here exits BEFORE the backup directory is
+#      created or any file is written.
 echo "-- Preflight --"
 check_source_files "${WT}" "${LIVE}" || exit 11
-check_trainer_isolation "${TRAIN_PATTERN}" "${WEB_SERVICE}.service" || exit 12
-
-# Capture ALL baseline trainer PIDs for post-restart verification.
-TRAIN_PIDS_PRE=()
-if _pids=$(discover_trainer_pids "${TRAIN_PATTERN}"); then
-    while IFS= read -r _pid; do
-        [[ -n "${_pid}" ]] && TRAIN_PIDS_PRE+=("${_pid}")
-    done <<<"${_pids}"
+if ! capture_and_validate_trainer_baseline "${TRAIN_PATTERN}" "${WEB_SERVICE}.service"; then
+    echo "FATAL: trainer baseline could not be captured and validated (see above)."
+    echo "       deploy exited before any file write and before any service restart."
+    exit 10
 fi
+TRAIN_PIDS_PRE=("${BASELINE_PIDS[@]}")
 PRE_STEP=$(tail -1 "${LIVE}/SymonTraining/learn_by_bin/fineweb_322m/runs/fineweb_322m.log" 2>/dev/null \
     | grep -oE 'step [0-9]+/[0-9]+' | head -1 || echo "unknown")
-echo "   baseline trainer pid(s): ${TRAIN_PIDS_PRE[*]:-none} ${PRE_STEP}"
+echo "   training log tail: ${PRE_STEP}"
 
 # ---------- Plan the file set (used by both dry-run and the real deploy) ----------
 NEW_FILES=(
@@ -157,14 +160,12 @@ for f in portal/landing.html portal/symonchat.html portal/administration.html po
         [[ -f "${dest}" ]] || cp -a "${LIVE}/${f}" "${dest}"
     fi
 done
+mkdir -p "${BACKUP}/portal/web"
 if [[ -d "${LIVE}/portal/web/dist" ]]; then
-    mkdir -p "${BACKUP}/portal/web"
     [[ -d "${BACKUP}/portal/web/dist" ]] || cp -a "${LIVE}/portal/web/dist" "${BACKUP}/portal/web/dist"
     echo "   backed up previous portal/web/dist (React→React rollback-ready)"
 else
     # Mark absence so rollback knows the previous state had no React dist.
-    : > "${BACKUP}/portal/web/.no_previous_dist" 2>/dev/null || true
-    mkdir -p "${BACKUP}/portal/web"
     : > "${BACKUP}/portal/web/.no_previous_dist"
     echo "   no previous portal/web/dist to back up (first React deploy)"
 fi
@@ -183,6 +184,8 @@ for sub in "${WEB_SUBDIRS[@]}"; do
     fi
 done
 
+# Defensive: create target dirs in case a partial LIVE layout is missing one.
+mkdir -p "${LIVE}/engine/api/hooks" "${LIVE}/portal/css" "${LIVE}/portal/js"
 cp -a "${WT}/engine/api/app.py"                "${LIVE}/engine/api/app.py"
 cp -a "${WT}/engine/api/hooks/auth_hook.py"    "${LIVE}/engine/api/hooks/auth_hook.py"
 cp -a "${WT}/engine/api/hooks/billing_hook.py" "${LIVE}/engine/api/hooks/billing_hook.py"
