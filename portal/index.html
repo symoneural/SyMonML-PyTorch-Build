@@ -23,33 +23,36 @@
       </div>
     </header>
 
-    <aside class="sidebar">
+    <aside class="sidebar" aria-label="Portal navigation">
       <button class="nav-btn active" data-view="home">
-        <span>Overview &amp; Landing</span><span class="nav-tag">:8000</span>
+        <span>Overview</span><span class="nav-tag">:8000</span>
       </button>
       <button class="nav-btn" data-view="training">
-        <span>SymonTraining</span><span class="nav-tag">GPU</span>
+        <span>Training</span><span class="nav-tag">GPU</span>
       </button>
       <button class="nav-btn" data-view="chat">
-        <span>Chat &amp; Playground</span><span class="nav-tag">SSE</span>
+        <span>Playground</span><span class="nav-tag">SSE</span>
       </button>
       <button class="nav-btn" data-view="teach">
-        <span>Live Teaching</span><span class="nav-tag">MEM</span>
+        <span>Teaching</span><span class="nav-tag">MEM</span>
       </button>
       <button class="nav-btn" data-view="mcp">
-        <span>MCP Bridge</span><span class="nav-tag">:9300</span>
+        <span>MCP</span><span class="nav-tag">:9300</span>
       </button>
       <button class="nav-btn" data-view="admin">
-        <span>Sysadmin &amp; Ports</span><span class="nav-tag">SYS</span>
+        <span>Sysadmin</span><span class="nav-tag">SYS</span>
       </button>
 
-      <div class="sidebar-footer">
-        <div><strong>Engine API URL</strong></div>
-        <input id="cfg-api-url" type="text" />
-        <div><strong>MCP Bridge URL</strong></div>
-        <input id="cfg-mcp-url" type="text" />
-        <button class="btn btn-sm" id="btn-save-endpoints" style="width:100%;">Save &amp; Reconnect</button>
-      </div>
+      <details class="sidebar-footer">
+        <summary>Endpoint settings</summary>
+        <div class="endpoint-fields">
+          <label for="cfg-api-url">Engine API URL</label>
+          <input id="cfg-api-url" type="text" />
+          <label for="cfg-mcp-url">MCP Bridge URL</label>
+          <input id="cfg-mcp-url" type="text" />
+          <button class="btn btn-sm" id="btn-save-endpoints" style="width:100%;">Save &amp; Reconnect</button>
+        </div>
+      </details>
     </aside>
 
     <main class="main">
@@ -160,11 +163,11 @@
       <section id="view-training" class="view">
         <div class="view-head">
           <div>
-            <h1>SymonTraining Web Control</h1>
-            <p>Launch curated tests, exports, MinIO syncs, and RTX 5070 Ti training presets with live SSE logs &amp; Ctrl+C safe checkpoints.</p>
+            <h1>Training workspace</h1>
+            <p>Monitor training, serving, and GPU use.</p>
           </div>
           <div class="row">
-            <button class="btn btn-sm" id="btn-unload-model">Unload Serving GPU</button>
+            <button class="btn btn-sm" id="btn-unload-model">Unload serving model</button>
             <button class="btn btn-sm" id="btn-refresh-training">Refresh</button>
           </div>
         </div>
@@ -183,30 +186,30 @@
           </div>
         </div>
 
-        <!-- FULL REAL-TIME COMPUTE TELEMETRY -->
-        <div class="grid-4" style="margin-bottom:12px;">
+        <p class="telemetry-state" id="tr-telemetry-state" role="status" hidden></p>
+        <div class="compute-strip" role="group" aria-label="Compute and job status">
           <div class="stat">
-            <div class="stat-label">RTX 5070 Ti VRAM</div>
+            <div class="stat-label">GPU memory</div>
             <div class="stat-val" id="tr-gpu-vram">—</div>
             <div class="meter"><div id="tr-vram-bar" class="meter-fill" style="width:0%"></div></div>
             <div class="stat-sub" id="tr-gpu-mode">checking compute mode...</div>
           </div>
           <div class="stat">
-            <div class="stat-label">GPU Util · Power · Temp</div>
+            <div class="stat-label">GPU load</div>
             <div class="stat-val" id="tr-gpu-util">—</div>
             <div class="stat-sub" id="tr-gpu-clocks">SM — MHz · Fan —%</div>
           </div>
           <div class="stat">
-            <div class="stat-label">Host CPU · RAM · SSD</div>
+            <div class="stat-label">Host resources</div>
             <div class="stat-val" id="tr-host-ram">—</div>
             <div class="meter"><div id="tr-ram-bar" class="meter-fill" style="width:0%"></div></div>
             <div class="stat-sub" id="tr-host-cpu">CPU load — · SSD free —</div>
           </div>
           <div class="stat">
-            <div class="stat-label">Serving Model · Active Job</div>
-            <div class="stat-val" id="tr-active-job" style="font-size:15px;">Idle</div>
-            <div class="stat-sub" id="tr-active-meta">GPU ready</div>
-            <div class="stat-sub" id="tr-serving-model">model: —</div>
+            <div class="stat-label">Jobs and serving</div>
+            <div class="stat-val" id="tr-active-job">Loading job status…</div>
+            <div class="stat-sub" id="tr-active-meta"></div>
+            <div class="stat-sub" id="tr-serving-model">Serving: unavailable</div>
             <div class="stat-sub" id="tr-serving-vram" style="display:none;"></div>
             <div class="stat-sub" id="tr-dataset-count" style="display:none;"></div>
             <div class="stat-sub" id="tr-dataset-tokens" style="display:none;"></div>
@@ -217,8 +220,8 @@
         <div class="card" style="margin-bottom:16px;">
           <div class="row" style="justify-content:space-between;margin-bottom:8px;">
             <div>
-              <h2 style="margin:0;">Live Training Counters &amp; Responses</h2>
-              <div id="tr-stage-label" class="mono" style="font-size:12px;color:var(--accent);margin-top:2px;">Idle — launch a short smoke test or 2-day pipeline below</div>
+              <h2 style="margin:0;">Run progress</h2>
+              <div id="tr-stage-label" class="mono" style="font-size:12px;color:var(--accent);margin-top:2px;">No metrics reported by the portal yet</div>
             </div>
             <span id="tr-eta-pill" class="pill">ETA: —</span>
           </div>

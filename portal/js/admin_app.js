@@ -91,6 +91,13 @@ function renderUsersTable() {
     `;
     const actions = tr.lastElementChild.firstElementChild;
 
+    const accessButton = document.createElement("button");
+    accessButton.className = "btn btn-sm";
+    accessButton.textContent = "Review access";
+    accessButton.setAttribute("aria-label", `Review access for ${u.email}`);
+    accessButton.addEventListener("click", () => openAccessEditor(u.id));
+    actions.appendChild(accessButton);
+
     const invBtn = document.createElement("button");
     invBtn.className = "btn btn-sm";
     invBtn.textContent = u.has_password ? "Reset Link" : "Setup Link";
@@ -112,6 +119,11 @@ function renderUsersTable() {
       toggleBtn.className = "btn btn-sm";
       toggleBtn.textContent = u.active ? "Disable" : "Enable";
       toggleBtn.addEventListener("click", async () => {
+        if (!await reviewAdminAction({
+          title: `${u.active ? "Disable" : "Enable"} ${u.email}?`,
+          detail: u.active ? "This account will lose sign-in and protected access." : "The account will regain access allowed by its existing role and grants.",
+          applyLabel: u.active ? "Disable account" : "Enable account",
+        })) return;
         try {
           await reqJson(`/api/admin/users/${u.id}`, {
             method: "PATCH",
@@ -129,106 +141,214 @@ function renderUsersTable() {
   }
 }
 
-function renderAccessMatrix() {
-  const thead = $("access-matrix-head");
-  const tbody = $("access-matrix-body");
+let accessUserId = null;
+let applyingAccess = false;
+const routeDraft = new Map();
 
-  const headRow = document.createElement("tr");
-  headRow.innerHTML = `<th>Route</th><th>Visibility</th>`;
-  for (const u of cachedUsers) {
-    const th = document.createElement("th");
-    th.textContent = u.email.split("@")[0];
-    th.title = `${u.email} (${u.role})`;
-    headRow.appendChild(th);
+function reviewAdminAction({ title, detail, changes = [], applyLabel = "Apply changes" }) {
+  const dialog = $("admin-review-dialog");
+  if (dialog.open) return Promise.resolve(false);
+  const button = $("admin-review-apply");
+  const list = $("admin-review-list");
+  dialog.returnValue = "";
+  $("admin-review-title").textContent = title;
+  $("admin-review-detail").textContent = detail;
+  list.replaceChildren(...changes.map((change) => {
+    const li = document.createElement("li");
+    li.textContent = change;
+    return li;
+  }));
+  list.hidden = changes.length === 0;
+  button.textContent = applyLabel;
+  button.onclick = () => dialog.close("apply");
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => {
+      button.onclick = null;
+      resolve(dialog.returnValue === "apply");
+    }, { once: true });
+    dialog.showModal();
+  });
+}
+
+function accessStatus(user, route) {
+  if (user.role === "owner" || user.role === "admin") {
+    return { allowed: user.active, label: user.active ? "Allowed by role" : "Account disabled", locked: true };
   }
-  const actTh = document.createElement("th");
-  actTh.textContent = "Manage";
-  headRow.appendChild(actTh);
-  thead.innerHTML = "";
-  thead.appendChild(headRow);
+  if (route.admin_only) return { allowed: false, label: "Admin only", locked: true };
+  if (route.is_public) return { allowed: true, label: "Public", locked: true };
+  if (!user.active) return { allowed: false, label: "Account disabled", locked: true };
+  const allowed = (user.accessible_routes || []).some((r) => r.slug === route.slug);
+  return { allowed, label: allowed ? "Allowed" : "Not allowed", locked: false };
+}
 
-  tbody.innerHTML = "";
+function renderAccessEditor() {
+  const editor = $("user-access-editor");
+  const user = cachedUsers.find((u) => u.id === accessUserId);
+  editor.hidden = !user;
+  if (!user) return;
+  $("user-access-person").textContent = `${user.email} · ${user.role}`;
+  const list = $("user-access-routes");
+  list.replaceChildren();
+  for (const route of cachedRoutes) {
+    const status = accessStatus(user, route);
+    const draft = routeDraft.get(route.id);
+    const row = document.createElement("div");
+    row.className = "access-route";
+    const label = document.createElement(status.locked ? "div" : "label");
+    const name = document.createElement("strong");
+    name.textContent = route.name;
+    const path = document.createElement("small");
+    path.textContent = route.slug;
+    label.append(name, path);
+    const state = document.createElement("span");
+    state.className = "access-state";
+    state.textContent = draft ? `Pending: ${draft.allowed ? "Grant" : "Revoke"}` : status.label;
+    if (!status.locked) {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.id = `user-access-route-${route.id}`;
+      box.checked = draft?.allowed ?? status.allowed;
+      box.disabled = applyingAccess;
+      label.htmlFor = box.id;
+      box.addEventListener("change", () => {
+        const expected = routeDraft.get(route.id)?.expected_allowed ?? status.allowed;
+        if (box.checked === expected) routeDraft.delete(route.id);
+        else routeDraft.set(route.id, { route_id: route.id, allowed: box.checked, expected_allowed: expected });
+        state.textContent = routeDraft.has(route.id)
+          ? `Pending: ${box.checked ? "Grant" : "Revoke"}`
+          : status.label;
+        updateAccessButtons();
+      });
+      row.append(label, box, state);
+    } else {
+      row.append(label, state);
+    }
+    list.append(row);
+  }
+  updateAccessButtons();
+}
+
+function updateAccessButtons() {
+  $("user-access-review").disabled = applyingAccess || routeDraft.size === 0;
+  $("user-access-discard").disabled = applyingAccess || routeDraft.size === 0;
+}
+
+function openAccessEditor(id) {
+  if (applyingAccess) return;
+  if (routeDraft.size && accessUserId !== id) {
+    $("user-access-message").textContent = "Review or discard the current draft before choosing another account.";
+    return;
+  }
+  accessUserId = id;
+  $("user-access-message").textContent = "";
+  renderAccessEditor();
+  $("user-access-editor").focus();
+}
+
+$("user-access-discard").addEventListener("click", () => {
+  routeDraft.clear();
+  renderAccessEditor();
+  $("user-access-message").textContent = "Draft discarded. No permissions changed.";
+});
+
+$("user-access-review").addEventListener("click", async () => {
+  const user = cachedUsers.find((u) => u.id === accessUserId);
+  const changes = [...routeDraft.values()];
+  if (!user || !changes.length || applyingAccess) return;
+  applyingAccess = true;
+  renderAccessEditor();
+  $("user-access-message").textContent = "";
+  try {
+    const approved = await reviewAdminAction({
+      title: "Review access changes",
+      detail: `Only access for ${user.email} will change. Their role stays ${user.role}.`,
+      changes: changes.map((c) => {
+        const route = cachedRoutes.find((r) => r.id === c.route_id);
+        return `${c.allowed ? "Grant" : "Revoke"} ${route?.name ?? "route"} (${route?.slug ?? c.route_id})`;
+      }),
+    });
+    if (!approved) return;
+    const res = await reqJson("/api/admin/access/apply", {
+      method: "PUT",
+      body: JSON.stringify({ user_id: user.id, changes }),
+    });
+    if (res.user?.id !== user.id) throw new Error("The server did not confirm the account.");
+    cachedUsers = cachedUsers.map((u) => u.id === res.user.id ? res.user : u);
+    const savedIds = new Set(res.user.route_ids || []);
+    if (!changes.every((change) => savedIds.has(change.route_id) === change.allowed)) {
+      throw new Error("The server did not confirm every reviewed grant.");
+    }
+    routeDraft.clear();
+    $("user-access-message").textContent = `Access updated for ${res.user.email}. ${changes.length} change${changes.length === 1 ? "" : "s"} confirmed.`;
+  } catch (err) {
+    $("user-access-message").textContent = err.status === 409
+      ? "Access changed since review. Discard the draft, refresh, and stage the changes again."
+      : `Access not confirmed: ${err.message}. Refresh before retrying if the result is unclear.`;
+  } finally {
+    applyingAccess = false;
+    renderAccessEditor();
+    $("user-access-editor").focus();
+  }
+});
+
+function renderRouteSettings() {
+  const tbody = $("route-settings-body");
+  tbody.replaceChildren();
   for (const r of cachedRoutes) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `
-      <td>
-        <div class="mono" style="color:var(--accent);">${esc(r.slug)}</div>
-        <div style="font-size:12px;color:var(--dim);">${esc(r.name)}</div>
-      </td>
-      <td>
-        <span class="badge ${r.is_public ? "up" : "warn"}">${r.is_public ? "PUBLIC" : "LOGIN REQ"}</span>
-      </td>
-    `;
-
-    for (const u of cachedUsers) {
-      const td = document.createElement("td");
-      const isAdmin = u.role === "owner" || u.role === "admin";
-      const chk = document.createElement("input");
-      chk.type = "checkbox";
-      chk.className = "matrix-chk";
-      chk.checked = isAdmin || r.is_public || (u.route_ids || []).includes(r.id);
-      if (isAdmin || r.is_public) {
-        chk.disabled = true;
-        chk.title = isAdmin ? `${u.role} always has access` : "Route is public";
-      } else {
-        chk.addEventListener("change", async () => {
-          try {
-            await reqJson("/api/admin/access", {
-              method: "PUT",
-              body: JSON.stringify({ user_id: u.id, route_id: r.id, allowed: chk.checked }),
-            });
-            await loadAdminData();
-          } catch (err) {
-            chk.checked = !chk.checked;
-            alert(`Access update failed: ${err.message}`);
-          }
-        });
-      }
-      td.appendChild(chk);
-      tr.appendChild(td);
-    }
-
-    const mgTd = document.createElement("td");
-    const mgRow = document.createElement("div");
-    mgRow.className = "row";
-
-    if (r.slug !== "/administration") {
-      const pubBtn = document.createElement("button");
-      pubBtn.className = "btn btn-sm";
-      pubBtn.textContent = r.is_public ? "Make Private" : "Make Public";
-      pubBtn.addEventListener("click", async () => {
+    const name = tr.insertCell();
+    name.textContent = `${r.name} (${r.slug})`;
+    tr.insertCell().textContent = r.admin_only ? "Admin only" : r.is_public ? "Public" : "Requires sign-in and access";
+    const actions = tr.insertCell();
+    if (r.admin_only) {
+      actions.textContent = "Fixed by role";
+    } else {
+      const changeVisibility = document.createElement("button");
+      changeVisibility.className = "btn btn-sm";
+      changeVisibility.textContent = r.is_public ? "Make private" : "Make public";
+      changeVisibility.addEventListener("click", async () => {
+        const isPublic = !r.is_public;
+        if (!await reviewAdminAction({
+          title: `${isPublic ? "Make public" : "Make private"}: ${r.slug}`,
+          detail: isPublic
+            ? "Anyone could open this route without signing in where this portal's access rules are enforced."
+            : "People without valid access will lose entry where this portal's access rules are enforced.",
+          applyLabel: isPublic ? "Make public" : "Make private",
+        })) return;
         try {
           await reqJson(`/api/admin/routes/${r.id}`, {
             method: "PATCH",
-            body: JSON.stringify({ is_public: !r.is_public }),
+            body: JSON.stringify({ is_public: isPublic }),
           });
           await loadAdminData();
+          $("route-settings-message").textContent = `Saved ${r.slug} as ${isPublic ? "public" : "private"} in the route registry.`;
         } catch (err) {
-          alert(`Route update failed: ${err.message}`);
+          $("route-settings-message").textContent = `Route update not confirmed: ${err.message}`;
         }
       });
-      mgRow.appendChild(pubBtn);
-
-      const delBtn = document.createElement("button");
-      delBtn.className = "btn btn-sm btn-danger";
-      delBtn.textContent = "Delete";
-      delBtn.addEventListener("click", async () => {
-        if (!confirm(`Delete route ${r.slug}?`)) return;
-        try {
-          await reqJson(`/api/admin/routes/${r.id}`, { method: "DELETE" });
-          await loadAdminData();
-        } catch (err) {
-          alert(`Delete failed: ${err.message}`);
-        }
-      });
-      mgRow.appendChild(delBtn);
-    } else {
-      mgRow.innerHTML = `<span class="badge">CORE</span>`;
+      actions.append(changeVisibility);
+      if (r.slug !== "/symonchat") {
+        const del = document.createElement("button");
+        del.className = "btn btn-sm btn-danger";
+        del.textContent = "Delete";
+        del.addEventListener("click", async () => {
+          if (!await reviewAdminAction({
+            title: `Delete ${r.slug} from the registry?`,
+            detail: "This removes the registered route and its saved grants. It does not delete the underlying app.",
+            applyLabel: "Delete route",
+          })) return;
+          try {
+            await reqJson(`/api/admin/routes/${r.id}`, { method: "DELETE" });
+            await loadAdminData();
+            $("route-settings-message").textContent = `Removed ${r.slug} from the route registry.`;
+          } catch (err) {
+            $("route-settings-message").textContent = `Route removal not confirmed: ${err.message}`;
+          }
+        });
+        actions.append(del);
+      }
     }
-
-    mgTd.appendChild(mgRow);
-    tr.appendChild(mgTd);
-    tbody.appendChild(tr);
+    tbody.append(tr);
   }
 }
 
@@ -307,7 +427,8 @@ async function loadAdminData() {
   cachedUsers = uRes.users || [];
   cachedRoutes = rRes.routes || [];
   renderUsersTable();
-  renderAccessMatrix();
+  renderAccessEditor();
+  renderRouteSettings();
   renderTokensAndBilling(tRes.tokens || [], bRes);
   renderCaddySnippet();
   await renderSessions();
@@ -470,6 +591,9 @@ $("setup-form").addEventListener("submit", async (e) => {
 $("btn-logout").addEventListener("click", async () => {
   await reqJson("/api/auth/logout", { method: "POST" }).catch(() => {});
   currentUser = null;
+  accessUserId = null;
+  routeDraft.clear();
+  $("user-access-editor").hidden = true;
   showScreen("login");
 });
 
@@ -524,6 +648,12 @@ $("change-pw-form").addEventListener("submit", async (e) => {
 $("create-route-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   showMsg("create-route-msg", "");
+  if (!e.target.reportValidity()) return;
+  if ($("new-route-public").checked && !await reviewAdminAction({
+    title: `Register public route ${$("new-route-slug").value.trim()}?`,
+    detail: "Anyone could open this route without signing in where the portal's access rules are enforced.",
+    applyLabel: "Register public route",
+  })) return;
   try {
     const res = await reqJson("/api/admin/routes", {
       method: "POST",
@@ -612,6 +742,7 @@ async function boot() {
     showScreen("dashboard");
 
     const isAdmin = currentUser.role === "owner" || currentUser.role === "admin";
+    $("adm-app-links").open = !isAdmin;
     $("admin-controls-wrap").style.display = isAdmin ? "block" : "none";
     $("member-only-note").style.display = isAdmin ? "none" : "block";
     if (isAdmin) {

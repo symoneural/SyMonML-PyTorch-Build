@@ -511,7 +511,26 @@ $("btn-toggle-ledger").addEventListener("click", openLedgerModal);
 $("btn-close-ledger").addEventListener("click", closeLedgerModal);
 $("modal-packs").addEventListener("click", (e) => { if (e.target === $("modal-packs")) closePacksModal(); });
 $("modal-ledger").addEventListener("click", (e) => { if (e.target === $("modal-ledger")) closeLedgerModal(); });
-$("btn-settings").addEventListener("click", () => $("settings-pop").classList.toggle("open"));
+const settingsButton = $("btn-settings");
+const settingsPanel = $("settings-pop");
+function setSettingsOpen(open, restoreFocus = false) {
+  settingsPanel.classList.toggle("open", open);
+  settingsButton.setAttribute("aria-expanded", String(open));
+  if (restoreFocus) settingsButton.focus();
+}
+settingsButton.addEventListener("click", () => setSettingsOpen(!settingsPanel.classList.contains("open")));
+for (const node of [settingsButton, settingsPanel]) {
+  node.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !settingsPanel.classList.contains("open")) return;
+    event.preventDefault();
+    setSettingsOpen(false, true);
+  });
+}
+document.addEventListener("pointerdown", (event) => {
+  if (!settingsPanel.contains(event.target) && !settingsButton.contains(event.target)) {
+    setSettingsOpen(false);
+  }
+});
 $("btn-mobile-rail").addEventListener("click", () => $("sc-rail").classList.toggle("open"));
 document.querySelectorAll(".starter-card").forEach((card) =>
   card.addEventListener("click", () => sendMessage(card.dataset.prompt))
@@ -581,7 +600,7 @@ async function boot() {
   const params = new URLSearchParams(window.location.search);
   const checkoutState = params.get("checkout");
   if (checkoutState === "success") {
-    $("sc-checkout-banner").textContent = "Payment received! Your token balance has been credited via Stripe.";
+    $("sc-checkout-banner").textContent = "Returned from Stripe. Check History for the purchase once the credit posts.";
     $("sc-checkout-banner").style.display = "block";
   } else if (checkoutState === "cancelled") {
     $("sc-checkout-banner").textContent = "Stripe Checkout cancelled — no charge was made.";

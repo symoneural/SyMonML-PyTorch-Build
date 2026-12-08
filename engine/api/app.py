@@ -36,7 +36,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS
+from hooks.auth_hook import AccessChangedError, AuthAccessHook, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS
 from hooks.billing_hook import BillingLedgerHook
 from hooks.cpp_hook import cpp_chat_completion, cpp_chat_completion_stream, cpp_health
 from hooks.minio_hook import list_artifacts, sync_action
@@ -220,6 +220,17 @@ class SetAccessRequest(BaseModel):
     user_id: int
     route_id: int
     allowed: bool
+
+
+class RouteAccessChange(BaseModel):
+    route_id: int
+    allowed: bool
+    expected_allowed: bool
+
+
+class ApplyRouteAccessRequest(BaseModel):
+    user_id: int
+    changes: list[RouteAccessChange] = Field(min_length=1, max_length=100)
 
 
 class RegisterRequest(BaseModel):
@@ -495,6 +506,8 @@ def admin_update_route(
         return {"ok": True, "route": route}
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.delete("/api/admin/routes/{route_id}")
@@ -516,8 +529,29 @@ def admin_set_access(
     req: SetAccessRequest,
     _: dict[str, Any] = Depends(require_logged_in_admin),
 ) -> dict[str, Any]:
-    res = auth_hook.set_user_route_access(req.user_id, req.route_id, req.allowed)
-    return {"ok": True, **res}
+    try:
+        res = auth_hook.set_user_route_access(req.user_id, req.route_id, req.allowed)
+        return {"ok": True, **res}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.put("/api/admin/access/apply")
+def admin_apply_access(
+    req: ApplyRouteAccessRequest,
+    _: dict[str, Any] = Depends(require_logged_in_admin),
+) -> dict[str, Any]:
+    try:
+        user = auth_hook.apply_user_route_access(req.user_id, [change.model_dump() for change in req.changes])
+        return {"ok": True, "user": user}
+    except AccessChangedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/admin/sessions")
