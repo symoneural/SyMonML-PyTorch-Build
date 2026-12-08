@@ -61,6 +61,11 @@ class MCPHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.path == "/health":
+            # Cheap liveness only. The previous version ran `mc ls --recursive
+            # --json` via subprocess on every probe, which turned a polling
+            # health check into a continuous MinIO load generator. Callers
+            # who want MinIO status should hit `tools/call list_minio_artifacts`
+            # explicitly — that goes through the usual bridge auth gate.
             api_ok = False
             try:
                 api_hook.health()
@@ -79,7 +84,6 @@ class MCPHandler(BaseHTTPRequestHandler):
                         "api_url": api_hook.api_base_url(),
                         "api_up": api_ok,
                         "cpp": cpp_hook.cpp_health(),
-                        "minio_ok": minio_hook.list_minio_artifacts().get("ok", False),
                     },
                 },
             )
@@ -112,7 +116,22 @@ class MCPHandler(BaseHTTPRequestHandler):
         if self.path not in {"/mcp", "/"}:
             self._send_json(404, {"error": "use POST /mcp"})
             return
+        # Request-body size cap. MCP JSON-RPC calls are small by nature (tool
+        # names + arguments); 1 MiB is far above any legitimate call. Without a
+        # cap, an attacker could submit a multi-GB body and exhaust memory on
+        # json.loads. Env var MCP_MAX_BODY_BYTES overrides (bytes).
+        max_body = int(os.environ.get("MCP_MAX_BODY_BYTES", str(1024 * 1024)))
         length = int(self.headers.get("Content-Length", "0"))
+        if length < 0 or length > max_body:
+            self._send_json(
+                413,
+                {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32600, "message": f"Request body too large ({length} > {max_body} bytes)"},
+                },
+            )
+            return
         raw = self.rfile.read(length).decode("utf-8") if length > 0 else ""
         try:
             req = json.loads(raw)

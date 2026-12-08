@@ -554,6 +554,9 @@ FAKE_WT_T16="${TMP}/fake_wt_t16"
 FAKE_LIVE_T16="${TMP}/fake_live_t16"
 FAKE_BACKUP_T16="${TMP}/fake_backup_t16"
 mkdir -p "${FAKE_WT_T16}/portal/web/dist" "${FAKE_WT_T16}/portal"
+# Minimal dist/index.html so the deploy's dist-freshness preflight passes and
+# we actually reach the baseline-capture step this test is about.
+echo "<html>fake</html>" > "${FAKE_WT_T16}/portal/web/dist/index.html"
 echo "fake-flask" > "${FAKE_WT_T16}/portal/flask_app.py"
 mkdir -p "${FAKE_LIVE_T16}/portal"
 echo "ORIGINAL_SERVER_PY_T16" > "${FAKE_LIVE_T16}/portal/server.py"
@@ -614,6 +617,8 @@ FAKE_BACKUP_T17="${TMP}/fake_backup_t17"
 mkdir -p "${FAKE_WT_T17}/portal/web/dist" "${FAKE_WT_T17}/portal" \
          "${FAKE_WT_T17}/engine/api/hooks" "${FAKE_WT_T17}/portal/css" \
          "${FAKE_WT_T17}/portal/js"
+# dist/index.html for the deploy's dist-freshness preflight
+echo "<html>fake</html>" > "${FAKE_WT_T17}/portal/web/dist/index.html"
 echo "fake-flask-v2" > "${FAKE_WT_T17}/portal/flask_app.py"
 echo "fake-req"      > "${FAKE_WT_T17}/portal/requirements-flask.txt"
 echo "fake-app-py"   > "${FAKE_WT_T17}/engine/api/app.py"

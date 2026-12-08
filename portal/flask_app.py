@@ -46,6 +46,19 @@ HOP_BY_HOP = {
     "host",
 }
 
+# Headers the client is NEVER allowed to inject into the upstream request —
+# they decide downstream auth lenience (_is_remote_host), cookie Secure flag,
+# and the guest-trial IP bucket. Flask forwards /proxies on behalf of the real
+# client and sets each of these itself below.
+CLIENT_INJECTION_HEADERS = {
+    "x-forwarded-host",
+    "x-forwarded-for",
+    "x-forwarded-proto",
+    "x-forwarded-uri",
+    "x-real-ip",
+    "forwarded",
+}
+
 CSP_HEADER = (
     "default-src 'self'; script-src 'self' https://*.stripe.com; "
     "style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.stripe.com https://*.link.com; "
@@ -86,6 +99,12 @@ def _check_upstream_auth(route_slug: str) -> int:
         hdrs["Cookie"] = request.headers["Cookie"]
     if request.headers.get("Authorization"):
         hdrs["Authorization"] = request.headers["Authorization"]
+    # Forward the same canonical X-Forwarded-* we set on proxied requests, so
+    # the upstream auth check sees real remote IP/scheme/host rather than
+    # 127.0.0.1 for every call.
+    hdrs["X-Forwarded-For"] = request.remote_addr or "127.0.0.1"
+    hdrs["X-Forwarded-Host"] = request.host
+    hdrs["X-Forwarded-Proto"] = request.scheme
     conn = conn_cls(host, port, timeout=5)
     try:
         conn.request("GET", f"/api/auth/check?route={quote(route_slug, safe='/')}", headers=hdrs)
@@ -106,13 +125,17 @@ def _proxy_upstream(upstream_base: str, target_path_and_query: str) -> Response:
 
     body = request.get_data() if request.method in ("POST", "PUT", "PATCH", "DELETE") else None
     fwd_headers: dict[str, str] = {}
+    # Strip every header the client could use to spoof origin/scheme/IP; this
+    # proxy is the trust boundary and MUST set those itself. Upstream relies on
+    # these for _is_remote_host, cookie Secure, and the guest-trial IP bucket.
     for k, v in request.headers.items():
-        if k.lower() in HOP_BY_HOP:
+        kl = k.lower()
+        if kl in HOP_BY_HOP or kl in CLIENT_INJECTION_HEADERS:
             continue
         fwd_headers[k] = v
-    fwd_headers["X-Forwarded-For"] = request.headers.get("X-Forwarded-For") or (request.remote_addr or "127.0.0.1")
-    if request.headers.get("Host") and "X-Forwarded-Host" not in fwd_headers:
-        fwd_headers["X-Forwarded-Host"] = request.headers["Host"]
+    fwd_headers["X-Forwarded-For"] = request.remote_addr or "127.0.0.1"
+    fwd_headers["X-Forwarded-Host"] = request.host  # Flask-canonical, not raw Host
+    fwd_headers["X-Forwarded-Proto"] = request.scheme
 
     conn = conn_cls(host, port, timeout=180)
     try:
@@ -128,10 +151,15 @@ def _proxy_upstream(upstream_base: str, target_path_and_query: str) -> Response:
 
     ctype = resp.getheader("Content-Type", "")
     is_sse = "text/event-stream" in ctype.lower()
+    # On the SSE branch we also strip Content-Encoding (gzip would make the
+    # delta stream decode to garbage) and Cache-Control / X-Accel-Buffering
+    # from upstream — we are about to set canonical values and don't want
+    # duplicates.
+    sse_strip = {"content-length", "content-encoding", "cache-control", "x-accel-buffering"}
     resp_headers: list[tuple[str, str]] = []
     for k, v in resp.getheaders():
         kl = k.lower()
-        if kl in HOP_BY_HOP or (is_sse and kl == "content-length"):
+        if kl in HOP_BY_HOP or (is_sse and kl in sse_strip):
             continue
         resp_headers.append((k, v))
 
@@ -210,11 +238,30 @@ def dispatch(subpath: str) -> Response:
 
     mount, stripped = _split_mount(raw_path)
 
-    # Reverse proxy MCP & Engine API requests from root OR any mount prefix
-    if stripped == "/mcp/health":
-        return _proxy_upstream(MCP_UPSTREAM, "/health" + query)
-    if stripped == "/mcp" or stripped.startswith("/mcp/"):
-        return _proxy_upstream(MCP_UPSTREAM, stripped + query)
+    # Reverse proxy MCP & Engine API requests from root OR any mount prefix.
+    # MCP tools include `sync_minio_artifact`, which can push/pull checkpoints
+    # via a subprocess, and `teach_correction`, which can request a live weight
+    # update. Gate the whole /mcp* surface behind the same owner/admin session
+    # gate /symontraining uses — on a remote host or with SYMON_REQUIRE_AUTH=1,
+    # a missing or customer-role session is refused BEFORE the request reaches
+    # the bridge. Loopback with auth off keeps the dev-ergonomic open path.
+    if stripped == "/mcp/health" or stripped == "/mcp" or stripped.startswith("/mcp/"):
+        if REQUIRE_AUTH_ENV or _is_remote_host():
+            mcp_auth_status = _check_upstream_auth("/symontraining")
+            if mcp_auth_status == 401:
+                return Response(
+                    '{"error":"Unauthorized","detail":"Sign in at /administration/ to access /mcp."}',
+                    status=401,
+                    mimetype="application/json",
+                )
+            if mcp_auth_status != 200:
+                return Response(
+                    '{"error":"Forbidden","detail":"Admin-only route."}',
+                    status=403,
+                    mimetype="application/json",
+                )
+        target = "/health" if stripped == "/mcp/health" else stripped
+        return _proxy_upstream(MCP_UPSTREAM, target + query)
     if any(stripped == p or stripped.startswith(p) for p in API_PREFIXES):
         return _proxy_upstream(API_UPSTREAM, stripped + query)
 

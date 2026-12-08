@@ -101,7 +101,12 @@ cmd_push() {
     fi
 
     echo "=== Pushing ${#files[@]} artifacts to ${BUCKET_URI} ==="
-    local uploaded=0 skipped=0
+    # Direction-of-truth safety: if the remote already has the file with a
+    # different size, that's a CONFLICT (two machines wrote). Previously push
+    # would silently overwrite a newer remote with a local that happened to be
+    # older — easy way to lose training progress another box just saved.
+    # Policy: skip the conflicting file and ask for FORCE=1 to override.
+    local uploaded=0 skipped=0 conflicted=0
     for rel in "${files[@]}"; do
         local local_path="${REPO_ROOT}/${rel}"
         local lsize rsize
@@ -111,13 +116,18 @@ cmd_push() {
         if [[ "${FORCE}" != "1" && "${rsize}" == "${lsize}" ]]; then
             printf "[SKIP] %s (%s bytes already in bucket)\n" "${rel}" "${lsize}"
             skipped=$((skipped + 1))
+        elif [[ "${FORCE}" != "1" && "${rsize}" != "-" && "${rsize}" != "${lsize}" ]]; then
+            printf "[CONFLICT] %s (local=%s remote=%s bytes); refusing to overwrite — set FORCE=1 to push anyway\n" \
+                "${rel}" "${lsize}" "${rsize}" >&2
+            conflicted=$((conflicted + 1))
         else
             printf "[PUSH] %s (%s bytes)...\n" "${rel}" "${lsize}"
             "${MC_BIN}" cp "${local_path}" "${BUCKET_URI}/${rel}"
             uploaded=$((uploaded + 1))
         fi
     done
-    echo "=== Push complete: ${uploaded} uploaded, ${skipped} already up-to-date ==="
+    echo "=== Push complete: ${uploaded} uploaded, ${skipped} already up-to-date, ${conflicted} conflicts ==="
+    [[ ${conflicted} -gt 0 ]] && exit 7 || true
 }
 
 cmd_pull() {
@@ -130,7 +140,12 @@ cmd_pull() {
         exit 0
     fi
 
-    local downloaded=0 skipped=0
+    local downloaded=0 skipped=0 conflicted=0
+    # Direction-of-truth safety: if the local already has the file with a
+    # different size, that's a CONFLICT (local wrote after last pull). Pull
+    # previously overwrote the newer local with whatever the bucket had,
+    # which on a training box clobbers in-flight checkpoints. Refuse unless
+    # FORCE=1.
     while IFS=$'\t' read -r key rsize; do
         [[ -z "${key}" ]] && continue
         local local_path="${REPO_ROOT}/${key}"
@@ -143,6 +158,10 @@ cmd_pull() {
         if [[ "${FORCE}" != "1" && "${lsize}" == "${rsize}" ]]; then
             printf "[SKIP] %s (%s bytes already local)\n" "${key}" "${lsize}"
             skipped=$((skipped + 1))
+        elif [[ "${FORCE}" != "1" && "${lsize}" != "-1" && "${lsize}" != "${rsize}" ]]; then
+            printf "[CONFLICT] %s (local=%s remote=%s bytes); refusing to overwrite — set FORCE=1 to pull anyway\n" \
+                "${key}" "${lsize}" "${rsize}" >&2
+            conflicted=$((conflicted + 1))
         else
             printf "[PULL] %s (%s bytes)...\n" "${key}" "${rsize}"
             "${MC_BIN}" cp "${BUCKET_URI}/${key}" "${local_path}"
@@ -159,7 +178,8 @@ for line in sys.stdin:
         print(str(d["key"]) + "\t" + str(int(d["size"])))
 ' <<< "${listing}")
 
-    echo "=== Pull complete: ${downloaded} downloaded, ${skipped} already up-to-date ==="
+    echo "=== Pull complete: ${downloaded} downloaded, ${skipped} already up-to-date, ${conflicted} conflicts ==="
+    [[ ${conflicted} -gt 0 ]] && exit 7 || true
 }
 
 cmd_verify() {

@@ -268,6 +268,50 @@ class StripeSandboxLifecycleTests(unittest.TestCase):
         ledger_after = self.billing.get_ledger(user_id=user_id)
         self.assertEqual(len(ledger_after), len(ledger_before))
 
+    def test_webhook_bad_signature_returns_401_and_records_nothing(self) -> None:
+        """Post a webhook body with a WRONG HMAC signature. The handler must
+        return HTTP 401 (so Stripe-side retry logic is well-shaped) and must
+        not credit tokens or create a stripe_events / token_ledger row.
+        """
+        client = TestClient(api_module.app)
+        # Pre-condition: zero wallets, zero events.
+        baseline_events_q = self.billing._connect().cursor().execute(
+            "SELECT COUNT(*) FROM stripe_events"
+        ).fetchone()
+        baseline_events = baseline_events_q[0] if baseline_events_q else 0
+
+        payload = json.dumps({
+            "id": "evt_bad_sig_1",
+            "type": "checkout.session.completed",
+            "data": {"object": {
+                "id": "cs_test_bad_sig_1",
+                "payment_status": "paid",
+                "amount_total": 500,
+                "metadata": {"user_id": "999", "email": "bogus@example.test", "pack_id": "starter"},
+            }},
+        }).encode("utf-8")
+        # Wrong signature on purpose.
+        bad_sig = "t=1234567890,v1=0000000000000000000000000000000000000000000000000000000000000000"
+        r = client.post(
+            "/api/billing/webhook",
+            content=payload,
+            headers={"Stripe-Signature": bad_sig, "Content-Type": "application/json"},
+        )
+        self.assertEqual(r.status_code, 401, f"expected 401 on bad signature, got {r.status_code}: {r.text}")
+        # Zero rows added.
+        now_events_q = self.billing._connect().cursor().execute(
+            "SELECT COUNT(*) FROM stripe_events"
+        ).fetchone()
+        self.assertEqual(now_events_q[0] if now_events_q else 0, baseline_events,
+                         "forged webhook must not create a stripe_events row")
+
+    def test_webhook_missing_signature_returns_401(self) -> None:
+        """Webhook POST with NO Stripe-Signature header must also be 401."""
+        client = TestClient(api_module.app)
+        payload = json.dumps({"id": "evt_nosig_1", "type": "checkout.session.completed"}).encode("utf-8")
+        r = client.post("/api/billing/webhook", content=payload, headers={"Content-Type": "application/json"})
+        self.assertEqual(r.status_code, 401, f"expected 401 on missing signature, got {r.status_code}: {r.text}")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

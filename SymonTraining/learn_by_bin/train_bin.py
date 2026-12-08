@@ -599,6 +599,19 @@ def main() -> None:
         print(f"  Saved {latest_path} — resume anytime with: python step2/train.py --resume")
 
     finally:
+        # Best-effort checkpoint on ANY exit path that advanced past start_step,
+        # not only KeyboardInterrupt. An OOM, disk-full, or any uncaught
+        # exception otherwise forfeits up to --save-every - 1 optimizer steps
+        # because the save path was only in the try/except KeyboardInterrupt
+        # branch. This mirrors the SIGINT behavior for every other failure mode.
+        try:
+            if step > start_step:
+                save_latest_checkpoint(
+                    latest_path, model, optimizer, mcfg, tcfg, step, best_val_loss, tokens_seen
+                )
+                print(f"  [SAFE-SAVE] Saved resumable state at step {step} -> {latest_path}")
+        except Exception as _safe_save_exc:  # noqa: BLE001 — never let save shadow the real exception
+            print(f"  [SAFE-SAVE] skipped: {_safe_save_exc}")
         writer.close()
 
     # Save concise run summary + exact environment metadata JSON for reproducibility

@@ -90,6 +90,21 @@ fi
 #      created or any file is written.
 echo "-- Preflight --"
 check_source_files "${WT}" "${LIVE}" || exit 11
+# Dist-freshness guard: refuse if the built React bundle is older than any
+# source file under portal/web/src/. Otherwise a forgotten `pnpm build` ships
+# stale assets while the committed `src/` already has new behavior, and the
+# live site looks wrong in a way that only shows up after deploy.
+if [[ ! -f "${WT}/portal/web/dist/index.html" ]]; then
+    echo "FATAL: ${WT}/portal/web/dist/index.html missing — run (cd portal/web && pnpm install && pnpm build) first."
+    exit 13
+fi
+if [[ -d "${WT}/portal/web/src" ]]; then
+    if find "${WT}/portal/web/src" -type f -newer "${WT}/portal/web/dist/index.html" 2>/dev/null | grep -q .; then
+        echo "FATAL: portal/web/src is newer than portal/web/dist/index.html — rebuild before deploy."
+        echo "       (cd ${WT}/portal/web && pnpm install && pnpm build)"
+        exit 14
+    fi
+fi
 if ! capture_and_validate_trainer_baseline "${TRAIN_PATTERN}" "${WEB_SERVICE}.service"; then
     echo "FATAL: trainer baseline could not be captured and validated (see above)."
     echo "       deploy exited before any file write and before any service restart."

@@ -726,9 +726,26 @@ def billing_checkout(
     request: Request,
     user: dict[str, Any] = Depends(require_logged_in_user),
 ) -> dict[str, Any]:
+    # Pin the Stripe-returned success/cancel URL to an allow-listed origin.
+    # SYMON_PUBLIC_ORIGINS is a comma-separated allow-list like
+    # "https://symoneural.com,https://www.symoneural.com,http://127.0.0.1:8000".
+    # Falling back to the client-sent Host header made success_url an open
+    # redirect at the Stripe boundary (an attacker with `Host: evil.example`
+    # could issue a Checkout session whose post-pay redirect lands on their
+    # origin). Now we reject any proto/host combination not on the allow-list.
+    _allow = [o.strip().rstrip("/") for o in os.environ.get(
+        "SYMON_PUBLIC_ORIGINS",
+        "https://symoneural.com,https://www.symoneural.com,http://127.0.0.1:8000",
+    ).split(",") if o.strip()]
     proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0].strip()
     host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "127.0.0.1:8000").split(",")[0].strip()
-    origin = f"{proto}://{host}"
+    candidate = f"{proto}://{host}".rstrip("/")
+    if candidate not in _allow:
+        # Choose the first HTTPS allow-listed origin (production), or the first
+        # entry if no HTTPS one exists. Never accept the client's Host blindly.
+        origin = next((o for o in _allow if o.startswith("https://")), _allow[0] if _allow else "https://symoneural.com")
+    else:
+        origin = candidate
     try:
         session = billing_hook.create_checkout_session(
             user_id=user["id"],
@@ -753,7 +770,11 @@ async def billing_webhook(
     try:
         return billing_hook.process_webhook_event(payload, stripe_signature)
     except PermissionError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        # Signature verification failure is an auth error, not a bad request.
+        # Stripe's retry logic treats 4xx-not-401 as "do not retry, drop the
+        # event"; returning 401 keeps the retry on legitimate transient signing
+        # issues while still rejecting forged bodies.
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
@@ -1250,13 +1271,13 @@ def teach_correction(req: TeachRequest) -> dict[str, Any]:
     return {"ok": True, "record": saved, "update": update_info}
 
 
-@app.get("/api/memory")
+@app.get("/api/memory", dependencies=[Depends(require_logged_in_admin)])
 def get_memory(q: str = Query(default=""), limit: int = Query(default=25, ge=1, le=200)) -> dict[str, Any]:
     rows = teach_hook.search(query=q, limit=limit)
     return {"query": q, "count": len(rows), "total": teach_hook.count(), "items": rows}
 
 
-@app.get("/api/artifacts")
+@app.get("/api/artifacts", dependencies=[Depends(require_logged_in_admin)])
 def get_artifacts() -> dict[str, Any]:
     return {
         "minio": list_artifacts(),
@@ -1273,7 +1294,7 @@ def post_artifacts_sync(req: SyncRequest) -> dict[str, Any]:
 
 
 # --- SymonTraining Remote Web Control Endpoints ---
-@app.get("/api/training/overview")
+@app.get("/api/training/overview", dependencies=[Depends(require_logged_in_admin)])
 def training_overview() -> dict[str, Any]:
     return {
         "ok": True,
@@ -1286,7 +1307,7 @@ def training_overview() -> dict[str, Any]:
     }
 
 
-@app.get("/api/training/metrics")
+@app.get("/api/training/metrics", dependencies=[Depends(require_logged_in_admin)])
 def training_live_metrics() -> dict[str, Any]:
     """Fast 2-second polling endpoint for full compute metrics + active training counters."""
     return {
@@ -1299,7 +1320,7 @@ def training_live_metrics() -> dict[str, Any]:
     }
 
 
-@app.get("/api/training/jobs")
+@app.get("/api/training/jobs", dependencies=[Depends(require_logged_in_admin)])
 def training_jobs(limit: int = Query(default=20, ge=1, le=100)) -> dict[str, Any]:
     return {"ok": True, "jobs": training_hook.list_jobs(limit=limit)}
 
@@ -1322,7 +1343,7 @@ def start_training_job(req: StartTrainingJobRequest) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@app.get("/api/training/jobs/{run_id}/logs")
+@app.get("/api/training/jobs/{run_id}/logs", dependencies=[Depends(require_logged_in_admin)])
 def training_job_logs(run_id: str, tail: int = Query(default=300, ge=1, le=2000)) -> dict[str, Any]:
     try:
         return {"ok": True, **training_hook.read_logs(run_id, tail=tail)}
@@ -1330,7 +1351,7 @@ def training_job_logs(run_id: str, tail: int = Query(default=300, ge=1, le=2000)
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-@app.get("/api/training/jobs/{run_id}/stream")
+@app.get("/api/training/jobs/{run_id}/stream", dependencies=[Depends(require_logged_in_admin)])
 def training_job_stream(run_id: str):
     try:
         training_hook.get_job(run_id)
@@ -1347,7 +1368,7 @@ def stop_training_job(run_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-@app.get("/api/admin/telemetry")
+@app.get("/api/admin/telemetry", dependencies=[Depends(require_logged_in_admin)])
 def admin_telemetry() -> dict[str, Any]:
     return {
         "audience": "sysadmin_only",

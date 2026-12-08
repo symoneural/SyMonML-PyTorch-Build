@@ -241,7 +241,7 @@ export default function AdministrationPage() {
               </a>
             }
             right={
-              <a className="btn btn-sm" href="/">
+              <a className="btn btn-sm" href="/symonchat/">
                 ← SymonChat
               </a>
             }
@@ -316,7 +316,7 @@ export default function AdministrationPage() {
 
       <div className="drawer-section">
         <div className="drawer-section-label">Apps</div>
-        <a className="drawer-item" href="/">
+        <a className="drawer-item" href="/symonchat/">
           <span className="drawer-item-icon"><IconChat /></span>
           <span>SymonChat</span>
         </a>
