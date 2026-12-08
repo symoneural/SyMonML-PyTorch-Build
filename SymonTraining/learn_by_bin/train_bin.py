@@ -272,6 +272,18 @@ def load_weights_only(
     return mcfg, clean_sd, ckpt
 
 
+REQUIRED_CKPT_KEYS = (
+    "model_state_dict",
+    "optimizer_state_dict",
+    "rng_state",
+    "model_config",
+    "train_config",
+    "step",
+    "best_val_loss",
+    "tokens_seen",
+)
+
+
 def save_latest_checkpoint(
     path: Path,
     model: ModernTransformerLM,
@@ -282,24 +294,75 @@ def save_latest_checkpoint(
     best_val_loss: float,
     tokens_seen: int,
 ) -> None:
-    """Save full resumable state (FP32 weights + FP32 AdamW states + RNG + step + config)."""
+    """Publish-after-verify checkpoint write.
+
+    Only publishes `path` after the serialized checkpoint re-parses and the
+    recorded `step` matches the caller's argument. On any failure, the old
+    `path` is left untouched. The previous known-good `path` is preserved as
+    `path + ".prev"` BEFORE the atomic rename, so a subsequent resume has a
+    fallback if the newly-published file is corrupted on disk later.
+
+    Callers must invoke this ONLY from a post-optimizer.step() code point —
+    saving from an outer `finally` after a mid-step exception can serialize
+    partially-updated optimizer state. See the loop in main() for the single
+    legitimate call site inside the step cadence.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.with_suffix(".pt.tmp")
-    torch.save(
-        {
-            "model_state_dict": model.clean_state_dict(),
-            "optimizer_state_dict": optimizer.state_dict(),
-            "rng_state": capture_rng_state(),
-            "model_config": mcfg.to_dict(),
-            "train_config": tcfg.__dict__,
-            "step": step,
-            "best_val_loss": best_val_loss,
-            "tokens_seen": tokens_seen,
-            "tokenizer": "gpt2",
-        },
-        tmp_path,
-    )
-    tmp_path.replace(path)  # Atomic rename so Ctrl+C never corrupts an existing checkpoint
+    prev_path = path.with_suffix(".pt.prev")
+    payload = {
+        "model_state_dict": model.clean_state_dict(),
+        "optimizer_state_dict": optimizer.state_dict(),
+        "rng_state": capture_rng_state(),
+        "model_config": mcfg.to_dict(),
+        "train_config": tcfg.__dict__,
+        "step": step,
+        "best_val_loss": best_val_loss,
+        "tokens_seen": tokens_seen,
+        "tokenizer": "gpt2",
+    }
+    # Write to the tmp file. If this raises mid-write, tmp_path is left on
+    # disk but `path` is unchanged. Cleanup on failure.
+    try:
+        torch.save(payload, tmp_path)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        raise
+    # Verify the published artifact by reloading and sanity-checking keys and
+    # the step we just claimed. If verification fails the existing `path` is
+    # NOT overwritten — the resume fallback at startup still has the previous
+    # known-good file.
+    try:
+        verify = torch.load(tmp_path, map_location="cpu", weights_only=False)
+    except Exception as exc:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        raise RuntimeError(f"save_latest_checkpoint: verify reload failed: {exc}") from exc
+    missing = [k for k in REQUIRED_CKPT_KEYS if k not in verify]
+    if missing:
+        tmp_path.unlink(missing_ok=True)
+        raise RuntimeError(f"save_latest_checkpoint: verify missing keys {missing}")
+    if int(verify.get("step", -1)) != int(step):
+        tmp_path.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"save_latest_checkpoint: verify step {verify.get('step')!r} != expected {step}"
+        )
+    # Preserve the previous known-good so resume has a fallback if the newly
+    # published file is later corrupted on disk (bitflip, mid-copy during a
+    # botched manual rsync, etc).
+    if path.exists():
+        try:
+            path.replace(prev_path)
+        except Exception:
+            # If we can't preserve prev, still publish — losing the fallback
+            # is strictly better than losing the newly verified checkpoint.
+            pass
+    tmp_path.replace(path)  # Atomic rename — path is either prev+tmp or new
 
 
 def save_best_inference_checkpoint(
@@ -451,9 +514,25 @@ def main() -> None:
             f"  Loaded weights from step {src_meta.get('step', '?')} | "
             f"ctx={mcfg.context_len} | rope_theta={mcfg.rope_theta:g} | tok/step={tokens_per_step:,}"
         )
-    elif args.resume and latest_path.exists():
-        print(f"\nResuming from {latest_path} ...")
-        resume_ckpt = torch.load(latest_path, map_location="cpu", weights_only=False)
+    elif args.resume and (latest_path.exists() or latest_path.with_suffix(".pt.prev").exists()):
+        # Resume preference: latest.pt (fresh) → latest.pt.prev (fallback). If
+        # latest.pt is present but torch.load raises (truncated, corrupt), try
+        # the prev file rather than aborting the run.
+        prev_path = latest_path.with_suffix(".pt.prev")
+        resume_ckpt = None
+        resume_src = None
+        if latest_path.exists():
+            try:
+                resume_ckpt = torch.load(latest_path, map_location="cpu", weights_only=False)
+                resume_src = latest_path
+            except Exception as exc:
+                print(f"  WARN: torch.load({latest_path}) failed ({exc}); falling back to .prev")
+        if resume_ckpt is None and prev_path.exists():
+            resume_ckpt = torch.load(prev_path, map_location="cpu", weights_only=False)
+            resume_src = prev_path
+        if resume_ckpt is None:
+            raise RuntimeError(f"--resume: neither {latest_path} nor {prev_path} is loadable")
+        print(f"\nResuming from {resume_src} ...")
         mcfg = ModelConfig.from_dict(resume_ckpt["model_config"])
         if args.context_len is not None:
             mcfg.context_len = args.context_len
@@ -599,19 +678,13 @@ def main() -> None:
         print(f"  Saved {latest_path} — resume anytime with: python step2/train.py --resume")
 
     finally:
-        # Best-effort checkpoint on ANY exit path that advanced past start_step,
-        # not only KeyboardInterrupt. An OOM, disk-full, or any uncaught
-        # exception otherwise forfeits up to --save-every - 1 optimizer steps
-        # because the save path was only in the try/except KeyboardInterrupt
-        # branch. This mirrors the SIGINT behavior for every other failure mode.
-        try:
-            if step > start_step:
-                save_latest_checkpoint(
-                    latest_path, model, optimizer, mcfg, tcfg, step, best_val_loss, tokens_seen
-                )
-                print(f"  [SAFE-SAVE] Saved resumable state at step {step} -> {latest_path}")
-        except Exception as _safe_save_exc:  # noqa: BLE001 — never let save shadow the real exception
-            print(f"  [SAFE-SAVE] skipped: {_safe_save_exc}")
+        # Do NOT save here. A save in the outer `finally` can serialize state
+        # from the middle of an optimizer.step() call (e.g. an OOM inside the
+        # fused AdamW kernel leaves parameters and optimizer-state tensors
+        # partially updated). Publishing that as `latest.pt` would overwrite
+        # the last verified full-step checkpoint with poisoned state. The last
+        # successful save_every-boundary save is the correct recovery point;
+        # resume from `latest.pt` (or the preserved `latest.pt.prev` fallback).
         writer.close()
 
     # Save concise run summary + exact environment metadata JSON for reproducibility

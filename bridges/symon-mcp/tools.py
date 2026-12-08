@@ -95,13 +95,13 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "name": "sync_minio_artifact",
-        "description": "Run native MinIO sync action (verify, push, pull, or list) for all *.pt/*.bin/*.gguf artifacts.",
+        "description": "Run a READ-ONLY MinIO sync action (verify or list) for all *.pt/*.bin/*.gguf artifacts. Checkpoint writes (push/pull) are NOT exposed over MCP; use `bash SymonTraining/sync_artifacts.sh push|pull` directly, from an authenticated operator shell.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["verify", "push", "pull", "list"],
+                    "enum": ["verify", "list"],
                     "default": "verify",
                 }
             },
@@ -154,7 +154,17 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
     if name == "list_minio_artifacts":
         return minio_hook.list_minio_artifacts()
     if name == "sync_minio_artifact":
-        return minio_hook.sync_minio_artifact(action=str(args.get("action", "verify")))
+        # Keep checkpoint writes OUT of the MCP surface. Even if a future
+        # input-schema regression lets "push" or "pull" through, this branch
+        # refuses them before the sync_artifacts.sh subprocess is spawned.
+        action = str(args.get("action", "verify"))
+        if action not in ("verify", "list"):
+            return {
+                "ok": False,
+                "error": f"sync_minio_artifact: action {action!r} is not exposed over MCP; only verify|list.",
+                "note": "Checkpoint writes (push/pull) must be run from an authenticated operator shell.",
+            }
+        return minio_hook.sync_minio_artifact(action=action)
     if name == "gpu_telemetry":
         try:
             data = api_hook.admin_telemetry()

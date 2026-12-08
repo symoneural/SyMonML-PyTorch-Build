@@ -770,10 +770,11 @@ async def billing_webhook(
     try:
         return billing_hook.process_webhook_event(payload, stripe_signature)
     except PermissionError as exc:
-        # Signature verification failure is an auth error, not a bad request.
-        # Stripe's retry logic treats 4xx-not-401 as "do not retry, drop the
-        # event"; returning 401 keeps the retry on legitimate transient signing
-        # issues while still rejecting forged bodies.
+        # Signature verification failure is semantically an auth error, so 401
+        # is a better status than 400. Stripe's retry behaviour is defined by
+        # Stripe and may change across accounts/versions — don't claim a
+        # particular retry outcome here; keep this change scoped to status-code
+        # correctness and let Stripe decide what to retry.
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
