@@ -124,7 +124,10 @@ export default function LandingPage() {
 
   const refreshGuestStatus = useCallback(async () => {
     try {
-      const g = await reqJson("/api/chat/guest-status");
+      // Use /symonchat/ prefix so Caddy's explicit flush_interval -1 on /symonchat*
+      // applies to the SSE stream (the root catch-all relies on Caddy's default
+      // flush-on-text/event-stream behavior which is safer not to depend on).
+      const g = await reqJson("/symonchat/api/chat/guest-status");
       setGuest({
         loaded: true,
         limit: g.limit ?? 3,
@@ -164,7 +167,7 @@ export default function LandingPage() {
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      const res = await fetch("/api/chat/guest", {
+      const res = await fetch("/symonchat/api/chat/guest", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },

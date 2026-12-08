@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -53,8 +54,14 @@ class StubStreamingModelHook:
         temperature: float = 0.7,
         top_p: float = 0.9,
     ) -> Iterator[dict[str, Any]]:
-        yield {"type": "delta", "text": "Stubbed "}
-        yield {"type": "delta", "text": "stream reply."}
+        # Env-tunable inter-chunk delay lets the streaming test (tests/test_stream_progressive.py)
+        # assert that chunks arrive progressively (non-zero spread) end-to-end.
+        delay_ms = int(os.environ.get("SYMON_STUB_DELTA_DELAY_MS", "0"))
+        deltas = ("Stubbed ", "stream ", "reply.")
+        for i, text in enumerate(deltas):
+            if i > 0 and delay_ms > 0:
+                time.sleep(delay_ms / 1000.0)
+            yield {"type": "delta", "text": text}
         yield {
             "type": "done",
             "prompt_tokens": self.prompt_tokens,
