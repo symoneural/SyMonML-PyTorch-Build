@@ -77,8 +77,12 @@ def get_batch(
     x = torch.from_numpy(x_np)
     y = torch.from_numpy(y_np)
     if device.type == "cuda":
-        x = x.pin_memory().to(device, non_blocking=True)
-        y = y.pin_memory().to(device, non_blocking=True)
+        if device.type == "cuda":
+            x = x.pin_memory().to(device, non_blocking=True)
+            y = y.pin_memory().to(device, non_blocking=True)
+        else:
+            x = x.to(device)
+            y = y.to(device)
     else:
         x, y = x.to(device), y.to(device)
     return x, y
@@ -465,9 +469,17 @@ def main() -> None:
     if args.resume and args.init_from is not None:
         parser.error("Use either --resume or --init-from, not both.")
 
-    assert torch.cuda.is_available(), "CUDA GPU is required for Step 2 training!"
-    device = torch.device("cuda")
-    torch.backends.cuda.matmul.allow_tf32 = True
+    # Opt-in CPU fallback for disposable tests ONLY. Production training uses
+    # CUDA — this env var exists solely so tests/test_train_bin_sigint.py can
+    # drive the real entry point on a machine whose GPU is busy with the live
+    # trainer. Do NOT set it in any production launcher.
+    if os.environ.get("SYMON_TRAIN_FORCE_CPU") == "1":
+        device = torch.device("cpu")
+        print("WARN: SYMON_TRAIN_FORCE_CPU=1 → CPU device (test mode; not for production use)")
+    else:
+        assert torch.cuda.is_available(), "CUDA GPU is required for Step 2 training!"
+        device = torch.device("cuda")
+        torch.backends.cuda.matmul.allow_tf32 = True
 
     mcfg = ModelConfig(
         context_len=args.context_len if args.context_len is not None else defaults_m.context_len,
@@ -506,12 +518,16 @@ def main() -> None:
     enc = tiktoken.get_encoding("gpt2")
 
     tokens_per_step = tcfg.micro_batch_size * tcfg.grad_accum_steps * mcfg.context_len
-    props = torch.cuda.get_device_properties(0)
+    if device.type == "cuda":
+        props = torch.cuda.get_device_properties(0)
+        gpu_banner = f"{props.name} ({props.total_memory / (1024**3):.2f} GB VRAM)"
+    else:
+        gpu_banner = "CPU (SYMON_TRAIN_FORCE_CPU=1; test mode)"
 
     print("=" * 76)
     print("STEP 2C: MODERN ~322M TRANSFORMER TRAINER")
     print("=" * 76)
-    print(f"GPU             : {props.name} ({props.total_memory / (1024**3):.2f} GB VRAM)")
+    print(f"GPU             : {gpu_banner}")
     print(f"Data shards     : {data_dir} (train={len(train_mm):,} tok | val={len(val_mm):,} tok)")
     print(
         f"Batch math      : micro={tcfg.micro_batch_size} x accum={tcfg.grad_accum_steps} "
@@ -588,7 +604,7 @@ def main() -> None:
         ],
         lr=tcfg.max_lr,
         betas=(0.9, 0.95),
-        fused=True,
+        fused=(device.type == "cuda"),  # fused AdamW is CUDA-only
     )
     if resume_ckpt is not None and "optimizer_state_dict" in resume_ckpt:
         optimizer.load_state_dict(resume_ckpt["optimizer_state_dict"])
@@ -603,8 +619,10 @@ def main() -> None:
     print(f"Checkpoints dir : {ckpt_dir}")
     print("-" * 76)
 
-    torch.cuda.reset_peak_memory_stats()
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats()
     step = start_step
+    interrupted = False  # set True in except KeyboardInterrupt; gates the summary write
 
     try:
         for step in range(start_step + 1, tcfg.max_steps + 1):
@@ -622,7 +640,7 @@ def main() -> None:
             accum_loss = 0.0
             for _ in range(tcfg.grad_accum_steps):
                 xb, yb = get_batch(train_mm, tcfg.micro_batch_size, mcfg.context_len, device)
-                with torch.amp.autocast(device_type="cuda", dtype=torch.bfloat16):
+                with torch.amp.autocast(device_type=device.type, dtype=torch.bfloat16):
                     _, loss, _ = model(xb, yb, ce_chunk_size=tcfg.ce_chunk_size)
                     scaled_loss = loss / tcfg.grad_accum_steps
                 scaled_loss.backward()
@@ -630,13 +648,18 @@ def main() -> None:
 
             grad_norm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), tcfg.grad_clip))
             optimizer.step()
-            torch.cuda.synchronize()
+            if device.type == "cuda":
+                torch.cuda.synchronize()
 
             dt = time.perf_counter() - t0
             tok_per_sec = tokens_per_step / max(dt, 1e-6)
             tokens_seen += tokens_per_step
-            peak_gb = torch.cuda.max_memory_allocated() / (1024 ** 3)
-            reserved_gb = torch.cuda.max_memory_reserved() / (1024 ** 3)
+            if device.type == "cuda":
+                peak_gb = torch.cuda.max_memory_allocated() / (1024 ** 3)
+                reserved_gb = torch.cuda.max_memory_reserved() / (1024 ** 3)
+            else:
+                peak_gb = 0.0
+                reserved_gb = 0.0
 
             # Hard VRAM safety guard on first step
             if step == start_step + 1 and reserved_gb > tcfg.max_vram_gb:
@@ -698,6 +721,7 @@ def main() -> None:
         # which is the one still sitting at `latest_path` (or its preserved
         # fallback at `latest.pt.prev`). Resume with:
         #     python learn_by_bin/train_bin.py --resume ...
+        interrupted = True
         print(
             f"\n[Ctrl+C] Interrupted at step {step}. NOT saving — would risk clobbering "
             f"the last verified checkpoint with an in-flight step's state."
@@ -717,13 +741,21 @@ def main() -> None:
         # resume from `latest.pt` (or the preserved `latest.pt.prev` fallback).
         writer.close()
 
+    # Skip the "finished" summary + print on a handled Ctrl+C: an interrupted
+    # run is NOT a completed run, and writing run_summary.json claiming so
+    # (plus the "Training finished!" print) would be misleading. The periodic
+    # save-every summary already captured the last verified step.
+    if interrupted:
+        print(f"\nInterrupted run; run_summary.json NOT updated (last verified step still on disk).")
+        return
+
     # Save concise run summary + exact environment metadata JSON for reproducibility
     summary = {
         "final_step": step,
         "tokens_seen": tokens_seen,
         "best_val_loss": round(best_val_loss, 4) if math.isfinite(best_val_loss) else None,
-        "peak_alloc_gb": round(torch.cuda.max_memory_allocated() / (1024 ** 3), 2),
-        "reserved_gb": round(torch.cuda.max_memory_reserved() / (1024 ** 3), 2),
+        "peak_alloc_gb": round(torch.cuda.max_memory_allocated() / (1024 ** 3), 2) if device.type == "cuda" else 0.0,
+        "reserved_gb": round(torch.cuda.max_memory_reserved() / (1024 ** 3), 2) if device.type == "cuda" else 0.0,
         "env_metadata": collect_env_metadata(mcfg, tcfg),
     }
     ckpt_dir.mkdir(parents=True, exist_ok=True)
