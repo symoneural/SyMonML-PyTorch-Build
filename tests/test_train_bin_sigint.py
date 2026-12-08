@@ -235,10 +235,15 @@ class TrainBinSigintTests(unittest.TestCase):
                 self.fail("subprocess did not exit within 60s of SIGINT")
             full_output = "\n".join(lines) + "\n" + remaining_stdout
 
-            # Exit code: 130 (128+SIGINT) is the clean handled-interrupt code;
-            # 0 is acceptable if Python finished the except block cleanly.
-            self.assertIn(proc.returncode, (0, 130, -signal.SIGINT),
-                          f"unexpected exit code {proc.returncode}; last output:\n{full_output[-1500:]}")
+            # Exit code MUST be exactly 130 (128 + SIGINT). Exiting 0 would
+            # make a pipeline wrapper with `set -e` treat the interrupt as a
+            # successful training stage and advance to SFT / export; exiting
+            # with any other non-zero would still be caught by `set -e` but
+            # would mis-report the cause.
+            self.assertEqual(
+                proc.returncode, 130,
+                f"handled SIGINT must exit 130, got {proc.returncode}; last output:\n{full_output[-1500:]}"
+            )
 
             # The NEW handler's message MUST appear; the old one ("Saving safe
             # resumable checkpoint...") MUST NOT.

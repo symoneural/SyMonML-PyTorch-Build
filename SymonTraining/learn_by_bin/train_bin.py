@@ -744,10 +744,13 @@ def main() -> None:
     # Skip the "finished" summary + print on a handled Ctrl+C: an interrupted
     # run is NOT a completed run, and writing run_summary.json claiming so
     # (plus the "Training finished!" print) would be misleading. The periodic
-    # save-every summary already captured the last verified step.
+    # save-every summary already captured the last verified step. Exit 130
+    # (128 + SIGINT) so pipeline wrappers that use `set -e` stop at this
+    # stage and do NOT advance to SFT / export; exiting 0 would silently
+    # look like a completed training stage.
     if interrupted:
-        print(f"\nInterrupted run; run_summary.json NOT updated (last verified step still on disk).")
-        return
+        print("\nInterrupted run; run_summary.json NOT updated (last verified step still on disk).")
+        sys.exit(130)
 
     # Save concise run summary + exact environment metadata JSON for reproducibility
     summary = {
