@@ -1972,3 +1972,130 @@
     padding: 14px 12px;
   }
 }
+
+/* ==========================================================================
+ * TIGHT PRICING LIST & MOBILE-FIRST ADMIN ROWS
+ * ========================================================================== */
+.pricing-tight {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pricing-tight-row {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pricing-tight-row.featured {
+  background: var(--surface-2);
+  border-color: var(--hairline-strong);
+}
+
+.pricing-tight-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pricing-tight-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pricing-tight-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.pricing-tight-desc {
+  font-size: 12px;
+  color: var(--fg-secondary);
+}
+
+.pricing-tight-right {
+  text-align: right;
+  flex: none;
+}
+
+.pricing-tight-price {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--fg);
+}
+
+.pricing-tight-tok {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fg-secondary);
+  margin-top: 2px;
+}
+
+.admin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-row {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  padding: 11px 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.admin-row-main {
+  min-width: 0;
+  flex: 1 1 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.admin-row-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.admin-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.admin-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.select-field {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline-strong);
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 14px;
+}

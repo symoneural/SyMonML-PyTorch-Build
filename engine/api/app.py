@@ -61,9 +61,53 @@ REQUIRE_AUTH_ENV = os.environ.get("SYMON_REQUIRE_AUTH", "0") == "1"
 CHAT_DEFAULT_BACKEND = os.environ.get("SYMON_CHAT_DEFAULT_BACKEND", "pytorch").strip().lower() or "pytorch"
 CHAT_MODEL_LABEL = os.environ.get("SYMON_CHAT_MODEL_LABEL", "").strip()
 CHAT_BUILD_NOTE = os.environ.get("SYMON_CHAT_BUILD_NOTE", "").strip()
+GUEST_MAX_TURNS = int(os.environ.get("SYMON_GUEST_MAX_TURNS", "3"))
+GUEST_MAX_TOKENS = int(os.environ.get("SYMON_GUEST_MAX_TOKENS", "160"))
+GUEST_WINDOW_SECONDS = 24 * 3600
+GUEST_COOKIE_NAME = "symon_guest"
 
 _USER_CHAT_LOCKS_GUARD = threading.Lock()
 _USER_CHAT_LOCKS: dict[int, threading.Lock] = {}
+_GUEST_LOCK = threading.Lock()
+_GUEST_USAGE: dict[str, list[float]] = {}
+
+
+def _guest_client_ip(request: Request) -> str:
+    fwd = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    return fwd or (request.client.host if request.client else "127.0.0.1")
+
+
+def _guest_counts(ip: str, guest_id: str | None) -> int:
+    cutoff = time.time() - GUEST_WINDOW_SECONDS
+    with _GUEST_LOCK:
+        ip_ts = [t for t in _GUEST_USAGE.get(f"ip:{ip}", []) if t >= cutoff]
+        _GUEST_USAGE[f"ip:{ip}"] = ip_ts
+        used = len(ip_ts)
+        if guest_id:
+            cid_ts = [t for t in _GUEST_USAGE.get(f"cid:{guest_id}", []) if t >= cutoff]
+            _GUEST_USAGE[f"cid:{guest_id}"] = cid_ts
+            used = max(used, len(cid_ts))
+        return used
+
+
+def _guest_consume_turn(ip: str, guest_id: str) -> tuple[bool, int]:
+    now = time.time()
+    cutoff = now - GUEST_WINDOW_SECONDS
+    with _GUEST_LOCK:
+        ip_key = f"ip:{ip}"
+        cid_key = f"cid:{guest_id}"
+        ip_ts = [t for t in _GUEST_USAGE.get(ip_key, []) if t >= cutoff]
+        cid_ts = [t for t in _GUEST_USAGE.get(cid_key, []) if t >= cutoff]
+        used = max(len(ip_ts), len(cid_ts))
+        if used >= GUEST_MAX_TURNS:
+            _GUEST_USAGE[ip_key] = ip_ts
+            _GUEST_USAGE[cid_key] = cid_ts
+            return False, 0
+        ip_ts.append(now)
+        cid_ts.append(now)
+        _GUEST_USAGE[ip_key] = ip_ts
+        _GUEST_USAGE[cid_key] = cid_ts
+        return True, max(0, GUEST_MAX_TURNS - max(len(ip_ts), len(cid_ts)))
 
 
 def _get_user_chat_lock(user_id: int) -> threading.Lock:
@@ -754,6 +798,144 @@ def load_model(req: LoadModelRequest) -> dict[str, Any]:
 @app.post("/api/models/unload", dependencies=[Depends(require_admin_auth)])
 def unload_model() -> dict[str, Any]:
     return {"ok": True, "model": model_hook.unload_checkpoint()}
+
+
+@app.get("/api/chat/guest-status")
+def chat_guest_status(
+    request: Request,
+    symon_guest: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    ip = _guest_client_ip(request)
+    used = _guest_counts(ip, symon_guest)
+    return {
+        "ok": True,
+        "limit": GUEST_MAX_TURNS,
+        "used": used,
+        "remaining": max(0, GUEST_MAX_TURNS - used),
+        "max_tokens": GUEST_MAX_TOKENS,
+        **_active_chat_meta(),
+    }
+
+
+@app.post("/api/chat/guest")
+def chat_guest(
+    req: ChatCompletionRequest,
+    request: Request,
+    symon_guest: str | None = Cookie(default=None),
+):
+    """Limited free trial chat for unauthenticated landing visitors (3 turns / 24h, capped tokens)."""
+    ip = _guest_client_ip(request)
+    guest_id = (symon_guest or "").strip() or uuid.uuid4().hex
+    allowed, remaining = _guest_consume_turn(ip, guest_id)
+    if not allowed:
+        raise HTTPException(
+            status_code=402,
+            detail=f"You have used all {GUEST_MAX_TURNS} free guest messages. Sign in or create an account to continue.",
+        )
+
+    capped_msgs = [
+        {"role": m.role, "content": (m.content or "")[:800]}
+        for m in req.messages[-4:]
+        if m.role in ("user", "assistant", "system")
+    ]
+    if not capped_msgs:
+        raise HTTPException(status_code=400, detail="At least one message is required.")
+
+    capped_tokens = min(max(16, int(req.max_tokens or GUEST_MAX_TOKENS)), GUEST_MAX_TOKENS)
+    active_meta = _active_chat_meta()
+    backend = (req.backend or CHAT_DEFAULT_BACKEND or "pytorch").strip().lower()
+    is_https = (request.headers.get("x-forwarded-proto") or request.url.scheme).lower() == "https"
+
+    if backend == "cpp":
+        cpp_label = active_meta["active_model_label"]
+        payload = {
+            "messages": capped_msgs,
+            "max_tokens": capped_tokens,
+            "temperature": min(max(float(req.temperature or 0.7), 0.0), 1.2),
+            "stream": True,
+        }
+        try:
+            raw_stream = cpp_chat_completion_stream(payload)
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"engine/cpp unavailable: {exc}") from exc
+
+        def guest_sse():
+            t0 = time.perf_counter()
+            gen_chunks = 0
+            for raw_line in raw_stream:
+                text_line = raw_line.decode("utf-8", errors="replace") if isinstance(raw_line, (bytes, bytearray)) else str(raw_line)
+                stripped = text_line.strip()
+                if not stripped or not stripped.startswith("data:"):
+                    continue
+                payload_str = stripped[5:].strip()
+                if payload_str == "[DONE]":
+                    elapsed = max(time.perf_counter() - t0, 1e-3)
+                    meta_chunk = {
+                        "id": f"guest-{uuid.uuid4().hex[:10]}",
+                        "object": "chat.completion.chunk",
+                        "created": int(time.time()),
+                        "model": cpp_label,
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                        "usage": {
+                            "total_tokens": max(1, gen_chunks),
+                            "tok_per_sec": round(max(1, gen_chunks) / elapsed, 1),
+                            "guest_remaining": remaining,
+                        },
+                    }
+                    yield f"data: {json.dumps(meta_chunk)}\n\n"
+                    yield "data: [DONE]\n\n"
+                    continue
+                try:
+                    chunk = json.loads(payload_str)
+                except json.JSONDecodeError:
+                    continue
+                if chunk.get("model"):
+                    chunk["model"] = cpp_label
+                delta = ((chunk.get("choices") or [{}])[0].get("delta") or {}).get("content") or ""
+                if delta:
+                    gen_chunks += 1
+                if chunk.get("usage"):
+                    chunk["usage"]["guest_remaining"] = remaining
+                yield f"data: {json.dumps(chunk)}\n\n"
+
+        resp = StreamingResponse(guest_sse(), media_type="text/event-stream")
+        resp.set_cookie(
+            key=GUEST_COOKIE_NAME,
+            value=guest_id,
+            max_age=GUEST_WINDOW_SECONDS,
+            httponly=True,
+            samesite="lax",
+            secure=is_https,
+            path="/",
+        )
+        return resp
+
+    if model_hook.model is None:
+        raise HTTPException(status_code=503, detail="No model loaded.")
+
+    prompt_text = "\n".join(f"{m['role'].title()}: {m['content']}" for m in capped_msgs) + "\nAssistant:"
+    req_id = f"guest-{uuid.uuid4().hex[:10]}"
+
+    def pt_guest_sse():
+        for ev in model_hook.generate_stream(prompt_text, max_tokens=capped_tokens, temperature=req.temperature, top_p=req.top_p):
+            if ev["type"] == "delta":
+                yield f"data: {json.dumps({'id': req_id, 'choices': [{'index': 0, 'delta': {'content': ev['text']}, 'finish_reason': None}]})}\n\n"
+            elif ev["type"] == "done":
+                tot = ev["prompt_tokens"] + ev["completion_tokens"]
+                yield f"data: {json.dumps({'id': req_id, 'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'stop'}], 'usage': {'total_tokens': tot, 'tok_per_sec': ev.get('tok_per_sec', 0), 'guest_remaining': remaining}})}\n\n"
+        yield "data: [DONE]\n\n"
+
+    resp = StreamingResponse(pt_guest_sse(), media_type="text/event-stream")
+    resp.set_cookie(
+        key=GUEST_COOKIE_NAME,
+        value=guest_id,
+        max_age=GUEST_WINDOW_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=is_https,
+        path="/",
+    )
+    return resp
 
 
 @app.post("/v1/chat/completions")

@@ -240,17 +240,17 @@ def dispatch(subpath: str) -> Response:
     if stripped.startswith("/assets/"):
         return _serve_static_file(WEB_DIST_DIR, stripped, immutable=True)
 
-    # React surfaces: Landing (/), SymonChat (/symonchat/), and synthetic Design Preview (/design-preview/)
+    # React surfaces: Landing/Chat (/), SymonChat (/symonchat/), Administration (/administration/), Design Preview (/design-preview/)
     if mount == "" and stripped in ("/", "", "/index.html"):
         return _serve_react_entry(PORTAL_DIR / "landing.html")
     if mount == "/symonchat" and stripped in ("/", "/index.html"):
         return _serve_react_entry(PORTAL_DIR / "symonchat.html")
+    if mount == "/administration" and stripped in ("/", "/index.html"):
+        return _serve_react_entry(PORTAL_DIR / "administration.html")
     if mount == "/design-preview" and stripped in ("/", "/index.html"):
         return _serve_react_entry(PORTAL_DIR / "landing.html")
 
-    # Existing Administration & Portal/Training surfaces (preserved cleanly)
-    if mount == "/administration" and stripped in ("/", "/index.html"):
-        return _serve_static_file(PORTAL_DIR, "administration.html")
+    # Existing Portal/Training surfaces (preserved cleanly)
     if mount in ("/portal", "/symontraining") and stripped in ("/", "/index.html"):
         return _serve_static_file(PORTAL_DIR, "index.html")
 
