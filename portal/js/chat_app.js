@@ -150,6 +150,12 @@ function updateBalanceUi() {
 async function refreshBalance() {
   const data = await reqJson("/api/billing/balance");
   walletState = data;
+  if (data.active_model_label && $("sc-model-chip")) {
+    $("sc-model-chip").textContent = data.active_model_label;
+  }
+  if (data.build_note && $("sc-build-note")) {
+    $("sc-build-note").textContent = data.build_note;
+  }
   updateBalanceUi();
 
   const tbody = $("sc-ledger-tbody");
@@ -455,6 +461,7 @@ async function sendMessage(overrideText = null) {
     if (meta) meta.textContent = metaText || "done";
     conv.messages.push({ role: "assistant", content: fullReply, meta: metaText });
     saveConversations();
+    refreshBalance().catch(() => {});
   } catch (err) {
     body.classList.remove("cursor-blink");
     if (err.name === "AbortError") {
@@ -599,6 +606,7 @@ $("btn-sc-logout").addEventListener("click", async () => {
 async function boot() {
   const params = new URLSearchParams(window.location.search);
   const checkoutState = params.get("checkout");
+  const sessionId = params.get("session_id");
   if (checkoutState === "success") {
     $("sc-checkout-banner").textContent = "Returned from Stripe. Check History for the purchase once the credit posts.";
     $("sc-checkout-banner").style.display = "block";
@@ -621,6 +629,21 @@ async function boot() {
     showView(true);
     renderSidebar();
     renderThread();
+    if (checkoutState === "success" && sessionId && sessionId.startsWith("cs_")) {
+      try {
+        const verified = await reqJson("/api/billing/verify-session", {
+          method: "POST",
+          body: JSON.stringify({ session_id: sessionId }),
+        });
+        if (verified.paid) {
+          $("sc-checkout-banner").textContent = "Stripe payment confirmed — tokens credited. See History for details.";
+          $("sc-checkout-banner").style.display = "block";
+        }
+        window.history.replaceState({}, "", window.location.pathname);
+      } catch {
+        // Keep the neutral redirect notice if Stripe verification cannot complete yet.
+      }
+    }
     await refreshBalance();
     if (!walletState.unlimited && Number(walletState.balance_tokens || 0) <= 0) {
       openPacksModal();

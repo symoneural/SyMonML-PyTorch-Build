@@ -21,8 +21,11 @@ fi
 "${PYTHON_BIN}" -m py_compile \
     engine/api/app.py \
     engine/api/hooks/auth_hook.py \
+    engine/api/hooks/billing_hook.py \
+    engine/api/hooks/cpp_hook.py \
     tests/_stub_api_runner.py \
     tests/test_reviewed_route_access.py \
+    tests/test_billing_and_metering.py \
     tests/test_graphite_browser_checks.py
 
 "${PYTHON_BIN}" -m unittest discover -s tests -p "test_*.py" -v

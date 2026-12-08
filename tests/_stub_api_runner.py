@@ -16,6 +16,7 @@ from typing import Any, Iterator
 
 os.environ["SYMON_AUTOLOAD"] = "0"
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
+os.environ["SYMON_CHAT_DEFAULT_BACKEND"] = "pytorch"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 API_DIR = REPO_ROOT / "engine" / "api"
