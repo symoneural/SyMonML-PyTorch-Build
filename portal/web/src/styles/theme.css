@@ -1,0 +1,217 @@
+/* SyMoNeuRaL Shared Theme — Single Source of Truth (Apple-Inspired Dark)
+ * Near-black & charcoal surfaces, soft off-white text, subtle hairlines,
+ * muted green reserved strictly for small brand & status accents.
+ * Zero glow, zero gradients, zero oversized cards, zero gamer styling.
+ */
+:root {
+  color-scheme: dark;
+  --bg: #0a0a0c;
+  --surface: #141417;
+  --surface-2: #1c1c20;
+  --surface-3: #242429;
+  --hairline: rgba(255, 255, 255, 0.08);
+  --hairline-strong: rgba(255, 255, 255, 0.15);
+  --fg: #f5f5f7;
+  --fg-secondary: #9a9aa3;
+  --fg-tertiary: #6e6e77;
+  --action: #f5f5f7;
+  --action-hover: #e1e1e6;
+  --ink: #0a0a0c;
+  --accent: #2dbe60;
+  --amber: #e5a03c;
+  --red: #e55353;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --tap-min: 44px;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body.public-page {
+  min-height: 100dvh;
+}
+
+body.chat-page {
+  height: 100%;
+  overflow: hidden;
+}
+
+a {
+  color: inherit;
+}
+
+button, input, textarea, select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid rgba(245, 245, 247, 0.55);
+  outline-offset: 2px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Brand & Status Primitives (muted green strictly for small accents) */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  color: var(--fg);
+}
+
+.brand-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline-strong);
+  display: inline-grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--fg-tertiary);
+  display: inline-block;
+  flex-shrink: 0;
+}
+.status-dot.ok { background: var(--accent); }
+.status-dot.warn { background: var(--amber); }
+.status-dot.err { background: var(--red); }
+
+/* Button Primitives */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--surface-3);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--action);
+  border-color: var(--action);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--action-hover);
+  border-color: var(--action-hover);
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fg-secondary);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+.btn-danger {
+  color: var(--red);
+  border-color: rgba(229, 83, 83, 0.3);
+  background: transparent;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: rgba(229, 83, 83, 0.1);
+  border-color: rgba(229, 83, 83, 0.45);
+}
+
+.btn-sm {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
+.notice {
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--fg-secondary);
+  font-size: 12.5px;
+}
+
+.notice.ok { color: var(--accent); }
+.notice.err {
+  color: var(--red);
+  border-color: rgba(229, 83, 83, 0.35);
+}
+
+.badge {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  background: var(--surface-2);
+  color: var(--fg-secondary);
+}
+
+.badge.up { color: var(--accent); }
