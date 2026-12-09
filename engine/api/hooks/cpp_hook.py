@@ -21,7 +21,9 @@ from typing import Any
 
 from hooks.chat_guard import (
     NATIVE_STOP_SEQUENCES,
+    UNVERIFIED_TOOL_CLAIM_NOTICE,
     StreamingStopGuard,
+    contains_unverified_tool_claim,
     format_symon_prompt,
     strip_at_stop,
 )
@@ -102,6 +104,9 @@ def cpp_chat_completion(payload: dict) -> dict:
     raw_text = str(raw_choice.get("text") or "")
     clean_text, hit_stop, _ = strip_at_stop(raw_text, stops)
     finish_reason = "stop" if hit_stop else (raw_choice.get("finish_reason") or "stop")
+    if contains_unverified_tool_claim(clean_text):
+        clean_text = UNVERIFIED_TOOL_CLAIM_NOTICE
+        finish_reason = "stop"
     return {
         "id": raw.get("id") or f"chatcmpl-{uuid.uuid4().hex[:12]}",
         "object": "chat.completion",
@@ -140,6 +145,7 @@ def cpp_chat_completion_stream(payload: dict):
         model_id = "symon-cpp"
         last_finish_reason = "stop"
         done_emitted = False
+        emitted_text = ""
 
         try:
             for raw_line in resp:
@@ -195,6 +201,34 @@ def cpp_chat_completion_stream(payload: dict):
 
                 safe_text = guard.feed(raw_delta) if raw_delta else ""
                 if safe_text:
+                    if contains_unverified_tool_claim(emitted_text + safe_text):
+                        notice_txt = (
+                            f"\n\n{UNVERIFIED_TOOL_CLAIM_NOTICE}"
+                            if emitted_text
+                            else UNVERIFIED_TOOL_CLAIM_NOTICE
+                        )
+                        chunk_out = {
+                            "id": req_id,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": model_id,
+                            "choices": [{"index": 0, "delta": {"content": notice_txt}, "finish_reason": None}],
+                        }
+                        yield f"data: {json.dumps(chunk_out)}\n\n".encode("utf-8")
+                        stop_chunk: dict[str, Any] = {
+                            "id": req_id,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": model_id,
+                            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                        }
+                        if usage:
+                            stop_chunk["usage"] = usage
+                        yield f"data: {json.dumps(stop_chunk)}\n\n".encode("utf-8")
+                        yield b"data: [DONE]\n\n"
+                        done_emitted = True
+                        break
+                    emitted_text += safe_text
                     chunk_out = {
                         "id": req_id,
                         "object": "chat.completion.chunk",

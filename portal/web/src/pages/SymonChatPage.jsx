@@ -520,6 +520,7 @@ export default function SymonChatPage() {
 
     let fullReply = "";
     let usage = null;
+    let toolExecutions = [];
     try {
       // /symonchat/ prefix guarantees Caddy flush_interval -1 applies to SSE chunks
       const res = await fetch("/symonchat/v1/chat/completions", {
@@ -585,6 +586,15 @@ export default function SymonChatPage() {
               scrollToBottom();
             }
             if (chunk.usage) usage = chunk.usage;
+            if (Array.isArray(chunk.tool_executions) && chunk.tool_executions.length > 0) {
+              const verified = chunk.tool_executions.filter(
+                (rec) => rec && rec.verified === true && typeof rec.execution_id === "string" && rec.executed_at_utc
+              );
+              if (verified.length > 0) {
+                toolExecutions = verified;
+                updateLastAssistant({ toolExecutions: verified });
+              }
+            }
           } catch {
             // ignore partial JSON chunks
           }
@@ -606,7 +616,12 @@ export default function SymonChatPage() {
           setWallet((prev) => ({ ...prev, balance_tokens: usage.remaining_tokens }));
         }
       }
-      updateLastAssistant({ content: fullReply, meta: metaText, streaming: false });
+      updateLastAssistant({
+        content: fullReply,
+        meta: metaText,
+        streaming: false,
+        ...(toolExecutions.length > 0 ? { toolExecutions } : {}),
+      });
       refreshBalance().catch(() => {});
     } catch (err) {
       if (err.name === "AbortError") {
@@ -1012,6 +1027,38 @@ export default function SymonChatPage() {
                   <div key={`a-${i}`} className="turn assistant">
                     <div className="avatar">S</div>
                     <div className="asst-col">
+                      {Array.isArray(m.toolExecutions) && m.toolExecutions.length > 0 && (
+                        <div className="tool-attr-list" data-tool-executions="true" aria-label="Verified server tool executions">
+                          {m.toolExecutions.map((rec) => (
+                            <div
+                              key={rec.execution_id}
+                              className="tool-attr-chip"
+                              data-tool-execution-id={rec.execution_id}
+                              data-connector-id={rec.connector_id}
+                              data-connector-state={rec.connector_state}
+                              data-tool-name={rec.tool_name}
+                              data-tool-status={rec.status}
+                            >
+                              <span
+                                className={`status-dot ${
+                                  rec.status === "ok" && rec.connector_state === "connected"
+                                    ? "ok"
+                                    : rec.status === "error" || rec.connector_state === "unavailable"
+                                    ? "err"
+                                    : "warn"
+                                }`}
+                              />
+                              <strong>{rec.connector_label || rec.connector_id}</strong>
+                              <span className="mono">{rec.tool_name}</span>
+                              <span className="badge">{String(rec.connector_state || rec.status).replace(/_/g, " ")}</span>
+                              <span className="mono tool-attr-meta">
+                                {rec.read_only ? "read-only" : ""} · {rec.execution_id}
+                                {rec.latency_ms !== undefined ? ` · ${rec.latency_ms}ms` : ""}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                       <div
                         className={`asst-body ${m.streaming ? "cursor-blink" : ""}`}
                         style={
@@ -1105,7 +1152,7 @@ export default function SymonChatPage() {
 
       <HistoryDialog open={ledgerOpen} onClose={() => setLedgerOpen(false)} ledger={wallet.ledger || []} />
 
-      <PluginPickerDialog open={pluginsOpen} onClose={() => setPluginsOpen(false)} />
+      <PluginPickerDialog open={pluginsOpen} onClose={() => setPluginsOpen(false)} authenticated={Boolean(user)} />
     </div>
   );
 }

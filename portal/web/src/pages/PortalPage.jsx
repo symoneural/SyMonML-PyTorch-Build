@@ -410,9 +410,10 @@ export default function PortalPage({ activeTab = "readiness", isTrainingEntry = 
               <div className="kicker">Step 1 · Existing Candidates (Read-Only Evaluation)</div>
               <h3>Served 17k Base vs. 36k Base vs. 100-Step SFT Baseline A</h3>
               <p style={{ marginBottom: 10 }}>
-                Pinned settings: <span className="mono">User:/Assistant:</span> prompt,{" "}
-                <span className="mono">temp=0.0</span>, <span className="mono">repeat_penalty=1.15</span>,{" "}
-                <span className="mono">max_tokens=64</span>, stop sequences active.{" "}
+                Pinned settings: <span className="mono">User:/Assistant:</span> matching each candidate&apos;s format,{" "}
+                <span className="mono">temp={readiness?.evaluation?.settings?.temperature ?? 0.0}</span>,{" "}
+                <span className="mono">repeat_penalty={readiness?.evaluation?.settings?.repeat_penalty ?? 1.15}</span>,{" "}
+                <span className="mono">max_tokens={readiness?.evaluation?.settings?.max_tokens ?? 80}</span>, stop sequences active.{" "}
                 {readiness?.evaluation?.repeatability_evidence?.note || ""}
               </p>
 
@@ -423,6 +424,13 @@ export default function PortalPage({ activeTab = "readiness", isTrainingEntry = 
                   <span className="mono">{readiness.evaluation.legacy_chatml_bug_repro.im_end_count}× &lt;|im_end|&gt;</span>{" "}
                   on &ldquo;Hello&rdquo;. Native <span className="mono">/v1/completions</span> +{" "}
                   <span className="mono">StreamingStopGuard</span> produces <strong>0 raw tags</strong> across all 3 candidates.
+                </div>
+              )}
+
+              {readiness?.evaluation?.verdict?.summary && (
+                <div className="notice" style={{ marginTop: 0, marginBottom: 12 }}>
+                  <strong>Candidate Verdict ({readiness.evaluation.verdict.any_candidate_passes_commercial_chat ? "READY" : "HOLD"}):</strong>{" "}
+                  {readiness.evaluation.verdict.summary}
                 </div>
               )}
 

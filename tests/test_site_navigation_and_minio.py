@@ -826,6 +826,265 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    # ------------------------------------------------------------------
+    # 3. Signed-in browser screenshot flow: Hello -> Kalshi MCP -> Follow-up
+    #    plus connected local read-only fixture tool attribution
+    # ------------------------------------------------------------------
+    def test_03_browser_connector_grounding_and_screenshot_flow(self) -> None:
+        if not self.chromium_bin:
+            self.skipTest("Chromium not installed")
+        try:
+            import websockets  # noqa: F401
+        except ImportError:
+            self.skipTest("websockets package required for CDP browser checks")
+
+        shot_dir_raw = os.environ.get("SYMON_CAPTURE_SCREENSHOTS_DIR", "").strip()
+        shot_dir = Path(shot_dir_raw) if shot_dir_raw else None
+        if shot_dir:
+            shot_dir.mkdir(parents=True, exist_ok=True)
+
+        async def snap(cdp: _CDP, name: str) -> None:
+            if not shot_dir:
+                return
+            import base64
+            res = await cdp.call("Page.captureScreenshot", {"format": "png"})
+            if res.get("data"):
+                (shot_dir / f"{name}.png").write_bytes(base64.b64decode(res["data"]))
+
+        # Seed a fresh signed-in user with enough balance for multiple turns
+        self.auth.register_customer("conn-browser@example.test", "ConnBrowserPass!123")
+        cb_user = next(u for u in self.auth.list_users() if u["email"] == "conn-browser@example.test")
+        self.billing.credit_tokens(
+            user_id=cb_user["id"], email=cb_user["email"], tokens=100, kind="admin_grant", note="conn browser seed"
+        )
+
+        async def run_not_configured() -> None:
+            ws, cdp, tid = await self._open_tab(f"{self.site_base}/symonchat/", 390, 844, True)
+            try:
+                await cdp.call("Network.clearBrowserCookies")
+                await cdp.call("Page.reload")
+                await cdp.wait_for("!!document.getElementById('sc-in-email')")
+                await cdp.eval("""(() => {
+                  const setVal = (el, val) => {
+                    const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                    s.call(el, val);
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                  };
+                  setVal(document.getElementById('sc-in-email'), 'conn-browser@example.test');
+                  setVal(document.getElementById('sc-in-pw'), 'ConnBrowserPass!123');
+                  document.getElementById('sc-signin-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                })()""")
+                await cdp.wait_for("document.getElementById('sc-balance-pill')?.textContent?.trim() === '100 tok'")
+
+                # Open Plugins picker -> verify server reports Kalshi MCP not_configured even after saving a browser URL
+                await cdp.eval("document.querySelector('button.plugin-trigger').click()")
+                await cdp.wait_for("document.querySelector('[data-connector-id=\"kalshi_mcp\"][data-connector-state=\"not_configured\"]') !== null")
+                await cdp.eval("document.getElementById('sc-plugins-custom').click()")
+                await cdp.wait_for("!!document.getElementById('sc-plugin-url')")
+                await cdp.eval("""(() => {
+                  const setVal = (el, val) => {
+                    const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                    s.call(el, val);
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                  };
+                  setVal(document.getElementById('sc-plugin-name'), 'Kalshi MCP Bookmark');
+                  setVal(document.getElementById('sc-plugin-url'), 'https://api.elections.kalshi.com/mcp');
+                  document.getElementById('sc-plugins-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                })()""")
+                await cdp.wait_for("document.getElementById('sc-plugins-message')?.textContent?.includes('Not connected to chat')")
+                # Server connector status MUST still be not_configured!
+                still_unconf = await cdp.eval("document.querySelector('[data-connector-id=\"kalshi_mcp\"]')?.dataset?.connectorState")
+                self.assertEqual(still_unconf, "not_configured")
+                await cdp.eval("document.getElementById('sc-plugins-close').click()")
+                await asyncio.sleep(0.15)
+
+                async def send_prompt(text: str, expect_turns: int) -> None:
+                    await cdp.eval(f"""(() => {{
+                      const inp = document.getElementById('sc-input');
+                      const s = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+                      s.call(inp, {json.dumps(text)});
+                      inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                    }})()""")
+                    await asyncio.sleep(0.08)
+                    await cdp.eval("document.getElementById('btn-sc-send').click()")
+                    await cdp.wait_for(
+                        f"document.querySelectorAll('#sc-log .turn.assistant').length === {expect_turns} && "
+                        "document.querySelectorAll('#sc-log .asst-body.cursor-blink').length === 0"
+                    )
+
+                # Turn 1: "Hello" -> real model reply, ZERO tool attribution
+                await send_prompt("Hello", 1)
+                t1_state = await cdp.eval("""(() => {
+                  const turns = [...document.querySelectorAll('#sc-log .turn.assistant')];
+                  return {
+                    text: turns[0].querySelector('.asst-body')?.textContent || '',
+                    hasTool: !!turns[0].querySelector('[data-tool-executions]'),
+                    bal: document.getElementById('sc-balance-pill')?.textContent?.trim(),
+                  };
+                })()""")
+                self.assertIn("Stubbed stream reply.", t1_state["text"])
+                self.assertFalse(t1_state["hasTool"], "Normal non-tool reply must NOT display a tool indicator")
+                self.assertEqual(t1_state["bal"], "80 tok")
+
+                # Turn 2: "can you see my kalshi mcp?" -> truthful server status + real execution record + 0 tokens debited
+                await send_prompt("can you see my kalshi mcp?", 2)
+                t2_state = await cdp.eval("""(() => {
+                  const turns = [...document.querySelectorAll('#sc-log .turn.assistant')];
+                  const chip = turns[1].querySelector('[data-tool-execution-id]');
+                  return {
+                    text: turns[1].querySelector('.asst-body')?.textContent || '',
+                    execId: chip?.dataset?.toolExecutionId || null,
+                    connId: chip?.dataset?.connectorId || null,
+                    connState: chip?.dataset?.connectorState || null,
+                    toolName: chip?.dataset?.toolName || null,
+                    bal: document.getElementById('sc-balance-pill')?.textContent?.trim(),
+                    overflow: document.documentElement.scrollWidth - window.innerWidth,
+                  };
+                })()""")
+                self.assertIn("not configured", t2_state["text"].lower())
+                self.assertNotIn("Kalshi:", t2_state["text"])
+                self.assertNotIn("Machine:", t2_state["text"])
+                self.assertTrue(t2_state["execId"] and t2_state["execId"].startswith("exec_"))
+                self.assertEqual(t2_state["connId"], "kalshi_mcp")
+                self.assertEqual(t2_state["connState"], "not_configured")
+                self.assertEqual(t2_state["toolName"], "connector_status_check")
+                self.assertEqual(t2_state["bal"], "80 tok", "Connector status check must not debit wallet")
+                self.assertLessEqual(t2_state["overflow"], 0)
+                await snap(cdp, "09_chat_connector_not_configured_390px")
+
+                # Turn 3: normal non-tool follow-up -> routes back to model with ZERO tool attribution!
+                await send_prompt("Tell me one short thing about oceans.", 3)
+                t3_state = await cdp.eval("""(() => {
+                  const turns = [...document.querySelectorAll('#sc-log .turn.assistant')];
+                  return {
+                    text: turns[2].querySelector('.asst-body')?.textContent || '',
+                    hasTool: !!turns[2].querySelector('[data-tool-executions]'),
+                    bal: document.getElementById('sc-balance-pill')?.textContent?.trim(),
+                  };
+                })()""")
+                self.assertIn("Stubbed stream reply.", t3_state["text"])
+                self.assertFalse(t3_state["hasTool"], "Non-tool follow-up must NOT display a tool indicator")
+                self.assertEqual(t3_state["bal"], "60 tok")
+            finally:
+                await self._close_tab(ws, cdp, tid)
+
+        asyncio.run(run_not_configured())
+
+        # Part B: Local read-only CONNECTED fixture -> allowlisted tool call with visible browser attribution!
+        conn_api_port = _free_port()
+        conn_flask_port = _free_port()
+        conn_api_env = {
+            **os.environ,
+            "API_PORT": str(conn_api_port),
+            "SYMON_AUTOLOAD": "0",
+            "SYMON_REQUIRE_AUTH": "1",
+            "SYMON_AUTH_DB": str(self.auth_db),
+            "SYMON_BILLING_DB": str(self.billing_db),
+            "SYMON_MEMORY_DB": str(self.memory_db),
+            "SYMON_TRAINING_ROOT": str(self.training_tmp),
+            "SYMON_STRIPE_ENV": str(self.tmp_dir / "no_stripe.env"),
+            "SYMON_STUB_PROMPT_TOKENS": "12",
+            "SYMON_STUB_COMPLETION_TOKENS": "8",
+            "SYMON_TEST_KALSHI_FIXTURE": "connected",
+            "CUDA_VISIBLE_DEVICES": "",
+        }
+        conn_api_proc = subprocess.Popen(
+            [sys.executable, str(REPO_ROOT / "tests" / "_stub_api_runner.py")],
+            cwd=str(REPO_ROOT),
+            env=conn_api_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        conn_flask_env = {
+            **os.environ,
+            "PORTAL_HOST": "127.0.0.1",
+            "PORTAL_PORT": str(conn_flask_port),
+            "PORTAL_API_UPSTREAM": f"http://127.0.0.1:{conn_api_port}",
+            "PORTAL_MCP_UPSTREAM": "http://127.0.0.1:1",
+            "PORTAL_WEB_DIST_DIR": str(self.dist_dir),
+            "SYMON_REQUIRE_AUTH": "1",
+        }
+        conn_flask_proc = subprocess.Popen(
+            [sys.executable, str(REPO_ROOT / "portal" / "flask_app.py")],
+            cwd=str(REPO_ROOT),
+            env=conn_flask_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            conn_ready = False
+            deadline = time.time() + 15
+            while time.time() < deadline:
+                try:
+                    urllib.request.urlopen(f"http://127.0.0.1:{conn_api_port}/health", timeout=1).read()
+                    urllib.request.urlopen(f"http://127.0.0.1:{conn_flask_port}/", timeout=1).read()
+                    conn_ready = True
+                    break
+                except Exception:
+                    time.sleep(0.15)
+            self.assertTrue(conn_ready, "Connected-fixture API/Flask failed to start")
+            conn_base = f"http://127.0.0.1:{conn_flask_port}"
+
+            async def run_connected_fixture() -> None:
+                ws, cdp, tid = await self._open_tab(f"{conn_base}/symonchat/", 390, 844, True)
+                try:
+                    await cdp.call("Network.clearBrowserCookies")
+                    await cdp.call("Page.reload")
+                    await cdp.wait_for("!!document.getElementById('sc-in-email')")
+                    await cdp.eval("""(() => {
+                      const setVal = (el, val) => {
+                        const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                        s.call(el, val);
+                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                      };
+                      setVal(document.getElementById('sc-in-email'), 'conn-browser@example.test');
+                      setVal(document.getElementById('sc-in-pw'), 'ConnBrowserPass!123');
+                      document.getElementById('sc-signin-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                    })()""")
+                    await cdp.wait_for("!!document.getElementById('sc-input')")
+
+                    # Run allowlisted read-only tool call in real browser chat UI
+                    await cdp.eval("""(() => {
+                      const inp = document.getElementById('sc-input');
+                      const s = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+                      s.call(inp, 'Check Kalshi exchange status');
+                      inp.dispatchEvent(new Event('input', { bubbles: true }));
+                    })()""")
+                    await asyncio.sleep(0.08)
+                    await cdp.eval("document.getElementById('btn-sc-send').click()")
+                    await cdp.wait_for(
+                        "document.querySelector('[data-tool-name=\"get_exchange_status\"][data-tool-status=\"ok\"]') !== null && "
+                        "document.querySelectorAll('#sc-log .asst-body.cursor-blink').length === 0"
+                    )
+                    res = await cdp.eval("""(() => {
+                      const chip = document.querySelector('[data-tool-name="get_exchange_status"]');
+                      const body = document.querySelector('#sc-log .asst-body')?.textContent || '';
+                      return {
+                        body,
+                        execId: chip?.dataset?.toolExecutionId || null,
+                        connState: chip?.dataset?.connectorState || null,
+                        status: chip?.dataset?.toolStatus || null,
+                        overflow: document.documentElement.scrollWidth - window.innerWidth,
+                      };
+                    })()""")
+                    self.assertIn("Exchange active, trading_active=true (local read-only fixture)", res["body"])
+                    self.assertTrue(res["execId"] and res["execId"].startswith("exec_"))
+                    self.assertEqual(res["connState"], "connected")
+                    self.assertEqual(res["status"], "ok")
+                    self.assertLessEqual(res["overflow"], 0)
+                    await snap(cdp, "10_chat_connector_connected_tool_390px")
+                finally:
+                    await self._close_tab(ws, cdp, tid)
+
+            asyncio.run(run_connected_fixture())
+        finally:
+            for p in (conn_flask_proc, conn_api_proc):
+                p.terminate()
+                try:
+                    p.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

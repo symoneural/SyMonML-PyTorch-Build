@@ -133,6 +133,7 @@ UPDATED_FILES=(
     engine/api/hooks/auth_hook.py
     engine/api/hooks/billing_hook.py
     engine/api/hooks/chat_guard.py
+    engine/api/hooks/connector_hook.py
     engine/api/hooks/cpp_hook.py
     engine/api/hooks/model_hook.py
     portal/landing.html portal/symonchat.html portal/administration.html portal/index.html
@@ -178,7 +179,7 @@ else
              portal/css/symon.css portal/js/app.js portal/js/chat_app.js portal/js/admin_app.js \
              portal/server.py portal/run_portal.sh \
              engine/api/app.py \
-             engine/api/hooks/auth_hook.py engine/api/hooks/billing_hook.py engine/api/hooks/chat_guard.py engine/api/hooks/cpp_hook.py engine/api/hooks/model_hook.py \
+             engine/api/hooks/auth_hook.py engine/api/hooks/billing_hook.py engine/api/hooks/chat_guard.py engine/api/hooks/connector_hook.py engine/api/hooks/cpp_hook.py engine/api/hooks/model_hook.py \
              scripts/start_stack.sh start_stack.sh .gitignore portal/flask_app.py portal/requirements-flask.txt; do
         dest="${BACKUP}/${f}"
         if [[ -f "${LIVE}/${f}" ]]; then
@@ -223,6 +224,7 @@ else
     cp -a "${WT}/engine/api/hooks/auth_hook.py"    "${LIVE}/engine/api/hooks/auth_hook.py"
     cp -a "${WT}/engine/api/hooks/billing_hook.py" "${LIVE}/engine/api/hooks/billing_hook.py"
     [[ -f "${WT}/engine/api/hooks/chat_guard.py" ]] && cp -a "${WT}/engine/api/hooks/chat_guard.py" "${LIVE}/engine/api/hooks/chat_guard.py"
+    [[ -f "${WT}/engine/api/hooks/connector_hook.py" ]] && cp -a "${WT}/engine/api/hooks/connector_hook.py" "${LIVE}/engine/api/hooks/connector_hook.py"
     cp -a "${WT}/engine/api/hooks/cpp_hook.py"     "${LIVE}/engine/api/hooks/cpp_hook.py"
     [[ -f "${WT}/engine/api/hooks/model_hook.py" ]] && cp -a "${WT}/engine/api/hooks/model_hook.py" "${LIVE}/engine/api/hooks/model_hook.py"
 

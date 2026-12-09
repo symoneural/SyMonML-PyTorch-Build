@@ -26,7 +26,7 @@ function loadSavedPlugins() {
   }
 }
 
-export default function PluginPickerDialog({ open, onClose }) {
+export default function PluginPickerDialog({ open, onClose, authenticated = false }) {
   const dialogRef = useRef(null);
   const [customMode, setCustomMode] = useState(false);
   const [scope, setScope] = useState("workspace");
@@ -36,6 +36,14 @@ export default function PluginPickerDialog({ open, onClose }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [urlInput, setUrlInput] = useState("");
+  const [serverConnectors, setServerConnectors] = useState({
+    loaded: false,
+    loading: false,
+    state: "",
+    connectors: [],
+    note: "",
+    error: "",
+  });
 
   useEffect(() => {
     const dlg = dialogRef.current;
@@ -48,6 +56,61 @@ export default function PluginPickerDialog({ open, onClose }) {
       dlg.close();
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    setServerConnectors((prev) => ({ ...prev, loading: true, error: "" }));
+    fetch("/api/chat/connectors", { credentials: "same-origin" })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!alive) return;
+        if (res.status === 401) {
+          setServerConnectors({
+            loaded: true,
+            loading: false,
+            state: "needs_sign_in",
+            connectors: [],
+            note: data.detail || "Sign in to view session connector status.",
+            error: "",
+          });
+          return;
+        }
+        if (!res.ok) {
+          setServerConnectors({
+            loaded: true,
+            loading: false,
+            state: "unavailable",
+            connectors: [],
+            note: "",
+            error: data.detail || `HTTP ${res.status}`,
+          });
+          return;
+        }
+        setServerConnectors({
+          loaded: true,
+          loading: false,
+          state: "ok",
+          connectors: Array.isArray(data.connectors) ? data.connectors : [],
+          note: data.note || "",
+          error: "",
+        });
+      })
+      .catch(() => {
+        if (!alive) return;
+        setServerConnectors({
+          loaded: true,
+          loading: false,
+          state: "unavailable",
+          connectors: [],
+          note: "",
+          error: "Could not reach Symon's connector status endpoint.",
+        });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open, authenticated]);
 
   function persist(next) {
     try {
@@ -132,11 +195,53 @@ export default function PluginPickerDialog({ open, onClose }) {
       }}
     >
       <header className="plugin-head">
-        <h2 id="sc-plugins-title">Plugins</h2>
+        <h2 id="sc-plugins-title">Plugins &amp; Connectors</h2>
         <button className="btn btn-sm" type="button" id="sc-plugins-close" onClick={onClose}>
           Close
         </button>
       </header>
+
+      <section className="connector-status-box" aria-label="Server connector status" data-connector-panel="true">
+        <div className="connector-status-head">
+          <span className="kicker" style={{ margin: 0 }}>Server Session Connectors (Verified)</span>
+          <span className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>
+            {serverConnectors.loading ? "checking..." : "read-only"}
+          </span>
+        </div>
+        {serverConnectors.state === "needs_sign_in" && (
+          <p className="plugin-help" style={{ margin: "6px 0 0" }}>
+            <strong>Needs sign-in:</strong> {serverConnectors.note}
+          </p>
+        )}
+        {serverConnectors.error && (
+          <p className="plugin-help" style={{ margin: "6px 0 0", color: "var(--red)" }}>
+            <strong>Unavailable:</strong> {serverConnectors.error}
+          </p>
+        )}
+        {serverConnectors.connectors.length > 0 && (
+          <ul className="connector-status-list">
+            {serverConnectors.connectors.map((c) => {
+              const labelMap = {
+                not_configured: "Not configured",
+                needs_sign_in: "Needs sign-in",
+                unavailable: "Unavailable",
+                connected: "Connected",
+              };
+              const toneClass =
+                c.state === "connected" ? "up" : c.state === "unavailable" ? "err" : "warn";
+              return (
+                <li key={c.id} className="connector-status-row" data-connector-id={c.id} data-connector-state={c.state}>
+                  <div className="connector-status-row-top">
+                    <strong>{c.label}</strong>
+                    <span className={`badge ${toneClass}`}>{labelMap[c.state] || c.state}</span>
+                  </div>
+                  <p className="plugin-help" style={{ margin: "4px 0 0" }}>{c.detail}</p>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
 
       <div className="plugin-actions">
         <button

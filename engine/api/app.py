@@ -34,12 +34,13 @@ if _API_DIR not in sys.path:
 
 from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from hooks.auth_hook import AccessChangedError, AuthAccessHook, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS
 from hooks.billing_hook import BillingLedgerHook
 from hooks.chat_guard import format_symon_prompt
+from hooks.connector_hook import ConnectorRegistry
 from hooks.cpp_hook import cpp_chat_completion, cpp_chat_completion_stream, cpp_health, cpp_models
 from hooks.minio_hook import list_artifacts, sync_action
 from hooks.model_hook import ModelRuntimeHook
@@ -99,6 +100,7 @@ teach_hook = TeachMemoryHook()
 training_hook = TrainingControlHook()
 auth_hook = AuthAccessHook()
 billing_hook = BillingLedgerHook()
+connector_hook = ConnectorRegistry()
 
 
 def _is_remote_host(request: Request) -> bool:
@@ -899,14 +901,21 @@ def admin_commercial_readiness(_: dict[str, Any] = Depends(require_logged_in_adm
             "title": "Prompt Template, Stop Config & Control-Tag Guard",
             "status": "pass",
             "blocking": False,
-            "summary": "C++ llama-server routed via /v1/completions with native User:/Assistant: prompt, explicit stop sequences, and chunk-boundary StreamingStopGuard (0 raw <|im_end|>/<|im_start|>/<|endoftext|> tags across 18/18 candidate probes and split-chunk tests).",
+            "summary": "C++ llama-server routed via /v1/completions with native User:/Assistant: prompt, explicit turn/role-echo/invented-speaker stop guards, and chunk-boundary StreamingStopGuard (0 raw control tags across all candidate probes and split-chunk tests).",
+        },
+        {
+            "id": "connector_grounding",
+            "title": "Server-Side Connector Grounding & Anti-Hallucination",
+            "status": "pass",
+            "blocking": False,
+            "summary": "Connector visibility and allowlisted read-only tools execute upstream via session-scoped server state (GET /api/chat/connectors + ConnectorRegistry). Kalshi MCP is honestly reported as not_configured until wired; browser-saved Plugins picker entries never fake connection; model prose cannot invent Google searches, speaker transcripts, or tool executions.",
         },
         {
             "id": "held_out_chat_quality",
-            "title": "Held-Out Quality & Clean Turn Stopping",
+            "title": "Held-Out Quality, Unseen Greetings & Follow-Ups",
             "status": "blocked",
             "blocking": True,
-            "summary": "HOLD FOR COMMERCIAL CHAT RELEASE: Served 17k base GGUF loops and hits length cap on 'Hello'; 36k base hits length cap; 100-step SFT Baseline A stops cleanly on 'Hello' (34 tok) and passes multi-turn recall, but still fails factual explanation, instruction formatting, and Python coding.",
+            "summary": "HOLD FOR COMMERCIAL CHAT RELEASE: None of the 3 candidates (17k served GGUF, 36k FineWeb base, or 100-step SFT Baseline A in its exact <|endoftext|> turn format) passes unseen greetings, two-turn follow-ups, factual/instruction/coding tasks, or raw-model tool abstention.",
         },
         {
             "id": "provenance_commercial_clearance",
@@ -981,6 +990,58 @@ def admin_commercial_readiness(_: dict[str, Any] = Depends(require_logged_in_adm
     }
 
 
+@app.get("/api/chat/connectors")
+def chat_connectors_status(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    symon_session: str | None = Cookie(default=None),
+):
+    """Return truthful server-side, session-scoped connector status (read-only).
+
+    Signed-out requests return 401 with explicit `state: "needs_sign_in"`.
+    Browser-saved Plugins picker entries and connectors active in other assistants
+    are NEVER treated as connected to Symon.
+    """
+    user = _extract_session_user(request, symon_session)
+    bearer_admin = False
+    if user is None and authorization and authorization.startswith("Bearer "):
+        provided = authorization.removeprefix("Bearer ").strip()
+        if (ADMIN_TOKEN and provided == ADMIN_TOKEN) or (
+            auth_hook.verify_api_token(provided, required_scope="symontraining") is not None
+        ):
+            bearer_admin = True
+        else:
+            return JSONResponse(
+                status_code=401,
+                content={
+                    "ok": False,
+                    "authenticated": False,
+                    "state": "needs_sign_in",
+                    "detail": "Invalid or revoked Bearer token. Sign in to check session connector status.",
+                },
+            )
+    if user is None and not bearer_admin:
+        return JSONResponse(
+            status_code=401,
+            content={
+                "ok": False,
+                "authenticated": False,
+                "state": "needs_sign_in",
+                "detail": "Sign in at /symonchat/ to check session connector status.",
+            },
+        )
+    return {
+        "ok": True,
+        "authenticated": True,
+        "session_scoped": True,
+        "connectors": connector_hook.list_session_connectors(user=user, authenticated=True),
+        "note": (
+            "Server-verified session connector state. Browser-saved Plugins picker entries "
+            "or connectors working in another assistant are not connected to SymonChat."
+        ),
+    }
+
+
 @app.post("/v1/chat/completions")
 def chat_completions(
     req: ChatCompletionRequest,
@@ -1029,6 +1090,77 @@ def chat_completions(
     def _release_lock() -> None:
         if user_lock is not None and user_lock.locked():
             user_lock.release()
+
+    # Upstream server-side connector state & allowlisted read-only tool routing:
+    # Connector visibility, status, and tool execution ALWAYS come from server session
+    # state — NEVER from free-text model guessing or browser-local plugin bookmarks.
+    upstream_connector = connector_hook.maybe_handle_chat_connector_request(
+        [m.model_dump() for m in req.messages],
+        user=user,
+        authenticated=True,
+    )
+    if upstream_connector is not None:
+        try:
+            rem_bal = (
+                int(billing_hook.get_balance(meter_user["id"], meter_user["email"]))
+                if meter_user is not None
+                else None
+            )
+        finally:
+            _release_lock()
+
+        reply_text = str(upstream_connector["reply"])
+        tool_execs = list(upstream_connector.get("tool_executions") or [])
+        usage_out: dict[str, Any] = {
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+        }
+        if rem_bal is not None:
+            usage_out["remaining_tokens"] = rem_bal
+        conn_model_id = f"{active_meta['active_model_label']} · connector-check"
+        req_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
+        created = int(time.time())
+
+        if req.stream:
+            def _connector_stream():
+                content_chunk = {
+                    "id": req_id,
+                    "object": "chat.completion.chunk",
+                    "created": created,
+                    "model": conn_model_id,
+                    "choices": [{"index": 0, "delta": {"content": reply_text}, "finish_reason": None}],
+                }
+                yield f"data: {json.dumps(content_chunk)}\n\n"
+                meta_chunk = {
+                    "id": req_id,
+                    "object": "chat.completion.chunk",
+                    "created": created,
+                    "model": conn_model_id,
+                    "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    "usage": usage_out,
+                    "tool_executions": tool_execs,
+                }
+                yield f"data: {json.dumps(meta_chunk)}\n\n"
+                yield "data: [DONE]\n\n"
+
+            return StreamingResponse(_connector_stream(), media_type="text/event-stream")
+
+        return {
+            "id": req_id,
+            "object": "chat.completion",
+            "created": created,
+            "model": conn_model_id,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": reply_text},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": usage_out,
+            "tool_executions": tool_execs,
+        }
 
     if backend == "cpp":
         cpp_label = active_meta["active_model_label"]

@@ -93,6 +93,26 @@ def main() -> None:
     prompt_tok = int(os.environ.get("SYMON_STUB_PROMPT_TOKENS", "12"))
     comp_tok = int(os.environ.get("SYMON_STUB_COMPLETION_TOKENS", "8"))
     api_module.model_hook = StubStreamingModelHook(prompt_tok, comp_tok)
+    # Optional test-only local read-only Kalshi connector fixture (never set in production)
+    kalshi_fixture = os.environ.get("SYMON_TEST_KALSHI_FIXTURE", "").strip().lower()
+    if kalshi_fixture == "connected":
+        api_module.connector_hook.set_session_connector(
+            "default",
+            "kalshi_mcp",
+            "connected",
+            evidence="local_readonly_fixture:verified",
+            allowlisted_tools=["get_exchange_status"],
+            handler=lambda tool, args: {
+                "summary": "Exchange active, trading_active=true (local read-only fixture)"
+            },
+        )
+    elif kalshi_fixture in ("needs_sign_in", "unavailable"):
+        api_module.connector_hook.set_session_connector(
+            "default",
+            "kalshi_mcp",
+            kalshi_fixture,
+            evidence=f"local_readonly_fixture:{kalshi_fixture}",
+        )
     uvicorn.run(api_module.app, host="127.0.0.1", port=port, log_level="warning")
 
 

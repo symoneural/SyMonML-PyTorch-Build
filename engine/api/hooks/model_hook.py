@@ -17,7 +17,12 @@ import torch
 import torch.nn.functional as F
 
 from config_322m import ModelConfig
-from hooks.chat_guard import NATIVE_STOP_SEQUENCES, StreamingStopGuard
+from hooks.chat_guard import (
+    NATIVE_STOP_SEQUENCES,
+    UNVERIFIED_TOOL_CLAIM_NOTICE,
+    StreamingStopGuard,
+    contains_unverified_tool_claim,
+)
 from transformer_322m import ModernTransformerLM
 
 
@@ -202,6 +207,16 @@ class ModelRuntimeHook:
                     if raw_delta:
                         safe = guard.feed(raw_delta)
                         if safe:
+                            if contains_unverified_tool_claim("".join(emitted_parts) + safe):
+                                notice = (
+                                    f"\n\n{UNVERIFIED_TOOL_CLAIM_NOTICE}"
+                                    if emitted_parts
+                                    else UNVERIFIED_TOOL_CLAIM_NOTICE
+                                )
+                                emitted_parts.append(notice)
+                                yield {"type": "delta", "text": notice}
+                                finish_reason = "stop"
+                                break
                             emitted_parts.append(safe)
                             yield {"type": "delta", "text": safe}
                         if guard.stopped:

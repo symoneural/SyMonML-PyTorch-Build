@@ -39,6 +39,7 @@ TRACKED_FILES=(
     engine/api/hooks/auth_hook.py
     engine/api/hooks/billing_hook.py
     engine/api/hooks/chat_guard.py
+    engine/api/hooks/connector_hook.py
     engine/api/hooks/cpp_hook.py
     engine/api/hooks/model_hook.py
     portal/flask_app.py

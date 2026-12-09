@@ -10,12 +10,12 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [.gitignore](../../.gitignore) | 1.2 KiB |  |
 | [Makefile](../../Makefile) | 5.5 KiB |  |
 | [PORTS.md](../../PORTS.md) | 1.9 KiB |  |
-| [PROJECT-MAP.md](../../PROJECT-MAP.md) | 49.7 KiB |  |
+| [PROJECT-MAP.md](../../PROJECT-MAP.md) | 52.1 KiB |  |
 | [README.md](../../README.md) | 4.9 KiB |  |
 | [SymonStack.code-workspace](../../SymonStack.code-workspace) | 176 B |  |
 | [requirements.txt](../../requirements.txt) | 1.1 KiB |  |
 
-## 2. SymonTraining — Core, Docs & Receipts (28 files)
+## 2. SymonTraining — Core, Docs & Receipts (29 files)
 
 | Path (relative to repo root) | Size | Notes |
 | :--- | ---: | :--- |
@@ -23,7 +23,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [SymonTraining/Makefile](../../SymonTraining/Makefile) | 4.0 KiB |  |
 | [SymonTraining/README.md](../../SymonTraining/README.md) | 3.6 KiB |  |
 | [SymonTraining/docs/CHECKPOINTS_PT_GUIDE.md](../../SymonTraining/docs/CHECKPOINTS_PT_GUIDE.md) | 8.6 KiB |  |
-| [SymonTraining/docs/FILE-INVENTORY.md](../../SymonTraining/docs/FILE-INVENTORY.md) | 37.9 KiB |  |
+| [SymonTraining/docs/FILE-INVENTORY.md](../../SymonTraining/docs/FILE-INVENTORY.md) | 39.0 KiB |  |
 | [SymonTraining/docs/HANDOFF.md](../../SymonTraining/docs/HANDOFF.md) | 17.1 KiB |  |
 | [SymonTraining/docs/LLM_Roadmap_Guide.pdf](../../SymonTraining/docs/LLM_Roadmap_Guide.pdf) | 124.8 KiB |  |
 | [SymonTraining/docs/PROJECT_ASSESSMENT.md](../../SymonTraining/docs/PROJECT_ASSESSMENT.md) | 5.7 KiB |  |
@@ -36,8 +36,9 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [SymonTraining/docs/evidence.md](../../SymonTraining/docs/evidence.md) | 10.0 KiB |  |
 | [SymonTraining/docs/receipts/2026-12-08-reconciliation.md](../../SymonTraining/docs/receipts/2026-12-08-reconciliation.md) | 7.5 KiB |  |
 | [SymonTraining/docs/receipts/2026-12-08-test-receipt.md](../../SymonTraining/docs/receipts/2026-12-08-test-receipt.md) | 4.0 KiB |  |
+| [SymonTraining/docs/receipts/2026-12-09-chat-connector-grounding-receipt.md](../../SymonTraining/docs/receipts/2026-12-09-chat-connector-grounding-receipt.md) | 7.2 KiB | Sanitized receipt for connector grounding, anti-hallucination, and 2-turn evaluation |
 | [SymonTraining/docs/receipts/2026-12-09-checkpoint-backup-receipt.md](../../SymonTraining/docs/receipts/2026-12-09-checkpoint-backup-receipt.md) | 15.0 KiB |  |
-| [SymonTraining/docs/receipts/2026-12-09-commercial-readiness-eval.json](../../SymonTraining/docs/receipts/2026-12-09-commercial-readiness-eval.json) | 13.0 KiB |  |
+| [SymonTraining/docs/receipts/2026-12-09-commercial-readiness-eval.json](../../SymonTraining/docs/receipts/2026-12-09-commercial-readiness-eval.json) | 52.2 KiB |  |
 | [SymonTraining/docs/receipts/2026-12-09-design-live-readiness-receipt.md](../../SymonTraining/docs/receipts/2026-12-09-design-live-readiness-receipt.md) | 11.0 KiB | Sanitized verification receipt for tested SHA 1ae310a |
 | [SymonTraining/docs/receipts/2026-12-09-layout-consolidation.md](../../SymonTraining/docs/receipts/2026-12-09-layout-consolidation.md) | 9.7 KiB |  |
 | [SymonTraining/docs/receipts/2026-12-09-minio-storage-relocation.md](../../SymonTraining/docs/receipts/2026-12-09-minio-storage-relocation.md) | 9.3 KiB |  |
@@ -221,20 +222,21 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [SymonTraining/deploy/serve_api.py](../../SymonTraining/deploy/serve_api.py) | 6.6 KiB |  |
 | [SymonTraining/deploy/transformer_322m.py](../../SymonTraining/deploy/transformer_322m.py) | 18.2 KiB |  |
 
-## 7. engine/ (API :9100, C++ llama-server :9200, MinIO Storage :9000) (25 files)
+## 7. engine/ (API :9100, C++ llama-server :9200, MinIO Storage :9000) (26 files)
 
 | Path (relative to repo root) | Size | Notes |
 | :--- | ---: | :--- |
 | [engine/api/PORT](../../engine/api/PORT) | 5 B |  |
-| [engine/api/app.py](../../engine/api/app.py) | 55.7 KiB |  |
+| [engine/api/app.py](../../engine/api/app.py) | 61.0 KiB |  |
 | [engine/api/config_322m.py](../../engine/api/config_322m.py) | 712 B |  |
 | [engine/api/hooks/__init__.py](../../engine/api/hooks/__init__.py) | 60 B |  |
 | [engine/api/hooks/auth_hook.py](../../engine/api/hooks/auth_hook.py) | 35.3 KiB |  |
 | [engine/api/hooks/billing_hook.py](../../engine/api/hooks/billing_hook.py) | 25.6 KiB |  |
-| [engine/api/hooks/chat_guard.py](../../engine/api/hooks/chat_guard.py) | 5.2 KiB | Native prompt formatting, stop sequences, and chunk-safe StreamingStopGuard |
-| [engine/api/hooks/cpp_hook.py](../../engine/api/hooks/cpp_hook.py) | 10.1 KiB |  |
+| [engine/api/hooks/chat_guard.py](../../engine/api/hooks/chat_guard.py) | 10.4 KiB | Native prompt formatting, stop sequences, and chunk-safe StreamingStopGuard |
+| [engine/api/hooks/connector_hook.py](../../engine/api/hooks/connector_hook.py) | 25.8 KiB | Server-side session-scoped connector state & allowlisted read-only tool runner |
+| [engine/api/hooks/cpp_hook.py](../../engine/api/hooks/cpp_hook.py) | 11.8 KiB |  |
 | [engine/api/hooks/minio_hook.py](../../engine/api/hooks/minio_hook.py) | 2.9 KiB |  |
-| [engine/api/hooks/model_hook.py](../../engine/api/hooks/model_hook.py) | 12.1 KiB |  |
+| [engine/api/hooks/model_hook.py](../../engine/api/hooks/model_hook.py) | 12.7 KiB |  |
 | [engine/api/hooks/teach_hook.py](../../engine/api/hooks/teach_hook.py) | 4.9 KiB |  |
 | [engine/api/hooks/telemetry_hook.py](../../engine/api/hooks/telemetry_hook.py) | 6.6 KiB |  |
 | [engine/api/hooks/training_hook.py](../../engine/api/hooks/training_hook.py) | 26.7 KiB |  |
@@ -297,7 +299,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [portal/web/src/components/CreditsDialog.jsx](../../portal/web/src/components/CreditsDialog.jsx) | 2.9 KiB |  |
 | [portal/web/src/components/HistoryDialog.jsx](../../portal/web/src/components/HistoryDialog.jsx) | 2.5 KiB |  |
 | [portal/web/src/components/Icons.jsx](../../portal/web/src/components/Icons.jsx) | 6.3 KiB |  |
-| [portal/web/src/components/PluginPickerDialog.jsx](../../portal/web/src/components/PluginPickerDialog.jsx) | 8.0 KiB |  |
+| [portal/web/src/components/PluginPickerDialog.jsx](../../portal/web/src/components/PluginPickerDialog.jsx) | 11.6 KiB |  |
 | [portal/web/src/components/SiteDrawerNav.jsx](../../portal/web/src/components/SiteDrawerNav.jsx) | 2.7 KiB |  |
 | [portal/web/src/components/TopBar.jsx](../../portal/web/src/components/TopBar.jsx) | 1.2 KiB |  |
 | [portal/web/src/main.jsx](../../portal/web/src/main.jsx) | 277 B |  |
@@ -307,9 +309,9 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [portal/web/src/pages/LandingPage.jsx](../../portal/web/src/pages/LandingPage.jsx) | 9.1 KiB |  |
 | [portal/web/src/pages/LearnPage.jsx](../../portal/web/src/pages/LearnPage.jsx) | 13.1 KiB |  |
 | [portal/web/src/pages/NotFoundPage.jsx](../../portal/web/src/pages/NotFoundPage.jsx) | 2.5 KiB |  |
-| [portal/web/src/pages/PortalPage.jsx](../../portal/web/src/pages/PortalPage.jsx) | 32.9 KiB | Unified Apple-dark Portal: Commercial Readiness default + System + Advanced + MCP |
-| [portal/web/src/pages/SymonChatPage.jsx](../../portal/web/src/pages/SymonChatPage.jsx) | 36.1 KiB |  |
-| [portal/web/src/styles/apple-dark.css](../../portal/web/src/styles/apple-dark.css) | 37.2 KiB |  |
+| [portal/web/src/pages/PortalPage.jsx](../../portal/web/src/pages/PortalPage.jsx) | 33.4 KiB | Unified Apple-dark Portal: Commercial Readiness default + System + Advanced + MCP |
+| [portal/web/src/pages/SymonChatPage.jsx](../../portal/web/src/pages/SymonChatPage.jsx) | 38.7 KiB |  |
+| [portal/web/src/styles/apple-dark.css](../../portal/web/src/styles/apple-dark.css) | 38.5 KiB |  |
 | [portal/web/src/styles/theme.css](../../portal/web/src/styles/theme.css) | 4.4 KiB |  |
 | [portal/web/vite.config.js](../../portal/web/vite.config.js) | 230 B |  |
 
@@ -317,7 +319,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 
 | Path (relative to repo root) | Size | Notes |
 | :--- | ---: | :--- |
-| [scripts/deploy-react-flask.sh](../../scripts/deploy-react-flask.sh) | 17.2 KiB |  |
+| [scripts/deploy-react-flask.sh](../../scripts/deploy-react-flask.sh) | 17.4 KiB |  |
 | [scripts/lib/preflight.sh](../../scripts/lib/preflight.sh) | 13.6 KiB |  |
 | [scripts/ports.sh](../../scripts/ports.sh) | 2.2 KiB |  |
 | [scripts/rollback-react-flask.sh](../../scripts/rollback-react-flask.sh) | 7.9 KiB |  |
@@ -327,16 +329,17 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [systemd/symonstack.service](../../systemd/symonstack.service) | 625 B |  |
 | [systemd/symonstack.service.d/react-flask.conf.template](../../systemd/symonstack.service.d/react-flask.conf.template) | 1.8 KiB |  |
 
-## 11. tests/ (Stack E2E, Security, Billing & Repro SFT Tests) (19 files)
+## 11. tests/ (Stack E2E, Security, Billing & Repro SFT Tests) (20 files)
 
 | Path (relative to repo root) | Size | Notes |
 | :--- | ---: | :--- |
-| [tests/_stub_api_runner.py](../../tests/_stub_api_runner.py) | 3.3 KiB |  |
+| [tests/_stub_api_runner.py](../../tests/_stub_api_runner.py) | 4.2 KiB |  |
 | [tests/run_graphite_checks.sh](../../tests/run_graphite_checks.sh) | 1.0 KiB |  |
 | [tests/test_admin_route_protection.py](../../tests/test_admin_route_protection.py) | 7.5 KiB |  |
 | [tests/test_billing_and_metering.py](../../tests/test_billing_and_metering.py) | 12.4 KiB |  |
 | [tests/test_chat_stop_and_no_guest.py](../../tests/test_chat_stop_and_no_guest.py) | 6.5 KiB | Unit tests for StreamingStopGuard split-chunk tags & anonymous 401/404 refusal |
 | [tests/test_checkpoint_recovery.py](../../tests/test_checkpoint_recovery.py) | 16.9 KiB |  |
+| [tests/test_connector_grounding_and_chat_guard.py](../../tests/test_connector_grounding_and_chat_guard.py) | 21.3 KiB | Unit & API tests for 4 connector fixture states, session isolation, and speaker/search guards |
 | [tests/test_graphite_browser_checks.py](../../tests/test_graphite_browser_checks.py) | 43.5 KiB |  |
 | [tests/test_guest_trial_limit.py](../../tests/test_guest_trial_limit.py) | 6.2 KiB |  |
 | [tests/test_mcp_authorization.py](../../tests/test_mcp_authorization.py) | 9.6 KiB |  |
@@ -344,7 +347,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [tests/test_repro_sft.py](../../tests/test_repro_sft.py) | 9.4 KiB |  |
 | [tests/test_reviewed_route_access.py](../../tests/test_reviewed_route_access.py) | 3.5 KiB |  |
 | [tests/test_signin_parity.py](../../tests/test_signin_parity.py) | 11.2 KiB |  |
-| [tests/test_site_navigation_and_minio.py](../../tests/test_site_navigation_and_minio.py) | 46.7 KiB |  |
+| [tests/test_site_navigation_and_minio.py](../../tests/test_site_navigation_and_minio.py) | 61.4 KiB |  |
 | [tests/test_stream_progressive.py](../../tests/test_stream_progressive.py) | 6.8 KiB |  |
 | [tests/test_stripe_sandbox_lifecycle.py](../../tests/test_stripe_sandbox_lifecycle.py) | 12.7 KiB |  |
 | [tests/test_sync_artifacts_content_verify.py](../../tests/test_sync_artifacts_content_verify.py) | 11.5 KiB |  |
