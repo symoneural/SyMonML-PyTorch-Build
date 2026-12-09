@@ -1,18 +1,26 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import AppShell, { BottomTabBar } from "../components/AppShell.jsx";
+import SiteDrawerNav from "../components/SiteDrawerNav.jsx";
 import { TopBar } from "../components/TopBar.jsx";
 import {
   IconCard,
-  IconChat,
   IconClock,
-  IconHome,
+  IconDatabase,
   IconLogOut,
   IconRefresh,
   IconRoute,
-  IconShield,
-  IconSwatch,
+  IconSearch,
   IconUsers,
 } from "../components/Icons.jsx";
+import {
+  ADMIN_TABS,
+  getVisibleGroups,
+  handleLinkClick,
+  isAdminOnlyPath,
+  isAdminUser,
+  navigateTo,
+  sanitizeNextPath,
+} from "../nav/destinations.js";
 
 async function reqJson(path, opts = {}) {
   const res = await fetch(path, {
@@ -28,7 +36,9 @@ async function reqJson(path, opts = {}) {
     data = { raw: text };
   }
   if (!res.ok) {
-    throw new Error(data.detail || data.error || `HTTP ${res.status}`);
+    const err = new Error(data.detail || data.error || `HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
@@ -38,13 +48,55 @@ const TAB_TITLES = {
   billing: "Billing & Tokens",
   routes: "Routes",
   sessions: "Sessions",
+  minio: "MinIO Checkpoints",
 };
 
-export default function AdministrationPage() {
+const TAB_HREFS = {
+  users: "/administration/users/",
+  billing: "/administration/billing/",
+  routes: "/administration/routes/",
+  sessions: "/administration/sessions/",
+  minio: "/administration/minio/",
+};
+
+const CATEGORY_LABELS = {
+  all: "All",
+  checkpoint: "Checkpoints",
+  dataset_shard: "Datasets",
+  hf_export: "HF Exports",
+  gguf_export: "GGUF Exports",
+  cache: "Cache",
+};
+
+function formatHumanBytes(bytes) {
+  const n = Number(bytes || 0);
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KiB`;
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MiB`;
+  return `${(n / 1024 ** 3).toFixed(2)} GiB`;
+}
+
+function formatDateShort(iso) {
+  if (!iso) return "";
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toISOString().slice(0, 16).replace("T", " ") + "Z";
+  } catch {
+    return iso;
+  }
+}
+
+export default function AdministrationPage({ activeTab = "users", search = "" }) {
+  const params = useMemo(() => new URLSearchParams(search || window.location.search), [search]);
+  const nextPath = useMemo(() => sanitizeNextPath(params.get("next")), [params]);
+  const setupToken = useMemo(() => (params.get("setup") || "").trim(), [params]);
+
   const [authReady, setAuthReady] = useState(false);
-  const [user, setUser] = useState(null);
+  const [sessionUser, setSessionUser] = useState(null);
   const [loginMsg, setLoginMsg] = useState({ text: "", kind: "" });
-  const [tab, setTab] = useState("users");
+  const [setupMsg, setSetupMsg] = useState({ text: "", kind: "" });
+  const [setupDone, setSetupDone] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const [users, setUsers] = useState([]);
@@ -52,6 +104,20 @@ export default function AdministrationPage() {
   const [tokens, setTokens] = useState([]);
   const [billing, setBilling] = useState(null);
   const [sessions, setSessions] = useState([]);
+  const [minioData, setMinioData] = useState({
+    loaded: false,
+    ok: false,
+    bucket: "symon-model-training",
+    count: 0,
+    total_bytes: 0,
+    total_gib: 0,
+    tracks: [],
+    items: [],
+    error: "",
+  });
+  const [minioQuery, setMinioQuery] = useState("");
+  const [minioCategory, setMinioCategory] = useState("all");
+
   const [statusMsg, setStatusMsg] = useState({ text: "", kind: "" });
   const [loading, setLoading] = useState(false);
 
@@ -59,6 +125,32 @@ export default function AdministrationPage() {
   const [addUserOpen, setAddUserOpen] = useState(false);
   const [grantTarget, setGrantTarget] = useState(null);
   const [inviteOut, setInviteOut] = useState("");
+
+  const tab = TAB_TITLES[activeTab] ? activeTab : "users";
+
+  const loadMinio = useCallback(async () => {
+    try {
+      const mRes = await reqJson("/api/admin/minio/checkpoints");
+      setMinioData({
+        loaded: true,
+        ok: Boolean(mRes.ok),
+        bucket: mRes.bucket || "symon-model-training",
+        count: Number(mRes.count || 0),
+        total_bytes: Number(mRes.total_bytes || 0),
+        total_gib: Number(mRes.total_gib || 0),
+        tracks: mRes.tracks || [],
+        items: mRes.items || [],
+        error: mRes.error || "",
+      });
+    } catch (err) {
+      setMinioData((prev) => ({
+        ...prev,
+        loaded: true,
+        ok: false,
+        error: err.message || "Checkpoint storage is currently unavailable.",
+      }));
+    }
+  }, []);
 
   const loadAdminData = useCallback(async () => {
     setLoading(true);
@@ -75,28 +167,58 @@ export default function AdministrationPage() {
       setTokens(tRes.tokens || []);
       setBilling(bRes);
       setSessions(sRes.sessions || []);
+      await loadMinio();
     } catch (err) {
       setStatusMsg({ text: err.message, kind: "err" });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadMinio]);
+
+  const tryRedirectToNext = useCallback(async (loggedInUser) => {
+    if (!nextPath || !loggedInUser) return false;
+    const isAdmin = isAdminUser(loggedInUser);
+    // Avoid bouncing a non-admin into a server 403 loop
+    if (!isAdmin && isAdminOnlyPath(nextPath)) {
+      return false;
+    }
+    try {
+      const routePath = nextPath.split("?")[0].split("#")[0];
+      const checkRes = await fetch(`/api/auth/check?route=${encodeURIComponent(routePath)}`, {
+        credentials: "same-origin",
+      });
+      if (!checkRes.ok && isAdminOnlyPath(routePath)) {
+        return false;
+      }
+    } catch {
+      if (!isAdmin) return false;
+    }
+    const isServerPage = nextPath.startsWith("/symontraining") || nextPath.startsWith("/portal");
+    navigateTo(nextPath, { spa: !isServerPage, replace: true });
+    return true;
+  }, [nextPath]);
 
   const boot = useCallback(async () => {
     try {
       const me = await reqJson("/api/auth/me");
-      if (me.authenticated && me.user && (me.user.role === "owner" || me.user.role === "admin")) {
-        setUser(me.user);
-        await loadAdminData();
+      if (me.authenticated && me.user) {
+        setSessionUser(me.user);
+        if (isAdminUser(me.user)) {
+          if (nextPath) {
+            const redirected = await tryRedirectToNext(me.user);
+            if (redirected) return;
+          }
+          await loadAdminData();
+        }
       } else {
-        setUser(null);
+        setSessionUser(null);
       }
     } catch {
-      setUser(null);
+      setSessionUser(null);
     } finally {
       setAuthReady(true);
     }
-  }, [loadAdminData]);
+  }, [loadAdminData, nextPath, tryRedirectToNext]);
 
   useEffect(() => {
     boot();
@@ -109,19 +231,50 @@ export default function AdministrationPage() {
     const email = String(fd.get("email") || "").trim();
     const password = String(fd.get("password") || "");
     try {
-      await reqJson("/api/auth/login", {
+      const loginRes = await reqJson("/api/auth/login", {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
+      const loggedIn = loginRes.user || null;
+      if (loggedIn && nextPath) {
+        const redirected = await tryRedirectToNext(loggedIn);
+        if (redirected) return;
+      }
       await boot();
     } catch (err) {
       setLoginMsg({ text: err.message, kind: "err" });
     }
   }
 
+  async function handleSetupPassword(e) {
+    e.preventDefault();
+    setSetupMsg({ text: "", kind: "" });
+    const fd = new FormData(e.currentTarget);
+    const pw1 = String(fd.get("password") || "");
+    const pw2 = String(fd.get("password2") || "");
+    if (pw1 !== pw2) {
+      setSetupMsg({ text: "Passwords do not match.", kind: "err" });
+      return;
+    }
+    try {
+      const res = await reqJson("/api/auth/setup-password", {
+        method: "POST",
+        body: JSON.stringify({ token: setupToken, new_password: pw1 }),
+      });
+      setSetupDone(true);
+      setSetupMsg({
+        text: `Password saved for ${res.email || "your account"}. Sign in below.`,
+        kind: "ok",
+      });
+      navigateTo("/administration/", { spa: true, replace: true });
+    } catch (err) {
+      setSetupMsg({ text: err.message, kind: "err" });
+    }
+  }
+
   async function handleLogout() {
     await reqJson("/api/auth/logout", { method: "POST" }).catch(() => {});
-    setUser(null);
+    setSessionUser(null);
     setDrawerOpen(false);
   }
 
@@ -224,24 +377,164 @@ export default function AdministrationPage() {
     }
   }
 
+  const filteredMinioItems = useMemo(() => {
+    const q = minioQuery.trim().toLowerCase();
+    return (minioData.items || []).filter((it) => {
+      if (minioCategory !== "all" && it.category !== minioCategory) return false;
+      if (!q) return true;
+      return (
+        it.key.toLowerCase().includes(q) ||
+        it.track.toLowerCase().includes(q) ||
+        it.filename.toLowerCase().includes(q)
+      );
+    });
+  }, [minioCategory, minioData.items, minioQuery]);
+
+  const groupedMinio = useMemo(() => {
+    const map = new Map();
+    for (const item of filteredMinioItems) {
+      const list = map.get(item.track) || [];
+      list.push(item);
+      map.set(item.track, list);
+    }
+    return Array.from(map.entries());
+  }, [filteredMinioItems]);
+
   if (!authReady) {
     return <div className="chat-viewport" />;
   }
 
-  if (!user) {
+  // One-time invite password setup flow (?setup=<token>)
+  if (setupToken && !setupDone) {
     return (
       <div className="chat-viewport">
         <div className="auth-screen">
           <TopBar
             className="topbar-fluid"
             left={
-              <a className="brand" href="/">
+              <a className="brand" href="/" onClick={(e) => handleLinkClick(e, "/", true)}>
+                <span className="brand-mark">S</span>
+                <span>Account Setup</span>
+              </a>
+            }
+            right={
+              <a className="btn btn-sm" href="/" onClick={(e) => handleLinkClick(e, "/", true)}>
+                Overview
+              </a>
+            }
+          />
+          <div className="auth-center">
+            <div className="auth-sheet">
+              <h1>Set Your Password</h1>
+              <p className="auth-sub">Complete your one-time SyMoNeuRaL account invite.</p>
+              <form onSubmit={handleSetupPassword}>
+                <label className="field">
+                  <span>New Password (min 8 characters)</span>
+                  <input name="password" type="password" minLength={8} autoComplete="new-password" required />
+                </label>
+                <label className="field">
+                  <span>Confirm Password</span>
+                  <input name="password2" type="password" minLength={8} autoComplete="new-password" required />
+                </label>
+                <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
+                  Save Password
+                </button>
+              </form>
+              {setupMsg.text && <div className={`notice ${setupMsg.kind}`}>{setupMsg.text}</div>}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Signed-in non-admin (customer/member) -> honest Access Denied screen with permitted destinations
+  if (sessionUser && !isAdminUser(sessionUser)) {
+    const { customAccess } = getVisibleGroups(sessionUser);
+    return (
+      <AppShell
+        title="Access Restricted"
+        subtitle={`${sessionUser.email} · ${sessionUser.role}`}
+        drawerOpen={drawerOpen}
+        onToggleDrawer={() => setDrawerOpen((v) => !v)}
+        onCloseDrawer={() => setDrawerOpen(false)}
+        sidebarHeader={
+          <a className="brand" href="/" onClick={(e) => handleLinkClick(e, "/", true, () => setDrawerOpen(false))}>
+            <span className="brand-mark">S</span>
+            <span>SyMoNeuRaL</span>
+          </a>
+        }
+        sidebarBody={<SiteDrawerNav user={sessionUser} activeId="" onNavigate={() => setDrawerOpen(false)} />}
+        sidebarFooter={
+          <>
+            <div className="wallet-email">{sessionUser.email}</div>
+            <button
+              type="button"
+              className="bar-icon-btn"
+              title="Sign Out"
+              aria-label="Sign Out"
+              style={{ color: "var(--red)" }}
+              onClick={handleLogout}
+            >
+              <IconLogOut />
+            </button>
+          </>
+        }
+        topRight={
+          <button type="button" className="btn btn-sm" onClick={handleLogout}>
+            Sign Out
+          </button>
+        }
+      >
+        <div className="screen-pane">
+          <div className="compact-card" data-access-state="forbidden" role="alert">
+            <div className="kicker">403 · Administrator Access Required</div>
+            <h1 style={{ fontSize: 22, margin: "6px 0 8px" }}>Administration is restricted</h1>
+            <p style={{ color: "var(--fg-secondary)", marginBottom: 14 }}>
+              You are signed in as <span className="mono">{sessionUser.email}</span> ({sessionUser.role}).
+              Administration, Learn, Training, and MinIO are available to owner and admin accounts only.
+            </p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <a
+                className="btn btn-primary btn-sm"
+                href="/symonchat/"
+                onClick={(e) => handleLinkClick(e, "/symonchat/", true)}
+              >
+                Open SymonChat
+              </a>
+              <a className="btn btn-sm" href="/" onClick={(e) => handleLinkClick(e, "/", true)}>
+                Overview
+              </a>
+              {customAccess.map((item) => (
+                <a key={item.id} className="btn btn-sm" href={item.href}>
+                  {item.label}
+                </a>
+              ))}
+              <button type="button" className="btn btn-sm" onClick={handleLogout}>
+                Switch Account
+              </button>
+            </div>
+          </div>
+        </div>
+      </AppShell>
+    );
+  }
+
+  // Unauthenticated -> Sign In screen (honors ?next= after authentication)
+  if (!sessionUser) {
+    return (
+      <div className="chat-viewport">
+        <div className="auth-screen">
+          <TopBar
+            className="topbar-fluid"
+            left={
+              <a className="brand" href="/" onClick={(e) => handleLinkClick(e, "/", true)}>
                 <span className="brand-mark">S</span>
                 <span>Administration</span>
               </a>
             }
             right={
-              <a className="btn btn-sm" href="/symonchat/">
+              <a className="btn btn-sm" href="/symonchat/" onClick={(e) => handleLinkClick(e, "/symonchat/", true)}>
                 ← SymonChat
               </a>
             }
@@ -249,7 +542,12 @@ export default function AdministrationPage() {
           <div className="auth-center">
             <div className="auth-sheet">
               <h1>Administrator Sign In</h1>
-              <p className="auth-sub">Owner and admin access for users, billing, routes, and sessions.</p>
+              <p className="auth-sub">
+                {nextPath
+                  ? `Sign in to continue to ${nextPath}.`
+                  : "Owner and admin access for users, billing, routes, sessions, and MinIO checkpoints."}
+              </p>
+              {setupMsg.text && <div className={`notice ${setupMsg.kind}`} style={{ marginBottom: 12 }}>{setupMsg.text}</div>}
               <form onSubmit={handleLogin}>
                 <label className="field">
                   <span>Email</span>
@@ -280,60 +578,79 @@ export default function AdministrationPage() {
     );
   }
 
-  const bottomTabs = [
-    { id: "users", label: "Users", icon: <IconUsers /> },
-    { id: "billing", label: "Billing", icon: <IconCard /> },
-    { id: "routes", label: "Routes", icon: <IconRoute /> },
-    { id: "sessions", label: "Sessions", icon: <IconClock /> },
-  ];
+  const user = sessionUser;
 
-  const selectTab = (next) => {
-    setTab(next);
+  const selectTab = (nextTab) => {
+    const href = TAB_HREFS[nextTab] || "/administration/";
     setDrawerOpen(false);
+    navigateTo(href, { spa: true });
   };
 
-  const sidebarBody = (
-    <>
-      <div className="drawer-section">
-        <div className="drawer-section-label">Manage</div>
-        <button type="button" className={`drawer-item ${tab === "users" ? "active" : ""}`} onClick={() => selectTab("users")}>
-          <span className="drawer-item-icon"><IconUsers /></span>
-          <span>Users ({users.length})</span>
-        </button>
-        <button type="button" className={`drawer-item ${tab === "billing" ? "active" : ""}`} onClick={() => selectTab("billing")}>
-          <span className="drawer-item-icon"><IconCard /></span>
-          <span>Billing & Tokens</span>
-        </button>
-        <button type="button" className={`drawer-item ${tab === "routes" ? "active" : ""}`} onClick={() => selectTab("routes")}>
-          <span className="drawer-item-icon"><IconRoute /></span>
-          <span>Routes ({routes.length})</span>
-        </button>
-        <button type="button" className={`drawer-item ${tab === "sessions" ? "active" : ""}`} onClick={() => selectTab("sessions")}>
-          <span className="drawer-item-icon"><IconClock /></span>
-          <span>Sessions ({sessions.length})</span>
-        </button>
-      </div>
+  const tabIconMap = {
+    users: <IconUsers />,
+    card: <IconCard />,
+    route: <IconRoute />,
+    clock: <IconClock />,
+    database: <IconDatabase />,
+  };
 
-      <div className="drawer-section">
-        <div className="drawer-section-label">Apps</div>
-        <a className="drawer-item" href="/symonchat/">
-          <span className="drawer-item-icon"><IconChat /></span>
-          <span>SymonChat</span>
-        </a>
-        <a className="drawer-item" href="/symontraining/">
-          <span className="drawer-item-icon"><IconShield /></span>
-          <span>SymonTraining</span>
-        </a>
-        <a className="drawer-item" href="/portal/">
-          <span className="drawer-item-icon"><IconHome /></span>
-          <span>Portal</span>
-        </a>
-        <a className="drawer-item" href="/design-preview/">
-          <span className="drawer-item-icon"><IconSwatch /></span>
-          <span>Design Preview</span>
-        </a>
-      </div>
-    </>
+  const bottomTabs = ADMIN_TABS.map((t) => ({
+    id: t.id,
+    label: t.label,
+    href: t.href,
+    icon: tabIconMap[t.icon],
+    spa: true,
+  }));
+
+  const manageSlot = (
+    <div className="drawer-section" data-nav-group="manage">
+      <div className="drawer-section-label">Manage</div>
+      <a
+        href="/administration/users/"
+        className={`drawer-item ${tab === "users" ? "active" : ""}`}
+        aria-current={tab === "users" ? "page" : undefined}
+        onClick={(e) => handleLinkClick(e, "/administration/users/", true, () => setDrawerOpen(false))}
+      >
+        <span className="drawer-item-icon"><IconUsers /></span>
+        <span>Users ({users.length})</span>
+      </a>
+      <a
+        href="/administration/billing/"
+        className={`drawer-item ${tab === "billing" ? "active" : ""}`}
+        aria-current={tab === "billing" ? "page" : undefined}
+        onClick={(e) => handleLinkClick(e, "/administration/billing/", true, () => setDrawerOpen(false))}
+      >
+        <span className="drawer-item-icon"><IconCard /></span>
+        <span>Billing &amp; Tokens</span>
+      </a>
+      <a
+        href="/administration/routes/"
+        className={`drawer-item ${tab === "routes" ? "active" : ""}`}
+        aria-current={tab === "routes" ? "page" : undefined}
+        onClick={(e) => handleLinkClick(e, "/administration/routes/", true, () => setDrawerOpen(false))}
+      >
+        <span className="drawer-item-icon"><IconRoute /></span>
+        <span>Routes ({routes.length})</span>
+      </a>
+      <a
+        href="/administration/sessions/"
+        className={`drawer-item ${tab === "sessions" ? "active" : ""}`}
+        aria-current={tab === "sessions" ? "page" : undefined}
+        onClick={(e) => handleLinkClick(e, "/administration/sessions/", true, () => setDrawerOpen(false))}
+      >
+        <span className="drawer-item-icon"><IconClock /></span>
+        <span>Sessions ({sessions.length})</span>
+      </a>
+    </div>
+  );
+
+  const sidebarBody = (
+    <SiteDrawerNav
+      user={user}
+      activeId={tab === "minio" ? "minio" : "administration"}
+      onNavigate={() => setDrawerOpen(false)}
+      topSlot={manageSlot}
+    />
   );
 
   return (
@@ -345,9 +662,9 @@ export default function AdministrationPage() {
         onToggleDrawer={() => setDrawerOpen((v) => !v)}
         onCloseDrawer={() => setDrawerOpen(false)}
         sidebarHeader={
-          <a className="brand" href="/administration/">
+          <a className="brand" href="/" onClick={(e) => handleLinkClick(e, "/", true, () => setDrawerOpen(false))}>
             <span className="brand-mark">S</span>
-            <span>Admin</span>
+            <span>SyMoNeuRaL</span>
           </a>
         }
         sidebarBody={sidebarBody}
@@ -379,7 +696,7 @@ export default function AdministrationPage() {
               title="Refresh"
               aria-label="Refresh"
               disabled={loading}
-              onClick={loadAdminData}
+              onClick={tab === "minio" ? loadMinio : loadAdminData}
             >
               <IconRefresh />
             </button>
@@ -492,9 +809,10 @@ export default function AdministrationPage() {
                       <span className={`badge ${r.is_public ? "up" : ""}`}>
                         {r.is_public ? "public" : "protected"}
                       </span>
+                      {r.admin_only && <span className="badge">admin only</span>}
                     </div>
                   </div>
-                  {r.slug !== "/administration" && (
+                  {!r.admin_only && r.slug !== "/administration" && (
                     <div className="admin-row-actions">
                       <button type="button" className="btn btn-sm" onClick={() => handleToggleRoutePublic(r)}>
                         {r.is_public ? "Protect" : "Make Public"}
@@ -531,6 +849,115 @@ export default function AdministrationPage() {
                 ))
               )}
             </div>
+          )}
+
+          {tab === "minio" && (
+            <section id="minio-browser" aria-label="MinIO Read-Only Checkpoint Browser">
+              <div className="compact-card" style={{ marginBottom: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+                  <div>
+                    <div className="kicker" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      <IconDatabase width={14} height={14} />
+                      <span>Read-Only Checkpoint Browser · Same-Origin</span>
+                    </div>
+                    <h2 style={{ margin: "4px 0 4px", fontSize: 18 }}>
+                      Bucket <span className="mono">{minioData.bucket}</span>
+                    </h2>
+                    <div className="admin-row-meta">
+                      <span className={`badge ${minioData.ok ? "up" : ""}`}>
+                        {!minioData.loaded ? "loading" : minioData.ok ? "online" : "unavailable"}
+                      </span>
+                      <span className="badge">read-only</span>
+                      <span className="mono" style={{ fontSize: 12, color: "var(--fg-secondary)" }}>
+                        {minioData.count} objects · {minioData.total_gib} GiB · {minioData.tracks.length} tracks
+                      </span>
+                    </div>
+                  </div>
+                  <button type="button" className="btn btn-sm" onClick={loadMinio} disabled={loading}>
+                    Refresh
+                  </button>
+                </div>
+
+                <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div style={{ position: "relative" }}>
+                    <input
+                      id="minio-search"
+                      type="search"
+                      className="select-field"
+                      value={minioQuery}
+                      onChange={(e) => setMinioQuery(e.target.value)}
+                      placeholder="Filter checkpoints by track, run, or filename..."
+                      aria-label="Filter MinIO checkpoints"
+                    />
+                  </div>
+                  <div className="filter-strip" role="group" aria-label="Filter by artifact type">
+                    {Object.entries(CATEGORY_LABELS).map(([catKey, catLabel]) => (
+                      <button
+                        key={catKey}
+                        type="button"
+                        className={`btn btn-sm ${minioCategory === catKey ? "btn-primary" : ""}`}
+                        onClick={() => setMinioCategory(catKey)}
+                      >
+                        {catLabel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {minioData.error && (
+                <div className="notice err" style={{ marginTop: 0, marginBottom: 12 }} role="alert">
+                  {minioData.error}
+                </div>
+              )}
+
+              {minioData.loaded && !minioData.error && groupedMinio.length === 0 && (
+                <div className="notice" style={{ marginTop: 0 }}>
+                  No checkpoints match the current filter.
+                </div>
+              )}
+
+              <div className="admin-list">
+                {groupedMinio.map(([trackName, trackItems]) => {
+                  const trackBytes = trackItems.reduce((acc, it) => acc + Number(it.size_bytes || 0), 0);
+                  return (
+                    <div key={trackName} className="compact-card" style={{ padding: "12px 14px" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+                        <strong style={{ fontSize: 13.5 }}>{trackName}</strong>
+                        <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-secondary)" }}>
+                          {trackItems.length} item{trackItems.length === 1 ? "" : "s"} · {formatHumanBytes(trackBytes)}
+                        </span>
+                      </div>
+                      <div className="admin-list" style={{ gap: 6 }}>
+                        {trackItems.map((it) => (
+                          <div className="admin-row" key={it.key} style={{ padding: "9px 11px" }}>
+                            <div className="admin-row-main">
+                              <div className="admin-row-title mono" style={{ fontSize: 12.5 }}>
+                                {it.filename}
+                              </div>
+                              <div className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)", overflowWrap: "anywhere" }}>
+                                {it.key}
+                              </div>
+                              <div className="admin-row-meta">
+                                <span className="badge">{CATEGORY_LABELS[it.category] || it.category}</span>
+                                <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-secondary)" }}>
+                                  {formatHumanBytes(it.size_bytes)}
+                                </span>
+                                {it.last_modified && (
+                                  <span className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>
+                                    {formatDateShort(it.last_modified)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
           )}
         </div>
       </AppShell>

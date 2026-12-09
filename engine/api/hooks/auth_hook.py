@@ -68,7 +68,7 @@ INITIAL_ROUTES = (
     ),
 )
 
-ADMIN_ONLY_SLUGS = ("/administration", "/symontraining", "/portal")
+ADMIN_ONLY_SLUGS = ("/administration", "/symontraining", "/portal", "/learn", "/minio")
 
 
 def is_admin_only_route(slug: str) -> bool:

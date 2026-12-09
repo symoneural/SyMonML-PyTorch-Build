@@ -26,13 +26,72 @@ from urllib.parse import quote, urlsplit
 from flask import Flask, Response, make_response, redirect, request, send_from_directory, stream_with_context
 
 PORTAL_DIR = Path(__file__).resolve().parent
-WEB_DIST_DIR = PORTAL_DIR / "web" / "dist"
+WEB_DIST_DIR = Path(os.environ.get("PORTAL_WEB_DIST_DIR", str(PORTAL_DIR / "web" / "dist")))
 API_UPSTREAM = os.environ.get("PORTAL_API_UPSTREAM", "http://127.0.0.1:9100").rstrip("/")
 MCP_UPSTREAM = os.environ.get("PORTAL_MCP_UPSTREAM", "http://127.0.0.1:9300").rstrip("/")
 REQUIRE_AUTH_ENV = os.environ.get("SYMON_REQUIRE_AUTH", "0") == "1"
 
-MOUNT_PREFIXES = ("/administration", "/symontraining", "/symonchat", "/portal", "/design-preview")
-PROTECTED_MOUNTS = ("/symontraining", "/portal")
+LEGACY_ALIASES = {
+    "/overview": "/",
+    "/overview/": "/",
+    "/home": "/",
+    "/home/": "/",
+    "/stack": "/architecture/",
+    "/stack/": "/architecture/",
+    "/chat": "/symonchat/",
+    "/chat/": "/symonchat/",
+    "/teach": "/learn/",
+    "/teach/": "/learn/",
+    "/training": "/symontraining/",
+    "/training/": "/symontraining/",
+    "/admin": "/administration/",
+    "/admin/": "/administration/",
+    "/minio": "/administration/minio/",
+    "/minio/": "/administration/minio/",
+    "/checkpoints": "/administration/minio/",
+    "/checkpoints/": "/administration/minio/",
+}
+
+# Ordered longest-prefix first so sub-mounts (e.g. /administration/minio) match before /administration.
+MOUNT_PREFIXES = (
+    "/administration/users",
+    "/administration/billing",
+    "/administration/routes",
+    "/administration/sessions",
+    "/administration/minio",
+    "/administration",
+    "/symontraining",
+    "/symonchat",
+    "/architecture",
+    "/pricing",
+    "/learn",
+    "/portal",
+    "/design-preview",
+)
+PROTECTED_MOUNTS = (
+    "/symontraining",
+    "/portal",
+    "/learn",
+    "/administration/minio",
+    "/administration/users",
+    "/administration/billing",
+    "/administration/routes",
+    "/administration/sessions",
+)
+REACT_MOUNT_FALLBACKS = {
+    "": "landing.html",
+    "/architecture": "landing.html",
+    "/pricing": "landing.html",
+    "/symonchat": "symonchat.html",
+    "/learn": "index.html",
+    "/administration": "administration.html",
+    "/administration/users": "administration.html",
+    "/administration/billing": "administration.html",
+    "/administration/routes": "administration.html",
+    "/administration/sessions": "administration.html",
+    "/administration/minio": "administration.html",
+    "/design-preview": "landing.html",
+}
 API_PREFIXES = ("/api/", "/v1/", "/health", "/docs", "/openapi.json", "/redoc")
 HOP_BY_HOP = {
     "connection",
@@ -217,11 +276,55 @@ def _serve_static_file(base_dir: Path, rel_path: str, *, immutable: bool = False
     return resp
 
 
-def _serve_react_entry(fallback_file: Path) -> Response:
+def _serve_react_entry(fallback_file: Path, *, status: int = 200) -> Response:
     react_index = WEB_DIST_DIR / "index.html"
     if react_index.is_file():
-        return _serve_static_file(WEB_DIST_DIR, "index.html", immutable=False)
-    return _serve_static_file(PORTAL_DIR, fallback_file.name, immutable=False)
+        resp = _serve_static_file(WEB_DIST_DIR, "index.html", immutable=False)
+    else:
+        resp = _serve_static_file(PORTAL_DIR, fallback_file.name, immutable=False)
+    resp.status_code = status
+    return resp
+
+
+def _html_error_page(status: int, title: str, heading: str, message: str) -> Response:
+    html = (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'/>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'/>"
+        f"<title>{title} — SyMoNeuRaL</title>"
+        "<style>"
+        "body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:20px;"
+        "background:#131418;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;}"
+        ".card{max-width:440px;width:100%;background:#1b1d23;border:1px solid #2c303a;"
+        "border-radius:14px;padding:22px;}"
+        "h1{margin:0 0 8px;font-size:20px;}p{margin:0 0 16px;color:#a0a5b1;font-size:14px;line-height:1.5;}"
+        ".row{display:flex;gap:8px;flex-wrap:wrap;}"
+        "a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;"
+        "text-decoration:none;font-size:14px;font-weight:500;border:1px solid #353a47;color:#f5f5f7;background:#242730;}"
+        "a.primary{background:#e2e2e8;color:#131418;border-color:#e2e2e8;}"
+        "</style></head><body><main class='card'>"
+        f"<h1>{heading}</h1><p>{message}</p>"
+        "<div class='row'>"
+        "<a class='primary' href='/'>Overview</a>"
+        "<a href='/symonchat/'>SymonChat</a>"
+        "</div></main></body></html>"
+    )
+    resp = Response(html, status=status, mimetype="text/html")
+    resp.headers["Content-Security-Policy"] = CSP_HEADER
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+def _serve_not_found() -> Response:
+    react_index = WEB_DIST_DIR / "index.html"
+    if react_index.is_file():
+        return _serve_react_entry(PORTAL_DIR / "landing.html", status=404)
+    return _html_error_page(
+        404,
+        "404 Not Found",
+        "Page not found",
+        "This path does not match a SyMoNeuRaL page. Use Overview or SymonChat below.",
+    )
 
 
 ALL_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
@@ -232,6 +335,9 @@ ALL_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 def dispatch(subpath: str) -> Response:
     raw_path = "/" + subpath if subpath else "/"
     query = f"?{request.query_string.decode('utf-8', 'ignore')}" if request.query_string else ""
+
+    if request.method in ("GET", "HEAD") and raw_path in LEGACY_ALIASES:
+        return redirect(f"{LEGACY_ALIASES[raw_path]}{query}", code=301)
 
     if raw_path in MOUNT_PREFIXES and request.method in ("GET", "HEAD"):
         return redirect(f"{raw_path}/{query}", code=301)
@@ -268,41 +374,39 @@ def dispatch(subpath: str) -> Response:
     if request.method not in ("GET", "HEAD"):
         return Response("Method Not Allowed", status=405)
 
-    # Server-side session gate for protected routes
-    if mount in PROTECTED_MOUNTS and stripped in ("/", "/index.html"):
+    # Server-side session gate for protected routes (gates all non-asset paths under PROTECTED_MOUNTS)
+    if mount in PROTECTED_MOUNTS and not stripped.startswith(("/assets/", "/css/", "/js/")):
         if REQUIRE_AUTH_ENV or _is_remote_host():
             status = _check_upstream_auth(mount)
             if status == 401:
                 next_loc = quote(f"{raw_path}{query}", safe="/?=&")
                 return redirect(f"/administration/?next={next_loc}", code=302)
             if status != 200:
-                return Response(
-                    "<h1>403 Forbidden</h1><p>Your account does not have access to this route. "
-                    "<a href='/administration/'>Return to Administration</a>.</p>",
-                    status=403,
-                    mimetype="text/html",
+                return _html_error_page(
+                    403,
+                    "403 Forbidden",
+                    "Access denied",
+                    "Your current account does not have permission to view this page.",
                 )
 
-    # Vite built assets (/assets/* or /symonchat/assets/*)
+    # Vite built assets (/assets/* or /<mount>/assets/*)
     if stripped.startswith("/assets/"):
         return _serve_static_file(WEB_DIST_DIR, stripped, immutable=True)
 
-    # React surfaces: Landing/Chat (/), SymonChat (/symonchat/), Administration (/administration/), Design Preview (/design-preview/)
-    if mount == "" and stripped in ("/", "", "/index.html"):
-        return _serve_react_entry(PORTAL_DIR / "landing.html")
-    if mount == "/symonchat" and stripped in ("/", "/index.html"):
-        return _serve_react_entry(PORTAL_DIR / "symonchat.html")
-    if mount == "/administration" and stripped in ("/", "/index.html"):
-        return _serve_react_entry(PORTAL_DIR / "administration.html")
-    if mount == "/design-preview" and stripped in ("/", "/index.html"):
-        return _serve_react_entry(PORTAL_DIR / "landing.html")
+    # React surfaces
+    if mount in REACT_MOUNT_FALLBACKS and stripped in ("/", "", "/index.html"):
+        return _serve_react_entry(PORTAL_DIR / REACT_MOUNT_FALLBACKS[mount])
 
     # Existing Portal/Training surfaces (preserved cleanly)
     if mount in ("/portal", "/symontraining") and stripped in ("/", "/index.html"):
         return _serve_static_file(PORTAL_DIR, "index.html")
 
     # Static assets in portal/ (css/*, js/*, etc.)
-    return _serve_static_file(PORTAL_DIR, stripped)
+    if stripped.startswith(("/css/", "/js/")) or Path(stripped).suffix in (".js", ".css", ".png", ".svg", ".ico", ".jpg", ".webp", ".woff2", ".map"):
+        return _serve_static_file(PORTAL_DIR, stripped)
+
+    # Unknown browser path -> honest 404 Not Found
+    return _serve_not_found()
 
 
 def main() -> None:

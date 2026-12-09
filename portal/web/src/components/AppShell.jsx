@@ -1,5 +1,6 @@
 import React, { useEffect } from "react";
 import { IconClose, IconMenu } from "./Icons.jsx";
+import { handleLinkClick } from "../nav/destinations.js";
 
 /**
  * Shared BottomTabBar — Claude / iOS style icon tab bar with active pill.
@@ -18,12 +19,14 @@ export function BottomTabBar({ tabs = [], activeId = "", onSelect }) {
             </>
           );
           if (tab.href) {
+            const useSpa = tab.spa !== false;
             return (
               <a
                 key={tab.id}
                 href={tab.href}
                 className={`bottom-tab ${isActive ? "active" : ""}`}
                 aria-current={isActive ? "page" : undefined}
+                onClick={(e) => handleLinkClick(e, tab.href, useSpa, () => onSelect?.(tab.id))}
               >
                 {content}
               </a>
@@ -86,7 +89,7 @@ export default function AppShell({
       <aside className={`side-drawer ${drawerOpen ? "open" : ""}`} aria-label="Navigation menu">
         <div className="drawer-head">
           {sidebarHeader || (
-            <a className="brand" href="/">
+            <a className="brand" href="/" onClick={(e) => handleLinkClick(e, "/", true, () => onCloseDrawer?.())}>
               <span className="brand-mark">S</span>
               <span>SyMoNeuRaL</span>
             </a>

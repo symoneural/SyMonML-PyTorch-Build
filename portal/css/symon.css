@@ -136,6 +136,18 @@ html, body {
   color: var(--dim);
 }
 .nav-btn.active .nav-tag { color: var(--fg); }
+.sidebar-section-label {
+  margin-top: 10px;
+  padding: 6px 12px 2px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--dim);
+}
+a.nav-btn { text-decoration: none; }
+a.nav-site-child { padding-left: 24px; }
 
 .sidebar-footer {
   margin-top: auto;
@@ -579,8 +591,10 @@ button.btn-danger:hover:not(:disabled) {
     gap: 2px 4px;
     overflow: visible;
   }
+  .shell .sidebar-section-label { grid-column: 1 / -1; margin-top: 4px; padding: 4px 4px 2px; }
   .shell .sidebar-footer { display: block; grid-column: 1 / -1; }
   .shell .nav-btn { min-width: 0; min-height: 44px; padding: 4px; justify-content: center; font-size: 12px; text-align: center; overflow-wrap: anywhere; }
+  .shell a.nav-site-child { padding-left: 4px; }
   .shell .nav-tag { display: none; }
   .shell .main { overflow: visible; min-width: 0; padding: 10px 12px; }
   .admin-page .admin-wrap { padding: 10px 12px 36px; }

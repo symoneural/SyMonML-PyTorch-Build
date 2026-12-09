@@ -1,0 +1,733 @@
+#!/usr/bin/env python3
+"""End-to-end verification of SymonStack site navigation, role boundaries,
+sign-in return (?next=), 404 handling, Learn (/learn/), and read-only MinIO
+checkpoint browser (/administration/minio/) across desktop and iPhone viewports.
+
+Safety guarantees:
+  - Runs against disposable temp SQLite auth/billing/memory DBs and a disposable
+    temp Vite build (PORTAL_WEB_DIST_DIR) so live portal/web/dist/ and live
+    services are NEVER modified or restarted.
+  - Uses tests/_stub_api_runner.py (zero GPU, zero live model, zero Stripe).
+  - Browser tests run in Linux Headless Chromium (emulating 320px/390px iPhone
+    and 1280px desktop; NOT real iOS Safari).
+"""
+from __future__ import annotations
+
+import asyncio
+import http.cookiejar
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+API_DIR = REPO_ROOT / "engine" / "api"
+if str(API_DIR) not in sys.path:
+    sys.path.insert(0, str(API_DIR))
+
+from hooks.auth_hook import AuthAccessHook  # noqa: E402
+from hooks.billing_hook import BillingLedgerHook  # noqa: E402
+
+
+def _find_chromium() -> str | None:
+    for name in ("chromium", "chromium-browser", "google-chrome"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _http(opener, method: str, url: str, payload: dict | None = None):
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Content-Type": "application/json"} if payload is not None else {}
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with opener.open(req, timeout=10) as resp:
+            raw = resp.read().decode("utf-8", "ignore")
+            return resp.status, dict(resp.headers), raw
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", "ignore")
+        return exc.code, dict(exc.headers), raw
+
+
+class _CDP:
+    def __init__(self, ws) -> None:
+        self.ws = ws
+        self.seq = 0
+        self.pending: dict[int, asyncio.Future] = {}
+        self.events: list[dict] = []
+        self._reader_task = asyncio.create_task(self._reader())
+
+    async def _reader(self) -> None:
+        try:
+            async for raw in self.ws:
+                msg = json.loads(raw)
+                if "id" in msg:
+                    fut = self.pending.pop(msg["id"], None)
+                    if fut and not fut.done():
+                        fut.set_result(msg)
+                else:
+                    self.events.append(msg)
+        except Exception:
+            pass
+
+    async def call(self, method: str, params: dict | None = None) -> dict:
+        self.seq += 1
+        cid = self.seq
+        fut = asyncio.get_running_loop().create_future()
+        self.pending[cid] = fut
+        await self.ws.send(json.dumps({"id": cid, "method": method, "params": params or {}}))
+        res = await asyncio.wait_for(fut, timeout=20)
+        if "error" in res:
+            raise RuntimeError(f"CDP {method} error: {res['error']}")
+        return res.get("result", {})
+
+    async def eval(self, expr: str):
+        res = await self.call(
+            "Runtime.evaluate",
+            {"expression": expr, "returnByValue": True, "awaitPromise": True},
+        )
+        if "exceptionDetails" in res:
+            raise RuntimeError(f"JS exception: {res['exceptionDetails']}")
+        return res.get("result", {}).get("value")
+
+    async def wait_for(self, js_cond: str, timeout: float = 8.0) -> None:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if await self.eval(js_cond):
+                return
+            await asyncio.sleep(0.1)
+        raise AssertionError(f"Timed out waiting for JS condition: {js_cond}")
+
+    async def close(self) -> None:
+        self._reader_task.cancel()
+
+
+class SiteNavigationAndMinioTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tmp_dir = Path(tempfile.mkdtemp(prefix="symon-nav-test-"))
+        cls.user_data = Path(tempfile.mkdtemp(prefix="symon-nav-chrome-"))
+        cls.dist_dir = cls.tmp_dir / "dist"
+        cls.auth_db = cls.tmp_dir / "auth.sqlite3"
+        cls.billing_db = cls.tmp_dir / "billing.sqlite3"
+        cls.memory_db = cls.tmp_dir / "memory.sqlite3"
+        cls.training_tmp = cls.tmp_dir / "training"
+        cls.training_tmp.mkdir(parents=True, exist_ok=True)
+
+        # Build current React bundle into disposable temp dir (live portal/web/dist untouched)
+        vite_bin = REPO_ROOT / "portal" / "web" / "node_modules" / ".bin" / "vite"
+        if not vite_bin.is_file():
+            cls.tearDownClass()
+            raise unittest.SkipTest("Vite binary missing under portal/web/node_modules/.bin/vite")
+        build = subprocess.run(
+            [str(vite_bin), "build", str(REPO_ROOT / "portal" / "web"), "--outDir", str(cls.dist_dir), "--emptyOutDir"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if build.returncode != 0:
+            cls.tearDownClass()
+            raise RuntimeError(f"Vite build failed:\n{build.stdout}\n{build.stderr}")
+
+        # Seed accounts & fixture custom route
+        cls.auth = AuthAccessHook(cls.auth_db)
+        cls.billing = BillingLedgerHook(cls.billing_db)
+
+        cls.owner = cls.auth.create_user("nav-owner@example.test", role="owner", password="NavOwnerPass!123")
+        cls.customer = cls.auth.create_user("nav-customer@example.test", role="customer", password="NavCustomerPass!123")
+        cls.billing.credit_tokens(
+            user_id=cls.customer["id"],
+            email=cls.customer["email"],
+            tokens=20,
+            kind="admin_grant",
+            note="nav-wallet-fixture",
+        )
+        cls.member = cls.auth.create_user("nav-member@example.test", role="member", password="NavMemberPass!123")
+        cls.r_custom = cls.auth.create_route(slug="/qa-member-lab", name="Member Lab", is_public=False)
+        cls.auth.apply_user_route_access(
+            cls.member["id"],
+            [{"route_id": cls.r_custom["id"], "allowed": True, "expected_allowed": False}],
+        )
+
+        cls.api_port = _free_port()
+        cls.flask_port = _free_port()
+        cls.api_base = f"http://127.0.0.1:{cls.api_port}"
+        cls.site_base = f"http://127.0.0.1:{cls.flask_port}"
+
+        api_env = os.environ.copy()
+        api_env.update(
+            API_PORT=str(cls.api_port),
+            SYMON_AUTOLOAD="0",
+            SYMON_REQUIRE_AUTH="1",
+            SYMON_AUTH_DB=str(cls.auth_db),
+            SYMON_BILLING_DB=str(cls.billing_db),
+            SYMON_MEMORY_DB=str(cls.memory_db),
+            SYMON_TRAINING_ROOT=str(cls.training_tmp),
+            SYMON_STRIPE_ENV=str(cls.tmp_dir / "no_stripe.env"),
+            SYMON_STUB_PROMPT_TOKENS="12",
+            SYMON_STUB_COMPLETION_TOKENS="8",
+            CUDA_VISIBLE_DEVICES="",
+        )
+        cls.api_proc = subprocess.Popen(
+            [sys.executable, str(REPO_ROOT / "tests" / "_stub_api_runner.py")],
+            cwd=str(REPO_ROOT),
+            env=api_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+        flask_env = os.environ.copy()
+        flask_env.update(
+            PORTAL_HOST="127.0.0.1",
+            PORTAL_PORT=str(cls.flask_port),
+            PORTAL_API_UPSTREAM=cls.api_base,
+            PORTAL_MCP_UPSTREAM="http://127.0.0.1:1",
+            PORTAL_WEB_DIST_DIR=str(cls.dist_dir),
+            SYMON_REQUIRE_AUTH="1",
+        )
+        cls.flask_proc = subprocess.Popen(
+            [sys.executable, str(REPO_ROOT / "portal" / "flask_app.py")],
+            cwd=str(REPO_ROOT),
+            env=flask_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+        cls.chromium_bin = _find_chromium()
+        cls.cdp_port = _free_port() if cls.chromium_bin else None
+        cls.chrome_proc = None
+        if cls.chromium_bin:
+            chrome_env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
+            cls.chrome_proc = subprocess.Popen(
+                [
+                    cls.chromium_bin,
+                    "--headless",
+                    "--no-sandbox",
+                    "--disable-gpu",
+                    "--disable-dbus",
+                    "--password-store=basic",
+                    "--use-mock-keychain",
+                    "--disable-dev-shm-usage",
+                    "--no-first-run",
+                    "--disable-extensions",
+                    "--disable-background-networking",
+                    f"--remote-debugging-port={cls.cdp_port}",
+                    f"--user-data-dir={cls.user_data}",
+                    "about:blank",
+                ],
+                env=chrome_env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            try:
+                urllib.request.urlopen(f"{cls.api_base}/health", timeout=1).read()
+                urllib.request.urlopen(f"{cls.site_base}/", timeout=1).read()
+                if cls.cdp_port:
+                    urllib.request.urlopen(f"http://127.0.0.1:{cls.cdp_port}/json/version", timeout=1).read()
+                return
+            except Exception:
+                time.sleep(0.15)
+        cls.tearDownClass()
+        raise RuntimeError("Disposable Flask, stub API, or Chromium CDP failed to start.")
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        for proc in (
+            getattr(cls, "chrome_proc", None),
+            getattr(cls, "flask_proc", None),
+            getattr(cls, "api_proc", None),
+        ):
+            if proc is None:
+                continue
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except Exception:
+                proc.kill()
+        for d in (getattr(cls, "tmp_dir", None), getattr(cls, "user_data", None)):
+            if d:
+                shutil.rmtree(d, ignore_errors=True)
+
+    def _opener(self, email: str | None = None, password: str | None = None):
+        jar = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), _NoRedirect())
+        if email and password:
+            st, _, body = _http(
+                opener,
+                "POST",
+                f"{self.site_base}/api/auth/login",
+                {"email": email, "password": password},
+            )
+            self.assertEqual(st, 200, f"Login failed for {email}: {body}")
+        return opener
+
+    async def _open_tab(self, url: str, width: int = 1280, height: int = 900, mobile: bool = False):
+        import websockets
+
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.cdp_port}/json/new?{urllib.parse.quote(url, safe=':/?=&')}",
+            method="PUT",
+        )
+        info = json.loads(urllib.request.urlopen(req, timeout=5).read())
+        ws = await websockets.connect(info["webSocketDebuggerUrl"], max_size=10_000_000)
+        cdp = _CDP(ws)
+        await cdp.call("Runtime.enable")
+        await cdp.call("Network.enable")
+        await cdp.call(
+            "Emulation.setDeviceMetricsOverride",
+            {"width": width, "height": height, "deviceScaleFactor": 2 if mobile else 1, "mobile": mobile},
+        )
+        await cdp.wait_for("document.readyState === 'complete'")
+        await asyncio.sleep(0.35)
+        return ws, cdp, info["id"]
+
+    async def _close_tab(self, ws, cdp: _CDP, tid: str) -> None:
+        await cdp.close()
+        await ws.close()
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{self.cdp_port}/json/close/{tid}", timeout=2).read()
+        except Exception:
+            pass
+
+    # ------------------------------------------------------------------
+    # 1. Server-side routing, aliases, auth boundaries & MinIO API safety
+    # ------------------------------------------------------------------
+    def test_01_flask_routes_aliases_404_and_server_auth(self) -> None:
+        anon = self._opener()
+        cust = self._opener("nav-customer@example.test", "NavCustomerPass!123")
+        memb = self._opener("nav-member@example.test", "NavMemberPass!123")
+        owner = self._opener("nav-owner@example.test", "NavOwnerPass!123")
+
+        # Public canonical routes return 200
+        for pub in ("/", "/architecture/", "/pricing/", "/symonchat/", "/administration/", "/design-preview/"):
+            st, _, _ = _http(anon, "GET", f"{self.site_base}{pub}")
+            self.assertEqual(st, 200, f"Expected 200 on {pub}, got {st}")
+
+        # Explicit aliases redirect 301 to canonical paths preserving query string
+        alias_expect = {
+            "/overview": "/",
+            "/home": "/",
+            "/stack": "/architecture/",
+            "/chat?auth=signin": "/symonchat/?auth=signin",
+            "/teach": "/learn/",
+            "/training": "/symontraining/",
+            "/admin": "/administration/",
+            "/minio": "/administration/minio/",
+            "/checkpoints": "/administration/minio/",
+            "/architecture": "/architecture/",
+            "/pricing": "/pricing/",
+            "/learn": "/learn/",
+            "/administration/minio": "/administration/minio/",
+        }
+        for src, dst in alias_expect.items():
+            st, hdrs, _ = _http(anon, "GET", f"{self.site_base}{src}")
+            loc = hdrs.get("Location", "")
+            self.assertEqual(st, 301, f"Alias {src} expected 301, got {st}")
+            self.assertTrue(loc.endswith(dst), f"Alias {src} redirected to {loc}, expected suffix {dst}")
+
+        # Unknown paths return real HTTP 404 (never silently fall back to 200 homepage)
+        for bad in ("/does-not-exist", "/symonchat/unknown", "/administration/unknown", "/foo/bar/baz"):
+            st, _, _ = _http(anon, "GET", f"{self.site_base}{bad}")
+            self.assertEqual(st, 404, f"Unknown path {bad} expected 404, got {st}")
+
+        # Protected destinations: unauthenticated -> 302 -> /administration/?next=...
+        protected = ("/learn/", "/symontraining/", "/portal/", "/administration/minio/", "/administration/users/")
+        for p in protected:
+            st, hdrs, _ = _http(anon, "GET", f"{self.site_base}{p}")
+            self.assertEqual(st, 302, f"Unauthed {p} expected 302, got {st}")
+            self.assertIn(f"/administration/?next={p}", hdrs.get("Location", ""))
+
+        # Customer & Member denied 403 on every protected destination and admin API
+        for label, cli in (("customer", cust), ("member", memb)):
+            for p in protected:
+                st, _, body = _http(cli, "GET", f"{self.site_base}{p}")
+                self.assertEqual(st, 403, f"{label} on {p} expected 403, got {st}")
+                self.assertNotIn("/administration/", body)
+            for api_p in ("/api/admin/minio/checkpoints", "/api/admin/users", "/api/memory"):
+                st, _, _ = _http(cli, "GET", f"{self.site_base}{api_p}")
+                self.assertEqual(st, 403, f"{label} on {api_p} expected 403, got {st}")
+
+        # Unauthenticated gets 401 on /api/admin/minio/checkpoints
+        st_u, _, _ = _http(anon, "GET", f"{self.site_base}/api/admin/minio/checkpoints")
+        self.assertEqual(st_u, 401)
+
+        # Owner allowed 200 on every protected destination & sanitized MinIO checkpoint API
+        for p in protected:
+            st, _, _ = _http(owner, "GET", f"{self.site_base}{p}")
+            self.assertEqual(st, 200, f"Owner on {p} expected 200, got {st}")
+
+        st_m, _, raw_m = _http(owner, "GET", f"{self.site_base}/api/admin/minio/checkpoints")
+        self.assertEqual(st_m, 200, raw_m)
+        payload = json.loads(raw_m)
+        self.assertTrue(payload.get("read_only"))
+        self.assertEqual(payload.get("bucket"), "symon-model-training")
+        # Never expose loopback URLs, raw ports, private storage paths, or credentials
+        for forbidden in ("127.0.0.1", "localhost", ":9000", ":9001", "/home/google", "minio-data", "MINIO_ROOT", "accessKey", "secretKey"):
+            self.assertNotIn(forbidden, raw_m, f"Forbidden internal string leaked in MinIO API: {forbidden}")
+        if payload.get("ok"):
+            self.assertGreaterEqual(payload["count"], 1)
+            self.assertIsInstance(payload["items"], list)
+
+    # ------------------------------------------------------------------
+    # 2. Front-door browser journeys: Guest, Customer, Member, Admin
+    # ------------------------------------------------------------------
+    def test_02_browser_front_door_roles_viewports_and_minio(self) -> None:
+        if not self.chromium_bin:
+            self.skipTest("Chromium not installed")
+        try:
+            import websockets  # noqa: F401
+        except ImportError:
+            self.skipTest("websockets package required for CDP browser checks")
+
+        async def run() -> None:
+            # --- A. GUEST across 320px, 390px, 1280px ---
+            for width, height, mobile in ((320, 568, True), (390, 844, True), (1280, 900, False)):
+                ws, cdp, tid = await self._open_tab(f"{self.site_base}/", width, height, mobile)
+                try:
+                    if mobile:
+                        await cdp.eval("document.getElementById('btn-mobile-rail').click()")
+                        await asyncio.sleep(0.2)
+                    guest_nav = await cdp.eval("""(() => {
+                      const items = [...document.querySelectorAll('.side-drawer a[data-nav-id]')];
+                      const heights = items.map(a => Math.round(a.getBoundingClientRect().height));
+                      return {
+                        ids: items.map(a => a.dataset.navId),
+                        minH: heights.length ? Math.min(...heights) : 0,
+                        overflow: document.documentElement.scrollWidth - window.innerWidth,
+                      };
+                    })()""")
+                    self.assertEqual(guest_nav["ids"], ["overview", "architecture", "pricing", "symonchat"])
+                    self.assertLessEqual(guest_nav["overflow"], 0, f"Guest home overflow at {width}px")
+                    if mobile:
+                        self.assertGreaterEqual(guest_nav["minH"], 44, f"Mobile tap target <44px at {width}px")
+
+                    # Walk from home -> Architecture -> Pricing -> SymonChat + Back/Forward + Reload
+                    if width == 390:
+                        await cdp.eval("document.querySelector('a[data-nav-id=\"architecture\"]').click()")
+                        await cdp.wait_for("window.location.pathname === '/architecture/'")
+                        self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0)
+
+                        await cdp.eval("document.getElementById('btn-mobile-rail').click()")
+                        await asyncio.sleep(0.15)
+                        await cdp.eval("document.querySelector('a[data-nav-id=\"pricing\"]').click()")
+                        await cdp.wait_for("window.location.pathname === '/pricing/'")
+                        self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0)
+
+                        # Browser Back -> Architecture, Forward -> Pricing
+                        await cdp.eval("window.history.back()")
+                        await cdp.wait_for("window.location.pathname === '/architecture/'")
+                        await cdp.eval("window.history.forward()")
+                        await cdp.wait_for("window.location.pathname === '/pricing/'")
+
+                        # Reload Pricing directly
+                        await cdp.call("Page.reload")
+                        await cdp.wait_for("document.readyState === 'complete' && window.location.pathname === '/pricing/' && document.body.textContent.includes('Prepaid Token Packs')")
+
+                        # Walk to SymonChat & verify guest streaming works
+                        await cdp.eval("document.getElementById('btn-mobile-rail').click()")
+                        await asyncio.sleep(0.15)
+                        await cdp.eval("document.querySelector('a[data-nav-id=\"symonchat\"]').click()")
+                        await cdp.wait_for("window.location.pathname === '/symonchat/' && !!document.getElementById('sc-input')")
+                        await cdp.eval("""(() => {
+                          const inp = document.getElementById('sc-input');
+                          const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+                          setter.call(inp, 'Hello guest');
+                          inp.dispatchEvent(new Event('input', { bubbles: true }));
+                        })()""")
+                        await asyncio.sleep(0.1)
+                        await cdp.eval("document.getElementById('btn-sc-send').click()")
+                        await cdp.wait_for("document.querySelector('#sc-log .asst-body')?.textContent?.includes('Stubbed stream reply.')")
+
+                        # Direct unknown URL -> honest 404 NotFoundPage with recovery back to /
+                        await cdp.call("Page.navigate", {"url": f"{self.site_base}/unknown-route-xyz"})
+                        await cdp.wait_for("document.querySelector('[data-page-state=\"not-found\"]') !== null")
+                        await cdp.eval("document.querySelector('[data-page-state=\"not-found\"] a[href=\"/\"]').click()")
+                        await cdp.wait_for("window.location.pathname === '/'")
+                finally:
+                    await self._close_tab(ws, cdp, tid)
+
+            # --- B. CUSTOMER (metered chat + 402 + denial on admin) ---
+            ws, cdp, tid = await self._open_tab(f"{self.site_base}/symonchat/?auth=signin", 390, 844, True)
+            try:
+                await cdp.wait_for("!!document.getElementById('sc-in-email')")
+                await cdp.eval("""(() => {
+                  const setVal = (el, val) => {
+                    const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                    s.call(el, val);
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                  };
+                  setVal(document.getElementById('sc-in-email'), 'nav-customer@example.test');
+                  setVal(document.getElementById('sc-in-pw'), 'NavCustomerPass!123');
+                  document.getElementById('sc-signin-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                })()""")
+                await cdp.wait_for("document.getElementById('sc-balance-pill')?.textContent?.trim() === '20 tok'")
+
+                # Verify customer metered stream + debit to 0 + Buy Tokens modal on 0 balance
+                await cdp.eval("""(() => {
+                  const inp = document.getElementById('sc-input');
+                  const s = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+                  s.call(inp, 'Customer metered prompt');
+                  inp.dispatchEvent(new Event('input', { bubbles: true }));
+                })()""")
+                await asyncio.sleep(0.1)
+                await cdp.eval("document.getElementById('btn-sc-send').click()")
+                await cdp.wait_for("document.querySelector('#sc-log .asst-body')?.textContent?.includes('Stubbed stream reply.') && document.getElementById('sc-balance-pill')?.textContent?.trim() === '0 tok'")
+
+                # Walk back to / as signed-in customer -> drawer has only permitted routes
+                await cdp.eval("document.getElementById('btn-mobile-rail').click()")
+                await asyncio.sleep(0.15)
+                cust_nav = await cdp.eval("[...document.querySelectorAll('.side-drawer a[data-nav-id]')].map(a => a.dataset.navId)")
+                self.assertEqual(cust_nav, ["overview", "architecture", "pricing", "symonchat"])
+
+                # Visiting /administration/ as customer shows honest Access Restricted UI (not Admin Login)
+                await cdp.call("Page.navigate", {"url": f"{self.site_base}/administration/"})
+                await cdp.wait_for("document.querySelector('[data-access-state=\"forbidden\"]') !== null")
+
+                # Sign out cleanly
+                await cdp.eval("document.querySelector('.shell-topbar-right button').click()")
+                await cdp.wait_for("document.body.textContent.includes('Administrator Sign In')")
+            finally:
+                await self._close_tab(ws, cdp, tid)
+
+            # --- C. MEMBER with custom granted route (/qa-member-lab) ---
+            ws, cdp, tid = await self._open_tab(f"{self.site_base}/symonchat/?auth=signin", 1280, 900, False)
+            try:
+                await cdp.wait_for("!!document.getElementById('sc-in-email')")
+                await cdp.eval("""(() => {
+                  const setVal = (el, val) => {
+                    const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                    s.call(el, val);
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                  };
+                  setVal(document.getElementById('sc-in-email'), 'nav-member@example.test');
+                  setVal(document.getElementById('sc-in-pw'), 'NavMemberPass!123');
+                  document.getElementById('sc-signin-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                })()""")
+                await cdp.wait_for("document.getElementById('sc-user-sub')?.textContent?.includes('nav-member@example.test')")
+                await cdp.eval("document.querySelector('a[data-nav-id=\"overview\"]').click()")
+                await cdp.wait_for("window.location.pathname === '/'")
+                await cdp.wait_for("document.querySelector('[data-nav-group=\"access\"] a[href=\"/qa-member-lab/\"]') !== null")
+                memb_nav = await cdp.eval("[...document.querySelectorAll('.side-drawer a[data-nav-id]')].map(a => a.dataset.navId)")
+                self.assertIn("custom:/qa-member-lab", memb_nav)
+                self.assertNotIn("administration", memb_nav)
+                self.assertNotIn("minio", memb_nav)
+                self.assertNotIn("learn", memb_nav)
+                self.assertNotIn("training", memb_nav)
+                # Sign out
+                await cdp.eval("document.querySelector('.drawer-foot button[aria-label=\"Sign Out\"]').click()")
+                await asyncio.sleep(0.3)
+            finally:
+                await self._close_tab(ws, cdp, tid)
+
+            # --- D. OWNER / ADMIN: expired sign-in return (?next=) + full walk from / across 320px/390px/1280px ---
+            ws, cdp, tid = await self._open_tab(f"{self.site_base}/administration/minio/", 390, 844, True)
+            try:
+                # Server 302 redirected unauthenticated visit -> /administration/?next=/administration/minio/
+                await cdp.wait_for("window.location.pathname === '/administration/' && window.location.search.includes('next=%2Fadministration%2Fminio%2F') || window.location.search.includes('next=/administration/minio/')")
+                await cdp.eval("""(() => {
+                  const setVal = (el, val) => {
+                    const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                    s.call(el, val);
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                  };
+                  setVal(document.querySelector('input[name=\"email\"]'), 'nav-owner@example.test');
+                  setVal(document.querySelector('input[name=\"password\"]'), 'NavOwnerPass!123');
+                  document.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                })()""")
+                # Must return automatically to /administration/minio/ after login!
+                await cdp.wait_for("window.location.pathname === '/administration/minio/' && !!document.getElementById('minio-browser')")
+
+                # Verify read-only MinIO browser renders cleanly without loopback/private leaks
+                minio_ui = await cdp.eval("""(() => {
+                  const text = document.getElementById('minio-browser')?.textContent || '';
+                  const links = [...document.querySelectorAll('#minio-browser a')].map(a => a.getAttribute('href') || '');
+                  return {
+                    text,
+                    links,
+                    overflow: document.documentElement.scrollWidth - window.innerWidth,
+                    hasSearch: !!document.getElementById('minio-search'),
+                  };
+                })()""")
+                self.assertLessEqual(minio_ui["overflow"], 0, "MinIO browser overflow at 390px")
+                self.assertTrue(minio_ui["hasSearch"])
+                self.assertIn("symon-model-training", minio_ui["text"])
+                self.assertIn("read-only", minio_ui["text"].lower())
+                for forbidden in ("127.0.0.1", ":9000", ":9001", "/home/google", "Push Local", "Delete"):
+                    self.assertNotIn(forbidden, minio_ui["text"], f"Forbidden text in MinIO browser: {forbidden}")
+                self.assertFalse(any("127.0.0.1" in href or ":900" in href for href in minio_ui["links"]))
+
+                # Walk back to front door (/) and verify exact Apps order: MinIO nested immediately under Administration
+                await cdp.eval("document.getElementById('btn-mobile-rail').click()")
+                await asyncio.sleep(0.15)
+                await cdp.eval("document.querySelector('a[data-nav-id=\"overview\"]').click()")
+                await cdp.wait_for("window.location.pathname === '/'")
+
+                for width, height, mobile in ((320, 568, True), (390, 844, True), (1280, 900, False)):
+                    await cdp.call(
+                        "Emulation.setDeviceMetricsOverride",
+                        {"width": width, "height": height, "deviceScaleFactor": 2 if mobile else 1, "mobile": mobile},
+                    )
+                    await asyncio.sleep(0.15)
+                    if mobile:
+                        await cdp.eval("if (!document.querySelector('.side-drawer.open')) document.getElementById('btn-mobile-rail').click()")
+                        await asyncio.sleep(0.15)
+                    admin_nav = await cdp.eval("""(() => {
+                      const apps = [...document.querySelectorAll('[data-nav-group=\"apps\"] a[data-nav-id]')];
+                      const allItems = [...document.querySelectorAll('.side-drawer a[data-nav-id]')];
+                      const minioEl = document.querySelector('[data-nav-group=\"apps\"] a[data-nav-id=\"minio\"]');
+                      return {
+                        appIds: apps.map(a => a.dataset.navId),
+                        minioIsChild: Boolean(minioEl && minioEl.classList.contains('drawer-item-child')),
+                        minH: Math.round(Math.min(...allItems.map(a => a.getBoundingClientRect().height))),
+                        overflow: document.documentElement.scrollWidth - window.innerWidth,
+                      };
+                    })()""")
+                    self.assertEqual(admin_nav["appIds"], ["symonchat", "learn", "training", "administration", "minio", "portal"])
+                    self.assertTrue(admin_nav["minioIsChild"])
+                    self.assertLessEqual(admin_nav["overflow"], 0, f"Admin home overflow at {width}px")
+                    if mobile:
+                        self.assertGreaterEqual(admin_nav["minH"], 44, f"Admin tap target <44px at {width}px")
+
+                # Walk from / -> Learn (/learn/), save a real correction to temp SQLite & verify it renders!
+                await cdp.eval("document.querySelector('a[data-nav-id=\"learn\"]').click()")
+                await cdp.wait_for("window.location.pathname === '/learn/' && !!document.getElementById('learn-prompt')")
+                await cdp.eval("""(() => {
+                  const setTa = (el, val) => {
+                    const s = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+                    s.call(el, val);
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                  };
+                  setTa(document.getElementById('learn-prompt'), 'What port is portal on?');
+                  setTa(document.getElementById('learn-desired'), 'Portal runs on port 8000.');
+                  document.querySelector('form button[type=\"submit\"]').click();
+                })()""")
+                await cdp.wait_for("document.body.textContent.includes('Portal runs on port 8000.')")
+
+                # Walk from /learn/ -> Training (/symontraining/) and verify 320px/390px/1280px layout + Site back-links
+                await cdp.eval("document.querySelector('a[data-nav-id=\"training\"]').click()")
+                await cdp.wait_for("window.location.pathname === '/symontraining/' && !!document.getElementById('view-training')")
+                for width, height, mobile in ((320, 568, True), (390, 844, True), (1280, 900, False)):
+                    await cdp.call(
+                        "Emulation.setDeviceMetricsOverride",
+                        {"width": width, "height": height, "deviceScaleFactor": 2 if mobile else 1, "mobile": mobile},
+                    )
+                    await asyncio.sleep(0.15)
+                    tr_check = await cdp.eval("""(() => {
+                      const links = [...document.querySelectorAll('.sidebar a.nav-site-link')].map(a => a.getAttribute('href'));
+                      const navH = [...document.querySelectorAll('.sidebar .nav-btn')].map(b => Math.round(b.getBoundingClientRect().height));
+                      return {
+                        links,
+                        minNavH: Math.min(...navH),
+                        overflow: document.documentElement.scrollWidth - window.innerWidth,
+                      };
+                    })()""")
+                    self.assertEqual(tr_check["links"], ["/", "/symonchat/", "/learn/", "/administration/", "/administration/minio/"])
+                    self.assertLessEqual(tr_check["overflow"], 0, f"SymonTraining overflow at {width}px")
+                    if mobile:
+                        self.assertGreaterEqual(tr_check["minNavH"], 44, f"SymonTraining mobile nav <44px at {width}px")
+
+                # Walk from Training -> MinIO via sidebar link, check 320px overflow & live search/filter
+                await cdp.call("Emulation.setDeviceMetricsOverride", {"width": 320, "height": 568, "deviceScaleFactor": 2, "mobile": True})
+                await cdp.eval("document.querySelector('.sidebar a[href=\"/administration/minio/\"]').click()")
+                await cdp.wait_for("window.location.pathname === '/administration/minio/' && !!document.getElementById('minio-browser')")
+                self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0, "MinIO overflow at 320px")
+
+                # Verify MinIO search & category filter narrow results cleanly (when live MinIO is online)
+                has_items = await cdp.eval("document.querySelectorAll('#minio-browser .admin-row').length > 0")
+                if has_items:
+                    await cdp.eval("""(() => {
+                      const el = document.getElementById('minio-search');
+                      const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                      s.call(el, 'repro-36k');
+                      el.dispatchEvent(new Event('input', { bubbles: true }));
+                    })()""")
+                    await asyncio.sleep(0.15)
+                    repro_rows = await cdp.eval("document.querySelectorAll('#minio-browser .admin-row').length")
+                    self.assertGreaterEqual(repro_rows, 4, "Expected >=4 repro-36k checkpoint rows in MinIO browser")
+
+                # Verify Administration tab URL switching + Back/Forward + Reload
+                await cdp.eval("document.querySelector('.bottom-tab[href=\"/administration/routes/\"]').click()")
+                await cdp.wait_for("window.location.pathname === '/administration/routes/'")
+                await cdp.eval("window.history.back()")
+                await cdp.wait_for("window.location.pathname === '/administration/minio/'")
+                await cdp.eval("window.history.forward()")
+                await cdp.wait_for("window.location.pathname === '/administration/routes/'")
+                await cdp.call("Page.reload")
+                await cdp.wait_for("document.readyState === 'complete' && window.location.pathname === '/administration/routes/' && !!document.getElementById('btn-mobile-rail')")
+
+                # Walk to Control Portal (/portal/) and verify it loads cleanly
+                await cdp.eval("document.getElementById('btn-mobile-rail').click()")
+                await asyncio.sleep(0.15)
+                await cdp.eval("document.querySelector('a[data-nav-id=\"portal\"]').click()")
+                await cdp.wait_for("window.location.pathname === '/portal/' && !!document.getElementById('view-home')")
+                self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0, "Portal overflow at 320px")
+
+                # Expired session test: revoke all owner sessions server-side -> visiting /symontraining/ redirects -> login returns to /symontraining/
+                for sess in self.auth.list_sessions():
+                    if sess["email"] == "nav-owner@example.test":
+                        self.auth.revoke_session_by_id(sess["id"])
+                await cdp.call("Page.navigate", {"url": f"{self.site_base}/symontraining/"})
+                await cdp.wait_for("window.location.pathname === '/administration/' && window.location.search.includes('next=')")
+                await cdp.eval("""(() => {
+                  const setVal = (el, val) => {
+                    const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                    s.call(el, val);
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                  };
+                  setVal(document.querySelector('input[name=\"email\"]'), 'nav-owner@example.test');
+                  setVal(document.querySelector('input[name=\"password\"]'), 'NavOwnerPass!123');
+                  document.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                })()""")
+                await cdp.wait_for("window.location.pathname === '/symontraining/' && !!document.getElementById('view-training')")
+                await cdp.call("Network.clearBrowserCookies")
+            finally:
+                await self._close_tab(ws, cdp, tid)
+
+            # --- E. WRONG-ROLE SIGN-IN RETURN: customer signing in at /administration/?next=/symontraining/ gets Access Restricted (no 403 loop) ---
+            ws, cdp, tid = await self._open_tab(f"{self.site_base}/symontraining/", 390, 844, True)
+            try:
+                await cdp.wait_for("window.location.pathname === '/administration/' && window.location.search.includes('next=')")
+                await cdp.eval("""(() => {
+                  const setVal = (el, val) => {
+                    const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                    s.call(el, val);
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                  };
+                  setVal(document.querySelector('input[name=\"email\"]'), 'nav-customer@example.test');
+                  setVal(document.querySelector('input[name=\"password\"]'), 'NavCustomerPass!123');
+                  document.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                })()""")
+                await cdp.wait_for("document.querySelector('[data-access-state=\"forbidden\"]') !== null")
+                self.assertEqual(await cdp.eval("window.location.pathname"), "/administration/")
+            finally:
+                await self._close_tab(ws, cdp, tid)
+
+        asyncio.run(run())
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

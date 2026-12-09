@@ -782,6 +782,108 @@ async def billing_webhook(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+def _classify_minio_artifact(key: str) -> tuple[str, str, str]:
+    """Return (track_label, category, filename) using bucket-relative key only (never host paths)."""
+    clean = str(key or "").lstrip("/")
+    parts = [p for p in clean.split("/") if p]
+    filename = parts[-1] if parts else clean
+    low = filename.lower()
+
+    if low.endswith(".gguf"):
+        category = "gguf_export"
+    elif low.endswith(".safetensors") or low == "pytorch_model.bin":
+        category = "hf_export"
+    elif low.endswith(".bin"):
+        category = "dataset_shard"
+    elif low == "sft_cache.pt":
+        category = "cache"
+    elif low.endswith(".pt"):
+        category = "checkpoint"
+    else:
+        category = "artifact"
+
+    if len(parts) >= 5 and parts[0] == "learn_by_interaction" and parts[1] == "sft_chat_322m" and parts[2] == "runs":
+        run_group = "/".join(parts[3:5]) if len(parts) >= 6 else parts[3]
+        track = f"sft_chat_322m · {run_group}"
+    elif len(parts) >= 2 and parts[0] == "learn_by_interaction" and parts[1] == "checkpoints":
+        track = "learn_by_interaction · live-teach"
+    elif len(parts) >= 2:
+        track = f"{parts[0]}/{parts[1]}"
+    else:
+        track = parts[0] if parts else "root"
+
+    return track, category, filename
+
+
+@app.get("/api/admin/minio/checkpoints")
+def admin_list_minio_checkpoints(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
+    """Same-origin, strictly admin-session-gated read-only MinIO checkpoint browser payload.
+    Never exposes loopback URLs, raw S3/console addresses, private host paths, or credentials.
+    """
+    raw = list_artifacts()
+    raw_bucket = str(raw.get("bucket") or "symon-model-training")
+    bucket_name = raw_bucket.split("/", 1)[-1] if "/" in raw_bucket else raw_bucket
+
+    if not raw.get("ok"):
+        return {
+            "ok": False,
+            "read_only": True,
+            "bucket": bucket_name,
+            "count": 0,
+            "total_bytes": 0,
+            "total_gib": 0.0,
+            "tracks": [],
+            "items": [],
+            "error": "Checkpoint storage is currently unavailable.",
+        }
+
+    items: list[dict[str, Any]] = []
+    track_stats: dict[str, dict[str, Any]] = {}
+    total_bytes = 0
+
+    for entry in raw.get("items") or []:
+        key = str(entry.get("key") or "").lstrip("/")
+        if not key or ".." in key.split("/"):
+            continue
+        size_bytes = int(entry.get("size_bytes") or 0)
+        total_bytes += size_bytes
+        track, category, filename = _classify_minio_artifact(key)
+        item = {
+            "key": key,
+            "filename": filename,
+            "track": track,
+            "category": category,
+            "size_bytes": size_bytes,
+            "size_mb": round(size_bytes / (1024**2), 2),
+            "last_modified": str(entry.get("last_modified") or ""),
+        }
+        items.append(item)
+        ts = track_stats.setdefault(track, {"track": track, "count": 0, "total_bytes": 0})
+        ts["count"] += 1
+        ts["total_bytes"] += size_bytes
+
+    items.sort(key=lambda x: (x["track"], x["key"]))
+    tracks = [
+        {
+            "track": t["track"],
+            "count": t["count"],
+            "total_bytes": t["total_bytes"],
+            "total_gib": round(t["total_bytes"] / (1024**3), 2),
+        }
+        for t in sorted(track_stats.values(), key=lambda x: x["track"])
+    ]
+    return {
+        "ok": True,
+        "read_only": True,
+        "bucket": bucket_name,
+        "count": len(items),
+        "total_bytes": total_bytes,
+        "total_gib": round(total_bytes / (1024**3), 2),
+        "tracks": tracks,
+        "items": items,
+    }
+
+
 @app.get("/api/admin/billing/summary")
 def admin_billing_summary(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
     return {"ok": True, **billing_hook.admin_summary()}

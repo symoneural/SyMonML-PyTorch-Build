@@ -13,6 +13,7 @@ import {
   IconSliders,
   IconSwatch,
 } from "../components/Icons.jsx";
+import { handleLinkClick } from "../nav/destinations.js";
 
 const FAKE_PACKS = [
   {
@@ -194,11 +195,11 @@ export default function DesignPreviewPage() {
 
       <div className="drawer-section">
         <div className="drawer-section-label">App Pages</div>
-        <a className="drawer-item" href="/">
+        <a className="drawer-item" href="/" onClick={(e) => handleLinkClick(e, "/", true, () => setDrawerOpen(false))}>
           <span className="drawer-item-icon"><IconHome /></span>
-          <span>Landing</span>
+          <span>Overview</span>
         </a>
-        <a className="drawer-item" href="/symonchat/">
+        <a className="drawer-item" href="/symonchat/" onClick={(e) => handleLinkClick(e, "/symonchat/", true, () => setDrawerOpen(false))}>
           <span className="drawer-item-icon"><IconChat /></span>
           <span>SymonChat</span>
         </a>

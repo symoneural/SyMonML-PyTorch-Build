@@ -47,7 +47,7 @@ function setDot(id, up) {
 }
 
 function switchView(viewName) {
-  document.querySelectorAll(".nav-btn").forEach((b) =>
+  document.querySelectorAll("button.nav-btn[data-view]").forEach((b) =>
     b.classList.toggle("active", b.dataset.view === viewName)
   );
   document.querySelectorAll(".view").forEach((v) =>
@@ -64,7 +64,7 @@ function switchView(viewName) {
 }
 
 // --- Navigation & Endpoint Config ---
-document.querySelectorAll(".nav-btn").forEach((btn) =>
+document.querySelectorAll("button.nav-btn[data-view]").forEach((btn) =>
   btn.addEventListener("click", () => switchView(btn.dataset.view))
 );
 document.querySelectorAll("[data-jump]").forEach((el) =>
@@ -848,9 +848,12 @@ if ($("train-admin-token") && getAdminToken()) {
   $("train-admin-token").value = getAdminToken();
 }
 
-// Initial boot: auto-open SymonTraining control view when visited at /symontraining or #training
+// Initial boot: auto-open SymonTraining control view when visited at /symontraining or matching hash
 const initialMount = detectMountPrefix();
-if (initialMount === "/symontraining" || window.location.hash === "#training") {
+const initialHashView = (window.location.hash || "").replace(/^#/, "");
+if (["training", "chat", "teach", "mcp", "admin", "home"].includes(initialHashView)) {
+  switchView(initialHashView);
+} else if (initialMount === "/symontraining") {
   switchView("training");
 }
 refreshStatus();

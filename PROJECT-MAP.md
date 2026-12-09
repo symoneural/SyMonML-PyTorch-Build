@@ -16,7 +16,8 @@ Every command below works in a normal shell starting from `cd /home/google/Symon
 6. [Runbook D — Export and Quantize Models (HF and GGUF)](#6-runbook-d-export-and-quantize-models-hf-and-gguf)
 7. [Runbook E — Deploy, Update and Rollback Web and API](#7-runbook-e-deploy-update-and-rollback-web-and-api)
 8. [Runbook F — MinIO S3 Artifact Sync](#8-runbook-f-minio-s3-artifact-sync)
-9. [Runbook G — Auth, Administration and Stripe Billing](#9-runbook-g-auth-administration-and-stripe-billing)
+9. [Runbook G — Auth, Administration, Site Navigation and Stripe Billing](#9-runbook-g-auth-administration-site-navigation-and-stripe-billing)
+   - [Site Navigation and Page-and-Permission Map](#site-navigation-and-page-and-permission-map)
 10. [Runbook H — Automated Tests and Verification](#10-runbook-h-automated-tests-and-verification)
 11. [Receipts, Machine-Specific Dependencies and Full Inventory](#11-receipts-machine-specific-dependencies-and-full-inventory)
 
@@ -36,7 +37,7 @@ Every training track writes two files with distinct purposes (details in [CHECKP
 | **Stack Launchers and Units** | `CURRENT` | [scripts/start_stack.sh](scripts/start_stack.sh) · [scripts/ports.sh](scripts/ports.sh) · [scripts/deploy-react-flask.sh](scripts/deploy-react-flask.sh) · [scripts/rollback-react-flask.sh](scripts/rollback-react-flask.sh) · [scripts/lib/preflight.sh](scripts/lib/preflight.sh) · [systemd/symonstack.service](systemd/symonstack.service) |
 | **Engine (`:9100`, `:9200`, `:9000`)** | `CURRENTLY SERVED` | [engine/api/app.py](engine/api/app.py) · [engine/api/run_api.sh](engine/api/run_api.sh) · [engine/cpp/build_llama_server.sh](engine/cpp/build_llama_server.sh) · [engine/cpp/run_llama_server.sh](engine/cpp/run_llama_server.sh) · [engine/storage/README.md](engine/storage/README.md) |
 | **MCP Bridge (`:9300`)** | `CURRENTLY SERVED` | [bridges/symon-mcp/http_server.py](bridges/symon-mcp/http_server.py) · [bridges/symon-mcp/tools.py](bridges/symon-mcp/tools.py) · [bridges/symon-mcp/run_mcp_http.sh](bridges/symon-mcp/run_mcp_http.sh) · [bridges/symon-mcp/run_mcp_stdio.sh](bridges/symon-mcp/run_mcp_stdio.sh) |
-| **Web Portal (`:8000`)** | `CURRENTLY SERVED` | [portal/flask_app.py](portal/flask_app.py) · [portal/run_portal.sh](portal/run_portal.sh) · [portal/web/src/](portal/web/src/) · [portal/index.html](portal/index.html) · [portal/server.py](portal/server.py) |
+| **Web Portal (`:8000`)** | `CURRENTLY SERVED` | [portal/flask_app.py](portal/flask_app.py) · [portal/run_portal.sh](portal/run_portal.sh) · [destinations.js](portal/web/src/nav/destinations.js) · [SiteDrawerNav.jsx](portal/web/src/components/SiteDrawerNav.jsx) · [portal/web/src/](portal/web/src/) · [portal/index.html](portal/index.html) · [portal/server.py](portal/server.py) |
 | **Training and Export Code** | `CURRENT` | [train_bin.py](SymonTraining/learn_by_bin/train_bin.py) · [config_322m.py](SymonTraining/learn_by_bin/config_322m.py) · [transformer_322m.py](SymonTraining/learn_by_bin/transformer_322m.py) · [train_sft.py](SymonTraining/learn_by_interaction/sft_chat_322m/train_sft.py) · [repro_sft.py](SymonTraining/learn_by_interaction/sft_chat_322m/repro_sft.py) · [export_hf_and_gguf.py](SymonTraining/deploy/export_hf_and_gguf.py) |
 
 ### Checkpoints and Optimizer-State Map
@@ -228,29 +229,29 @@ Full evidence: [2026-12-09-sft-baseline-receipt.md](SymonTraining/docs/receipts/
 - **Working Checkpoints vs. MinIO Backing Data (CRITICAL):**
   - **Working project files (edit/train/export here):** `SymonTraining/` (`*.pt`, `*.bin`, `*.safetensors`, `*.gguf`).
   - **Live MinIO backing store (NEVER edit, copy, or delete backing files directly — use `mc` / `sync_artifacts.sh` over S3):** `/home/google/SymonStack/engine/storage/minio-data` (real directory, gitignored via `/engine/storage/minio-data/` in [.gitignore](.gitignore), served by `~/.config/systemd/user/minio.service`, credentials in `~/.config/minio/env` `chmod 600`).
-  - **Temporary rollback copy (do not write to; pending explicit cleanup approval):** `/home/google/minio-data` (unit backup at `~/.config/systemd/user/minio.service.pre-move-20261209.bak`). Receipts: [2026-12-09-minio-storage-relocation.md](SymonTraining/docs/receipts/2026-12-09-minio-storage-relocation.md) (relocation + 20/20 S3 SHA-256) and [2026-12-09-checkpoint-backup-receipt.md](SymonTraining/docs/receipts/2026-12-09-checkpoint-backup-receipt.md) (full 24/24 track backup + `repro-36k` create-only S3 SHA-256 verification).
+  - **Temporary rollback copy (do not write to; pending explicit cleanup approval):** `/home/google/minio-data` (unit backup at `~/.config/systemd/user/minio.service.pre-move-20261209.bak`). Relocation & 20/20 S3 SHA-256 verification receipt: [2026-12-09-minio-storage-relocation.md](SymonTraining/docs/receipts/2026-12-09-minio-storage-relocation.md).
   - **Same-disk note:** `SymonTraining/`, `engine/storage/minio-data/`, and temporary `/home/google/minio-data` all live on the **same disk** (`/dev/nvme0n1p3`, `ext4`, UUID `8ae3fbb6-4851-4cdf-86da-037671ad2bb6`) — they are **not** independent backups against drive failure.
 - **Start in:** `cd /home/google/SymonStack`
 - **Commands:**
-  - Verify live MinIO root, filesystem, and **size-only** artifact parity (read-only):
+  - Verify live MinIO root, filesystem, and artifact size parity (read-only):
     ```bash
     systemctl --user show minio.service -p ActiveState -p MainPID -p FragmentPath -p ExecStart
-    /home/google/go/bin/mc admin info local --json | python3 -c 'import json,sys; d=json.load(sys.stdin)["info"]; print("mode="+d["mode"], "buckets="+str(d["buckets"]["count"]), "drives="+str([dr["endpoint"] for s in d["servers"] for dr in s["drives"]]))'
+    /home/google/go/bin/mc admin info local --json | python3 -c 'import json,sys; d=json.load(sys.stdin)["info"]; print("mode="+d["mode"], "buckets="+str(d["buckets"]["count"]), "objects="+str(d["objects"]["count"]), "drives="+str([dr["endpoint"] for s in d["servers"] for dr in s["drives"]]))'
     findmnt -no TARGET,SOURCE,FSTYPE,UUID -T /home/google/SymonStack/engine/storage/minio-data
-    make sync-verify   # SIZE-ONLY check via mc stat (does NOT verify SHA-256)
+    make sync-verify
     ```
   - Push new artifacts (conflict-safe, checks content SHA-256): `make sync-push` *(calls [SymonTraining/sync_artifacts.sh](SymonTraining/sync_artifacts.sh); uploads with `--checksum SHA256`; refuses to overwrite differing remote bytes)*
   - Intentionally overwrite updated checkpoints (e.g. after a new training run): `FORCE=1 bash SymonTraining/sync_artifacts.sh push`
   - Restore missing artifacts: `make sync-pull`
-- **Success:** `ActiveState=active`, `drives=['/home/google/SymonStack/engine/storage/minio-data']`, and `make sync-verify` *(size-only)* reports `Verified: 24/24 matched (31.33 GiB total), 0 failed.` For full content SHA-256 verification through S3, follow [2026-12-09-checkpoint-backup-receipt.md](SymonTraining/docs/receipts/2026-12-09-checkpoint-backup-receipt.md).
+- **Success:** `ActiveState=active`, `drives=['/home/google/SymonStack/engine/storage/minio-data']`, and `make sync-verify` reports `Verified: N/N matched (... GiB total), 0 failed.` *(Note: `make sync-verify` compares byte sizes via `mc stat`; use `mc cat ... | sha256sum` or [2026-12-09-minio-storage-relocation.md](SymonTraining/docs/receipts/2026-12-09-minio-storage-relocation.md) for full S3 SHA-256 verification.)*
 - **Rollback of MinIO storage path (only if zero new writes landed after cutover):** Check `/home/google/go/bin/mc ls --recursive --json local/symon-model-training` first (if new writes exist, preserve both stores rather than rolling back over them); otherwise stop `minio.service`, copy `~/.config/systemd/user/minio.service.pre-move-20261209.bak` back over `~/.config/systemd/user/minio.service`, run `systemctl --user daemon-reload && systemctl --user start minio.service`, and verify via `mc admin info local`.
 - **Common failure / recovery:** Exit `7` with `[CONFLICT]` means local and remote bytes differ (even if byte sizes match!) — confirm which side is newer before running with `FORCE=1`. If MinIO is unreachable, check `systemctl --user status minio.service`.
 
 ---
 
-## 9. Runbook G — Auth, Administration and Stripe Billing
+## 9. Runbook G — Auth, Administration, Site Navigation and Stripe Billing
 
-- **What / When:** Sets/resets owner/admin passwords, manages users/routes/tokens at `https://symoneural.com/administration/`, or provisions Stripe Sandbox/Live packs. *(Credentials are NEVER stored in Git.)*
+- **What / When:** Sets/resets owner/admin passwords, manages users/routes/tokens at `https://symoneural.com/administration/`, provisions Stripe Sandbox/Live packs, or maintains the canonical site route & permission map. *(Credentials are NEVER stored in Git.)*
 - **Start in:** `cd /home/google/SymonStack`
 - **Commands:**
   - Set owner/admin password or generate one-time invite: `make set-password` ([engine/api/set_password.sh](engine/api/set_password.sh) · [set_password.py](engine/api/set_password.py))
@@ -260,6 +261,27 @@ Full evidence: [2026-12-09-sft-baseline-receipt.md](SymonTraining/docs/receipts/
   - MinIO credentials: `~/.config/minio/env` (used by `minio.service`). Verify presence: `test -r ~/.config/minio/env && stat -c '%a' ~/.config/minio/env`.
 - **Common failure / recovery:** If Stripe checkout returns `400` tax-code error under Managed Payments, confirm each Stripe product has `tax_code=txcd_10105001`. Webhook signature failures return `401` by design ([auth_hook.py](engine/api/hooks/auth_hook.py), [engine/api/app.py](engine/api/app.py)).
 
+### Site Navigation and Page-and-Permission Map
+
+Maintenance reference only — users navigate directly through the shared drawer ([SiteDrawerNav.jsx](portal/web/src/components/SiteDrawerNav.jsx)), bottom bar ([AppShell.jsx](portal/web/src/components/AppShell.jsx)), and page CTAs driven by [destinations.js](portal/web/src/nav/destinations.js). Drawer visibility is UX-only; real authorization is enforced server-side in [portal/flask_app.py](portal/flask_app.py) (`PROTECTED_MOUNTS` -> `GET /api/auth/check`), [auth_hook.py](engine/api/hooks/auth_hook.py) (`ADMIN_ONLY_SLUGS`), and [engine/api/app.py](engine/api/app.py).
+
+| Canonical Path | Page / Surface | Allowed Roles | Server Enforcement | Legacy `301` Aliases | Drawer Group |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `/` | Overview (Landing) | Public (`guest`, `customer`, `member`, `admin`/`owner`) | Public `200` | `/overview`, `/home` | Explore |
+| `/architecture/` | Architecture / Stack | Public | Public `200` | `/stack` | Explore |
+| `/pricing/` | Token Pack Pricing | Public | Public `200` | — | Explore |
+| `/symonchat/` | SymonChat (guest trial + metered chat + Stripe top-ups) | Public (`guest` trial / signed-in accounts) | Public shell; `/api/chat*` & `/api/billing/*` enforce session/wallet | `/chat` | Apps |
+| `/learn/` | Learn — Live Teaching Studio ([LearnPage.jsx](portal/web/src/pages/LearnPage.jsx); distinct from batch GPU Training) | `owner`, `admin` | Flask `302 /administration/?next=...` (`401`) or `403` (wrong role); `POST /api/teach` & `GET /api/memory` admin-only | `/teach` | Apps |
+| `/symontraining/` | Training — Batch GPU Dashboard ([portal/index.html](portal/index.html)) | `owner`, `admin` | Flask `302` (`401`) / `403` (wrong role); `/api/training/*` admin-only | `/training` | Apps |
+| `/administration/` (+ `users/`, `billing/`, `routes/`, `sessions/`) | Administration Dashboard + Sign-in / Invite Setup (`?setup=`) & `?next=` return | Sign-in gate public; dashboard & `/api/admin/*` `owner`/`admin` only | Bare `/administration/` renders sign-in or Access Restricted; sub-tabs enforce Flask `302`/`403` + API `401`/`403` | `/admin` | Apps (`admin` only) |
+| `/administration/minio/` | MinIO Read-Only Checkpoint Browser (same-origin via `GET /api/admin/minio/checkpoints`; zero raw console/S3/loopback/private-path exposure) | `owner`, `admin` | Flask `302` (`401`) / `403` (wrong role); `require_logged_in_admin` on API | `/minio`, `/checkpoints` | Apps (nested under **Administration**) |
+| `/portal/` | Control Portal (System, Chat, Live Teach, MCP, Admin) | `owner`, `admin` | Flask `302` (`401`) / `403` (wrong role) | — | Apps |
+| `/design-preview/` | Static Design Preview (0 API calls) | Static preview; surfaced in drawer for `owner`/`admin` | Static `200` (no data/API calls) | — | Tools (`admin` only) |
+| Custom DB routes (e.g. `/<slug>/`) | Member-granted routes from `user.accessible_routes` | Explicitly granted `member`/`customer` + `admin` | `/api/auth/check` DB route grant | — | My Access (dynamic) |
+| Unknown paths | Honest `404 — Page Not Found` ([NotFoundPage.jsx](portal/web/src/pages/NotFoundPage.jsx)) | Public | HTTP `404` (no silent homepage fallback) | — | — |
+
+- **Non-page / internal endpoints (kept out of browser navigation):** Raw JSON/SSE/MCP APIs (`/api/*`, `/v1/*`, `/mcp/*`, `/health`), external Caddy docs proxy (`/docs*`, `/openapi.json*`, `/symon_links/*` -> `127.0.0.1:65080`), and loopback-only daemons (`:9000` MinIO S3, `:9001` MinIO Console, `:9100` FastAPI, `:9200` `llama-server`, `:9300` MCP HTTP).
+
 ---
 
 ## 10. Runbook H — Automated Tests and Verification
@@ -267,11 +289,12 @@ Full evidence: [2026-12-09-sft-baseline-receipt.md](SymonTraining/docs/receipts/
 - **Start in:** `cd /home/google/SymonStack`
 - **Canonical Commands (single entry per suite):**
   - **All 4 suites together:** `make test`
-  - **CPU-only security, billing, recovery and repro-SFT unit suite (63 tests, zero GPU):** `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 .venv/bin/python -m unittest discover -s tests -p 'test_*.py'` ([tests/](tests/))
+  - **CPU-only security, billing, navigation, MinIO browser, recovery and repro-SFT unit suite (65 tests, zero GPU):** `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 .venv/bin/python -m unittest discover -s tests -p 'test_*.py' -v` ([tests/](tests/))
+  - **Site navigation, server auth & MinIO checkpoint browser suite (reproducible standalone, builds Vite into a temp dir without touching live `portal/web/dist/`):** `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 .venv/bin/python -m unittest tests/test_site_navigation_and_minio.py -v` ([test_site_navigation_and_minio.py](tests/test_site_navigation_and_minio.py)) — exercises Flask routes/aliases/`404`/`302`/`403`, `GET /api/admin/minio/checkpoints` anti-leakage, plus Linux Headless Chromium CDP front-door journeys across Guest, Customer (with stubbed 20-token chat streaming & `402` exhaustion), Member (custom route grant), and Owner/Admin at `320x568`, `390x844` (mobile emulation), and `1280x900` (desktop). *(Real iOS Safari is not available on Debian Linux; verify on an iPhone after an approved deploy.)*
   - **Disposable deploy/rollback preflight suite (20 tests, zero live changes):** `make test-preflight` ([scripts/test-preflight.sh](scripts/test-preflight.sh))
   - **7-part live stack E2E suite (spins up temp API/MCP/Portal servers):** `make test-stack` ([tests/verify_stack.py](tests/verify_stack.py))
   - **10-part SymonTraining standalone/CUDA/PDF suite:** `make test-training` ([SymonTraining/test_all.py](SymonTraining/test_all.py))
-  - **Graphite browser & stubbed 402 wallet check:** `bash tests/run_graphite_checks.sh` ([test_graphite_browser_checks.py](tests/test_graphite_browser_checks.py)) *(Not re-run during this pass.)*
+  - **Graphite browser & stubbed 402 wallet check:** `bash tests/run_graphite_checks.sh` ([test_graphite_browser_checks.py](tests/test_graphite_browser_checks.py))
 - **Success:** Every suite exits `0` with `OK` / `ALL ... PASSED` / `0 fail`.
 
 ---
@@ -279,12 +302,12 @@ Full evidence: [2026-12-09-sft-baseline-receipt.md](SymonTraining/docs/receipts/
 ## 11. Receipts, Machine-Specific Dependencies and Full Inventory
 
 - **Sanitized Receipts (`CURRENT`):**
-  - Full Checkpoint Backup & 24/24 S3 SHA-256 Receipt: [2026-12-09-checkpoint-backup-receipt.md](SymonTraining/docs/receipts/2026-12-09-checkpoint-backup-receipt.md)
+  - Checkpoint Backup & Conflict-Safe S3 Receipt: [2026-12-09-checkpoint-backup-receipt.md](SymonTraining/docs/receipts/2026-12-09-checkpoint-backup-receipt.md)
   - MinIO Storage Relocation and 20/20 S3 SHA-256 Receipt: [2026-12-09-minio-storage-relocation.md](SymonTraining/docs/receipts/2026-12-09-minio-storage-relocation.md)
   - Paired 36k -> Chat SFT Baseline Receipt: [2026-12-09-sft-baseline-receipt.md](SymonTraining/docs/receipts/2026-12-09-sft-baseline-receipt.md)
   - Layout Consolidation Receipt and Exceptions: [2026-12-09-layout-consolidation.md](SymonTraining/docs/receipts/2026-12-09-layout-consolidation.md)
   - Local Reconciliation Log and CPU Test Receipt: [2026-12-08-reconciliation.md](SymonTraining/docs/receipts/2026-12-08-reconciliation.md) · [2026-12-08-test-receipt.md](SymonTraining/docs/receipts/2026-12-08-test-receipt.md)
-- **Full Per-Category Physical File Inventory (282 files):** [SymonTraining/docs/FILE-INVENTORY.md](SymonTraining/docs/FILE-INVENTORY.md)
+- **Full Per-Category Physical File Inventory (287 files):** [SymonTraining/docs/FILE-INVENTORY.md](SymonTraining/docs/FILE-INVENTORY.md)
 - **Reference Docs and Theory (`REFERENCE-ONLY`):** [README.md](README.md) · [PORTS.md](PORTS.md) · [SymonTraining/docs/HANDOFF.md](SymonTraining/docs/HANDOFF.md) · [PROJECT_ASSESSMENT.md](SymonTraining/docs/PROJECT_ASSESSMENT.md) · [theory.md](SymonTraining/docs/theory.md) · [evidence.md](SymonTraining/docs/evidence.md) · [create.md](SymonTraining/docs/create.md)
 - **Machine-Specific Host Dependencies (outside Git checkout):**
   - Systemd units (`~/.config/systemd/user/symonstack.service` -> `systemd/symonstack.service`, `~/.config/systemd/user/symonstack.service.d/react-flask.conf`, `~/.config/systemd/user/minio.service` + rollback backup `minio.service.pre-move-20261209.bak`) — verify with `systemctl --user is-active symonstack.service minio.service`.

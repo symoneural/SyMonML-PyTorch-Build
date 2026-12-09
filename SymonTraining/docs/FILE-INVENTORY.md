@@ -10,7 +10,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [.gitignore](../../.gitignore) | 1.1 KiB |  |
 | [Makefile](../../Makefile) | 5.5 KiB |  |
 | [PORTS.md](../../PORTS.md) | 1.9 KiB |  |
-| [PROJECT-MAP.md](../../PROJECT-MAP.md) | 36.4 KiB |  |
+| [PROJECT-MAP.md](../../PROJECT-MAP.md) | 40.9 KiB |  |
 | [README.md](../../README.md) | 4.9 KiB |  |
 | [SymonStack.code-workspace](../../SymonStack.code-workspace) | 176 B |  |
 | [requirements.txt](../../requirements.txt) | 1.1 KiB |  |
@@ -23,7 +23,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [SymonTraining/Makefile](../../SymonTraining/Makefile) | 4.0 KiB |  |
 | [SymonTraining/README.md](../../SymonTraining/README.md) | 3.6 KiB |  |
 | [SymonTraining/docs/CHECKPOINTS_PT_GUIDE.md](../../SymonTraining/docs/CHECKPOINTS_PT_GUIDE.md) | 8.6 KiB |  |
-| [SymonTraining/docs/FILE-INVENTORY.md](../../SymonTraining/docs/FILE-INVENTORY.md) | 37.4 KiB |  |
+| [SymonTraining/docs/FILE-INVENTORY.md](../../SymonTraining/docs/FILE-INVENTORY.md) | 37.9 KiB |  |
 | [SymonTraining/docs/HANDOFF.md](../../SymonTraining/docs/HANDOFF.md) | 17.1 KiB |  |
 | [SymonTraining/docs/LLM_Roadmap_Guide.pdf](../../SymonTraining/docs/LLM_Roadmap_Guide.pdf) | 124.8 KiB |  |
 | [SymonTraining/docs/PROJECT_ASSESSMENT.md](../../SymonTraining/docs/PROJECT_ASSESSMENT.md) | 5.7 KiB |  |
@@ -224,7 +224,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | Path (relative to repo root) | Size | Notes |
 | :--- | ---: | :--- |
 | [engine/api/PORT](../../engine/api/PORT) | 5 B |  |
-| [engine/api/app.py](../../engine/api/app.py) | 52.8 KiB |  |
+| [engine/api/app.py](../../engine/api/app.py) | 56.3 KiB |  |
 | [engine/api/config_322m.py](../../engine/api/config_322m.py) | 712 B |  |
 | [engine/api/hooks/__init__.py](../../engine/api/hooks/__init__.py) | 60 B |  |
 | [engine/api/hooks/auth_hook.py](../../engine/api/hooks/auth_hook.py) | 35.3 KiB |  |
@@ -264,18 +264,18 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [bridges/symon-mcp/stdio_server.py](../../bridges/symon-mcp/stdio_server.py) | 1.1 KiB |  |
 | [bridges/symon-mcp/tools.py](../../bridges/symon-mcp/tools.py) | 8.7 KiB |  |
 
-## 9. portal/ (React + Flask :8000 & Fallback Server) (36 files)
+## 9. portal/ (React + Flask :8000 & Fallback Server) (40 files)
 
 | Path (relative to repo root) | Size | Notes |
 | :--- | ---: | :--- |
 | [portal/PORT](../../portal/PORT) | 5 B |  |
 | [portal/administration.html](../../portal/administration.html) | 18.1 KiB |  |
 | [portal/caddy_symontraining.caddy](../../portal/caddy_symontraining.caddy) | 1.9 KiB |  |
-| [portal/css/symon.css](../../portal/css/symon.css) | 22.6 KiB |  |
-| [portal/flask_app.py](../../portal/flask_app.py) | 13.2 KiB |  |
-| [portal/index.html](../../portal/index.html) | 22.9 KiB |  |
+| [portal/css/symon.css](../../portal/css/symon.css) | 23.0 KiB |  |
+| [portal/flask_app.py](../../portal/flask_app.py) | 16.8 KiB |  |
+| [portal/index.html](../../portal/index.html) | 23.6 KiB |  |
 | [portal/js/admin_app.js](../../portal/js/admin_app.js) | 27.3 KiB |  |
-| [portal/js/app.js](../../portal/js/app.js) | 29.9 KiB |  |
+| [portal/js/app.js](../../portal/js/app.js) | 30.1 KiB |  |
 | [portal/js/chat_app.js](../../portal/js/chat_app.js) | 21.6 KiB |  |
 | [portal/js/hooks/api_hook.js](../../portal/js/hooks/api_hook.js) | 6.5 KiB |  |
 | [portal/js/hooks/mcp_hook.js](../../portal/js/hooks/mcp_hook.js) | 2.3 KiB |  |
@@ -288,20 +288,24 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [portal/web/index.html](../../portal/web/index.html) | 365 B |  |
 | [portal/web/package.json](../../portal/web/package.json) | 351 B |  |
 | [portal/web/pnpm-lock.yaml](../../portal/web/pnpm-lock.yaml) | 34.9 KiB |  |
-| [portal/web/src/App.jsx](../../portal/web/src/App.jsx) | 1.3 KiB |  |
-| [portal/web/src/components/AppShell.jsx](../../portal/web/src/components/AppShell.jsx) | 4.0 KiB |  |
+| [portal/web/src/App.jsx](../../portal/web/src/App.jsx) | 2.7 KiB |  |
+| [portal/web/src/components/AppShell.jsx](../../portal/web/src/components/AppShell.jsx) | 4.2 KiB |  |
 | [portal/web/src/components/ChatComposer.jsx](../../portal/web/src/components/ChatComposer.jsx) | 2.3 KiB |  |
 | [portal/web/src/components/CreditsDialog.jsx](../../portal/web/src/components/CreditsDialog.jsx) | 2.9 KiB |  |
 | [portal/web/src/components/HistoryDialog.jsx](../../portal/web/src/components/HistoryDialog.jsx) | 2.5 KiB |  |
-| [portal/web/src/components/Icons.jsx](../../portal/web/src/components/Icons.jsx) | 3.9 KiB |  |
+| [portal/web/src/components/Icons.jsx](../../portal/web/src/components/Icons.jsx) | 5.7 KiB |  |
 | [portal/web/src/components/PluginPickerDialog.jsx](../../portal/web/src/components/PluginPickerDialog.jsx) | 8.0 KiB |  |
+| [portal/web/src/components/SiteDrawerNav.jsx](../../portal/web/src/components/SiteDrawerNav.jsx) | 2.6 KiB |  |
 | [portal/web/src/components/TopBar.jsx](../../portal/web/src/components/TopBar.jsx) | 1.2 KiB |  |
 | [portal/web/src/main.jsx](../../portal/web/src/main.jsx) | 277 B |  |
-| [portal/web/src/pages/AdministrationPage.jsx](../../portal/web/src/pages/AdministrationPage.jsx) | 21.5 KiB |  |
-| [portal/web/src/pages/DesignPreviewPage.jsx](../../portal/web/src/pages/DesignPreviewPage.jsx) | 12.3 KiB |  |
-| [portal/web/src/pages/LandingPage.jsx](../../portal/web/src/pages/LandingPage.jsx) | 16.8 KiB |  |
-| [portal/web/src/pages/SymonChatPage.jsx](../../portal/web/src/pages/SymonChatPage.jsx) | 41.0 KiB |  |
-| [portal/web/src/styles/apple-dark.css](../../portal/web/src/styles/apple-dark.css) | 35.2 KiB |  |
+| [portal/web/src/nav/destinations.js](../../portal/web/src/nav/destinations.js) | 8.6 KiB |  |
+| [portal/web/src/pages/AdministrationPage.jsx](../../portal/web/src/pages/AdministrationPage.jsx) | 38.0 KiB |  |
+| [portal/web/src/pages/DesignPreviewPage.jsx](../../portal/web/src/pages/DesignPreviewPage.jsx) | 12.5 KiB |  |
+| [portal/web/src/pages/LandingPage.jsx](../../portal/web/src/pages/LandingPage.jsx) | 10.8 KiB |  |
+| [portal/web/src/pages/LearnPage.jsx](../../portal/web/src/pages/LearnPage.jsx) | 12.9 KiB |  |
+| [portal/web/src/pages/NotFoundPage.jsx](../../portal/web/src/pages/NotFoundPage.jsx) | 2.5 KiB |  |
+| [portal/web/src/pages/SymonChatPage.jsx](../../portal/web/src/pages/SymonChatPage.jsx) | 37.7 KiB |  |
+| [portal/web/src/styles/apple-dark.css](../../portal/web/src/styles/apple-dark.css) | 36.1 KiB |  |
 | [portal/web/src/styles/theme.css](../../portal/web/src/styles/theme.css) | 4.3 KiB |  |
 | [portal/web/vite.config.js](../../portal/web/vite.config.js) | 230 B |  |
 
@@ -318,7 +322,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [systemd/symonstack.service](../../systemd/symonstack.service) | 625 B |  |
 | [systemd/symonstack.service.d/react-flask.conf.template](../../systemd/symonstack.service.d/react-flask.conf.template) | 1.8 KiB |  |
 
-## 11. tests/ (Stack E2E, Security, Billing & Repro SFT Tests) (17 files)
+## 11. tests/ (Stack E2E, Security, Billing & Repro SFT Tests) (18 files)
 
 | Path (relative to repo root) | Size | Notes |
 | :--- | ---: | :--- |
@@ -334,6 +338,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [tests/test_repro_sft.py](../../tests/test_repro_sft.py) | 8.1 KiB |  |
 | [tests/test_reviewed_route_access.py](../../tests/test_reviewed_route_access.py) | 3.5 KiB |  |
 | [tests/test_signin_parity.py](../../tests/test_signin_parity.py) | 11.2 KiB |  |
+| [tests/test_site_navigation_and_minio.py](../../tests/test_site_navigation_and_minio.py) | 39.9 KiB |  |
 | [tests/test_stream_progressive.py](../../tests/test_stream_progressive.py) | 7.5 KiB |  |
 | [tests/test_stripe_sandbox_lifecycle.py](../../tests/test_stripe_sandbox_lifecycle.py) | 12.7 KiB |  |
 | [tests/test_sync_artifacts_content_verify.py](../../tests/test_sync_artifacts_content_verify.py) | 11.5 KiB |  |

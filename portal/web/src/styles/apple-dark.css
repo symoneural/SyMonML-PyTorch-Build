@@ -2099,3 +2099,54 @@
   color: var(--fg);
   font-size: 14px;
 }
+
+/* Nested child navigation item (e.g. MinIO directly under Administration in Apps) */
+.drawer-item-child {
+  padding-left: 28px;
+  position: relative;
+  font-size: 13px;
+}
+
+.drawer-item-child::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  top: 8px;
+  bottom: 8px;
+  width: 1.5px;
+  border-radius: 2px;
+  background: var(--hairline-strong);
+}
+
+.drawer-item-child.active::before {
+  background: var(--accent);
+}
+
+/* Filter chips strip (MinIO read-only browser) */
+.filter-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@media (max-width: 390px) {
+  .bottom-tabbar {
+    padding: 6px 6px max(8px, env(safe-area-inset-bottom));
+  }
+
+  .bottom-tabbar-inner {
+    gap: 2px;
+  }
+
+  .bottom-tab {
+    padding: 4px 2px;
+    min-width: 0;
+  }
+
+  .tab-pill-label {
+    font-size: 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+}

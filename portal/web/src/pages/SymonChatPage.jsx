@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import AppShell, { BottomTabBar } from "../components/AppShell.jsx";
+import AppShell from "../components/AppShell.jsx";
+import SiteDrawerNav from "../components/SiteDrawerNav.jsx";
 import { Toolbar } from "../components/TopBar.jsx";
 import ChatComposer from "../components/ChatComposer.jsx";
 import CreditsDialog from "../components/CreditsDialog.jsx";
@@ -7,38 +8,12 @@ import HistoryDialog from "../components/HistoryDialog.jsx";
 import PluginPickerDialog from "../components/PluginPickerDialog.jsx";
 import {
   IconCard,
-  IconChat,
   IconClock,
   IconLogOut,
   IconNewChat,
-  IconShield,
   IconSliders,
-  IconSwatch,
 } from "../components/Icons.jsx";
-
-const TIGHT_TIERS = [
-  {
-    name: "Starter",
-    price: "$5",
-    tokens: "250,000 tok",
-    desc: "Instant Stripe top-up · ~180k words",
-    featured: false,
-  },
-  {
-    name: "Pro",
-    price: "$15",
-    tokens: "1,000,000 tok",
-    desc: "4× tokens · No monthly subscription",
-    featured: true,
-  },
-  {
-    name: "Power",
-    price: "$40",
-    tokens: "3,000,000 tok",
-    desc: "Lowest rate for sustained workloads",
-    featured: false,
-  },
-];
+import { handleLinkClick, isAdminOnlyPath, isAdminUser, navigateTo, sanitizeNextPath } from "../nav/destinations.js";
 
 async function reqJson(path, opts = {}) {
   const res = await fetch(path, {
@@ -188,7 +163,6 @@ export default function SymonChatPage() {
   const [upPw2, setUpPw2] = useState("");
   const [authMsg, setAuthMsg] = useState({ text: "", kind: "" });
 
-  const [panelView, setPanelView] = useState("chat"); // "chat" | "pricing"
   const [guest, setGuest] = useState({
     limit: 3,
     remaining: 3,
@@ -403,12 +377,18 @@ export default function SymonChatPage() {
     const email = String(fd.get("email") || inEmail || "").trim();
     const password = String(fd.get("password") || inPw || "");
     try {
-      await reqJson("/api/auth/login", {
+      const loginRes = await reqJson("/api/auth/login", {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
       setInPw("");
       setAuthModalOpen(false);
+      const nextParam = sanitizeNextPath(new URLSearchParams(window.location.search).get("next"));
+      if (nextParam && loginRes.user && (isAdminUser(loginRes.user) || !isAdminOnlyPath(nextParam))) {
+        const isServerPage = nextParam.startsWith("/symontraining") || nextParam.startsWith("/portal");
+        navigateTo(nextParam, { spa: !isServerPage, replace: true });
+        return;
+      }
       await boot();
     } catch (err) {
       setAuthMsg({ text: err.message, kind: "err" });
@@ -453,7 +433,6 @@ export default function SymonChatPage() {
   }
 
   function handleNewChat() {
-    setPanelView("chat");
     setActiveConvId(null);
     setRailOpen(false);
     textareaRef.current?.focus();
@@ -505,7 +484,6 @@ export default function SymonChatPage() {
       return;
     }
 
-    setPanelView("chat");
     setInputText("");
     const existing = convs.find((c) => c.id === activeConvId) || null;
     const convId = existing
@@ -688,7 +666,6 @@ export default function SymonChatPage() {
     }
   }
 
-  const isAdmin = user && (user.role === "owner" || user.role === "admin");
   const balanceNum = Number(wallet.balance_tokens || 0);
   const stripeMode = packsData.stripe?.mode || "unconfigured";
   const activeModelLabel = user
@@ -698,20 +675,97 @@ export default function SymonChatPage() {
     ? wallet.build_note || "Symon 322M · Training build"
     : `${guest.build_note || activeModelLabel} · ${guest.remaining} of ${guest.limit} free`;
 
-  const pricingTabs = [
-    { id: "chat", label: "Chat", icon: <IconChat /> },
-    { id: "pricing", label: "Pricing", icon: <IconCard /> },
-    user
-      ? { id: "buy", label: "Buy", icon: <IconNewChat /> }
-      : { id: "signin", label: "Sign in", icon: <IconShield /> },
-  ];
+  const chatActionsSlot = (
+    <div className="drawer-section" data-nav-group="chat-actions">
+      <div className="drawer-section-label">Chat</div>
+      <button
+        id="btn-rail-new-chat"
+        type="button"
+        className="drawer-item"
+        onClick={handleNewChat}
+      >
+        <span className="drawer-item-icon"><IconNewChat /></span>
+        <span>New Chat</span>
+      </button>
+      {user && (
+        <>
+          <button
+            type="button"
+            className="drawer-item"
+            onClick={() => {
+              setRailOpen(false);
+              openPacksModal();
+            }}
+          >
+            <span className="drawer-item-icon"><IconCard /></span>
+            <span>Buy Tokens</span>
+          </button>
+          <button
+            id="btn-toggle-ledger"
+            type="button"
+            className="drawer-item"
+            onClick={() => {
+              setRailOpen(false);
+              openLedgerModal();
+            }}
+          >
+            <span className="drawer-item-icon"><IconClock /></span>
+            <span>Usage History</span>
+          </button>
+          <button
+            id="btn-settings"
+            type="button"
+            className="drawer-item"
+            aria-controls="settings-pop"
+            aria-expanded={String(settingsOpen)}
+            onClick={() => {
+              setRailOpen(false);
+              setSettingsOpen(true);
+            }}
+          >
+            <span className="drawer-item-icon"><IconSliders /></span>
+            <span>Parameters</span>
+          </button>
+        </>
+      )}
+    </div>
+  );
 
-  const handlePricingTab = (id) => {
-    if (id === "chat") setPanelView("chat");
-    else if (id === "pricing") setPanelView("pricing");
-    else if (id === "buy") openPacksModal();
-    else if (id === "signin") openAuth("signin");
-  };
+  const recentConvsSlot = user ? (
+    <div className="drawer-section">
+      <div className="drawer-section-label">Recent</div>
+      <div id="conv-list">
+        {convs.length === 0 ? (
+          <div className="conv-empty">No conversations yet.</div>
+        ) : (
+          convs.map((c) => (
+            <div
+              key={c.id}
+              className={`conv-item ${c.id === activeConvId ? "active" : ""}`}
+              onClick={() => {
+                setActiveConvId(c.id);
+                setRailOpen(false);
+              }}
+            >
+              <span className="conv-title">{c.title || "New Chat"}</span>
+              <button
+                type="button"
+                className="conv-del"
+                title="Delete chat"
+                aria-label={`Delete ${c.title || "New Chat"}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleDeleteConv(c.id);
+                }}
+              >
+                ×
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  ) : null;
 
   return (
     <div ref={viewportRef} className="chat-viewport">
@@ -719,7 +773,7 @@ export default function SymonChatPage() {
         id="sc-chat-view"
         title={
           <span id="active-conv-title">
-            {panelView === "pricing" ? "Pricing" : activeConv?.title || "SymonChat"}
+            {activeConv?.title || "SymonChat"}
           </span>
         }
         subtitle={<span id="sc-model-chip">{activeModelLabel}</span>}
@@ -727,124 +781,19 @@ export default function SymonChatPage() {
         onToggleDrawer={() => setRailOpen((v) => !v)}
         onCloseDrawer={() => setRailOpen(false)}
         sidebarHeader={
-          <a className="brand" href="/">
+          <a className="brand" href="/" onClick={(e) => handleLinkClick(e, "/", true, () => setRailOpen(false))}>
             <span className="brand-mark">S</span>
             <span>SyMoNeuRaL</span>
           </a>
         }
         sidebarBody={
-          <>
-            <div className="drawer-section">
-              <button
-                id="btn-rail-new-chat"
-                type="button"
-                className={`drawer-item ${panelView === "chat" ? "active" : ""}`}
-                onClick={handleNewChat}
-              >
-                <span className="drawer-item-icon"><IconNewChat /></span>
-                <span>New Chat</span>
-              </button>
-              <button
-                type="button"
-                className={`drawer-item ${panelView === "pricing" ? "active" : ""}`}
-                onClick={() => {
-                  setPanelView("pricing");
-                  setRailOpen(false);
-                }}
-              >
-                <span className="drawer-item-icon"><IconCard /></span>
-                <span>Pricing</span>
-              </button>
-              {user && (
-                <>
-                  <button
-                    type="button"
-                    className="drawer-item"
-                    onClick={() => {
-                      setRailOpen(false);
-                      openPacksModal();
-                    }}
-                  >
-                    <span className="drawer-item-icon"><IconCard /></span>
-                    <span>Buy Tokens</span>
-                  </button>
-                  <button
-                    id="btn-toggle-ledger"
-                    type="button"
-                    className="drawer-item"
-                    onClick={() => {
-                      setRailOpen(false);
-                      openLedgerModal();
-                    }}
-                  >
-                    <span className="drawer-item-icon"><IconClock /></span>
-                    <span>Usage History</span>
-                  </button>
-                  <button
-                    id="btn-settings"
-                    type="button"
-                    className="drawer-item"
-                    aria-controls="settings-pop"
-                    aria-expanded={String(settingsOpen)}
-                    onClick={() => {
-                      setRailOpen(false);
-                      setSettingsOpen(true);
-                    }}
-                  >
-                    <span className="drawer-item-icon"><IconSliders /></span>
-                    <span>Parameters</span>
-                  </button>
-                </>
-              )}
-              {(isAdmin || !user) && (
-                <a id="sc-admin-link" className="drawer-item" href="/administration/">
-                  <span className="drawer-item-icon"><IconShield /></span>
-                  <span>Administration</span>
-                </a>
-              )}
-              <a className="drawer-item" href="/design-preview/">
-                <span className="drawer-item-icon"><IconSwatch /></span>
-                <span>Design Preview</span>
-              </a>
-            </div>
-
-            {user && (
-              <div className="drawer-section">
-                <div className="drawer-section-label">Recent</div>
-                <div id="conv-list">
-                  {convs.length === 0 ? (
-                    <div className="conv-empty">No conversations yet.</div>
-                  ) : (
-                    convs.map((c) => (
-                      <div
-                        key={c.id}
-                        className={`conv-item ${c.id === activeConvId ? "active" : ""}`}
-                        onClick={() => {
-                          setPanelView("chat");
-                          setActiveConvId(c.id);
-                          setRailOpen(false);
-                        }}
-                      >
-                        <span className="conv-title">{c.title || "New Chat"}</span>
-                        <button
-                          type="button"
-                          className="conv-del"
-                          title="Delete chat"
-                          aria-label={`Delete ${c.title || "New Chat"}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDeleteConv(c.id);
-                          }}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-          </>
+          <SiteDrawerNav
+            user={user}
+            activeId="symonchat"
+            onNavigate={() => setRailOpen(false)}
+            topSlot={chatActionsSlot}
+            bottomSlot={recentConvsSlot}
+          />
         }
         sidebarFooter={
           user ? (
@@ -953,47 +902,18 @@ export default function SymonChatPage() {
           </>
         }
         bottomBar={
-          panelView === "pricing" ? (
-            <BottomTabBar tabs={pricingTabs} activeId="pricing" onSelect={handlePricingTab} />
-          ) : (
-            <ChatComposer
-              value={inputText}
-              onChange={setInputText}
-              onSend={() => sendMessage()}
-              onOpenPlugins={() => setPluginsOpen(true)}
-              streaming={streaming}
-              buildNote={activeBuildNote}
-              inputRef={textareaRef}
-            />
-          )
+          <ChatComposer
+            value={inputText}
+            onChange={setInputText}
+            onSend={() => sendMessage()}
+            onOpenPlugins={() => setPluginsOpen(true)}
+            streaming={streaming}
+            buildNote={activeBuildNote}
+            inputRef={textareaRef}
+          />
         }
       >
-        {panelView === "pricing" ? (
-          <div className="screen-pane">
-            <div className="section-head" style={{ marginBottom: 12 }}>
-              <h2>Prepaid Token Packs</h2>
-              <p>Pay only for what you use · Stripe Checkout.</p>
-            </div>
-            <div className="pricing-tight">
-              {TIGHT_TIERS.map((t) => (
-                <div className={`pricing-tight-row ${t.featured ? "featured" : ""}`} key={t.name}>
-                  <div className="pricing-tight-left">
-                    <div className="pricing-tight-top">
-                      <span className="pricing-tight-name">{t.name}</span>
-                      {t.featured && <span className="tier-tag">Best value</span>}
-                    </div>
-                    <div className="pricing-tight-desc">{t.desc}</div>
-                  </div>
-                  <div className="pricing-tight-right">
-                    <div className="pricing-tight-price">{t.price}</div>
-                    <div className="pricing-tight-tok">{t.tokens}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div ref={scrollRef} id="sc-scroll" className="thread-scroll">
+        <div ref={scrollRef} id="sc-scroll" className="thread-scroll">
             {!activeConv || activeConv.messages.length === 0 ? (
               <div id="sc-welcome" className="welcome">
                 <div className="welcome-logo">S</div>
@@ -1050,7 +970,6 @@ export default function SymonChatPage() {
               </div>
             )}
           </div>
-        )}
       </AppShell>
 
       {/* Sign In / Create Account Modal (FormData + Safari AutoFill safe) */}
