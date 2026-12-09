@@ -3,7 +3,7 @@ set -euo pipefail
 SCOPE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$SCOPE_DIR"
 source "$SCOPE_DIR/env.sh"
-ensure_env bin 15500
+ensure_env bin 14500
 mkdir -p "$SCOPE_DIR/fineweb_322m/runs" "$SCOPE_DIR/fineweb_322m/checkpoints"
 if [[ ! -f "$SCOPE_DIR/fineweb_322m/data/train.bin" ]]; then
     ensure_env prepare
@@ -14,7 +14,7 @@ run_with_sleep_inhibit "$PYTHON_BIN" -u "$SCOPE_DIR/train_bin.py" \
   --data-dir "$SCOPE_DIR/fineweb_322m/data" \
   --checkpoint-dir "$SCOPE_DIR/fineweb_322m/checkpoints" \
   --log-dir "$SCOPE_DIR/fineweb_322m/runs" \
-  --micro-batch 9 --grad-accum 14 \
+  --micro-batch 8 --grad-accum 16 \
   --max-steps 18000 --warmup-steps 300 --decay-steps 1800 \
   --eval-every 500 --save-every 500 \
   --preview-prompt "The reason the sky looks blue is because" \

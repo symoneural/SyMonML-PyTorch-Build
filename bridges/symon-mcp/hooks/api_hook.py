@@ -26,6 +26,9 @@ def _req(method: str, path: str, payload: dict[str, Any] | None = None, timeout:
     url = f"{api_base_url()}{path}"
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
+    admin_tok = os.environ.get("SYMON_ADMIN_TOKEN", "").strip()
+    if admin_tok:
+        headers["Authorization"] = f"Bearer {admin_tok}"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:

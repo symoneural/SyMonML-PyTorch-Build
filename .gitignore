@@ -10,6 +10,7 @@ __pycache__/
 # Run: bash SymonTraining/sync_artifacts.sh verify (byte-verify all local artifacts against bucket)
 *.pt
 *.pt.tmp
+*.pt.prev
 *.bin
 *.safetensors
 *.gguf

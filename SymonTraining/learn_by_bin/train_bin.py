@@ -77,12 +77,8 @@ def get_batch(
     x = torch.from_numpy(x_np)
     y = torch.from_numpy(y_np)
     if device.type == "cuda":
-        if device.type == "cuda":
-            x = x.pin_memory().to(device, non_blocking=True)
-            y = y.pin_memory().to(device, non_blocking=True)
-        else:
-            x = x.to(device)
-            y = y.to(device)
+        x = x.pin_memory().to(device, non_blocking=True)
+        y = y.pin_memory().to(device, non_blocking=True)
     else:
         x, y = x.to(device), y.to(device)
     return x, y

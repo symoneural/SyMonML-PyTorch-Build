@@ -1272,13 +1272,13 @@ def teach_correction(req: TeachRequest) -> dict[str, Any]:
     return {"ok": True, "record": saved, "update": update_info}
 
 
-@app.get("/api/memory", dependencies=[Depends(require_logged_in_admin)])
+@app.get("/api/memory", dependencies=[Depends(require_admin_auth)])
 def get_memory(q: str = Query(default=""), limit: int = Query(default=25, ge=1, le=200)) -> dict[str, Any]:
     rows = teach_hook.search(query=q, limit=limit)
     return {"query": q, "count": len(rows), "total": teach_hook.count(), "items": rows}
 
 
-@app.get("/api/artifacts", dependencies=[Depends(require_logged_in_admin)])
+@app.get("/api/artifacts", dependencies=[Depends(require_admin_auth)])
 def get_artifacts() -> dict[str, Any]:
     return {
         "minio": list_artifacts(),
@@ -1295,7 +1295,7 @@ def post_artifacts_sync(req: SyncRequest) -> dict[str, Any]:
 
 
 # --- SymonTraining Remote Web Control Endpoints ---
-@app.get("/api/training/overview", dependencies=[Depends(require_logged_in_admin)])
+@app.get("/api/training/overview", dependencies=[Depends(require_admin_auth)])
 def training_overview() -> dict[str, Any]:
     return {
         "ok": True,
@@ -1308,7 +1308,7 @@ def training_overview() -> dict[str, Any]:
     }
 
 
-@app.get("/api/training/metrics", dependencies=[Depends(require_logged_in_admin)])
+@app.get("/api/training/metrics", dependencies=[Depends(require_admin_auth)])
 def training_live_metrics() -> dict[str, Any]:
     """Fast 2-second polling endpoint for full compute metrics + active training counters."""
     return {
@@ -1321,7 +1321,7 @@ def training_live_metrics() -> dict[str, Any]:
     }
 
 
-@app.get("/api/training/jobs", dependencies=[Depends(require_logged_in_admin)])
+@app.get("/api/training/jobs", dependencies=[Depends(require_admin_auth)])
 def training_jobs(limit: int = Query(default=20, ge=1, le=100)) -> dict[str, Any]:
     return {"ok": True, "jobs": training_hook.list_jobs(limit=limit)}
 
@@ -1344,7 +1344,7 @@ def start_training_job(req: StartTrainingJobRequest) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@app.get("/api/training/jobs/{run_id}/logs", dependencies=[Depends(require_logged_in_admin)])
+@app.get("/api/training/jobs/{run_id}/logs", dependencies=[Depends(require_admin_auth)])
 def training_job_logs(run_id: str, tail: int = Query(default=300, ge=1, le=2000)) -> dict[str, Any]:
     try:
         return {"ok": True, **training_hook.read_logs(run_id, tail=tail)}
@@ -1352,7 +1352,7 @@ def training_job_logs(run_id: str, tail: int = Query(default=300, ge=1, le=2000)
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-@app.get("/api/training/jobs/{run_id}/stream", dependencies=[Depends(require_logged_in_admin)])
+@app.get("/api/training/jobs/{run_id}/stream", dependencies=[Depends(require_admin_auth)])
 def training_job_stream(run_id: str):
     try:
         training_hook.get_job(run_id)
@@ -1369,7 +1369,7 @@ def stop_training_job(run_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-@app.get("/api/admin/telemetry", dependencies=[Depends(require_logged_in_admin)])
+@app.get("/api/admin/telemetry", dependencies=[Depends(require_admin_auth)])
 def admin_telemetry() -> dict[str, Any]:
     return {
         "audience": "sysadmin_only",
