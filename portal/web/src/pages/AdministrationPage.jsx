@@ -148,7 +148,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
   // --- Training: the Train Symon Chat card (same launcher as Portal) ---
   // The Training tab calls the same server-side endpoints as Portal Advanced:
   //   GET  /api/training/simplified                       (3-item dashboard)
-  //   GET  /api/training/preflight/sft_chat_4000          (Ready/Blocked verdict)
+  //   GET  /api/training/preflight/sft_chat_7h          (Ready/Blocked verdict)
   //   POST /api/training/jobs  { job_id, confirm_long_run, unload_serving_model }
   // The server re-runs preflight inside POST /api/training/jobs for this job,
   // so a stale UI cannot push a run past a check that has since failed.
@@ -249,7 +249,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
     try {
       const [sRes, pRes] = await Promise.all([
         reqJson("/api/training/simplified"),
-        reqJson("/api/training/preflight/sft_chat_4000"),
+        reqJson("/api/training/preflight/sft_chat_7h"),
       ]);
       setTraining({ loaded: true, simplified: sRes, preflight: pRes, error: "" });
     } catch (err) {
@@ -1008,10 +1008,10 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                     <div className="kicker">Training · Current Path</div>
                     <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>Train Symon Chat</h2>
                     <p style={{ margin: 0, fontSize: 13.5, color: "var(--fg-secondary)" }}>
-                      One 4,000-step first-party Chat SFT from the completed FineWeb 36k base.
+                      One 7-hour first-party Chat SFT from the completed FineWeb 36k base.
                       Routes through the same server-side launcher used by Portal → Advanced
                       (<span className="mono">POST /api/training/jobs</span> with
-                      {" "}<span className="mono">job_id=sft_chat_4000_from_36k</span>) — no second launch path.
+                      {" "}<span className="mono">job_id=sft_chat_7h_from_36k</span>) — no second launch path.
                       The server re-runs preflight and acquires the single-GPU lock inside this
                       POST, so a stale page cannot push past a check that has since failed.
                     </p>
@@ -1129,9 +1129,14 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                         </div>
                         <div className="admin-row" style={{ padding: "7px 10px" }}>
                           <div className="admin-row-main">
-                            <div className="admin-row-title">Target steps · batch</div>
+                            <div className="admin-row-title">Run budget · batch</div>
                             <div style={{ fontSize: 12.5, color: "var(--fg-secondary)" }}>
-                              {training.preflight.planned.target_steps.toLocaleString()} steps · micro={training.preflight.planned.micro_batch} × accum={training.preflight.planned.grad_accum} = {training.preflight.planned.effective_batch_items_per_step} items/step
+                              <strong>{training.preflight.planned.run_budget_hours}-hour wall-clock budget</strong>
+                              {" "}(worst-case ≤ {training.preflight.planned.max_steps_hard_cap?.toLocaleString?.() || "?"} steps)
+                              {" · "}micro={training.preflight.planned.micro_batch} × accum={training.preflight.planned.grad_accum} = {training.preflight.planned.effective_batch_items_per_step} items/step
+                            </div>
+                            <div style={{ fontSize: 12, color: "var(--fg-tertiary)", marginTop: 4 }}>
+                              {training.preflight.planned.stop_policy}
                             </div>
                           </div>
                         </div>
@@ -1198,7 +1203,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                         data-training-action="start"
                         aria-disabled={!training.preflight?.ready || trainingBusy ? "true" : "false"}
                       >
-                        {trainingBusy ? "Starting…" : "Start 4,000-step run"}
+                        {trainingBusy ? "Starting…" : "Start 7-hour run"}
                       </button>
                       <span style={{ fontSize: 12.5, color: "var(--fg-tertiary)" }}>
                         {training.preflight?.ready
@@ -1213,7 +1218,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
               {training.loaded && training.simplified?.items && (
                 <details className="compact-card" style={{ marginTop: 12 }}>
                   <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 13 }}>
-                    Smoke run status (kept separate from the 4,000-step run)
+                    Smoke run status (kept separate from the 7-hour run)
                   </summary>
                   <p style={{ margin: "8px 0 0", fontSize: 12.5, color: "var(--fg-tertiary)" }}>
                     Baseline A / B (100-step smoke replays) remain on disk but never promote
@@ -1507,9 +1512,10 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
             {confirmStartTraining?.planned && (
               <ul style={{ margin: "0 0 10px 18px", padding: 0, fontSize: 13 }}>
                 <li>Base: <span className="mono">{confirmStartTraining.planned.init_from?.split("/").slice(-4).join("/")}</span></li>
-                <li>Target: <strong>{confirmStartTraining.planned.target_steps.toLocaleString()} steps</strong></li>
+                <li>Budget: <strong>{confirmStartTraining.planned.run_budget_hours}-hour wall-clock</strong> including evals and checkpoint saves (worst-case ≤ {confirmStartTraining.planned.max_steps_hard_cap?.toLocaleString?.() || "?"} steps)</li>
                 <li>Batch: micro={confirmStartTraining.planned.micro_batch} × accum={confirmStartTraining.planned.grad_accum} ({confirmStartTraining.planned.effective_batch_items_per_step} items/step)</li>
-                <li>Checkpoints: <span className="mono">runs/repro-36k/&lt;new-run&gt;/checkpoints/</span> (gitignored, resumable)</li>
+                <li>Safe stop: SIGINT at T−{Math.round((confirmStartTraining.planned.safe_stop_margin_seconds || 300) / 60)}min so the trainer finishes the in-flight step and flushes a checkpoint; SIGTERM at T; SIGKILL at T+30s.</li>
+                <li>Checkpoints: <span className="mono">runs/repro-36k/sft-chat-7h-&lt;ts&gt;/checkpoints/</span> (gitignored, resumable)</li>
               </ul>
             )}
             <p style={{ margin: 0, fontSize: 12.5, color: "var(--fg-tertiary)" }}>

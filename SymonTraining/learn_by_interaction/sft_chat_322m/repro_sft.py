@@ -175,7 +175,7 @@ def freeze(out, shards_manifest=None, count=COUNT):
     print(f"{sha(out)}  {out}  train={len(train)} val={len(val)}")
 
 
-def run(frozen, expected, base, out):
+def run(frozen, expected, base, out, max_steps=100):
     if sha(frozen) != expected.lower() or sha(base) != BASE_SHA:
         raise ValueError("Frozen data or 36k checkpoint digest mismatch")
     train, val = verify(json.loads(frozen.read_text()))
@@ -189,9 +189,12 @@ def run(frozen, expected, base, out):
     gpu = command("nvidia-smi", "--query-gpu=name,driver_version,memory.free", "--format=csv,noheader,nounits")
     if len(gpu.splitlines()) != 1 or int(gpu.split(",")[-1].strip()) < 12000:
         raise RuntimeError("Expected one GPU with at least 12000 MiB free")
+    # max_steps is the hard cap; the real run is bounded by the TrainingControlHook
+    # wall-clock watchdog (default 7 hours) which SIGINTs train_sft.py so the
+    # in-flight step completes and the last --save-every checkpoint is flushed.
     args = ["--init-from", str(base), "--checkpoint-dir", str(out / "checkpoints"),
             "--cache-path", str(out / "unused-cache.pt"), "--datasets", "ultrachat",
-            "--max-examples", str(COUNT), "--max-steps", "100", "--micro-batch", "4",
+            "--max-examples", str(COUNT), "--max-steps", str(int(max_steps)), "--micro-batch", "4",
             "--grad-accum", "4", "--warmup-steps", "10", "--eval-every", "25",
             "--save-every", "50", "--grad-ckpt"]
     out.mkdir(parents=False)
@@ -213,8 +216,19 @@ def run(frozen, expected, base, out):
                                    env={**os.environ, "PYTHONHASHSEED": str(SEED), "CUBLAS_WORKSPACE_CONFIG": ":4096:8",
                                         "HF_HUB_OFFLINE": "1", "HF_DATASETS_OFFLINE": "1"})
         summary = json.loads((out / "checkpoints/run_summary.json").read_text()) if child.returncode == 0 else {}
-        if child.returncode != 0 or summary.get("final_step") != 100:
-            raise RuntimeError(f"Training did not complete 100 steps (exit {child.returncode}); see {log}")
+        # Accept two clean outcomes: (1) the trainer finished max_steps, or
+        # (2) the wall-clock watchdog SIGINTed it (exit 130) with at least one
+        # checkpoint flushed. Anything else is a real failure.
+        final_step = int(summary.get("final_step", 0))
+        if child.returncode == 0 and final_step == int(max_steps):
+            pass  # clean completion
+        elif child.returncode in (130, -2) and (out / "checkpoints" / "latest.pt").is_file():
+            pass  # safe-stop via SIGINT with a checkpoint
+        else:
+            raise RuntimeError(
+                f"Training did not reach a safe stopping point (exit {child.returncode}, "
+                f"final_step={final_step}, target={max_steps}); see {log}"
+            )
         receipt = dict(summary=summary, artifact_sha256={
             name: sha(out / "checkpoints" / name) for name in ("best.pt", "latest.pt")})
         status = "complete"
@@ -260,6 +274,17 @@ def main():
         if name == "run":
             m.add_argument("base", type=Path)
             m.add_argument("output", type=Path)
+            m.add_argument(
+                "--max-steps",
+                type=int,
+                default=100,
+                help=(
+                    "Hard step cap passed to train_sft.py. Default 100 preserves the "
+                    "baseline-smoke behavior; the TrainingControlHook catalog entry for "
+                    "sft_chat_7h_from_36k passes the exposure-derived cap for the "
+                    "7-hour budget."
+                ),
+            )
     a = p.parse_args()
     if a.action == "freeze":
         freeze(a.output, shards_manifest=a.shards_manifest)
@@ -271,7 +296,8 @@ def main():
     else:
         with (Path.home() / ".symon-repro-sft.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            run(a.frozen.resolve(), a.sha256, a.base.resolve(), a.output.resolve())
+            run(a.frozen.resolve(), a.sha256, a.base.resolve(), a.output.resolve(),
+                max_steps=a.max_steps)
 
 
 if __name__ == "__main__":

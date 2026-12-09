@@ -15,10 +15,10 @@ promote a run to launch — the preflight override is explicit and scoped
 to the test.
 
 Covered:
-  1. GET /api/training/preflight/sft_chat_4000 as admin returns the
+  1. GET /api/training/preflight/sft_chat_7h as admin returns the
      verdict; a customer gets 403 and a signed-out caller gets 401.
   2. With preflight Blocked (current real on-disk state), POST
-     /api/training/jobs with job_id=sft_chat_4000_from_36k is rejected 409
+     /api/training/jobs with job_id=sft_chat_7h_from_36k is rejected 409
      before any launcher runs. Response carries the structured preflight
      verdict so the Admin UI repaints Blocked from server truth.
   3. With preflight stubbed Ready and the subprocess mocked, POST returns
@@ -136,7 +136,7 @@ class AdminTrainingLauncherTests(unittest.TestCase):
         # Snapshot the training_hook's real preflight so later tests can
         # restore it between cases.
         self._training_hook = self.api_module.training_hook
-        self._orig_preflight = self._training_hook.preflight_sft_chat_4000
+        self._orig_preflight = self._training_hook.preflight_sft_chat_7h
 
         self.client = TestClient(self.api_module.app)
         self.addCleanup(self.client.close)
@@ -160,17 +160,23 @@ class AdminTrainingLauncherTests(unittest.TestCase):
     def _stub_ready_preflight(self, planned_override: dict | None = None) -> None:
         """Replace preflight with a Ready verdict for the duration of the test."""
         planned = planned_override or {
-            "job_id": "sft_chat_4000_from_36k",
+            "job_id": "sft_chat_7h_from_36k",
             "init_from": "/pinned/best.pt",
-            "target_steps": 4000,
+            "run_budget_hours": 7.0,
+            "run_budget_seconds": 25200,
+            "safe_stop_margin_seconds": 300,
+            "max_steps_hard_cap": 6225,
+            "steps_per_sec_estimate": 0.25,
             "micro_batch": 4,
             "grad_accum": 8,
             "effective_batch_items_per_step": 32,
             "frozen_split": "/pinned/ultrachat.json",
+            "frozen_split_digest_expected": "acf2ef6f" + ("0" * 56),
             "shards_manifest": "/pinned/shards_manifest.in-project.json",
             "runs_root": "/pinned/runs/repro-36k",
             "log_destination": "/pinned/logs/<run_id>.log",
             "checkpoint_destination": "/pinned/runs/repro-36k/<new>/checkpoints/{best,latest}.pt",
+            "stop_policy": "Wall-clock watchdog SIGINTs at T-5min; SIGTERM at T; SIGKILL at T+30s.",
         }
         ready_verdict = {
             "ready": True,
@@ -181,8 +187,8 @@ class AdminTrainingLauncherTests(unittest.TestCase):
             "details": {},
             "planned": planned,
         }
-        self._training_hook.preflight_sft_chat_4000 = lambda: ready_verdict
-        self.addCleanup(lambda: setattr(self._training_hook, "preflight_sft_chat_4000", self._orig_preflight))
+        self._training_hook.preflight_sft_chat_7h = lambda: ready_verdict
+        self.addCleanup(lambda: setattr(self._training_hook, "preflight_sft_chat_7h", self._orig_preflight))
 
     def _patch_subprocess(self) -> list[_FakeProc]:
         """Make subprocess.Popen inside the training hook return _FakeProc instances."""
@@ -202,15 +208,15 @@ class AdminTrainingLauncherTests(unittest.TestCase):
     def test_preflight_rbac_signed_out_401_customer_403_admin_200(self) -> None:
         anon = TestClient(self.api_module.app)
         self.addCleanup(anon.close)
-        r_anon = anon.get("/api/training/preflight/sft_chat_4000")
+        r_anon = anon.get("/api/training/preflight/sft_chat_7h")
         self.assertIn(r_anon.status_code, (401, 403))
 
         cust_tok = self._register_customer("qa-prefcust@example.test")
-        r_cust = self._logged_in(cust_tok).get("/api/training/preflight/sft_chat_4000")
+        r_cust = self._logged_in(cust_tok).get("/api/training/preflight/sft_chat_7h")
         self.assertEqual(r_cust.status_code, 403, r_cust.text)
 
         own_tok = self._create_owner("qa-prefown@example.test")
-        r_own = self._logged_in(own_tok).get("/api/training/preflight/sft_chat_4000")
+        r_own = self._logged_in(own_tok).get("/api/training/preflight/sft_chat_7h")
         self.assertEqual(r_own.status_code, 200, r_own.text)
         body = r_own.json()
         self.assertTrue(body["ok"])
@@ -223,7 +229,7 @@ class AdminTrainingLauncherTests(unittest.TestCase):
         """On the real repo today the preflight is blocked. POST must 409."""
         own_tok = self._create_owner("qa-blocked-own@example.test")
         c = self._logged_in(own_tok)
-        pre = c.get("/api/training/preflight/sft_chat_4000").json()
+        pre = c.get("/api/training/preflight/sft_chat_7h").json()
         self.assertFalse(pre["ready"], f"expected real preflight blocked but got: {pre}")
 
         # Patch Popen defensively so even if the gate were bypassed, no real
@@ -232,7 +238,7 @@ class AdminTrainingLauncherTests(unittest.TestCase):
         r = c.post(
             "/api/training/jobs",
             json={
-                "job_id": "sft_chat_4000_from_36k",
+                "job_id": "sft_chat_7h_from_36k",
                 "confirm_long_run": True,
                 "unload_serving_model": False,
             },
@@ -256,7 +262,7 @@ class AdminTrainingLauncherTests(unittest.TestCase):
         r1 = c.post(
             "/api/training/jobs",
             json={
-                "job_id": "sft_chat_4000_from_36k",
+                "job_id": "sft_chat_7h_from_36k",
                 "confirm_long_run": True,
                 "unload_serving_model": False,
             },
@@ -265,13 +271,13 @@ class AdminTrainingLauncherTests(unittest.TestCase):
         job1 = r1.json()["job"]
         self.assertEqual(job1["status"], "running")
         self.assertEqual(len(created), 1, "exactly one subprocess should be spawned")
-        self.assertIn("sft_chat_4000_from_36k", job1["job_id"])
+        self.assertIn("sft_chat_7h_from_36k", job1["job_id"])
 
         # Second POST while the first is still "running" (fake proc hasn't finished)
         r2 = c.post(
             "/api/training/jobs",
             json={
-                "job_id": "sft_chat_4000_from_36k",
+                "job_id": "sft_chat_7h_from_36k",
                 "confirm_long_run": True,
                 "unload_serving_model": False,
             },
@@ -304,7 +310,7 @@ class AdminTrainingLauncherTests(unittest.TestCase):
 
         r = c.post(
             "/api/training/jobs",
-            json={"job_id": "sft_chat_4000_from_36k", "confirm_long_run": True, "unload_serving_model": False},
+            json={"job_id": "sft_chat_7h_from_36k", "confirm_long_run": True, "unload_serving_model": False},
         )
         self.assertEqual(r.status_code, 200, r.text)
 
@@ -342,7 +348,7 @@ class AdminTrainingLauncherTests(unittest.TestCase):
         cust_tok = self._register_customer("qa-cust-start@example.test")
         r = self._logged_in(cust_tok).post(
             "/api/training/jobs",
-            json={"job_id": "sft_chat_4000_from_36k", "confirm_long_run": True, "unload_serving_model": False},
+            json={"job_id": "sft_chat_7h_from_36k", "confirm_long_run": True, "unload_serving_model": False},
         )
         self.assertEqual(r.status_code, 403, r.text)
         self.assertEqual(len(created), 0)
@@ -351,16 +357,22 @@ class AdminTrainingLauncherTests(unittest.TestCase):
     def test_planned_block_matches_agreed_launch_contract(self) -> None:
         own_tok = self._create_owner("qa-card-own@example.test")
         c = self._logged_in(own_tok)
-        pre = c.get("/api/training/preflight/sft_chat_4000").json()
+        pre = c.get("/api/training/preflight/sft_chat_7h").json()
         p = pre["planned"]
-        self.assertEqual(p["target_steps"], 4000)
-        self.assertEqual(p["job_id"], "sft_chat_4000_from_36k")
+        # 7-hour wall-clock run, not step-bounded.
+        self.assertEqual(p["job_id"], "sft_chat_7h_from_36k")
+        self.assertEqual(float(p["run_budget_hours"]), 7.0)
+        self.assertEqual(p["run_budget_seconds"], 7 * 3600)
+        self.assertGreaterEqual(p["safe_stop_margin_seconds"], 60,
+                                "safe-stop margin must leave time for a checkpoint flush")
+        self.assertGreater(p["max_steps_hard_cap"], 0,
+                           "step cap must be positive — derived from budget and steps/sec estimate")
         self.assertEqual(p["micro_batch"], 4)
         self.assertEqual(p["grad_accum"], 8)
         self.assertEqual(p["effective_batch_items_per_step"], 32)
         # The card shows these exact strings; the UI references them as fields.
         for key in ("init_from", "frozen_split", "shards_manifest", "runs_root",
-                    "log_destination", "checkpoint_destination"):
+                    "log_destination", "checkpoint_destination", "stop_policy"):
             self.assertIn(key, p, f"planned missing {key!r} — Admin card would not render it")
             self.assertTrue(p[key], f"planned[{key!r}] is empty — render would show a blank")
         # Base checkpoint should be the agreed 36k best.pt.

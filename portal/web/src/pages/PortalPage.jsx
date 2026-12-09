@@ -701,8 +701,8 @@ export default function PortalPage({ activeTab = "readiness", isTrainingEntry = 
                           <div className="admin-row-meta">
                             <span className={`badge ${stateCls}`}>{stateLabel}</span>
                             {it.subtitle && <span className="badge">{it.subtitle}</span>}
-                            {it.id === "train_symon_chat" && it.target_steps && (
-                              <span className="badge">{it.target_steps.toLocaleString()} steps</span>
+                            {it.id === "train_symon_chat" && it.run_budget_hours && (
+                              <span className="badge">{it.run_budget_hours}-hour budget</span>
                             )}
                           </div>
                           <p style={{ margin: "6px 0 0", fontSize: 12.5, color: "var(--fg-secondary)" }}>
@@ -744,7 +744,7 @@ export default function PortalPage({ activeTab = "readiness", isTrainingEntry = 
                               onClick={() => handleStartJob(it.job, false)}
                               data-training-action="start"
                             >
-                              {busyJobId === it.job.id ? "Starting…" : it.state === "complete" ? "Run again" : "Start 4,000-step run"}
+                              {busyJobId === it.job.id ? "Starting…" : it.state === "complete" ? "Run again" : "Start 7-hour run"}
                             </button>
                           )}
                           {it.state === "running" && (

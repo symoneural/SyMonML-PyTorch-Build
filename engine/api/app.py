@@ -1581,8 +1581,8 @@ def training_simplified() -> dict[str, Any]:
     This endpoint returns exactly three items, with actual state:
 
         1. FineWeb 36k Base — completed, with checkpoint + receipt paths
-        2. Train Symon Chat — the one recommended next run, 4,000 steps
-           from the 36k base; state reflects real on-disk runs
+        2. Train Symon Chat — the one recommended next run, 7-hour wall-clock budget
+           from the 36k base (see preflight for exposure measurement); state reflects real on-disk runs
            (not_started / running / complete / blocked). Never promotes
            the 2,000-row smoke run to 'complete'.
         3. Larger Symon Base — a future step, never a runnable job
@@ -1607,17 +1607,17 @@ def training_live_metrics() -> dict[str, Any]:
     }
 
 
-@app.get("/api/training/preflight/sft_chat_4000", dependencies=[Depends(require_admin_auth)])
-def training_preflight_sft_chat_4000() -> dict[str, Any]:
-    """Admin-visible readiness check for the one 4,000-step Train Symon Chat run.
+@app.get("/api/training/preflight/sft_chat_7h", dependencies=[Depends(require_admin_auth)])
+def training_preflight_sft_chat_7h() -> dict[str, Any]:
+    """Admin-visible readiness check for the Train Symon Chat 7-hour run.
 
     Returns the full preflight verdict (``ready``, ``checks``, ``reasons``,
     ``blockers``, ``details``, ``planned``). The Admin/Portal Training page
     paints Blocked/Ready from this response. The server also re-runs the
     same preflight inside ``POST /api/training/jobs`` for job_id
-    ``sft_chat_4000_from_36k`` so a stale UI cannot push the run through.
+    ``sft_chat_7h_from_36k`` so a stale UI cannot push the run through.
     """
-    return {"ok": True, **training_hook.preflight_sft_chat_4000()}
+    return {"ok": True, **training_hook.preflight_sft_chat_7h()}
 
 
 @app.get("/api/training/jobs", dependencies=[Depends(require_admin_auth)])

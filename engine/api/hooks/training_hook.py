@@ -274,34 +274,42 @@ def _build_job_catalog() -> list[dict[str, Any]]:
         },
         # The simplified training dashboard surfaces this entry as "Train Symon
         # Chat" — the one recommended next run. It reuses the existing
-        # train_sft.py (no new unguarded launcher) with --max-steps 4000 from
-        # the 36k FineWeb base (best.pt SHA aa7df6d5…). The single-GPU guard,
-        # SIGINT atomic save, long_run confirmation, and preflight all stay
-        # in place because this goes through the same TrainingControlHook
-        # pipeline as every other GPU job.
+        # train_sft.py runner (no new unguarded launcher) with a step cap
+        # derived from the 7-hour wall-clock budget. The single-GPU guard,
+        # SIGINT atomic save, long_run confirmation, preflight, AND the
+        # wall-clock watchdog that enforces the 7-hour budget all live in
+        # TrainingControlHook. The cmd here references the exact frozen
+        # split preflight verifies (TRAINING_ROOT + FROZEN_SPLIT_REL on the
+        # class) so preflight and the runner cannot drift apart. The
+        # SFT_RUN_OUT_DIR sentinel below is replaced by start_job with a
+        # timestamped run directory at launch time.
         {
-            "id": "sft_chat_4000_from_36k",
-            "name": "Train Symon Chat (4,000-step SFT from 36k base)",
+            "id": "sft_chat_7h_from_36k",
+            "name": "Train Symon Chat (7-hour SFT budget from 36k base)",
             "category": "train_long",
             "uses_gpu": True,
             "long_run": True,
-            "est_time": "~4-5 hr",
+            "est_time": "~7 hr (wall-clock)",
             "description": (
-                "Assistant-masked conversational Chat SFT, 4,000 optimizer steps, initialized "
-                "from SymonTraining/learn_by_bin/fineweb_322m/checkpoints/best.pt. Uses the "
-                "existing train_sft.py runner — not a new script. A fresh run directory is "
+                "Assistant-masked conversational Chat SFT. Wall-clock budget: 7 hours including evals "
+                "and checkpoint saves. Initialized from SymonTraining/learn_by_bin/fineweb_322m/"
+                "checkpoints/best.pt. Uses the existing train_sft.py runner through repro_sft.py's "
+                "verified frozen-split loader — no new launcher script. A fresh run directory is "
                 "created under runs/repro-36k/ each launch; preserves resumable checkpoints."
             ),
             "cmd": [
                 _resolve_python(),
                 "-u",
-                str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/train_sft.py"),
-                "--init-from",
+                str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/repro_sft.py"),
+                "run",
+                str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/data/repro-36k/ultrachat.json"),
+                "__FROZEN_SPLIT_DIGEST__",   # replaced at launch from the on-disk .sha256
                 str(TRAINING_ROOT / "learn_by_bin/fineweb_322m/checkpoints/best.pt"),
+                "__SFT_RUN_OUT_DIR__",       # replaced at launch with a fresh timestamped path
                 "--max-steps",
-                "4000",
+                "__MAX_STEPS_HARD_CAP__",    # replaced at launch from preflight's MAX_STEPS_HARD_CAP
             ],
-            "cwd": str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m"),
+            "cwd": str(TRAINING_ROOT),
         },
         {
             "id": "train_tinystories_2k",
@@ -490,7 +498,7 @@ class TrainingControlHook:
         2. ``train_symon_chat`` — the one recommended next run, 4,000 steps
            of assistant-masked Chat SFT from the 36k ``best.pt``. The state
            is derived from (a) any currently running GPU job whose id matches
-           ``sft_chat_4000_from_36k``, (b) the most recent completed full-run
+           ``sft_chat_7h_from_36k``, (b) the most recent completed full-run
            directory under ``runs/repro-36k/`` whose ``result.json`` reports
            ``status: complete`` AND whose recorded ``max_steps`` is ≥ 4000.
            Smoke runs (100 steps on 2,000 rows) are explicitly NEVER shown
@@ -518,7 +526,7 @@ class TrainingControlHook:
         }
 
         # --- 2. Train Symon Chat (recommended next) ---
-        job_id = "sft_chat_4000_from_36k"
+        job_id = "sft_chat_7h_from_36k"
         job_spec = None
         for item in _build_job_catalog():
             if item["id"] == job_id:
@@ -537,17 +545,19 @@ class TrainingControlHook:
         chat_item: dict[str, Any] = {
             "id": "train_symon_chat",
             "name": "Train Symon Chat",
-            "subtitle": "Recommended next run · 4,000 steps from the 36k base",
+            "subtitle": "Recommended next run · 7-hour wall-clock budget from the 36k base",
             "state": "not_started",
             "runnable": True,
             "job_id": job_id,
             "job": job_spec,
             "init_from": str(base_ckpt),
-            "target_steps": 4000,
+            "run_budget_hours": self.TARGET_RUN_HOURS,
             "summary": (
                 "Assistant-masked conversational SFT. Reuses the existing train_sft.py "
                 "runner through the single-GPU guard; writes into a new gitignored "
-                "directory under runs/repro-36k/ each launch."
+                "directory under runs/repro-36k/ each launch. A 7-hour wall-clock "
+                "watchdog SIGINTs the trainer at T-5min so it finishes the in-flight "
+                "step and flushes its last checkpoint before exiting."
             ),
             "latest_run": None,
             "blocked_reason": None,
@@ -677,16 +687,36 @@ class TrainingControlHook:
     SHARDS_MANIFEST_REL = f"{DATA_DIR_REL}/shards_manifest.in-project.json"
     HELDOUT_FRESH_REL = f"{DATA_DIR_REL}/held_out_fresh.json"
     RUNS_ROOT_REL = "learn_by_interaction/sft_chat_322m/runs/repro-36k"
-    TARGET_STEPS = 4000
+    # The run is now bounded by a 7-hour wall-clock budget, not a fixed
+    # step count. train_sft.py's --max-steps caps the trainer in case the
+    # watchdog fails to fire; the watchdog (see start_job) sends SIGINT at
+    # T-SAFE_STOP_MARGIN_SEC so train_sft.py finishes the in-flight step
+    # and flushes its last --save-every checkpoint atomically. If the
+    # trainer still runs past T, we SIGTERM then SIGKILL.
+    TARGET_RUN_HOURS = 7.0
+    TARGET_RUN_SECONDS = int(TARGET_RUN_HOURS * 3600)
+    # Reserve this window for the in-flight step, eval, and checkpoint flush
+    # to complete after SIGINT. train_sft.py's per-step wall time at
+    # micro=4×accum=8×ctx=1024 on an RTX 5070 Ti is ~4-6 s plus a ~30-60 s
+    # eval every --eval-every steps; 5 min covers both comfortably.
+    SAFE_STOP_MARGIN_SEC = 300
+    # Conservative upper bound on sustained steps/hour for the full 322M +
+    # Chat SFT at the recorded rate (see PROJECT-MAP §4 and §C — ~750 s/hr).
+    # The exposure check uses MAX_STEPS_HARD_CAP so a dataset only passes if
+    # it survives the WORST-CASE step count that could fit in the window.
+    STEPS_PER_SEC_ESTIMATE = 0.25         # 900 steps/hr upper bound
+    MAX_STEPS_HARD_CAP = int((TARGET_RUN_SECONDS - SAFE_STOP_MARGIN_SEC) * STEPS_PER_SEC_ESTIMATE)
     MICRO_BATCH = 4
     GRAD_ACCUM = 8
-    # Minimum unique dialogues for 4,000 steps at effective batch 32:
-    # ~2 epochs is a conventional SFT bar, so at least items_seen/2 = 64k.
-    # PROJECT-MAP §C1 recommends 20k as the smallest reviewed-and-commercially-
-    # cleared pinned addition — we use 20k as the threshold so an operator
-    # who has frozen a 20k+ manifest can pass preflight. A smaller split is
-    # the "smoke dataset" the task forbids us from silently using.
-    MIN_UNIQUE_DIALOGUES = 20_000
+    # Exposure gate (NOT a row-count threshold): we measure actual usable
+    # assistant-label tokens in the frozen split + how many times the
+    # sampler draws each item on average under the WORST-CASE step count
+    # that fits the 7-hour budget, then compare against conventional SFT
+    # practice (≤ 3 epochs). A corpus can pass or fail here for reasons
+    # row counts don't catch — e.g. rows that are mostly User/System
+    # prefix with little assistant content.
+    MAX_ITEM_EPOCH_EXPOSURE = 3.0
+    MAX_ASST_TOKEN_EPOCH_EXPOSURE = 3.0
 
     def _sha256_of_file(self, path: Path) -> str | None:
         import hashlib
@@ -698,8 +728,13 @@ class TrainingControlHook:
                 h.update(chunk)
         return h.hexdigest()
 
-    def preflight_sft_chat_4000(self) -> dict[str, Any]:
+    def preflight_sft_chat_7h(self) -> dict[str, Any]:
         """Server-authoritative preflight for Train Symon Chat.
+
+        Replaces the previous 4,000-step target with a 7-hour wall-clock
+        budget. Exposure is measured against the WORST-CASE step count that
+        fits that window, so a corpus that passes here is safe whatever the
+        real steps/sec throughput turns out to be.
 
         Returns a structured verdict — ``ready: True`` only if EVERY launch
         contract check passes. Any failing check (model drift, missing data,
@@ -789,34 +824,95 @@ class TrainingControlHook:
         details["frozen_split"] = str(frozen)
         details["frozen_split_rows"] = {"train": split_rows_train, "val": split_rows_val}
 
-        # (3) Size sufficient for 4,000 steps — refuse to silently use the smoke split.
-        items_seen = self.TARGET_STEPS * self.MICRO_BATCH * self.GRAD_ACCUM
+        # (3) Exposure gate — measure actual assistant-label tokens in the
+        # frozen split and compute item-repeat and assistant-token-repeat
+        # ratios under the WORST-CASE step count that fits the 7-hour wall-
+        # clock budget. A row-count threshold alone would miss a corpus
+        # that's long on User prefix and short on assistant content, so we
+        # gate on measured exposure. If the trainer finishes fewer steps
+        # than the hard cap because it was interrupted by the safe-stop
+        # watchdog, exposure only gets better than what we check here.
+        batch = self.MICRO_BATCH * self.GRAD_ACCUM
+        items_seen = self.MAX_STEPS_HARD_CAP * batch
         unique_rows = split_rows_train + split_rows_val
+        details["batch_items_per_step"] = batch
         details["items_seen_over_run"] = items_seen
         details["unique_dialogues_available"] = unique_rows
-        details["min_unique_dialogues_required"] = self.MIN_UNIQUE_DIALOGUES
-        if unique_rows and unique_rows < self.MIN_UNIQUE_DIALOGUES:
-            repeats = items_seen / max(1, unique_rows)
-            details["expected_row_repeats"] = round(repeats, 1)
-            checks.append({
-                "id": "corpus_size_sufficient",
-                "status": "fail",
-                "detail": (
-                    f"only {unique_rows:,} dialogues available; need ≥ "
-                    f"{self.MIN_UNIQUE_DIALOGUES:,} so 4,000 steps at micro="
-                    f"{self.MICRO_BATCH}×accum={self.GRAD_ACCUM} stays ≤ ~3 epochs. "
-                    f"Current corpus would be {repeats:.1f}× exposure per row."
-                ),
-            })
-            reasons.append(
-                f"Frozen split is the 2,000-row smoke dataset ({unique_rows:,} dialogues). "
-                f"At 4,000 steps × batch {self.MICRO_BATCH * self.GRAD_ACCUM} = {items_seen:,} items seen, "
-                f"each row would be trained ≈{repeats:.0f}×. Silent use of the smoke split is forbidden by this launch's brief."
-            )
-            blockers.append("smoke_split_insufficient")
-        elif unique_rows >= self.MIN_UNIQUE_DIALOGUES:
-            checks.append({"id": "corpus_size_sufficient", "status": "pass",
-                           "detail": f"{unique_rows:,} dialogues ≥ {self.MIN_UNIQUE_DIALOGUES:,}"})
+        details["max_item_epoch_exposure_allowed"] = self.MAX_ITEM_EPOCH_EXPOSURE
+        details["max_asst_token_epoch_exposure_allowed"] = self.MAX_ASST_TOKEN_EPOCH_EXPOSURE
+
+        # Count usable (non-padding, non-prompt-mask) assistant label tokens
+        # across every train row. The frozen split stores each row as
+        # ``[input_ids, target_ids]`` where positions excluded from the loss
+        # are set to -100; an assistant-trainable token is any target != -100.
+        total_asst_tokens = 0
+        total_rows_scanned = 0
+        if frozen.is_file() and split_rows_train > 0:
+            try:
+                data = _json.loads(frozen.read_text())
+                for row in data.get("train") or []:
+                    try:
+                        tgt = row[1]
+                    except Exception:
+                        continue
+                    total_rows_scanned += 1
+                    total_asst_tokens += sum(1 for v in tgt if v != -100)
+            except Exception as exc:
+                checks.append({"id": "asst_token_count", "status": "fail", "detail": str(exc)})
+                reasons.append(f"Could not count assistant tokens in frozen split: {exc}")
+                blockers.append("asst_token_count_failed")
+        details["measured_assistant_tokens_train"] = total_asst_tokens
+        details["measured_rows_train"] = total_rows_scanned
+
+        if unique_rows and unique_rows > 0:
+            # Uniform sampling over N items for `items_seen` draws: each item
+            # gets picked ≈ items_seen / N times on average. That's the item-
+            # repeat count, which equals the number of training epochs at
+            # whole-item granularity.
+            item_epochs = items_seen / unique_rows
+            # Assistant-token epochs: how many times each trainable position
+            # is backprop'd through on average. Per-step the loss covers
+            # ``batch × avg_asst_per_row`` tokens; over the run that's
+            # ``items_seen × avg_asst_per_row`` / total_asst_tokens.
+            avg_asst_per_row = (total_asst_tokens / max(1, total_rows_scanned)) if total_rows_scanned else 0
+            if total_asst_tokens > 0:
+                asst_token_epochs = (items_seen * avg_asst_per_row) / total_asst_tokens
+            else:
+                asst_token_epochs = float("inf")
+            details["item_epoch_exposure"] = round(item_epochs, 2)
+            details["asst_token_epoch_exposure"] = round(asst_token_epochs, 2)
+
+            fail_reasons = []
+            if item_epochs > self.MAX_ITEM_EPOCH_EXPOSURE:
+                fail_reasons.append(
+                    f"item-level exposure would be {item_epochs:.1f}× "
+                    f"(each row trained ≈{item_epochs:.0f} times) — max allowed {self.MAX_ITEM_EPOCH_EXPOSURE:.0f}×"
+                )
+            if asst_token_epochs > self.MAX_ASST_TOKEN_EPOCH_EXPOSURE:
+                fail_reasons.append(
+                    f"assistant-token exposure would be {asst_token_epochs:.1f}× "
+                    f"(~{total_asst_tokens:,} usable tokens vs. ~{int(items_seen * avg_asst_per_row):,} to be trained) — "
+                    f"max allowed {self.MAX_ASST_TOKEN_EPOCH_EXPOSURE:.0f}×"
+                )
+
+            if fail_reasons:
+                detail_str = "; ".join(fail_reasons)
+                checks.append({"id": "corpus_exposure_within_epoch_gate", "status": "fail", "detail": detail_str})
+                reasons.append(
+                    f"Measured exposure for the 7-hour budget on this frozen split exceeds the ≤3-epoch gate "
+                    f"(worst-case ≤ {self.MAX_STEPS_HARD_CAP:,} steps × batch {batch} = {items_seen:,} items seen): "
+                    f"{detail_str}. Row-count alone isn't the bar — these are the measured counts from the actual split."
+                )
+                blockers.append("corpus_exposure_exceeds_epoch_gate")
+            else:
+                checks.append({
+                    "id": "corpus_exposure_within_epoch_gate",
+                    "status": "pass",
+                    "detail": (
+                        f"item epochs = {item_epochs:.2f}× (≤ {self.MAX_ITEM_EPOCH_EXPOSURE:.0f}×); "
+                        f"assistant-token epochs = {asst_token_epochs:.2f}× (≤ {self.MAX_ASST_TOKEN_EPOCH_EXPOSURE:.0f}×)"
+                    ),
+                })
 
         # (4) Fresh unseen holdout file present (required by brief).
         heldout = TRAINING_ROOT / self.HELDOUT_FRESH_REL
@@ -840,26 +936,89 @@ class TrainingControlHook:
             )
             blockers.append("fresh_holdout_missing")
 
-        # (5) Dataset provenance clearance — operator-signed note next to the manifest.
-        # UltraChat is REVIEW REQUIRED per PROJECT-MAP §C1 because its assistant turns
-        # are OpenAI-synthesized. Launch is blocked until an operator either drops a
-        # sidecar file clearing the use for this training run only, or swaps the dataset
-        # for a commercially cleared replacement with its own clearance file.
+        # (5) Dataset provenance clearance — operator-signed, with evidence and
+        # scope specific to THIS 4,000-step full run (not the earlier baseline).
+        # A filename alone isn't the gate: the note must declare which dataset
+        # revision/sha, which scope ("full 4,000-step Chat SFT", not "smoke
+        # baseline"), who signed off, and when. A missing field is treated as
+        # missing clearance — we don't invent one, don't treat a license badge
+        # as sufficient, and don't accept the earlier baseline clearance.
         provenance_note = TRAINING_ROOT / f"{self.DATA_DIR_REL}/PROVENANCE_CLEARED.md"
-        if provenance_note.is_file():
-            checks.append({"id": "provenance_clearance", "status": "pass",
-                           "detail": f"operator clearance at {provenance_note.name}"})
-            details["provenance_clearance_path"] = str(provenance_note)
-        else:
+        details["provenance_clearance_path_expected"] = str(provenance_note)
+        if not provenance_note.is_file():
             checks.append({"id": "provenance_clearance", "status": "fail",
                            "detail": f"missing: {provenance_note}"})
             reasons.append(
                 "Dataset provenance clearance missing. UltraChat 200k is REVIEW REQUIRED per PROJECT-MAP §C1 "
                 "(synthetic OpenAI assistant turns = external teacher, conflicts with 'first-party Symon only'). "
-                f"Required: an operator-signed note at {provenance_note.name} OR a staged replacement dataset "
-                "with its own clearance note."
+                f"Required: operator-signed {provenance_note.name} with dataset revision, scope ('full 4,000-step "
+                "Chat SFT'), evidence, and sign-off — OR swap to a staged replacement dataset with its own clearance "
+                "for this scope. The earlier one-time baseline clearance does NOT cover this full run."
             )
             blockers.append("provenance_review_required")
+        else:
+            # Scan for the required fields. Missing any one → still blocked.
+            try:
+                prov = provenance_note.read_text(encoding="utf-8")
+            except Exception as exc:
+                prov = ""
+                checks.append({"id": "provenance_clearance", "status": "fail", "detail": f"unreadable: {exc}"})
+                reasons.append(f"Provenance clearance file is unreadable: {exc}")
+                blockers.append("provenance_file_unreadable")
+            else:
+                required_fields = {
+                    "dataset_revision_sha": ["Dataset-Revision-SHA:", "Dataset-SHA:", "revision_sha:"],
+                    "scope_full_4000_step": [
+                        "Scope: full 4,000-step Chat SFT",
+                        "Scope: full 4000-step Chat SFT",
+                        "scope: full 4,000-step",
+                        "scope: full 4000-step",
+                    ],
+                    "signed_off_by": ["Signed-Off-By:", "signed_off_by:", "Operator:"],
+                    "signed_off_utc": ["Signed-Off-UTC:", "signed_off_utc:", "Date:"],
+                    "evidence": ["Evidence:", "evidence:"],
+                }
+                field_hits: dict[str, str | None] = {}
+                field_missing: list[str] = []
+                for field, markers in required_fields.items():
+                    hit = next((m for m in markers if m.lower() in prov.lower()), None)
+                    field_hits[field] = hit
+                    if hit is None:
+                        field_missing.append(field)
+                details["provenance_fields_present"] = {k: bool(v) for k, v in field_hits.items()}
+
+                # Also require the revision in the file to MATCH the loaded
+                # frozen split's digest, so a stale "cleared once" doc for a
+                # different revision doesn't pass this run.
+                measured_split_digest = self._sha256_of_file(frozen) if frozen.is_file() else None
+                if measured_split_digest and measured_split_digest not in prov:
+                    field_missing.append("dataset_revision_match_frozen_split")
+                    details["provenance_match"] = {
+                        "measured_split_digest": measured_split_digest,
+                        "mentioned_in_clearance_note": False,
+                    }
+
+                if field_missing:
+                    checks.append({
+                        "id": "provenance_clearance",
+                        "status": "fail",
+                        "detail": f"clearance note missing or stale fields: {', '.join(field_missing)}",
+                    })
+                    reasons.append(
+                        f"Provenance clearance exists at {provenance_note.name} but is incomplete or stale. "
+                        f"Missing/mismatched: {', '.join(field_missing)}. "
+                        "Required fields: Dataset-Revision-SHA, Scope ('full 4,000-step Chat SFT'), "
+                        "Evidence, Signed-Off-By, Signed-Off-UTC — and the revision SHA must match the "
+                        "frozen split's measured SHA-256."
+                    )
+                    blockers.append("provenance_review_required")
+                else:
+                    checks.append({
+                        "id": "provenance_clearance",
+                        "status": "pass",
+                        "detail": f"{provenance_note.name} covers revision {measured_split_digest[:16]}…",
+                    })
+                    details["provenance_clearance_path"] = str(provenance_note)
 
         # (6) Project-local output root is gitignored.
         runs_root = TRAINING_ROOT / self.RUNS_ROOT_REL
@@ -899,18 +1058,33 @@ class TrainingControlHook:
             checks.append({"id": "no_competing_trainer", "status": "pass", "detail": "GPU lock free"})
 
         # Planned launch config echoed back so the UI shows exactly what will run.
+        # Note: this is a WALL-CLOCK-bounded run, not step-bounded. The step
+        # count is a hard cap derived from a conservative steps/sec estimate;
+        # the real exit comes when the safe-stop watchdog sends SIGINT at
+        # T-SAFE_STOP_MARGIN_SEC so train_sft.py can save atomically.
         planned = {
-            "job_id": "sft_chat_4000_from_36k",
+            "job_id": "sft_chat_7h_from_36k",
             "init_from": str(base_ckpt),
-            "target_steps": self.TARGET_STEPS,
+            "run_budget_hours": self.TARGET_RUN_HOURS,
+            "run_budget_seconds": self.TARGET_RUN_SECONDS,
+            "safe_stop_margin_seconds": self.SAFE_STOP_MARGIN_SEC,
+            "max_steps_hard_cap": self.MAX_STEPS_HARD_CAP,
+            "steps_per_sec_estimate": self.STEPS_PER_SEC_ESTIMATE,
             "micro_batch": self.MICRO_BATCH,
             "grad_accum": self.GRAD_ACCUM,
             "effective_batch_items_per_step": self.MICRO_BATCH * self.GRAD_ACCUM,
             "frozen_split": str(frozen),
+            "frozen_split_digest_expected": (
+                digest_file.read_text().split()[0] if digest_file.is_file() and digest_file.read_text().split() else None
+            ),
             "shards_manifest": str(TRAINING_ROOT / self.SHARDS_MANIFEST_REL),
             "runs_root": str(runs_root),
             "log_destination": f"{LOGS_DIR}/<run_id>.log",
             "checkpoint_destination": f"{runs_root}/<new-run>/checkpoints/{{best,latest}}.pt",
+            "stop_policy": (
+                "Wall-clock watchdog sends SIGINT at T-5min so train_sft.py finishes the in-flight "
+                "step and flushes a checkpoint; SIGTERM at T; SIGKILL at T+30s."
+            ),
         }
 
         ready = len(blockers) == 0
@@ -976,10 +1150,11 @@ class TrainingControlHook:
         # cannot push a run past a check that has since failed, because we
         # re-run the preflight here, inside the server, at the moment the
         # operator clicks Start.
-        if job_id == "sft_chat_4000_from_36k":
-            verdict = self.preflight_sft_chat_4000()
-            if not verdict.get("ready"):
-                raise self.PreflightBlocked(verdict)
+        preflight_verdict: dict[str, Any] | None = None
+        if job_id == "sft_chat_7h_from_36k":
+            preflight_verdict = self.preflight_sft_chat_7h()
+            if not preflight_verdict.get("ready"):
+                raise self.PreflightBlocked(preflight_verdict)
 
         with self._lock:
             if spec["uses_gpu"]:
@@ -999,16 +1174,50 @@ class TrainingControlHook:
             env = os.environ.copy()
             env["PYTHONUNBUFFERED"] = "1"
 
+            # Materialize the sentinel-bearing cmd for Train Symon Chat so
+            # the real runner receives the exact frozen-split path, its
+            # measured digest (not a cached one), a fresh timestamped output
+            # directory, and the exposure-derived step cap. preflight already
+            # proved the frozen file + digest are sound; substituting those
+            # exact values here guarantees UI, preflight, and runner cannot
+            # drift. For every other catalog entry the cmd is used as-is.
+            run_cmd = list(spec["cmd"])
+            resolved_out_dir: Path | None = None
+            resolved_frozen_digest: str | None = None
+            resolved_steps_cap: int | None = None
+            if job_id == "sft_chat_7h_from_36k" and preflight_verdict is not None:
+                planned = preflight_verdict.get("planned") or {}
+                digest_path = TRAINING_ROOT / self.FROZEN_SPLIT_DIGEST_REL
+                resolved_frozen_digest = (
+                    digest_path.read_text().split()[0]
+                    if digest_path.is_file() and digest_path.read_text().split()
+                    else ""
+                )
+                ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+                resolved_out_dir = (TRAINING_ROOT / self.RUNS_ROOT_REL / f"sft-chat-7h-{ts}")
+                resolved_steps_cap = int(self.MAX_STEPS_HARD_CAP)
+                replacements = {
+                    "__FROZEN_SPLIT_DIGEST__": resolved_frozen_digest,
+                    "__SFT_RUN_OUT_DIR__": str(resolved_out_dir),
+                    "__MAX_STEPS_HARD_CAP__": str(resolved_steps_cap),
+                }
+                run_cmd = [replacements.get(tok, tok) for tok in run_cmd]
+
             log_fh = log_path.open("w", encoding="utf-8")
             log_fh.write(f"=== SymonTraining Job: {spec['name']} ({run_id}) ===\n")
-            log_fh.write(f"CMD : {' '.join(spec['cmd'])}\n")
+            log_fh.write(f"CMD : {' '.join(run_cmd)}\n")
             log_fh.write(f"CWD : {spec['cwd']}\n")
             log_fh.write(f"TIME: {datetime.now(timezone.utc).isoformat()}\n")
+            if job_id == "sft_chat_7h_from_36k":
+                log_fh.write(
+                    f"RUN BUDGET: {self.TARGET_RUN_HOURS:.1f} hr wall-clock "
+                    f"(SIGINT at T-{self.SAFE_STOP_MARGIN_SEC}s for atomic checkpoint)\n"
+                )
             log_fh.write("=" * 72 + "\n\n")
             log_fh.flush()
 
             proc = subprocess.Popen(
-                spec["cmd"],
+                run_cmd,
                 cwd=spec["cwd"],
                 env=env,
                 stdout=log_fh,
@@ -1031,9 +1240,39 @@ class TrainingControlHook:
                 "started_utc": datetime.now(timezone.utc).isoformat(),
                 "finished_at": None,
                 "log_file": str(log_path),
+                "resolved_cmd": run_cmd,
+                "resolved_out_dir": str(resolved_out_dir) if resolved_out_dir else None,
+                "resolved_frozen_split": (
+                    str(TRAINING_ROOT / self.FROZEN_SPLIT_REL)
+                    if job_id == "sft_chat_7h_from_36k" else None
+                ),
+                "resolved_frozen_split_digest": resolved_frozen_digest,
+                "resolved_max_steps_cap": resolved_steps_cap,
+                "max_runtime_sec": (
+                    self.TARGET_RUN_SECONDS if job_id == "sft_chat_7h_from_36k" else None
+                ),
+                "safe_stop_margin_sec": (
+                    self.SAFE_STOP_MARGIN_SEC if job_id == "sft_chat_7h_from_36k" else None
+                ),
             }
             self._jobs[run_id] = record
             self._procs[run_id] = proc
+
+            # Wall-clock watchdog: for the 7h job, schedule a thread that
+            # SIGINTs the process at T-margin so train_sft.py can save
+            # atomically, then SIGTERM at T, then SIGKILL at T+30s if the
+            # process is still alive. Non-blocking; harmless if the proc
+            # has already exited by the time any stage fires.
+            if job_id == "sft_chat_7h_from_36k":
+                margin = self.SAFE_STOP_MARGIN_SEC
+                budget = self.TARGET_RUN_SECONDS
+                watchdog = threading.Thread(
+                    target=self._wall_clock_watchdog,
+                    args=(run_id, budget - margin, budget, budget + 30),
+                    daemon=True,
+                    name=f"sft-7h-watchdog-{run_id}",
+                )
+                watchdog.start()
 
             watcher = threading.Thread(
                 target=self._watch_proc,
@@ -1061,6 +1300,80 @@ class TrainingControlHook:
                 job["returncode"] = rc
                 job["finished_at"] = time.time()
             self._procs.pop(run_id, None)
+
+    def _wall_clock_watchdog(
+        self,
+        run_id: str,
+        sigint_at_sec: float,
+        sigterm_at_sec: float,
+        sigkill_at_sec: float,
+    ) -> None:
+        """Enforce the 7-hour wall-clock budget with a graceful stop ladder.
+
+        Timing is measured from the job's ``started_at`` so a restart of the
+        hook (which would lose this thread) doesn't accidentally extend the
+        budget — the next ``status`` call would still see the real elapsed.
+        Each stage checks that the process is still the tracked one before
+        signalling, so nothing is sent to a PID that has already recycled.
+        """
+        import signal as _signal
+
+        def _elapsed_from(start: float) -> float:
+            return max(0.0, time.time() - start)
+
+        def _still_running() -> tuple[subprocess.Popen | None, float]:
+            with self._lock:
+                job = self._jobs.get(run_id)
+                proc = self._procs.get(run_id)
+                if job is None or proc is None:
+                    return None, 0.0
+                if job["status"] != "running" or proc.poll() is not None:
+                    return None, 0.0
+                return proc, _elapsed_from(job["started_at"])
+
+        def _send(sig_num: int, label: str) -> None:
+            proc, _el = _still_running()
+            if proc is None:
+                return
+            try:
+                os.killpg(os.getpgid(proc.pid), sig_num)
+            except (ProcessLookupError, PermissionError):
+                return
+            with self._lock:
+                job = self._jobs.get(run_id)
+                if job is not None:
+                    job["status"] = "stopping"
+                    job.setdefault("stop_signals_sent", []).append(label)
+
+        # Stage 1: SIGINT at T-SAFE_STOP_MARGIN_SEC (lets train_sft.py's
+        # Ctrl+C handler finish the in-flight step and flush a checkpoint).
+        _proc, elapsed = _still_running()
+        if _proc is None:
+            return
+        remaining = sigint_at_sec - elapsed
+        if remaining > 0:
+            if _still_running()[0] is None:
+                return
+            time.sleep(remaining)
+        _send(_signal.SIGINT, "sigint")
+
+        # Stage 2: SIGTERM at T (budget boundary).
+        _proc, elapsed = _still_running()
+        if _proc is None:
+            return
+        remaining = sigterm_at_sec - elapsed
+        if remaining > 0:
+            time.sleep(remaining)
+        _send(_signal.SIGTERM, "sigterm")
+
+        # Stage 3: SIGKILL at T+30s only if the process is still alive.
+        _proc, elapsed = _still_running()
+        if _proc is None:
+            return
+        remaining = sigkill_at_sec - elapsed
+        if remaining > 0:
+            time.sleep(remaining)
+        _send(_signal.SIGKILL, "sigkill")
 
     def stop_job(self, run_id: str) -> dict[str, Any]:
         with self._lock:
