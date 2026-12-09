@@ -163,6 +163,7 @@ export const DESTINATIONS = [
 ];
 
 export const ADMIN_TABS = [
+  { id: "settings", label: "Settings", href: "/administration/settings/", icon: "sliders" },
   { id: "users", label: "Users", href: "/administration/users/", icon: "users" },
   { id: "billing", label: "Billing", href: "/administration/billing/", icon: "card" },
   { id: "routes", label: "Routes", href: "/administration/routes/", icon: "route" },
@@ -264,7 +265,10 @@ export function parseRoute(rawPathname) {
     return { page: "portal", tab: "readiness", activeId: "training", isTrainingEntry: true };
   }
   if (norm === "/administration") {
-    return { page: "administration", tab: "users", activeId: "administration" };
+    return { page: "administration", tab: "settings", activeId: "administration" };
+  }
+  if (norm === "/administration/settings") {
+    return { page: "administration", tab: "settings", activeId: "administration" };
   }
   if (norm === "/administration/users") {
     return { page: "administration", tab: "users", activeId: "administration" };

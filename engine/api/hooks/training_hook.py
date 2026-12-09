@@ -272,6 +272,37 @@ def _build_job_catalog() -> list[dict[str, Any]]:
             "cmd": ["bash", str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/run_sft_full.sh")],
             "cwd": str(TRAINING_ROOT),
         },
+        # The simplified training dashboard surfaces this entry as "Train Symon
+        # Chat" — the one recommended next run. It reuses the existing
+        # train_sft.py (no new unguarded launcher) with --max-steps 4000 from
+        # the 36k FineWeb base (best.pt SHA aa7df6d5…). The single-GPU guard,
+        # SIGINT atomic save, long_run confirmation, and preflight all stay
+        # in place because this goes through the same TrainingControlHook
+        # pipeline as every other GPU job.
+        {
+            "id": "sft_chat_4000_from_36k",
+            "name": "Train Symon Chat (4,000-step SFT from 36k base)",
+            "category": "train_long",
+            "uses_gpu": True,
+            "long_run": True,
+            "est_time": "~4-5 hr",
+            "description": (
+                "Assistant-masked conversational Chat SFT, 4,000 optimizer steps, initialized "
+                "from SymonTraining/learn_by_bin/fineweb_322m/checkpoints/best.pt. Uses the "
+                "existing train_sft.py runner — not a new script. A fresh run directory is "
+                "created under runs/repro-36k/ each launch; preserves resumable checkpoints."
+            ),
+            "cmd": [
+                _resolve_python(),
+                "-u",
+                str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/train_sft.py"),
+                "--init-from",
+                str(TRAINING_ROOT / "learn_by_bin/fineweb_322m/checkpoints/best.pt"),
+                "--max-steps",
+                "4000",
+            ],
+            "cwd": str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m"),
+        },
         {
             "id": "train_tinystories_2k",
             "name": "TinyStories 322M Resume (2,000 steps)",
@@ -450,6 +481,188 @@ class TrainingControlHook:
             "catalog": self.catalog(),
             "jobs": self.list_jobs(limit=20),
         }
+
+    # ---------- Simplified 3-item Training Dashboard ----------
+    def simplified_overview(self) -> dict[str, Any]:
+        """Return the three canonical dashboard items with real state.
+
+        1. ``fineweb_36k_base`` — the completed FineWeb 36k pretraining stage.
+        2. ``train_symon_chat`` — the one recommended next run, 4,000 steps
+           of assistant-masked Chat SFT from the 36k ``best.pt``. The state
+           is derived from (a) any currently running GPU job whose id matches
+           ``sft_chat_4000_from_36k``, (b) the most recent completed full-run
+           directory under ``runs/repro-36k/`` whose ``result.json`` reports
+           ``status: complete`` AND whose recorded ``max_steps`` is ≥ 4000.
+           Smoke runs (100 steps on 2,000 rows) are explicitly NEVER shown
+           as 'complete' — they appear in the runbook only.
+        3. ``larger_symon_base`` — a future step, never a runnable job.
+        """
+        # --- 1. FineWeb 36k Base (completed) ---
+        base_ckpt = TRAINING_ROOT / "learn_by_bin/fineweb_322m/checkpoints/best.pt"
+        base_summary = TRAINING_ROOT / "learn_by_bin/fineweb_322m/checkpoints/run_summary.json"
+        base_receipt = TRAINING_ROOT / "docs/receipts/2026-12-09-sft-baseline-receipt.md"
+        base_item = {
+            "id": "fineweb_36k_base",
+            "name": "FineWeb 36k Base",
+            "state": "complete" if base_ckpt.is_file() else "missing",
+            "runnable": False,
+            "summary": (
+                "36k FineWeb-Edu pretraining stage. Reference `best.pt` is the starting "
+                "point for every Chat SFT run and the serving candidate before export."
+            ),
+            "artifacts": {
+                "checkpoint": str(base_ckpt) if base_ckpt.is_file() else None,
+                "run_summary": str(base_summary) if base_summary.is_file() else None,
+                "receipt": str(base_receipt) if base_receipt.is_file() else None,
+            },
+        }
+
+        # --- 2. Train Symon Chat (recommended next) ---
+        job_id = "sft_chat_4000_from_36k"
+        job_spec = None
+        for item in _build_job_catalog():
+            if item["id"] == job_id:
+                # Expose only the launch-contract keys the frontend needs. The
+                # cmd/cwd stay server-side so the UI cannot fabricate a new
+                # launcher — launches still route through start_job(job_id=…).
+                job_spec = {
+                    "id": item["id"],
+                    "name": item["name"],
+                    "est_time": item["est_time"],
+                    "uses_gpu": item["uses_gpu"],
+                    "long_run": item["long_run"],
+                    "description": item["description"],
+                }
+                break
+        chat_item: dict[str, Any] = {
+            "id": "train_symon_chat",
+            "name": "Train Symon Chat",
+            "subtitle": "Recommended next run · 4,000 steps from the 36k base",
+            "state": "not_started",
+            "runnable": True,
+            "job_id": job_id,
+            "job": job_spec,
+            "init_from": str(base_ckpt),
+            "target_steps": 4000,
+            "summary": (
+                "Assistant-masked conversational SFT. Reuses the existing train_sft.py "
+                "runner through the single-GPU guard; writes into a new gitignored "
+                "directory under runs/repro-36k/ each launch."
+            ),
+            "latest_run": None,
+            "blocked_reason": None,
+            "progress": None,
+        }
+
+        # Currently running? Look for any active job with matching job_id.
+        with self._lock:
+            running_job = None
+            for j in self._jobs.values():
+                if j.get("job_id") == job_id and j.get("status") == "running":
+                    running_job = dict(j)
+                    break
+        if running_job is None:
+            # A different GPU job is holding the lock — show blocked, with reason.
+            busy = self._active_gpu_job()
+            if busy is not None and busy.get("job_id") != job_id:
+                chat_item["state"] = "blocked"
+                chat_item["blocked_reason"] = (
+                    f"GPU busy with '{busy['job_id']}' (run_id={busy['run_id']}). "
+                    "Stop it first or wait for completion."
+                )
+        else:
+            chat_item["state"] = "running"
+            chat_item["progress"] = {
+                "run_id": running_job["run_id"],
+                "started_at": running_job["started_at"],
+            }
+
+        # Completed full run detection — scan runs/repro-36k/ for result.json
+        # whose status is 'complete' AND whose recorded max_steps is ≥ 4000.
+        # A smoke replay (100 steps on 1,889/111 rows) must NEVER be shown
+        # as 'Train Symon Chat' completing. We pick the most recent such
+        # directory by mtime, if any.
+        runs_root = TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/runs/repro-36k"
+        completed_full: dict[str, Any] | None = None
+        if runs_root.is_dir():
+            candidates = []
+            for sub in runs_root.iterdir():
+                if not sub.is_dir():
+                    continue
+                result = sub / "result.json"
+                manifest = sub / "manifest.json"
+                if not result.is_file():
+                    continue
+                try:
+                    r = json.loads(result.read_text(encoding="utf-8"))
+                except Exception:
+                    continue
+                if (r.get("status") or "").lower() != "complete":
+                    continue
+                # Max-steps guard: refuse to call smoke runs 'complete' here.
+                # repro_sft.py records its manifest as {"arguments": [...]}
+                # rather than a named max_steps key, so we probe both shapes
+                # AND the CLI arguments list. A run with no recoverable step
+                # count is treated as insufficient (fail-safe: never promote
+                # a run we cannot verify).
+                max_steps = 0
+                if manifest.is_file():
+                    try:
+                        m = json.loads(manifest.read_text(encoding="utf-8"))
+                        max_steps = int(m.get("max_steps") or m.get("cli_args", {}).get("max_steps") or 0)
+                        if max_steps == 0:
+                            args_list = m.get("arguments") or []
+                            for i, tok in enumerate(args_list[:-1]):
+                                if tok in ("--max-steps", "--max_steps"):
+                                    try:
+                                        max_steps = int(args_list[i + 1])
+                                    except (TypeError, ValueError):
+                                        pass
+                                    break
+                    except Exception:
+                        pass
+                if max_steps < 4000:
+                    continue
+                candidates.append((sub.stat().st_mtime, sub, r))
+            if candidates:
+                candidates.sort(reverse=True)
+                _mt, sub, r = candidates[0]
+                completed_full = {
+                    "run_dir": str(sub),
+                    "result": r,
+                    "manifest_path": str(sub / "manifest.json"),
+                    "training_log_path": str(sub / "training.log") if (sub / "training.log").is_file() else None,
+                    "best_checkpoint": str(sub / "checkpoints/best.pt") if (sub / "checkpoints/best.pt").is_file() else None,
+                }
+        chat_item["latest_run"] = completed_full
+        # State upgrade only if we are not currently running and a full run exists.
+        if chat_item["state"] == "not_started" and completed_full is not None:
+            chat_item["state"] = "complete"
+
+        # --- 3. Larger Symon Base (future, not runnable) ---
+        future_item = {
+            "id": "larger_symon_base",
+            "name": "Larger Symon Base",
+            "state": "future",
+            "runnable": False,
+            "summary": (
+                "Only considered later if the full 4,000-step Chat SFT still misses the "
+                "quality bar. Not a runnable job from this dashboard — kept here as a "
+                "placeholder so the next step is visible, not planned casually."
+            ),
+        }
+
+        return {
+            "ok": True,
+            "items": [base_item, chat_item, future_item],
+            "runbook_note": (
+                "Tiny Shakespeare and TinyStories are completed foundations. "
+                "Long context and sparse MoE are research tracks. "
+                "All remain findable in the runbook — they have been removed from the "
+                "default training list, not from disk."
+            ),
+        }
+    # ---------- /Simplified 3-item Training Dashboard ----------
 
     def list_jobs(self, limit: int = 20) -> list[dict[str, Any]]:
         with self._lock:

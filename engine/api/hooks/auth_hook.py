@@ -32,6 +32,21 @@ SESSION_TTL_SECONDS = 7 * 24 * 3600
 INVITE_TTL_SECONDS = 30 * 60
 MIN_PASSWORD_LEN = 8
 
+# -----------------------------------------------------------------------------
+# Site-wide settings (persisted in the `settings` table with audit trail).
+# -----------------------------------------------------------------------------
+# Toggling SETTING_CUSTOMER_CHAT_ENABLED to "0" rejects all new customer-facing
+# chat generation server-side (before inference, tool dispatch, or token debit)
+# while leaving sign-in, history, administration, and training unaffected.
+# The default is intentionally "1" (ON): changing this constant does NOT change
+# any live installation's current value because set_setting(...) writes the
+# chosen value and _init_db only seeds a missing row.
+SETTING_CUSTOMER_CHAT_ENABLED = "customer_chat_enabled"
+SETTING_DEFAULTS: dict[str, str] = {
+    SETTING_CUSTOMER_CHAT_ENABLED: "1",
+}
+KNOWN_SETTING_KEYS = frozenset(SETTING_DEFAULTS.keys())
+
 INITIAL_USERS = (
     ("gmcdonald@symoneural.com", "owner"),
     ("symonsayadmin@symoneural.com", "admin"),
@@ -200,8 +215,38 @@ class AuthAccessHook:
                     last_used_utc TEXT,
                     revoked_utc TEXT
                 );
+
+                CREATE TABLE IF NOT EXISTS settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_utc TEXT NOT NULL,
+                    updated_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                    updated_by_email TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS settings_audit (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    key TEXT NOT NULL,
+                    old_value TEXT,
+                    new_value TEXT NOT NULL,
+                    changed_utc TEXT NOT NULL,
+                    changed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                    changed_by_email TEXT,
+                    note TEXT NOT NULL DEFAULT ''
+                );
+                CREATE INDEX IF NOT EXISTS idx_settings_audit_key_time
+                    ON settings_audit(key, changed_utc DESC);
                 """
             )
+
+            # Seed defaults ONLY for missing keys: never overwrite an operator's
+            # existing production value just because the module was re-loaded.
+            for skey, sdefault in SETTING_DEFAULTS.items():
+                conn.execute(
+                    "INSERT OR IGNORE INTO settings (key, value, updated_utc, updated_by_user_id, updated_by_email) "
+                    "VALUES (?, ?, ?, NULL, 'seed:default')",
+                    (skey, sdefault, now),
+                )
 
             # Seed initial allowlisted owner/admin accounts (NO default passwords!)
             for email, role in INITIAL_USERS:
@@ -829,3 +874,130 @@ class AuthAccessHook:
                 d["expires_utc"] = datetime.fromtimestamp(r["expires_at"], tz=timezone.utc).isoformat()
                 out.append(d)
             return out
+
+    # --- Site-wide Settings (persisted + audited) ---
+    # Each setting lives in the `settings` table as a key/value string pair
+    # (callers normalize booleans to "1"/"0"). Every change writes a row to
+    # `settings_audit` recording the old value, new value, who changed it,
+    # and when. The getters never write, so they are cheap to call on the
+    # hot chat path. _init_db seeds any missing default key on first start
+    # but never overwrites an existing value, so a deployment's live setting
+    # is preserved across restarts and process reloads.
+    _BOOL_TRUE = frozenset({"1", "true", "on", "yes"})
+    _BOOL_FALSE = frozenset({"0", "false", "off", "no"})
+
+    @classmethod
+    def _coerce_bool_str(cls, value: Any) -> str:
+        """Normalize a bool-ish input to the canonical '1' or '0' string."""
+        if isinstance(value, bool):
+            return "1" if value else "0"
+        s = str(value).strip().lower()
+        if s in cls._BOOL_TRUE:
+            return "1"
+        if s in cls._BOOL_FALSE:
+            return "0"
+        raise ValueError(f"Expected a boolean-ish value, got: {value!r}")
+
+    def get_setting(self, key: str, default: str | None = None) -> str | None:
+        """Return the raw string value for `key`, or `default` if unset."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+            if row is None:
+                if default is not None:
+                    return default
+                return SETTING_DEFAULTS.get(key)
+            return row["value"]
+
+    def get_bool_setting(self, key: str, default: bool = False) -> bool:
+        """Return the setting coerced to a bool, falling back to `default`."""
+        raw = self.get_setting(key, default=None)
+        if raw is None:
+            return default
+        return raw.strip().lower() in self._BOOL_TRUE
+
+    def list_settings(self) -> dict[str, dict[str, Any]]:
+        """Return every known setting as a dict: `{key: {value, updated_utc, updated_by_email}}`."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT key, value, updated_utc, updated_by_email FROM settings ORDER BY key ASC"
+            ).fetchall()
+            out: dict[str, dict[str, Any]] = {}
+            for r in rows:
+                out[r["key"]] = {
+                    "value": r["value"],
+                    "updated_utc": r["updated_utc"],
+                    "updated_by_email": r["updated_by_email"] or "",
+                }
+            # Make sure every known key is represented, even if it was deleted.
+            for k, v in SETTING_DEFAULTS.items():
+                out.setdefault(k, {"value": v, "updated_utc": "", "updated_by_email": "seed:default"})
+            return out
+
+    def set_setting(
+        self,
+        key: str,
+        value: Any,
+        *,
+        actor_user_id: int | None,
+        actor_email: str | None = None,
+        note: str = "",
+    ) -> dict[str, Any]:
+        """Persist `key=value` and record an audit row.
+
+        - Returns `{key, old_value, new_value, updated_utc, updated_by_email, changed: bool}`.
+        - If the new value equals the current value, no audit row is added and
+          `changed` is False (idempotent no-op save).
+        - Booleans are normalized to "1"/"0". Other values are stored as plain strings.
+        - This method is admin-callable only by route in `app.py`; it does not
+          itself enforce role, by design, so the auth tier stays testable.
+        """
+        if key not in KNOWN_SETTING_KEYS:
+            raise KeyError(f"Unknown setting key: {key!r}")
+        new_value = self._coerce_bool_str(value) if key in {SETTING_CUSTOMER_CHAT_ENABLED} else str(value)
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+            old_value = row["value"] if row is not None else None
+            changed = old_value != new_value
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_utc, updated_by_user_id, updated_by_email) "
+                "VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET "
+                "value = excluded.value, updated_utc = excluded.updated_utc, "
+                "updated_by_user_id = excluded.updated_by_user_id, "
+                "updated_by_email = excluded.updated_by_email",
+                (key, new_value, now, actor_user_id, actor_email or ""),
+            )
+            if changed:
+                conn.execute(
+                    "INSERT INTO settings_audit (key, old_value, new_value, changed_utc, "
+                    "changed_by_user_id, changed_by_email, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (key, old_value, new_value, now, actor_user_id, actor_email or "", note[:280]),
+                )
+            conn.commit()
+        return {
+            "key": key,
+            "old_value": old_value,
+            "new_value": new_value,
+            "updated_utc": now,
+            "updated_by_email": actor_email or "",
+            "changed": changed,
+        }
+
+    def list_settings_audit(self, key: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+        """Return recent audit rows, most-recent-first, optionally filtered by key."""
+        limit = max(1, min(int(limit), 200))
+        with self._connect() as conn:
+            if key is None:
+                rows = conn.execute(
+                    "SELECT id, key, old_value, new_value, changed_utc, changed_by_email, note "
+                    "FROM settings_audit ORDER BY id DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, key, old_value, new_value, changed_utc, changed_by_email, note "
+                    "FROM settings_audit WHERE key = ? ORDER BY id DESC LIMIT ?",
+                    (key, limit),
+                ).fetchall()
+            return [dict(r) for r in rows]

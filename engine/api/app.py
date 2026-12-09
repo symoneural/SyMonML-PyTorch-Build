@@ -37,7 +37,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from hooks.auth_hook import AccessChangedError, AuthAccessHook, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS
+from hooks.auth_hook import (
+    AccessChangedError,
+    AuthAccessHook,
+    SESSION_COOKIE_NAME,
+    SESSION_TTL_SECONDS,
+    SETTING_CUSTOMER_CHAT_ENABLED,
+)
 from hooks.billing_hook import BillingLedgerHook
 from hooks.chat_guard import format_symon_prompt
 from hooks.connector_hook import ConnectorRegistry
@@ -350,6 +356,7 @@ def auth_status(
         "authorized": bool(user is not None or token_ok or not enforced),
         "authenticated": user is not None,
         "user": user,
+        "customer_chat_status": _customer_chat_status_payload(),
     }
 
 
@@ -842,6 +849,87 @@ def admin_list_minio_checkpoints(_: dict[str, Any] = Depends(require_logged_in_a
     }
 
 
+# --- Site-wide Settings (Customer Chat On/Off switch + audit) ---
+# Server-authoritative on/off switch for customer-facing chat generation.
+# The switch is read before any inference, tool dispatch, or token debit on
+# /v1/chat/completions, so flipping OFF stops new generations across every
+# equivalent public chat entry point and costs no tokens. Changes are
+# persisted via the `settings` table in the AuthAccessHook SQLite database,
+# survive restarts, and every change writes a row to `settings_audit`
+# recording who changed it and when. RBAC is enforced on the server by
+# require_logged_in_admin; the client confirmation modal is UX only.
+_CUSTOMER_CHAT_OFF_MESSAGE = (
+    "Chat is temporarily unavailable. An administrator has paused new chat generations. "
+    "Sign-in, history, administration, and training remain available. "
+    "An already streaming response will finish; please try again in a few minutes."
+)
+
+
+def _customer_chat_enabled() -> bool:
+    """Return the current customer-chat on/off setting (defaults to ON if unset)."""
+    return auth_hook.get_bool_setting(SETTING_CUSTOMER_CHAT_ENABLED, default=True)
+
+
+def _customer_chat_status_payload() -> dict[str, Any]:
+    """Shared body for GET /api/chat/status and the status block in /api/auth/status."""
+    enabled = _customer_chat_enabled()
+    return {
+        "customer_chat_enabled": enabled,
+        "label": "Customer Chat",
+        "message": None if enabled else _CUSTOMER_CHAT_OFF_MESSAGE,
+        "switch_scope": "Rejects new customer-facing chat generation before inference, tool "
+        "dispatch, or token debit; an already accepted stream finishes normally.",
+    }
+
+
+@app.get("/api/chat/status")
+def public_chat_status() -> dict[str, Any]:
+    """Public endpoint used by the chat UI to decide whether to disable the composer."""
+    return {"ok": True, **_customer_chat_status_payload()}
+
+
+class AdminCustomerChatSwitchRequest(BaseModel):
+    enabled: bool
+    note: str = ""
+
+
+@app.get("/api/admin/settings")
+def admin_list_settings(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
+    """Returns every known site-wide setting plus recent audit history."""
+    return {
+        "ok": True,
+        "settings": auth_hook.list_settings(),
+        "audit": auth_hook.list_settings_audit(limit=20),
+        "customer_chat_status": _customer_chat_status_payload(),
+    }
+
+
+@app.put("/api/admin/settings/customer_chat_enabled")
+def admin_set_customer_chat_enabled(
+    req: AdminCustomerChatSwitchRequest,
+    admin: dict[str, Any] = Depends(require_logged_in_admin),
+) -> dict[str, Any]:
+    """Admin-only toggle for the Customer Chat server-side switch.
+
+    Server-enforced: non-admin callers are rejected by the dependency above
+    with 403 before reaching this handler. The client UI additionally shows
+    a confirmation modal, but that is UX only and never load-bearing.
+    """
+    note = (req.note or "").strip()[:280]
+    result = auth_hook.set_setting(
+        SETTING_CUSTOMER_CHAT_ENABLED,
+        req.enabled,
+        actor_user_id=int(admin["id"]),
+        actor_email=str(admin.get("email") or ""),
+        note=note or ("admin toggled customer chat ON" if req.enabled else "admin toggled customer chat OFF"),
+    )
+    return {
+        "ok": True,
+        "change": result,
+        "customer_chat_status": _customer_chat_status_payload(),
+    }
+
+
 @app.get("/api/admin/billing/summary")
 def admin_billing_summary(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
     return {"ok": True, **billing_hook.admin_summary()}
@@ -1062,6 +1150,17 @@ def chat_completions(
             bearer_admin = True
         else:
             raise HTTPException(status_code=401, detail="Invalid or revoked Bearer token.")
+
+    # --- Customer Chat Switch (server-authoritative, before any work) ---
+    # When the Administration-controlled Customer Chat switch is OFF, reject
+    # every new customer-facing chat generation server-side BEFORE touching
+    # the inference model, the connector dispatcher, or the token wallet.
+    # Owners/admins and valid admin Bearer tokens are allowed through so the
+    # team can still probe quality while customers are paused; an already
+    # accepted stream running on another request is unaffected by this check.
+    is_admin_caller = bearer_admin or (user is not None and user["role"] in ("owner", "admin"))
+    if not is_admin_caller and not _customer_chat_enabled():
+        raise HTTPException(status_code=503, detail=_CUSTOMER_CHAT_OFF_MESSAGE)
 
     meter_user: dict[str, Any] | None = None
     user_lock: threading.Lock | None = None
@@ -1470,6 +1569,29 @@ def training_overview() -> dict[str, Any]:
         "live_metrics": training_hook.active_or_latest_metrics(),
         **training_hook.overview(),
     }
+
+
+@app.get("/api/training/simplified", dependencies=[Depends(require_admin_auth)])
+def training_simplified() -> dict[str, Any]:
+    """Short-list view of the training dashboard — the only view the main
+    screens should show. The Training section used to list every job in the
+    catalog (TinyShakespeare, TinyStories, smoke SFT, overnight pipelines,
+    GPT-OSS…), which crowded the screens that managers actually look at.
+
+    This endpoint returns exactly three items, with actual state:
+
+        1. FineWeb 36k Base — completed, with checkpoint + receipt paths
+        2. Train Symon Chat — the one recommended next run, 4,000 steps
+           from the 36k base; state reflects real on-disk runs
+           (not_started / running / complete / blocked). Never promotes
+           the 2,000-row smoke run to 'complete'.
+        3. Larger Symon Base — a future step, never a runnable job
+
+    Tiny Shakespeare, TinyStories, long-context, and sparse MoE stay in the
+    runbook (and in the raw /api/training/jobs catalog), not here. The
+    backing scripts, checkpoints and receipts remain on disk unchanged.
+    """
+    return training_hook.simplified_overview()
 
 
 @app.get("/api/training/metrics", dependencies=[Depends(require_admin_auth)])

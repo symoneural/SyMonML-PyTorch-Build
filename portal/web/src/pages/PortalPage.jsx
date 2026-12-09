@@ -66,6 +66,10 @@ export default function PortalPage({ activeTab = "readiness", isTrainingEntry = 
   const [models, setModels] = useState([]);
   const [mcpHealth, setMcpHealth] = useState(null);
   const [selectedTaskId, setSelectedTaskId] = useState("greeting_hello");
+  // Simplified 3-item training dashboard (FineWeb 36k Base · Train Symon Chat · Larger Symon Base).
+  // Tiny Shakespeare / TinyStories / long-context / sparse MoE are moved to a
+  // collapsed "Runbook — all jobs" expand below this list, not deleted.
+  const [simplified, setSimplified] = useState(null);
 
   // Advanced job runner state (admin-only)
   const [activeRunId, setActiveRunId] = useState("");
@@ -80,11 +84,12 @@ export default function PortalPage({ activeTab = "readiness", isTrainingEntry = 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [rRes, oRes, mRes, modRes] = await Promise.all([
+      const [rRes, oRes, mRes, modRes, sRes] = await Promise.all([
         reqJson("/api/admin/readiness"),
         reqJson("/api/training/overview").catch(() => null),
         reqJson("/api/training/metrics").catch(() => null),
         reqJson("/v1/models").catch(() => ({ data: [] })),
+        reqJson("/api/training/simplified").catch(() => null),
       ]);
       setReadiness(rRes);
       if (oRes) {
@@ -94,6 +99,7 @@ export default function PortalPage({ activeTab = "readiness", isTrainingEntry = 
       }
       if (mRes) setMetrics(mRes);
       setModels(modRes?.data || []);
+      if (sRes) setSimplified(sRes);
       const mcp = await reqJson("/mcp/health").catch((err) => ({ ok: false, error: err.message }));
       setMcpHealth(mcp);
     } catch (err) {
@@ -639,20 +645,125 @@ export default function PortalPage({ activeTab = "readiness", isTrainingEntry = 
           </div>
         )}
 
-        {/* ==================== TAB 3: ADVANCED (ADMIN-ONLY RESEARCH & BATCH TRAINING) ==================== */}
+        {/* ==================== TAB 3: ADVANCED (ADMIN-ONLY TRAINING DASHBOARD) ==================== */}
         {tab === "advanced" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <div className="section-head section-head-stack">
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
-                <span className="badge">Admin-Only Advanced</span>
+                <span className="badge">Training Dashboard</span>
                 <span className="badge">Single-GPU Guard Active</span>
               </div>
-              <h2>Advanced Research &amp; Batch Jobs</h2>
+              <h2>Training</h2>
               <p style={{ marginBottom: 0 }}>
-                Research scripts, verification suites, and long GPU pipelines are tucked here so the
-                default Portal stays focused on Commercial Readiness. All CLI safeguards and SIGINT
-                atomic checkpoints remain intact.
+                A short, focused view of the current training path: the completed base,
+                the one recommended next run, and the next step after that. Tiny Shakespeare
+                and TinyStories remain as completed foundations; long-context and sparse-MoE
+                research tracks stay in the runbook below, not in this main list.
               </p>
+            </div>
+
+            {/* Simplified 3-item Training Dashboard */}
+            <div id="simplified-training-list" className="compact-card" data-training-dashboard="1">
+              <div className="kicker">Training · Current Path</div>
+              {!simplified && (
+                <p style={{ fontSize: 13, color: "var(--fg-secondary)", margin: "8px 0 0" }}>
+                  Loading training state…
+                </p>
+              )}
+              {simplified && (
+                <div className="admin-list" style={{ marginTop: 10 }}>
+                  {simplified.items.map((it) => {
+                    const stateLabel = {
+                      complete: "COMPLETE",
+                      not_started: "NOT STARTED",
+                      running: "RUNNING",
+                      blocked: "BLOCKED",
+                      future: "FUTURE STEP",
+                      missing: "MISSING ON DISK",
+                    }[it.state] || it.state.toUpperCase();
+                    const stateCls =
+                      it.state === "complete"
+                        ? "up"
+                        : it.state === "running"
+                        ? "up"
+                        : it.state === "blocked" || it.state === "missing"
+                        ? "err"
+                        : "";
+                    return (
+                      <div
+                        key={it.id}
+                        className="admin-row"
+                        data-training-item={it.id}
+                        data-training-state={it.state}
+                      >
+                        <div className="admin-row-main">
+                          <div className="admin-row-title">{it.name}</div>
+                          <div className="admin-row-meta">
+                            <span className={`badge ${stateCls}`}>{stateLabel}</span>
+                            {it.subtitle && <span className="badge">{it.subtitle}</span>}
+                            {it.id === "train_symon_chat" && it.target_steps && (
+                              <span className="badge">{it.target_steps.toLocaleString()} steps</span>
+                            )}
+                          </div>
+                          <p style={{ margin: "6px 0 0", fontSize: 12.5, color: "var(--fg-secondary)" }}>
+                            {it.summary}
+                          </p>
+                          {it.id === "fineweb_36k_base" && it.artifacts && (
+                            <div className="admin-row-meta" style={{ marginTop: 6 }}>
+                              {it.artifacts.checkpoint && (
+                                <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)" }}>
+                                  checkpoint: {it.artifacts.checkpoint.split("/").slice(-4).join("/")}
+                                </span>
+                              )}
+                              {it.artifacts.receipt && (
+                                <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)" }}>
+                                  · receipt: {it.artifacts.receipt.split("/").pop()}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          {it.id === "train_symon_chat" && it.blocked_reason && (
+                            <p style={{ margin: "6px 0 0", fontSize: 12.5, color: "var(--fg-tertiary)" }}>
+                              {it.blocked_reason}
+                            </p>
+                          )}
+                          {it.id === "train_symon_chat" && it.latest_run && it.state === "complete" && (
+                            <div className="admin-row-meta" style={{ marginTop: 6 }}>
+                              <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)" }}>
+                                last full run: {String(it.latest_run.run_dir).split("/").slice(-2).join("/")}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                        <div className="admin-row-actions">
+                          {it.runnable && it.job && it.state !== "running" && it.state !== "blocked" && (
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              disabled={busyJobId === it.job.id}
+                              onClick={() => handleStartJob(it.job, false)}
+                              data-training-action="start"
+                            >
+                              {busyJobId === it.job.id ? "Starting…" : it.state === "complete" ? "Run again" : "Start 4,000-step run"}
+                            </button>
+                          )}
+                          {it.state === "running" && (
+                            <span className="badge up">In progress</span>
+                          )}
+                          {!it.runnable && (
+                            <span className="badge">not runnable from here</span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {simplified && (
+                <p style={{ margin: "10px 0 0", fontSize: 12, color: "var(--fg-tertiary)" }}>
+                  {simplified.runbook_note}
+                </p>
+              )}
             </div>
 
             {/* Live Active Run Monitor (when a job is running or selected) */}
@@ -683,6 +794,18 @@ export default function PortalPage({ activeTab = "readiness", isTrainingEntry = 
                 {runLog && <pre ref={logRef} className="eval-reply-pre" style={{ maxHeight: 240 }}>{runLog}</pre>}
               </div>
             )}
+
+            {/* Runbook — every job in the catalog. Collapsed by default so the
+                 main list stays focused on the current training path; these are
+                 the same scripts on disk, kept here for lookup and ad-hoc runs. */}
+            <details className="compact-card" data-runbook-catalog="1">
+              <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 14 }}>
+                Runbook — every job in the catalog
+              </summary>
+              <p style={{ margin: "8px 0 4px", fontSize: 12, color: "var(--fg-tertiary)" }}>
+                Tiny Shakespeare, TinyStories, smoke runs, long-context and sparse-MoE research
+                tracks live here. Launchers, code, checkpoints and receipts remain on disk unchanged.
+              </p>
 
             {/* Runnable Curated Jobs Grouped Cleanly */}
             {Object.entries(JOB_GROUP_LABELS).map(([catKey, label]) => {
@@ -722,23 +845,24 @@ export default function PortalPage({ activeTab = "readiness", isTrainingEntry = 
               );
             })}
 
-            {/* Planned / Unfinished Tracks — Explicitly NOT Runnable */}
-            <details className="compact-card">
-              <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 14 }}>
-                Planned Roadmap Tracks — Not Runnable ({(readiness?.planned_tracks || []).length})
-              </summary>
-              <div className="admin-list" style={{ marginTop: 12 }}>
-                {(readiness?.planned_tracks || []).map((tr) => (
-                  <div key={tr.id} className="admin-row" data-planned-track={tr.id}>
-                    <div className="admin-row-main">
-                      <div className="admin-row-title">{tr.name}</div>
-                      <div className="admin-row-meta">
-                        <span className="badge">PLANNED · NOT RUNNABLE</span>
+              {/* Planned / Unfinished Tracks — Explicitly NOT Runnable */}
+              <details className="compact-card">
+                <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 14 }}>
+                  Planned Roadmap Tracks — Not Runnable ({(readiness?.planned_tracks || []).length})
+                </summary>
+                <div className="admin-list" style={{ marginTop: 12 }}>
+                  {(readiness?.planned_tracks || []).map((tr) => (
+                    <div key={tr.id} className="admin-row" data-planned-track={tr.id}>
+                      <div className="admin-row-main">
+                        <div className="admin-row-title">{tr.name}</div>
+                        <div className="admin-row-meta">
+                          <span className="badge">PLANNED · NOT RUNNABLE</span>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              </details>
             </details>
           </div>
         )}

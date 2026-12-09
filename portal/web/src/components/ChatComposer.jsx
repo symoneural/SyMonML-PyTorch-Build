@@ -3,6 +3,12 @@ import React, { useEffect, useRef } from "react";
 /**
  * Reusable Apple-dark ChatComposer bottom task bar.
  * Canonical layout: [+] plugins on left · auto-growing input in center · [↑/■] send/stop on right.
+ *
+ * When `disabled` is true (e.g. the Administration-controlled Customer Chat switch
+ * is OFF), the textarea and both control buttons become non-interactive, the
+ * placeholder swaps to `disabledPlaceholder`, and the footer shows `disabledNote`
+ * in place of the normal build-note. The server independently refuses any such
+ * request, so this is purely a usability cue and never load-bearing security.
  */
 export default function ChatComposer({
   value,
@@ -13,6 +19,9 @@ export default function ChatComposer({
   buildNote = "",
   placeholder = "Message Symon…",
   inputRef: externalInputRef = null,
+  disabled = false,
+  disabledPlaceholder = "Chat is temporarily unavailable.",
+  disabledNote = "",
 }) {
   const internalRef = useRef(null);
   const textareaRef = externalInputRef || internalRef;
@@ -24,19 +33,23 @@ export default function ChatComposer({
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
   }, [value, textareaRef]);
 
+  const effectivePlaceholder = disabled ? disabledPlaceholder : placeholder;
+  const showStop = streaming && !disabled;
+
   return (
-    <div className="composer-bar">
+    <div className={`composer-bar${disabled ? " composer-bar-disabled" : ""}`}>
       <div className="composer-wrap">
         <div className="composer">
           <button
             id="btn-sc-plugins"
             type="button"
             className="bar-icon-btn plugin-trigger"
-            title="Plugins"
+            title={disabled ? "Chat is temporarily unavailable" : "Plugins"}
             aria-label="Plugins"
             aria-haspopup="dialog"
             aria-controls="sc-plugins"
             onClick={onOpenPlugins}
+            disabled={disabled}
           >
             +
           </button>
@@ -45,33 +58,45 @@ export default function ChatComposer({
             id="sc-input"
             rows={1}
             aria-label="Message Symon"
-            placeholder={placeholder}
+            aria-disabled={disabled ? "true" : undefined}
+            placeholder={effectivePlaceholder}
             value={value}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={(e) => {
+              if (disabled) {
+                // Swallow Enter while disabled so stale typing never dispatches a send.
+                if (e.key === "Enter") e.preventDefault();
+                return;
+              }
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 onSend();
               }
             }}
+            disabled={disabled}
+            readOnly={disabled}
           />
           <button
             id="btn-sc-send"
             type="button"
-            className={`send-circle ${streaming ? "stop" : ""}`}
-            title={streaming ? "Stop generating" : "Send message"}
-            aria-label={streaming ? "Stop generating" : "Send message"}
-            onClick={() => onSend()}
+            className={`send-circle ${showStop ? "stop" : ""}`}
+            title={disabled ? "Chat is temporarily unavailable" : showStop ? "Stop generating" : "Send message"}
+            aria-label={disabled ? "Chat is temporarily unavailable" : showStop ? "Stop generating" : "Send message"}
+            onClick={() => {
+              if (disabled) return;
+              onSend();
+            }}
+            disabled={disabled}
           >
-            {streaming ? "■" : "↑"}
+            {showStop ? "■" : "↑"}
           </button>
         </div>
         <div className="composer-foot">
           <span id="sc-build-note" className="composer-build-note">
-            {buildNote}
+            {disabled && disabledNote ? disabledNote : buildNote}
           </span>
-          <span id="sc-foot-status" className="mono">
-            {streaming ? "Streaming..." : "Ready"}
+          <span id="sc-foot-status" className="mono" data-chat-disabled={disabled ? "1" : "0"}>
+            {disabled ? "Chat paused" : streaming ? "Streaming..." : "Ready"}
           </span>
         </div>
       </div>

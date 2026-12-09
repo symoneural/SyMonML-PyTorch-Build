@@ -10,6 +10,7 @@ import {
   IconRefresh,
   IconRoute,
   IconSearch,
+  IconSliders,
   IconUsers,
 } from "../components/Icons.jsx";
 import {
@@ -44,6 +45,7 @@ async function reqJson(path, opts = {}) {
 }
 
 const TAB_TITLES = {
+  settings: "Settings",
   users: "Users",
   billing: "Billing & Tokens",
   routes: "Routes",
@@ -52,6 +54,7 @@ const TAB_TITLES = {
 };
 
 const TAB_HREFS = {
+  settings: "/administration/settings/",
   users: "/administration/users/",
   billing: "/administration/billing/",
   routes: "/administration/routes/",
@@ -127,6 +130,18 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
   const [grantTarget, setGrantTarget] = useState(null);
   const [inviteOut, setInviteOut] = useState("");
 
+  // Site-wide settings (Customer Chat on/off switch + audit history).
+  // The switch is server-authoritative: this UI only requests the change; the
+  // server independently enforces admin role before writing or gating chat.
+  const [settingsData, setSettingsData] = useState({
+    loaded: false,
+    settings: {},
+    audit: [],
+    customer_chat_status: { customer_chat_enabled: true, label: "Customer Chat", message: null },
+  });
+  const [settingsBusy, setSettingsBusy] = useState(false);
+  const [confirmSwitch, setConfirmSwitch] = useState(null); // { target: bool }
+
   const tab = TAB_TITLES[activeTab] ? activeTab : "users";
 
   useEffect(() => {
@@ -160,6 +175,56 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
     }
   }, []);
 
+  const loadSettings = useCallback(async () => {
+    try {
+      const res = await reqJson("/api/admin/settings");
+      setSettingsData({
+        loaded: true,
+        settings: res.settings || {},
+        audit: res.audit || [],
+        customer_chat_status: res.customer_chat_status || {
+          customer_chat_enabled: true,
+          label: "Customer Chat",
+          message: null,
+        },
+      });
+    } catch (err) {
+      setStatusMsg({ text: err.message, kind: "err" });
+      setSettingsData((prev) => ({ ...prev, loaded: true }));
+    }
+  }, []);
+
+  const applyCustomerChatSwitch = useCallback(
+    async (target) => {
+      setSettingsBusy(true);
+      setStatusMsg({ text: "", kind: "" });
+      try {
+        const res = await reqJson("/api/admin/settings/customer_chat_enabled", {
+          method: "PUT",
+          body: JSON.stringify({
+            enabled: Boolean(target),
+            note: target ? "admin enabled customer chat" : "admin disabled customer chat",
+          }),
+        });
+        await loadSettings();
+        const verb = res?.change?.changed
+          ? target
+            ? "Customer Chat turned ON."
+            : "Customer Chat turned OFF. New generations are now refused server-side."
+          : target
+          ? "Customer Chat was already ON — no change."
+          : "Customer Chat was already OFF — no change.";
+        setStatusMsg({ text: verb, kind: "ok" });
+      } catch (err) {
+        setStatusMsg({ text: err.message, kind: "err" });
+      } finally {
+        setSettingsBusy(false);
+        setConfirmSwitch(null);
+      }
+    },
+    [loadSettings]
+  );
+
   const loadAdminData = useCallback(async () => {
     setLoading(true);
     try {
@@ -175,13 +240,13 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
       setTokens(tRes.tokens || []);
       setBilling(bRes);
       setSessions(sRes.sessions || []);
-      await loadMinio();
+      await Promise.all([loadMinio(), loadSettings()]);
     } catch (err) {
       setStatusMsg({ text: err.message, kind: "err" });
     } finally {
       setLoading(false);
     }
-  }, [loadMinio]);
+  }, [loadMinio, loadSettings]);
 
   const tryRedirectToNext = useCallback(async (loggedInUser) => {
     if (!nextPath || !loggedInUser) return false;
@@ -599,6 +664,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
     route: <IconRoute />,
     clock: <IconClock />,
     database: <IconDatabase />,
+    sliders: <IconSliders />,
   };
 
   const bottomTabs = ADMIN_TABS.map((t) => ({
@@ -612,6 +678,15 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
   const manageSlot = (
     <div className="drawer-section" data-nav-group="manage">
       <div className="drawer-section-label">Manage</div>
+      <a
+        href="/administration/settings/"
+        className={`drawer-item ${tab === "settings" ? "active" : ""}`}
+        aria-current={tab === "settings" ? "page" : undefined}
+        onClick={(e) => handleLinkClick(e, "/administration/settings/", true, () => setDrawerOpen(false))}
+      >
+        <span className="drawer-item-icon"><IconSliders /></span>
+        <span>Settings</span>
+      </a>
       <a
         href="/administration/users/"
         className={`drawer-item ${tab === "users" ? "active" : ""}`}
@@ -746,6 +821,89 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
             <div className="notice ok" style={{ marginTop: 0, marginBottom: 12, wordBreak: "break-all" }}>
               Invite URL: <span className="mono">{inviteOut}</span>
             </div>
+          )}
+
+          {tab === "settings" && (
+            <section id="admin-settings" aria-label="Site-wide settings">
+              <div className="compact-card" style={{ marginBottom: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+                  <div style={{ flex: "1 1 320px" }}>
+                    <div className="kicker">Site-wide Setting · Server-enforced</div>
+                    <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>Customer Chat</h2>
+                    <p style={{ margin: 0, fontSize: 13.5, color: "var(--fg-secondary)" }}>
+                      When OFF, the server rejects every new customer-facing chat generation
+                      before inference, tool dispatch, or token debit — including requests
+                      from stale browser tabs. An already accepted stream finishes normally.
+                      Sign-in, chat history, administration, and training are unaffected.
+                      Owners and admins still bypass this switch so the team can probe quality.
+                    </p>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
+                    <div
+                      id="customer-chat-switch-status"
+                      className={`badge ${settingsData.customer_chat_status?.customer_chat_enabled ? "up" : ""}`}
+                      data-chat-enabled={settingsData.customer_chat_status?.customer_chat_enabled ? "1" : "0"}
+                      style={{ fontSize: 13 }}
+                    >
+                      {settingsData.loaded
+                        ? settingsData.customer_chat_status?.customer_chat_enabled
+                          ? "ON · customers can chat"
+                          : "OFF · new chats refused"
+                        : "loading…"}
+                    </div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button
+                        id="btn-customer-chat-on"
+                        type="button"
+                        className={`btn btn-sm ${settingsData.customer_chat_status?.customer_chat_enabled ? "btn-primary" : ""}`}
+                        disabled={settingsBusy || !settingsData.loaded}
+                        onClick={() => setConfirmSwitch({ target: true })}
+                      >
+                        Turn ON
+                      </button>
+                      <button
+                        id="btn-customer-chat-off"
+                        type="button"
+                        className={`btn btn-sm ${!settingsData.customer_chat_status?.customer_chat_enabled ? "btn-primary" : ""}`}
+                        disabled={settingsBusy || !settingsData.loaded}
+                        onClick={() => setConfirmSwitch({ target: false })}
+                      >
+                        Turn OFF
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="compact-card">
+                <div className="kicker">Recent setting changes</div>
+                <div className="admin-list" style={{ gap: 6, marginTop: 8 }}>
+                  {settingsData.loaded && settingsData.audit.length === 0 && (
+                    <div className="notice" style={{ marginTop: 0 }}>
+                      No setting changes recorded yet.
+                    </div>
+                  )}
+                  {settingsData.audit.map((row) => (
+                    <div className="admin-row" key={row.id} style={{ padding: "9px 11px" }}>
+                      <div className="admin-row-main">
+                        <div className="admin-row-title mono" style={{ fontSize: 13 }}>
+                          {row.key} · {row.old_value || "(unset)"} → {row.new_value}
+                        </div>
+                        <div className="admin-row-meta">
+                          <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-secondary)" }}>
+                            {row.changed_utc}
+                          </span>
+                          <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-secondary)" }}>
+                            by {row.changed_by_email || `user#${row.changed_by_user_id || "?"}`}
+                          </span>
+                          {row.note && <span className="badge">{row.note}</span>}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
           )}
 
           {tab === "users" && (
@@ -993,6 +1151,79 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
           )}
         </div>
       </AppShell>
+
+      {/* Customer Chat switch confirmation */}
+      <div
+        className={`modal-backdrop ${confirmSwitch ? "open" : ""}`}
+        onClick={(e) => {
+          if (e.target === e.currentTarget && !settingsBusy) setConfirmSwitch(null);
+        }}
+      >
+        <div
+          className="modal-card"
+          style={{ maxWidth: 440 }}
+          role="dialog"
+          aria-labelledby="customer-chat-confirm-title"
+          aria-describedby="customer-chat-confirm-body"
+        >
+          <div className="modal-head">
+            <h2 id="customer-chat-confirm-title">
+              {confirmSwitch?.target ? "Turn Customer Chat ON?" : "Turn Customer Chat OFF?"}
+            </h2>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={settingsBusy}
+              onClick={() => setConfirmSwitch(null)}
+            >
+              Cancel
+            </button>
+          </div>
+          <div id="customer-chat-confirm-body" style={{ padding: "0 4px", fontSize: 13.5, lineHeight: 1.45 }}>
+            {confirmSwitch?.target ? (
+              <>
+                <p>
+                  Turning Customer Chat <strong>ON</strong> re-opens new chat generations for signed-in customers.
+                  Metering and streaming behavior return to normal.
+                </p>
+                <p>
+                  Already-paused tabs will refresh their state on focus and re-enable the composer.
+                </p>
+              </>
+            ) : (
+              <>
+                <p>
+                  Turning Customer Chat <strong>OFF</strong> will refuse every new customer-facing chat generation server-side.
+                  Requests spend no tokens and start no model or tool work.
+                </p>
+                <p>
+                  Already-streaming responses finish normally. Sign-in, chat history, administration, and training stay online.
+                  Owners and admins continue to bypass the switch for quality probes.
+                </p>
+              </>
+            )}
+          </div>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={settingsBusy}
+              onClick={() => setConfirmSwitch(null)}
+            >
+              Cancel
+            </button>
+            <button
+              id="btn-customer-chat-confirm"
+              type="button"
+              className={`btn btn-primary ${settingsBusy ? "" : ""}`}
+              disabled={settingsBusy}
+              onClick={() => confirmSwitch && applyCustomerChatSwitch(confirmSwitch.target)}
+            >
+              {settingsBusy ? "Applying…" : confirmSwitch?.target ? "Confirm: Turn ON" : "Confirm: Turn OFF"}
+            </button>
+          </div>
+        </div>
+      </div>
 
       {/* Add User Modal */}
       <div

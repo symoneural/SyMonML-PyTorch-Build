@@ -187,6 +187,15 @@ export default function SymonChatPage() {
   const [streaming, setStreaming] = useState(false);
   const [checkoutBanner, setCheckoutBanner] = useState({ text: "", kind: "ok" });
   const [copiedIdx, setCopiedIdx] = useState(-1);
+  // Customer Chat switch (Administration-controlled server-side). When OFF,
+  // the composer disables itself and the server independently refuses with 503.
+  // The admin team still bypasses this switch on the server, so UI stays usable
+  // for them. We read from GET /api/chat/status; auth/me also carries it on boot.
+  const [chatStatus, setChatStatus] = useState({
+    customer_chat_enabled: true,
+    label: "Customer Chat",
+    message: null,
+  });
 
   const abortRef = useRef(null);
   const scrollRef = useRef(null);
@@ -286,6 +295,19 @@ export default function SymonChatPage() {
       });
     }
 
+    // Public: get the Customer Chat switch state before anything else so the
+    // composer disables immediately for signed-out previews too.
+    try {
+      const cs = await reqJson("/api/chat/status");
+      setChatStatus({
+        customer_chat_enabled: Boolean(cs.customer_chat_enabled),
+        label: cs.label || "Customer Chat",
+        message: cs.message || null,
+      });
+    } catch {
+      // Fail open on a network blip; the server still gates /v1/chat/completions.
+    }
+
     try {
       const me = await reqJson("/api/auth/me");
       if (!me.authenticated || !me.user) {
@@ -331,6 +353,32 @@ export default function SymonChatPage() {
   useEffect(() => {
     boot();
   }, [boot]);
+
+  // Re-fetch the Customer Chat switch state whenever the tab regains focus so
+  // a stale tab picks up an admin's ON/OFF change without a full reload.
+  useEffect(() => {
+    const refresh = async () => {
+      try {
+        const cs = await reqJson("/api/chat/status");
+        setChatStatus({
+          customer_chat_enabled: Boolean(cs.customer_chat_enabled),
+          label: cs.label || "Customer Chat",
+          message: cs.message || null,
+        });
+      } catch {
+        // ignore transient network errors; server still gates the actual call
+      }
+    };
+    const onVis = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -442,6 +490,25 @@ export default function SymonChatPage() {
 
   async function sendMessage(overrideText = null) {
     if (!user) return;
+    // Admins are allowed through even when the switch is OFF (so the team can
+    // probe quality while customers are paused). For everyone else, refuse
+    // locally the moment the switch flips, so stale tabs stop firing requests;
+    // the server independently enforces this on /v1/chat/completions.
+    const isAdminUserLocal = isAdminUser(user);
+    if (!isAdminUserLocal && chatStatus && chatStatus.customer_chat_enabled === false) {
+      // Re-check once in case the status cached is stale; swallow errors.
+      try {
+        const cs = await reqJson("/api/chat/status");
+        setChatStatus({
+          customer_chat_enabled: Boolean(cs.customer_chat_enabled),
+          label: cs.label || "Customer Chat",
+          message: cs.message || null,
+        });
+        if (!cs.customer_chat_enabled) return;
+      } catch {
+        return;
+      }
+    }
     if (abortRef.current) {
       abortRef.current.abort();
       abortRef.current = null;
@@ -995,6 +1062,14 @@ export default function SymonChatPage() {
                 Add Credits
               </button>
             </Toolbar>
+            {chatStatus && !chatStatus.customer_chat_enabled && !isAdminUser(user) && (
+              <Toolbar id="sc-chat-paused-banner" tone="warn" className="toolbar-fluid" role="status" aria-live="polite">
+                <span className="toolbar-msg" data-chat-paused="1">
+                  <strong>Chat is temporarily unavailable.</strong>{" "}
+                  {chatStatus.message || "An administrator has paused new chat generations. Sign-in, history, and other features remain available."}
+                </span>
+              </Toolbar>
+            )}
           </>
         }
         bottomBar={
@@ -1006,6 +1081,9 @@ export default function SymonChatPage() {
             streaming={streaming}
             buildNote={activeBuildNote}
             inputRef={textareaRef}
+            disabled={Boolean(chatStatus && !chatStatus.customer_chat_enabled && !isAdminUser(user))}
+            disabledPlaceholder="Chat is temporarily unavailable."
+            disabledNote="Administrator paused new chat generations · server-enforced"
           />
         }
       >
