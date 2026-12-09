@@ -1620,6 +1620,20 @@ def training_preflight_sft_chat_7h() -> dict[str, Any]:
     return {"ok": True, **training_hook.preflight_sft_chat_7h()}
 
 
+@app.get("/api/training/preflight/pipeline_2day", dependencies=[Depends(require_admin_auth)])
+def training_preflight_pipeline_2day() -> dict[str, Any]:
+    """Admin-visible readiness check for the 2-Day Full Pipeline Run button.
+
+    Returns the full preflight verdict for job_id ``pipeline_2day_pro``.
+    The same preflight re-runs inside ``POST /api/training/jobs`` for that
+    job id. The single-GPU lock in ``TrainingControlHook.start_job`` also
+    prevents this job from starting while ``sft_chat_7h_from_36k`` is
+    running (and vice versa) — both jobs are ``uses_gpu=True``, so the
+    cross-job rejection is automatic.
+    """
+    return {"ok": True, **training_hook.preflight_pipeline_2day()}
+
+
 @app.get("/api/training/jobs", dependencies=[Depends(require_admin_auth)])
 def training_jobs(limit: int = Query(default=20, ge=1, le=100)) -> dict[str, Any]:
     return {"ok": True, "jobs": training_hook.list_jobs(limit=limit)}

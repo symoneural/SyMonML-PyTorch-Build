@@ -1099,6 +1099,209 @@ class TrainingControlHook:
         }
     # ---------- /Launch-time preflight ----------
 
+    # ---------- 2-Day Full Pipeline preflight ----------
+    # The existing `pipeline_2day_pro` card in Portal → Advanced → Long GPU
+    # Pipelines invokes run_2day_pipeline.sh which, as currently written, has
+    # two launch-blocking issues:
+    #
+    #   (1) Stages 1-2 call run_15k.sh which writes into
+    #       fineweb_322m/checkpoints/best.pt — the SAME path that holds the
+    #       pinned 36k base checkpoint (SHA aa7df6d5…). Running Stages 1-2
+    #       against the current on-disk state would overwrite the verified
+    #       36k base. The script does not accept an isolated outputs root.
+    #
+    #   (2) Stage 4 auto-exports Chat SFT best.pt → HuggingFace Qwen3 + GGUFs
+    #       into deploy/quant_serve_322m/exports/. That is model-promotion
+    #       artifact production hidden behind the Run click. Per the brief,
+    #       any download or serving-model promotion must be disclosed and
+    #       SEPARATELY approved, not bundled into a single button.
+    #
+    # preflight_pipeline_2day() blocks the Run until either the script is
+    # refactored to accept --outputs-root and splits the export into its own
+    # approved job, or both of those conditions are waived explicitly (which
+    # this preflight refuses to recognise on its own).
+    SCRIPT_2DAY_REL = "learn_by_interaction/sft_chat_322m/run_2day_pipeline.sh"
+    PRETRAIN_CKPT_DIR_REL = "learn_by_bin/fineweb_322m/checkpoints"
+    PIPELINE_2DAY_EXPORT_OUT_REL = "deploy/quant_serve_322m/exports/sft_chat_322m_hf"
+
+    def preflight_pipeline_2day(self) -> dict[str, Any]:
+        """Server-authoritative preflight for the 2-Day Full Pipeline Run button.
+
+        The same preflight runs inside start_job for ``pipeline_2day_pro`` so a
+        stale UI cannot push the Run past a check that has since failed.
+        """
+        checks: list[dict[str, Any]] = []
+        reasons: list[str] = []
+        blockers: list[str] = []
+        details: dict[str, Any] = {}
+
+        # (1) Base checkpoint SHA matches the agreed 36k reference.
+        base_ckpt = TRAINING_ROOT / self.BASE_CKPT_REL
+        measured_sha = self._sha256_of_file(base_ckpt)
+        details["base_checkpoint"] = str(base_ckpt)
+        details["base_checkpoint_sha256"] = measured_sha
+        details["base_checkpoint_sha256_expected"] = self.BASE_CKPT_SHA256
+        if measured_sha is None:
+            checks.append({"id": "base_ckpt_present", "status": "fail", "detail": f"missing: {base_ckpt}"})
+            reasons.append(f"Base checkpoint missing on disk: {base_ckpt}")
+            blockers.append("base_ckpt_missing")
+        elif measured_sha != self.BASE_CKPT_SHA256:
+            checks.append({"id": "base_ckpt_sha", "status": "fail",
+                           "detail": f"expected {self.BASE_CKPT_SHA256[:16]}…, got {measured_sha[:16]}…"})
+            reasons.append("Base checkpoint SHA-256 does not match the pinned 36k reference.")
+            blockers.append("base_ckpt_sha_mismatch")
+        else:
+            checks.append({"id": "base_ckpt_sha", "status": "pass", "detail": f"sha256 {measured_sha[:16]}…"})
+
+        # (2) Script refuses to overwrite the pinned base. We detect this by
+        # reading run_2day_pipeline.sh and checking for an isolation flag
+        # (--outputs-root / --base-ckpt-dir / an OUTPUTS_ROOT env var). If
+        # none is present, Stages 1-2 WILL write to the base checkpoint path.
+        script = TRAINING_ROOT / self.SCRIPT_2DAY_REL
+        details["pipeline_script"] = str(script)
+        isolation_markers = ("--outputs-root", "--base-ckpt-dir", "OUTPUTS_ROOT", "ISOLATED_CKPT_DIR")
+        isolation_present = False
+        if script.is_file():
+            try:
+                src = script.read_text()
+                isolation_present = any(m in src for m in isolation_markers)
+            except Exception as exc:
+                reasons.append(f"Could not read pipeline script: {exc}")
+                blockers.append("pipeline_script_unreadable")
+                src = ""
+        else:
+            src = ""
+            reasons.append(f"Pipeline script missing: {script}")
+            blockers.append("pipeline_script_missing")
+
+        if script.is_file() and not isolation_present:
+            checks.append({
+                "id": "base_ckpt_protection",
+                "status": "fail",
+                "detail": (
+                    "run_2day_pipeline.sh has no isolation flag (--outputs-root / --base-ckpt-dir "
+                    "/ OUTPUTS_ROOT env). Stages 1-2 invoke run_15k.sh which writes into "
+                    f"{self.PRETRAIN_CKPT_DIR_REL}/best.pt, overwriting the pinned 36k base."
+                ),
+            })
+            reasons.append(
+                "The 2-Day Pipeline would overwrite the pinned 36k base checkpoint "
+                f"({self.PRETRAIN_CKPT_DIR_REL}/best.pt, SHA {self.BASE_CKPT_SHA256[:16]}…) "
+                "because Stages 1-2 (run_15k.sh resume + extension) write back to that same path. "
+                "Add an --outputs-root flag to run_2day_pipeline.sh (and the matching "
+                "--checkpoint-dir argument to run_15k.sh) so Stage-1/2 writes land in a fresh "
+                "isolated directory, and include a test that run_2day_pipeline.sh refuses to launch "
+                "without it when the base checkpoint SHA matches aa7df6d5…"
+            )
+            blockers.append("base_ckpt_protection_missing")
+        elif script.is_file():
+            checks.append({"id": "base_ckpt_protection", "status": "pass",
+                           "detail": "isolation flag present in run_2day_pipeline.sh"})
+
+        # (3) Stage 4 is a model promotion step (HF + GGUF export). The Run
+        # click would trigger it. Must be split into a separate approved job
+        # or wrapped in a "--skip-export" flag that defaults to skipping.
+        if script.is_file() and "run_export.sh" in src and "--skip-export" not in src:
+            checks.append({
+                "id": "export_stage_requires_separate_approval",
+                "status": "fail",
+                "detail": (
+                    "Stage 4 runs deploy/run_export.sh → HuggingFace Qwen3 + Q8_0/Q4_K_M GGUFs. "
+                    "This is model promotion and must be approved separately, not hidden behind Run."
+                ),
+            })
+            reasons.append(
+                "The 2-Day Pipeline bundles an unapproved model-export step (Stage 4: "
+                "deploy/run_export.sh writes HF + GGUF artifacts to "
+                f"{self.PIPELINE_2DAY_EXPORT_OUT_REL}/). Any download or serving-model "
+                "promotion must be disclosed and separately approved, not hidden behind Run. "
+                "Repair: add a --skip-export flag that defaults to skipping, and split Stage 4 "
+                "into its own catalog entry with its own approval."
+            )
+            blockers.append("export_stage_requires_separate_approval")
+        elif script.is_file():
+            checks.append({"id": "export_stage_requires_separate_approval", "status": "pass",
+                           "detail": "export step split or disclosed"})
+
+        # (4) No competing GPU trainer (same lock the 7h job uses — cross-
+        # job rejection is automatic for any uses_gpu job).
+        busy = self._active_gpu_job()
+        if busy is not None:
+            checks.append({"id": "no_competing_trainer", "status": "fail",
+                           "detail": f"GPU busy with {busy.get('job_id')} (run_id={busy.get('run_id')})"})
+            reasons.append(
+                f"Another GPU trainer is holding the single-GPU guard: "
+                f"job={busy.get('job_id')} run_id={busy.get('run_id')}. Stop it first."
+            )
+            blockers.append("gpu_busy")
+        else:
+            checks.append({"id": "no_competing_trainer", "status": "pass", "detail": "GPU lock free"})
+
+        # (5) Project-local output root is gitignored — same check as 7h.
+        runs_root_stage3 = TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/checkpoints"
+        try:
+            import subprocess as _sp
+            res = _sp.run(
+                ["git", "check-ignore", "-q", str(runs_root_stage3 / ".preflight-probe")],
+                cwd=str(STACK_ROOT),
+                capture_output=True,
+                timeout=5,
+            )
+            if res.returncode == 0:
+                checks.append({"id": "sft_ckpt_dir_gitignored", "status": "pass",
+                               "detail": "sft_chat_322m/checkpoints/ gitignored"})
+            else:
+                checks.append({"id": "sft_ckpt_dir_gitignored", "status": "fail",
+                               "detail": "sft_chat_322m/checkpoints/ NOT gitignored"})
+                reasons.append("SFT checkpoint dir would commit weights into Git.")
+                blockers.append("sft_ckpt_dir_tracked")
+        except Exception as exc:
+            checks.append({"id": "sft_ckpt_dir_gitignored", "status": "fail", "detail": str(exc)})
+
+        stages = [
+            {"id": 1, "name": "FineWeb-Edu 322M WSD cooldown 17k→18k", "duration": "~1.1 hr",
+             "runs": "run_15k.sh", "writes_to": str(TRAINING_ROOT / self.PRETRAIN_CKPT_DIR_REL),
+             "exports": False, "warning": "WOULD OVERWRITE pinned 36k base"},
+            {"id": 2, "name": "Extended FineWeb-Edu 322M pretraining 18k→36k", "duration": "~22 hr",
+             "runs": "run_15k.sh --max-steps 36000 --decay-steps 3600",
+             "writes_to": str(TRAINING_ROOT / self.PRETRAIN_CKPT_DIR_REL),
+             "exports": False, "warning": "WOULD OVERWRITE pinned 36k base"},
+            {"id": 3, "name": "Chat SFT (4,000 steps on smoltalk+ultrachat+alpaca)", "duration": "~4.5 hr",
+             "runs": "run_sft_full.sh --init-from fineweb_322m/checkpoints/best.pt",
+             "writes_to": str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/checkpoints"),
+             "exports": False, "warning": None},
+            {"id": 4, "name": "Auto-export best.pt → HuggingFace Qwen3 + Q8_0/Q4_K_M GGUFs", "duration": "~1 min",
+             "runs": "deploy/run_export.sh",
+             "writes_to": str(TRAINING_ROOT / self.PIPELINE_2DAY_EXPORT_OUT_REL),
+             "exports": True, "warning": "MODEL PROMOTION — requires separate approval"},
+        ]
+        planned = {
+            "job_id": "pipeline_2day_pro",
+            "init_from": str(TRAINING_ROOT / self.PRETRAIN_CKPT_DIR_REL / "latest.pt"),
+            "base_checkpoint_sha256_expected": self.BASE_CKPT_SHA256,
+            "pipeline_script": str(script),
+            "stages": stages,
+            "exports_a_serving_candidate": True,
+            "download_or_promotion_disclosure": (
+                "Stage 4 produces HuggingFace Qwen3 safetensors AND GGUF quantized files "
+                "(Q8_0, Q4_K_M) suitable for live llama-server swap. That is model promotion "
+                "and requires separate approval — not a Run click."
+            ),
+            "log_destination": f"{LOGS_DIR}/<run_id>.log",
+        }
+
+        ready = len(blockers) == 0
+        return {
+            "ready": ready,
+            "status": "ready" if ready else "blocked",
+            "checks": checks,
+            "reasons": reasons,
+            "blockers": blockers,
+            "details": details,
+            "planned": planned,
+        }
+    # ---------- /2-Day Full Pipeline preflight ----------
+
     def list_jobs(self, limit: int = 20) -> list[dict[str, Any]]:
         with self._lock:
             items = list(self._jobs.values())
@@ -1153,6 +1356,10 @@ class TrainingControlHook:
         preflight_verdict: dict[str, Any] | None = None
         if job_id == "sft_chat_7h_from_36k":
             preflight_verdict = self.preflight_sft_chat_7h()
+            if not preflight_verdict.get("ready"):
+                raise self.PreflightBlocked(preflight_verdict)
+        elif job_id == "pipeline_2day_pro":
+            preflight_verdict = self.preflight_pipeline_2day()
             if not preflight_verdict.get("ready"):
                 raise self.PreflightBlocked(preflight_verdict)
 
@@ -1321,7 +1528,15 @@ class TrainingControlHook:
         def _elapsed_from(start: float) -> float:
             return max(0.0, time.time() - start)
 
-        def _still_running() -> tuple[subprocess.Popen | None, float]:
+        # Two identity gates. _still_running_strict() is used only for Stage 1
+        # (the "has the operator run this to completion / stopped it manually
+        # already?" check): it requires status=='running' AND proc.poll()==None.
+        # _still_alive() is used for Stages 2 and 3, where the status has
+        # already transitioned to 'stopping' because Stage 1 sent SIGINT —
+        # all we care about now is whether the real process is still alive.
+        # Both gate on process identity (proc.poll()) so a recycled PID is
+        # never signalled.
+        def _still_running_strict() -> tuple[subprocess.Popen | None, float]:
             with self._lock:
                 job = self._jobs.get(run_id)
                 proc = self._procs.get(run_id)
@@ -1331,8 +1546,19 @@ class TrainingControlHook:
                     return None, 0.0
                 return proc, _elapsed_from(job["started_at"])
 
-        def _send(sig_num: int, label: str) -> None:
-            proc, _el = _still_running()
+        def _still_alive() -> tuple[subprocess.Popen | None, float]:
+            with self._lock:
+                job = self._jobs.get(run_id)
+                proc = self._procs.get(run_id)
+                if job is None or proc is None:
+                    return None, 0.0
+                if proc.poll() is not None:
+                    return None, 0.0
+                return proc, _elapsed_from(job["started_at"])
+
+        def _send(sig_num: int, label: str, strict: bool) -> None:
+            gate = _still_running_strict if strict else _still_alive
+            proc, _el = gate()
             if proc is None:
                 return
             try:
@@ -1342,38 +1568,41 @@ class TrainingControlHook:
             with self._lock:
                 job = self._jobs.get(run_id)
                 if job is not None:
-                    job["status"] = "stopping"
+                    # First SIGINT marks the job as 'stopping'. Later
+                    # signals append to stop_signals_sent only.
+                    if job["status"] == "running":
+                        job["status"] = "stopping"
                     job.setdefault("stop_signals_sent", []).append(label)
 
         # Stage 1: SIGINT at T-SAFE_STOP_MARGIN_SEC (lets train_sft.py's
         # Ctrl+C handler finish the in-flight step and flush a checkpoint).
-        _proc, elapsed = _still_running()
+        # Strict gate: don't SIGINT a job that's already stopping/stopped.
+        _proc, elapsed = _still_running_strict()
         if _proc is None:
             return
         remaining = sigint_at_sec - elapsed
         if remaining > 0:
-            if _still_running()[0] is None:
-                return
             time.sleep(remaining)
-        _send(_signal.SIGINT, "sigint")
+        _send(_signal.SIGINT, "sigint", strict=True)
 
-        # Stage 2: SIGTERM at T (budget boundary).
-        _proc, elapsed = _still_running()
+        # Stage 2: SIGTERM at T (budget boundary). Liveness gate — the
+        # job status is 'stopping' at this point by design.
+        _proc, elapsed = _still_alive()
         if _proc is None:
             return
         remaining = sigterm_at_sec - elapsed
         if remaining > 0:
             time.sleep(remaining)
-        _send(_signal.SIGTERM, "sigterm")
+        _send(_signal.SIGTERM, "sigterm", strict=False)
 
         # Stage 3: SIGKILL at T+30s only if the process is still alive.
-        _proc, elapsed = _still_running()
+        _proc, elapsed = _still_alive()
         if _proc is None:
             return
         remaining = sigkill_at_sec - elapsed
         if remaining > 0:
             time.sleep(remaining)
-        _send(_signal.SIGKILL, "sigkill")
+        _send(_signal.SIGKILL, "sigkill", strict=False)
 
     def stop_job(self, run_id: str) -> dict[str, Any]:
         with self._lock:

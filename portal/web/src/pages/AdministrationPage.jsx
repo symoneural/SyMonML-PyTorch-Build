@@ -145,21 +145,27 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [confirmSwitch, setConfirmSwitch] = useState(null); // { target: bool }
 
-  // --- Training: the Train Symon Chat card (same launcher as Portal) ---
-  // The Training tab calls the same server-side endpoints as Portal Advanced:
-  //   GET  /api/training/simplified                       (3-item dashboard)
-  //   GET  /api/training/preflight/sft_chat_7h          (Ready/Blocked verdict)
+  // --- Training: both the 7-hour Chat SFT and the 2-Day Full Pipeline, same
+  // launcher the Portal → Advanced Long GPU Pipelines group uses. The Training
+  // tab calls the same server-side endpoints as Portal:
+  //   GET  /api/training/simplified                        (3-item dashboard)
+  //   GET  /api/training/preflight/sft_chat_7h            (7h Ready/Blocked)
+  //   GET  /api/training/preflight/pipeline_2day          (2-day Ready/Blocked)
   //   POST /api/training/jobs  { job_id, confirm_long_run, unload_serving_model }
-  // The server re-runs preflight inside POST /api/training/jobs for this job,
-  // so a stale UI cannot push a run past a check that has since failed.
+  // The server re-runs the matching preflight inside POST /api/training/jobs
+  // for the requested job id, so a stale UI cannot push a run past a check
+  // that has since failed. The single-GPU lock in TrainingControlHook.start_job
+  // additionally prevents either job from starting while the other is running
+  // — both are uses_gpu=True so the cross-job rejection is automatic.
   const [training, setTraining] = useState({
     loaded: false,
     simplified: null,
-    preflight: null,
+    preflight7h: null,
+    preflight2day: null,
     error: "",
   });
   const [trainingBusy, setTrainingBusy] = useState(false);
-  const [confirmStartTraining, setConfirmStartTraining] = useState(null); // { job, planned }
+  const [confirmStartTraining, setConfirmStartTraining] = useState(null); // { kind: '7h'|'2day', job, planned }
   const [trainingPostResult, setTrainingPostResult] = useState(null);     // { kind, message, preflight? }
 
   const tab = TAB_TITLES[activeTab] ? activeTab : "users";
@@ -247,26 +253,55 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
 
   const loadTraining = useCallback(async () => {
     try {
-      const [sRes, pRes] = await Promise.all([
+      const [sRes, p7, p2] = await Promise.all([
         reqJson("/api/training/simplified"),
         reqJson("/api/training/preflight/sft_chat_7h"),
+        reqJson("/api/training/preflight/pipeline_2day"),
       ]);
-      setTraining({ loaded: true, simplified: sRes, preflight: pRes, error: "" });
+      setTraining({
+        loaded: true,
+        simplified: sRes,
+        preflight7h: p7,
+        preflight2day: p2,
+        error: "",
+      });
     } catch (err) {
       setTraining((prev) => ({ ...prev, loaded: true, error: err.message || String(err) }));
     }
   }, []);
 
-  const openConfirmStartTraining = useCallback(() => {
-    const items = training?.simplified?.items || [];
-    const chat = items.find((i) => i.id === "train_symon_chat");
-    const planned = training?.preflight?.planned || null;
-    if (!chat?.job || !planned) {
-      setStatusMsg({ text: "Training launcher not ready — refresh first.", kind: "err" });
-      return;
+  const openConfirmStartTraining = useCallback((kind) => {
+    // kind is '7h' or '2day'. The server-side launcher accepts the same
+    // POST /api/training/jobs call for both; only the job_id and the
+    // confirmation copy differ.
+    if (kind === "7h") {
+      const items = training?.simplified?.items || [];
+      const chat = items.find((i) => i.id === "train_symon_chat");
+      const planned = training?.preflight7h?.planned || null;
+      if (!chat?.job || !planned) {
+        setStatusMsg({ text: "7-hour launcher not ready — refresh first.", kind: "err" });
+        return;
+      }
+      setTrainingPostResult(null);
+      setConfirmStartTraining({ kind: "7h", job: chat.job, planned });
+    } else if (kind === "2day") {
+      const planned = training?.preflight2day?.planned || null;
+      if (!planned) {
+        setStatusMsg({ text: "2-day launcher not ready — refresh first.", kind: "err" });
+        return;
+      }
+      // We assemble the job envelope the way handleStartJob expects.
+      const job = {
+        id: planned.job_id,
+        name: "2-Day Full Pipeline",
+        est_time: "~28-36 hr",
+        uses_gpu: true,
+        long_run: true,
+        description: "4-stage pipeline (cooldown → extend pretrain → Chat SFT → export).",
+      };
+      setTrainingPostResult(null);
+      setConfirmStartTraining({ kind: "2day", job, planned });
     }
-    setTrainingPostResult(null);
-    setConfirmStartTraining({ job: chat.job, planned });
   }, [training]);
 
   const applyStartTraining = useCallback(async () => {
@@ -298,8 +333,12 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
           message: detail.message || "Server rejected the launch — preflight blocked.",
           preflight: detail.preflight || null,
         });
-        // Refresh the banner from the server verdict.
-        setTraining((prev) => ({ ...prev, preflight: { ok: true, ...(detail.preflight || {}) } }));
+        // Refresh the matching banner from the server verdict.
+        if (confirmStartTraining?.kind === "7h") {
+          setTraining((prev) => ({ ...prev, preflight7h: { ok: true, ...(detail.preflight || {}) } }));
+        } else if (confirmStartTraining?.kind === "2day") {
+          setTraining((prev) => ({ ...prev, preflight2day: { ok: true, ...(detail.preflight || {}) } }));
+        }
       } else {
         setTrainingPostResult({ kind: "err", message: err.message || String(err) });
       }
@@ -1005,15 +1044,15 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
               <div className="compact-card" style={{ marginBottom: 12 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
                   <div style={{ flex: "1 1 320px" }}>
-                    <div className="kicker">Training · Current Path</div>
+                    <div className="kicker">Training · Long GPU Pipelines</div>
                     <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>Train Symon Chat</h2>
                     <p style={{ margin: 0, fontSize: 13.5, color: "var(--fg-secondary)" }}>
-                      One 7-hour first-party Chat SFT from the completed FineWeb 36k base.
-                      Routes through the same server-side launcher used by Portal → Advanced
-                      (<span className="mono">POST /api/training/jobs</span> with
-                      {" "}<span className="mono">job_id=sft_chat_7h_from_36k</span>) — no second launch path.
-                      The server re-runs preflight and acquires the single-GPU lock inside this
-                      POST, so a stale page cannot push past a check that has since failed.
+                      Two long-running jobs — the 7-hour Chat SFT and the 2-Day Full Pipeline — wired to the same
+                      server-side launcher that Portal → Advanced → Long GPU Pipelines uses
+                      (<span className="mono">POST /api/training/jobs</span>). No second launch path. The server
+                      re-runs each job's preflight at Start and acquires the shared single-GPU lock inside the POST,
+                      so a stale page cannot push past a check that has since failed, and the two jobs cannot overlap
+                      each other.
                     </p>
                   </div>
                   <button
@@ -1038,10 +1077,10 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                 <div className="compact-card">Loading preflight…</div>
               )}
 
-              {training.loaded && training.preflight && (
+              {training.loaded && training.preflight7h && (
                 <>
                   {(() => {
-                    const pf = training.preflight;
+                    const pf = training.preflight7h;
                     const ready = Boolean(pf.ready);
                     return (
                       <div
@@ -1112,7 +1151,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                     );
                   })()}
 
-                  {training.preflight.planned && (
+                  {training.preflight7h.planned && (
                     <div className="compact-card" style={{ marginBottom: 12 }} data-training-planned="1">
                       <div className="kicker">Exact run config</div>
                       <div className="admin-list" style={{ gap: 4, marginTop: 8 }}>
@@ -1120,10 +1159,10 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                           <div className="admin-row-main">
                             <div className="admin-row-title">Base checkpoint (SHA-256 verified)</div>
                             <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)", overflowWrap: "anywhere" }}>
-                              {training.preflight.planned.init_from}
+                              {training.preflight7h.planned.init_from}
                             </div>
                             <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)" }}>
-                              sha256 = {training.preflight.details?.base_checkpoint_sha256 || "(unknown)"}
+                              sha256 = {training.preflight7h.details?.base_checkpoint_sha256 || "(unknown)"}
                             </div>
                           </div>
                         </div>
@@ -1131,12 +1170,12 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                           <div className="admin-row-main">
                             <div className="admin-row-title">Run budget · batch</div>
                             <div style={{ fontSize: 12.5, color: "var(--fg-secondary)" }}>
-                              <strong>{training.preflight.planned.run_budget_hours}-hour wall-clock budget</strong>
-                              {" "}(worst-case ≤ {training.preflight.planned.max_steps_hard_cap?.toLocaleString?.() || "?"} steps)
-                              {" · "}micro={training.preflight.planned.micro_batch} × accum={training.preflight.planned.grad_accum} = {training.preflight.planned.effective_batch_items_per_step} items/step
+                              <strong>{training.preflight7h.planned.run_budget_hours}-hour wall-clock budget</strong>
+                              {" "}(worst-case ≤ {training.preflight7h.planned.max_steps_hard_cap?.toLocaleString?.() || "?"} steps)
+                              {" · "}micro={training.preflight7h.planned.micro_batch} × accum={training.preflight7h.planned.grad_accum} = {training.preflight7h.planned.effective_batch_items_per_step} items/step
                             </div>
                             <div style={{ fontSize: 12, color: "var(--fg-tertiary)", marginTop: 4 }}>
-                              {training.preflight.planned.stop_policy}
+                              {training.preflight7h.planned.stop_policy}
                             </div>
                           </div>
                         </div>
@@ -1144,11 +1183,11 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                           <div className="admin-row-main">
                             <div className="admin-row-title">Frozen train/val split</div>
                             <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)", overflowWrap: "anywhere" }}>
-                              {training.preflight.planned.frozen_split}
+                              {training.preflight7h.planned.frozen_split}
                             </div>
-                            {training.preflight.details?.frozen_split_rows && (
+                            {training.preflight7h.details?.frozen_split_rows && (
                               <div style={{ fontSize: 12, color: "var(--fg-tertiary)" }}>
-                                {training.preflight.details.frozen_split_rows.train} train / {training.preflight.details.frozen_split_rows.val} val rows (unique dialogues: {training.preflight.details.unique_dialogues_available?.toLocaleString?.() || "?"})
+                                {training.preflight7h.details.frozen_split_rows.train} train / {training.preflight7h.details.frozen_split_rows.val} val rows (unique dialogues: {training.preflight7h.details.unique_dialogues_available?.toLocaleString?.() || "?"})
                               </div>
                             )}
                           </div>
@@ -1157,7 +1196,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                           <div className="admin-row-main">
                             <div className="admin-row-title">Shards manifest</div>
                             <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)", overflowWrap: "anywhere" }}>
-                              {training.preflight.planned.shards_manifest}
+                              {training.preflight7h.planned.shards_manifest}
                             </div>
                           </div>
                         </div>
@@ -1165,7 +1204,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                           <div className="admin-row-main">
                             <div className="admin-row-title">Log destination</div>
                             <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)", overflowWrap: "anywhere" }}>
-                              {training.preflight.planned.log_destination}
+                              {training.preflight7h.planned.log_destination}
                             </div>
                           </div>
                         </div>
@@ -1173,7 +1212,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                           <div className="admin-row-main">
                             <div className="admin-row-title">Checkpoint destination (project-local, gitignored)</div>
                             <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)", overflowWrap: "anywhere" }}>
-                              {training.preflight.planned.checkpoint_destination}
+                              {training.preflight7h.planned.checkpoint_destination}
                             </div>
                           </div>
                         </div>
@@ -1198,16 +1237,141 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                         id="btn-admin-start-training"
                         type="button"
                         className={`btn btn-primary`}
-                        disabled={!training.preflight?.ready || trainingBusy}
-                        onClick={openConfirmStartTraining}
+                        disabled={!training.preflight7h?.ready || trainingBusy}
+                        onClick={() => openConfirmStartTraining("7h")}
                         data-training-action="start"
-                        aria-disabled={!training.preflight?.ready || trainingBusy ? "true" : "false"}
+                        data-training-kind="7h"
+                        aria-disabled={!training.preflight7h?.ready || trainingBusy ? "true" : "false"}
                       >
                         {trainingBusy ? "Starting…" : "Start 7-hour run"}
                       </button>
                       <span style={{ fontSize: 12.5, color: "var(--fg-tertiary)" }}>
-                        {training.preflight?.ready
+                        {training.preflight7h?.ready
                           ? "Admin/owner only · single-GPU lock acquired server-side"
+                          : "Button stays disabled until every preflight blocker clears"}
+                      </span>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {training.loaded && training.preflight2day && (
+                <>
+                  <div className="compact-card" style={{ marginTop: 16, marginBottom: 12 }}>
+                    <div className="kicker">Training · Long GPU Pipelines</div>
+                    <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>2-Day Full Pipeline</h2>
+                    <p style={{ margin: 0, fontSize: 13.5, color: "var(--fg-secondary)" }}>
+                      The pre-existing 4-stage pipeline (FineWeb cooldown → extended pretraining → Chat SFT → export).
+                      The <span className="mono">POST /api/training/jobs</span> handler now re-runs
+                      {" "}<span className="mono">preflight_pipeline_2day</span> at Start, so the generic Run button
+                      in Portal → Advanced → Runbook is server-gated by the same checks shown here.
+                    </p>
+                  </div>
+
+                  {(() => {
+                    const pf = training.preflight2day;
+                    const ready = Boolean(pf.ready);
+                    return (
+                      <div
+                        id="admin-training-2day-preflight"
+                        className="compact-card"
+                        data-preflight-ready={ready ? "1" : "0"}
+                        data-preflight-status={pf.status || (ready ? "ready" : "blocked")}
+                        data-training-kind="2day"
+                        style={{ marginBottom: 12 }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+                          <div>
+                            <div className="kicker">Launch-time Preflight (pipeline_2day_pro)</div>
+                            <h3 style={{ margin: "4px 0 0", fontSize: 16 }}>
+                              {ready ? "Ready to launch" : "Blocked — launch disabled"}
+                            </h3>
+                          </div>
+                          <span className={`badge ${ready ? "up" : "err"}`} data-preflight-badge={ready ? "ready" : "blocked"}>
+                            {ready ? "READY" : "BLOCKED"}
+                          </span>
+                        </div>
+                        {!ready && (
+                          <div style={{ marginTop: 10, fontSize: 13.5, lineHeight: 1.45 }} data-preflight-reasons="1">
+                            <p style={{ margin: "0 0 6px", color: "var(--fg-secondary)" }}>
+                              <strong>{(pf.reasons || []).length} blocker{(pf.reasons || []).length === 1 ? "" : "s"}:</strong>
+                            </p>
+                            <ul style={{ margin: "0 0 0 18px", padding: 0 }}>
+                              {(pf.reasons || []).map((r, i) => (<li key={i} style={{ marginBottom: 4 }}>{r}</li>))}
+                            </ul>
+                          </div>
+                        )}
+                        <details style={{ marginTop: 10 }} data-preflight-checks="1">
+                          <summary style={{ cursor: "pointer", fontSize: 12.5, color: "var(--fg-secondary)" }}>
+                            All checks ({(pf.checks || []).length})
+                          </summary>
+                          <div className="admin-list" style={{ gap: 4, marginTop: 8 }}>
+                            {(pf.checks || []).map((c, i) => (
+                              <div key={i} className="admin-row" style={{ padding: "7px 10px" }}
+                                data-check-id={c.id} data-check-status={c.status}>
+                                <div className="admin-row-main">
+                                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                                    <span className={`badge ${c.status === "pass" ? "up" : "err"}`}>
+                                      {c.status === "pass" ? "PASS" : "FAIL"}
+                                    </span>
+                                    <span className="mono" style={{ fontSize: 12 }}>{c.id}</span>
+                                  </div>
+                                  <div style={{ fontSize: 12.5, color: "var(--fg-secondary)", marginTop: 2 }}>{c.detail}</div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </details>
+                      </div>
+                    );
+                  })()}
+
+                  {training.preflight2day.planned && (
+                    <div className="compact-card" style={{ marginBottom: 12 }} data-training-planned-2day="1">
+                      <div className="kicker">Stages this Run would execute</div>
+                      <div className="admin-list" style={{ gap: 4, marginTop: 8 }}>
+                        {(training.preflight2day.planned.stages || []).map((s) => (
+                          <div key={s.id} className="admin-row" style={{ padding: "7px 10px" }}
+                            data-stage-id={s.id} data-stage-warning={s.warning ? "1" : "0"}>
+                            <div className="admin-row-main">
+                              <div className="admin-row-title">Stage {s.id}: {s.name}</div>
+                              <div className="admin-row-meta">
+                                <span className="badge">{s.duration}</span>
+                                {s.exports && <span className="badge err">EXPORTS SERVING CANDIDATE</span>}
+                                {s.warning && <span className="badge err">{s.warning}</span>}
+                              </div>
+                              <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)", marginTop: 2 }}>
+                                {s.runs} → {s.writes_to}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {training.preflight2day.planned.download_or_promotion_disclosure && (
+                        <p style={{ margin: "10px 0 0", fontSize: 12.5, color: "var(--fg-secondary)" }}>
+                          <strong>Promotion disclosure:</strong> {training.preflight2day.planned.download_or_promotion_disclosure}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="compact-card">
+                    <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                      <button
+                        id="btn-admin-start-2day"
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={!training.preflight2day?.ready || trainingBusy}
+                        onClick={() => openConfirmStartTraining("2day")}
+                        data-training-action="start"
+                        data-training-kind="2day"
+                        aria-disabled={!training.preflight2day?.ready || trainingBusy ? "true" : "false"}
+                      >
+                        {trainingBusy ? "Starting…" : "Start 2-Day Full Pipeline"}
+                      </button>
+                      <span style={{ fontSize: 12.5, color: "var(--fg-tertiary)" }}>
+                        {training.preflight2day?.ready
+                          ? "Admin/owner only · shared single-GPU lock with the 7-hour job"
                           : "Button stays disabled until every preflight blocker clears"}
                       </span>
                     </div>
@@ -1218,7 +1382,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
               {training.loaded && training.simplified?.items && (
                 <details className="compact-card" style={{ marginTop: 12 }}>
                   <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 13 }}>
-                    Smoke run status (kept separate from the 7-hour run)
+                    Smoke run status (kept separate from both long runs)
                   </summary>
                   <p style={{ margin: "8px 0 0", fontSize: 12.5, color: "var(--fg-tertiary)" }}>
                     Baseline A / B (100-step smoke replays) remain on disk but never promote
@@ -1493,7 +1657,9 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
           data-training-confirm="1"
         >
           <div className="modal-head">
-            <h2 id="training-start-confirm-title">Start Train Symon Chat?</h2>
+            <h2 id="training-start-confirm-title">
+              {confirmStartTraining?.kind === "2day" ? "Start 2-Day Full Pipeline?" : "Start 7-Hour Chat SFT?"}
+            </h2>
             <button
               type="button"
               className="btn btn-sm"
@@ -1505,18 +1671,35 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
           </div>
           <div id="training-start-confirm-body" style={{ padding: "0 4px", fontSize: 13.5, lineHeight: 1.45 }}>
             <p style={{ margin: "0 0 10px" }}>
-              This launches one long-running GPU job through the same server-side launcher Portal uses.
-              The server will revalidate preflight at the moment of this click and acquire the single-GPU
-              lock inside the POST — a double-click or a competing trainer is rejected server-side.
+              This launches one long-running GPU job through the same server-side launcher Portal → Advanced uses.
+              The server revalidates preflight at this click and acquires the shared single-GPU lock inside the
+              POST — a double-click or the OTHER long-run job already holding the lock is rejected server-side.
             </p>
-            {confirmStartTraining?.planned && (
+            {confirmStartTraining?.kind === "7h" && confirmStartTraining?.planned && (
               <ul style={{ margin: "0 0 10px 18px", padding: 0, fontSize: 13 }}>
                 <li>Base: <span className="mono">{confirmStartTraining.planned.init_from?.split("/").slice(-4).join("/")}</span></li>
                 <li>Budget: <strong>{confirmStartTraining.planned.run_budget_hours}-hour wall-clock</strong> including evals and checkpoint saves (worst-case ≤ {confirmStartTraining.planned.max_steps_hard_cap?.toLocaleString?.() || "?"} steps)</li>
                 <li>Batch: micro={confirmStartTraining.planned.micro_batch} × accum={confirmStartTraining.planned.grad_accum} ({confirmStartTraining.planned.effective_batch_items_per_step} items/step)</li>
                 <li>Safe stop: SIGINT at T−{Math.round((confirmStartTraining.planned.safe_stop_margin_seconds || 300) / 60)}min so the trainer finishes the in-flight step and flushes a checkpoint; SIGTERM at T; SIGKILL at T+30s.</li>
                 <li>Checkpoints: <span className="mono">runs/repro-36k/sft-chat-7h-&lt;ts&gt;/checkpoints/</span> (gitignored, resumable)</li>
+                <li>No export, no live model swap, no network downloads.</li>
               </ul>
+            )}
+            {confirmStartTraining?.kind === "2day" && confirmStartTraining?.planned && (
+              <>
+                <p style={{ margin: "0 0 6px", fontWeight: 600 }}>Stages this Run would execute:</p>
+                <ul style={{ margin: "0 0 10px 18px", padding: 0, fontSize: 13 }}>
+                  {(confirmStartTraining.planned.stages || []).map((s) => (
+                    <li key={s.id}>
+                      Stage {s.id}: {s.name} ({s.duration})
+                      {s.warning && <span style={{ color: "var(--err)" }}> — ⚠ {s.warning}</span>}
+                    </li>
+                  ))}
+                </ul>
+                <p style={{ margin: "0 0 10px", fontSize: 12.5 }}>
+                  <strong>Promotion disclosure:</strong> {confirmStartTraining.planned.download_or_promotion_disclosure}
+                </p>
+              </>
             )}
             <p style={{ margin: 0, fontSize: 12.5, color: "var(--fg-tertiary)" }}>
               Admin/owner only. No deploy or restart is triggered by this click. If the live WebUI is
