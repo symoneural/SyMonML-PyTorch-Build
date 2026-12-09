@@ -52,9 +52,17 @@ from hooks.billing_hook import BillingLedgerHook  # noqa: E402
 
 
 # --- Minimal fake llama-server used only on the re-enable path. ---------
+# IMPORTANT: cpp_chat_completion in engine/api/hooks/cpp_hook.py posts to
+# `/v1/completions` (the plain-completions endpoint), NOT `/v1/chat/completions`,
+# and then reads `choices[0].text` and wraps it as a chat.completion. So this
+# fake must return the completions payload shape (text in `choices[0].text`),
+# not the chat-completion shape (text in `choices[0].message.content`). The
+# wrapper writes `{"message": {"content": <stripped text>}}` back out, which
+# is what the real /v1/chat/completions handler returns to the client.
 class _FakeLlamaHandler(BaseHTTPRequestHandler):
     prompt_tokens = 4
     completion_tokens = 4
+    reply_text = "OK"
 
     def log_message(self, fmt, *args):
         pass
@@ -75,16 +83,18 @@ class _FakeLlamaHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length", "0") or "0")
         _ = self.rfile.read(length)
+        # /v1/completions shape — matches what llama-server actually returns.
         body = {
             "id": "cmpl-fake",
-            "object": "chat.completion",
+            "object": "text_completion",
             "created": 0,
             "model": "fake-model",
             "choices": [
                 {
                     "index": 0,
-                    "message": {"role": "assistant", "content": "OK"},
+                    "text": self.reply_text,
                     "finish_reason": "stop",
+                    "logprobs": None,
                 }
             ],
             "usage": {
