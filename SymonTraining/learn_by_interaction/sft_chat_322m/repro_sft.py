@@ -76,8 +76,10 @@ def prompt_key(row):
     return hashlib.sha256(encoded(x[:first])).hexdigest()
 
 
-def verify(data, expected_n=COUNT):
-    if data["schema"] != 1 or data["dataset"] != DATASET or data["revision"] != REVISION or data["context"] != CONTEXT:
+COMMERCIAL_SHA = "15ceae1d63a5627af4dbd9e207dd6bba4e8b157de05abc6f332eb1978f3a6eda"
+
+def verify(data, expected_n=COUNT, *, commercial=False):
+    if data["schema"] != (2 if commercial else 1) or data["context"] != CONTEXT or (not commercial and (data["dataset"] != DATASET or data["revision"] != REVISION)):
         raise ValueError("Unexpected frozen data provenance")
     train, val = data["train"], data["val"]
     if len(train) + len(val) != expected_n or not train or not val:
@@ -175,10 +177,24 @@ def freeze(out, shards_manifest=None, count=COUNT):
     print(f"{sha(out)}  {out}  train={len(train)} val={len(val)}")
 
 
+def load_verified_split(frozen, expected):
+    if sha(frozen) != expected.lower():
+        raise ValueError("Frozen data digest mismatch")
+    data = json.loads(frozen.read_text())
+    commercial = expected.lower() == COMMERCIAL_SHA
+    train, val = verify(data, expected_n=25661 if commercial else COUNT, commercial=commercial)
+    if commercial and (len(train), len(val)) != (24384, 1277):
+        raise ValueError("Unexpected commercial split counts")
+    return train, val
+
+
 def run(frozen, expected, base, out, max_steps=100):
     if sha(frozen) != expected.lower() or sha(base) != BASE_SHA:
         raise ValueError("Frozen data or 36k checkpoint digest mismatch")
-    train, val = verify(json.loads(frozen.read_text()))
+    commercial = expected.lower() == COMMERCIAL_SHA
+    if commercial and int(max_steps) != 2280:
+        raise ValueError("Commercial run requires the recorded 2280-step recipe")
+    train, val = load_verified_split(frozen, expected)
     rel = [str(f.relative_to(REPO)) for f in CODE]
     if command("git", "status", "--porcelain", "--", *rel):
         raise RuntimeError("Commit the runner and training modules before running")
@@ -194,15 +210,15 @@ def run(frozen, expected, base, out, max_steps=100):
     # in-flight step completes and the last --save-every checkpoint is flushed.
     args = ["--init-from", str(base), "--checkpoint-dir", str(out / "checkpoints"),
             "--cache-path", str(out / "unused-cache.pt"), "--datasets", "ultrachat",
-            "--max-examples", str(COUNT), "--max-steps", str(int(max_steps)), "--micro-batch", "4",
-            "--grad-accum", "4", "--warmup-steps", "10", "--eval-every", "25",
+            "--max-examples", str(len(train) + len(val)), "--max-steps", str(int(max_steps)), "--micro-batch", "4",
+            "--grad-accum", "8" if commercial else "4", "--warmup-steps", "10", "--eval-every", "25",
             "--save-every", "50", "--grad-ckpt"]
     out.mkdir(parents=False)
     (out / "manifest.json").write_bytes(encoded(dict(
         started_utc=now(), git=git, code_sha256={f: sha(REPO / f) for f in rel},
         checkpoint=str(base), checkpoint_sha256=BASE_SHA, frozen=str(frozen), frozen_sha256=expected.lower(),
-        seed=SEED, train_rows=len(train), val_rows=len(val), dataset=DATASET,
-        dataset_revision=REVISION, full_dataset_revision=FULL_REVISION,
+        seed=SEED, train_rows=len(train), val_rows=len(val), dataset=("OpenAssistant/oasst2 + CohereLabs/aya_dataset" if commercial else DATASET),
+        dataset_revision=(None if commercial else REVISION), full_dataset_revision=(None if commercial else FULL_REVISION),
         gpu=gpu, host=platform.platform(), python=sys.version, arguments=args,
         packages=sorted(f"{d.metadata.get('Name')}=={d.version}" for d in importlib.metadata.distributions()),
         strict_torch_determinism=True)))
@@ -244,7 +260,7 @@ def worker(args):
     frozen, want = Path(args[0]), args[1]
     if sha(frozen) != want.lower():
         raise ValueError("Frozen data changed")
-    rows = verify(json.loads(frozen.read_text()))
+    rows = load_verified_split(frozen, want)
     random.seed(SEED)
     np.random.seed(SEED)
     torch.manual_seed(SEED)
