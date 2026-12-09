@@ -16,6 +16,7 @@ from pathlib import Path
 BASE_SHA = "aa7df6d570f62400d4fcb1529fa6d301840e4bcc291d964bdd835b7a3857187a"
 DATASET = "HuggingFaceH4/ultrachat_200k"
 REVISION = "8049631"
+FULL_REVISION = "8049631c405ae6576f93f445c6b8166f76f5505a"
 SEED = 42
 CONTEXT = 1024
 COUNT = 2000
@@ -85,14 +86,60 @@ def verify(data, expected_n=COUNT):
     return train, val
 
 
-def freeze(out):
+def load_local_shard_rows(manifest_path):
+    """Verify every listed local train_sft Parquet shard (size + SHA-256) and stream rows offline in fixed order."""
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if (
+        manifest.get("schema") != 1
+        or manifest.get("dataset") != DATASET
+        or manifest.get("split") != "train_sft"
+        or manifest.get("revision") != REVISION
+        or manifest.get("full_revision") != FULL_REVISION
+    ):
+        raise ValueError("Unexpected local shard manifest provenance or revision")
+    shards = manifest.get("shards") or []
+    if not shards:
+        raise ValueError("Shard manifest contains no shards")
+    verified_paths = []
+    for entry in shards:
+        raw_path = Path(entry["path"])
+        shard_path = raw_path if raw_path.is_absolute() else (manifest_path.parent / raw_path)
+        if not shard_path.is_file():
+            raise ValueError(f"Missing local shard: {shard_path}")
+        actual_size = shard_path.stat().st_size
+        if actual_size != int(entry["size_bytes"]):
+            raise ValueError(f"Shard size mismatch for {shard_path.name}: {actual_size} != {entry['size_bytes']}")
+        actual_sha = sha(shard_path)
+        if actual_sha != str(entry["sha256"]).lower():
+            raise ValueError(f"Shard hash mismatch for {shard_path.name}: {actual_sha} != {entry['sha256']}")
+        verified_paths.append(shard_path)
+
+    import pyarrow.parquet as pq
+
+    for shard_path in verified_paths:
+        pf = pq.ParquetFile(shard_path)
+        for batch in pf.iter_batches(batch_size=512, columns=["messages"]):
+            for messages in batch.column("messages").to_pylist():
+                yield {"messages": messages or []}
+
+
+def freeze(out, shards_manifest=None, count=COUNT):
     if out.resolve().is_relative_to(REPO):
         raise ValueError("Keep frozen token data outside the checkout")
-    from datasets import load_dataset
     import tiktoken
     import train_sft
     tokenizer = tiktoken.get_encoding("gpt2")
-    rows = load_dataset(DATASET, split="train_sft", revision=REVISION, streaming=True)
+    extra_meta = {}
+    if shards_manifest is not None:
+        manifest_resolved = shards_manifest.resolve()
+        rows = load_local_shard_rows(manifest_resolved)
+        extra_meta = {
+            "full_revision": FULL_REVISION,
+            "shards_manifest_sha256": sha(manifest_resolved),
+        }
+    else:
+        from datasets import load_dataset
+        rows = load_dataset(DATASET, split="train_sft", revision=REVISION, streaming=True)
     seen, train, val = set(), [], []
     for row in rows:
         pair = train_sft._format_and_mask_dialogue(row.get("messages") or [], tokenizer, CONTEXT)
@@ -103,10 +150,10 @@ def freeze(out):
             continue
         seen.add(blob)
         (val if int(prompt_key(pair)[:8], 16) % 20 == 0 else train).append(pair)
-        if len(seen) == COUNT:
+        if len(seen) == count:
             break
-    data = dict(schema=1, dataset=DATASET, revision=REVISION, context=CONTEXT, train=train, val=val)
-    verify(data)
+    data = dict(schema=1, dataset=DATASET, revision=REVISION, context=CONTEXT, train=train, val=val, **extra_meta)
+    verify(data, expected_n=count)
     with out.open("xb") as f:
         f.write(encoded(data))
     print(f"{sha(out)}  {out}  train={len(train)} val={len(val)}")
@@ -187,6 +234,8 @@ def main():
     cmds = p.add_subparsers(dest="action", required=True)
     f = cmds.add_parser("freeze", help="Prepare a fresh public training dataset without using the GPU")
     f.add_argument("output", type=Path)
+    f.add_argument("--shards-manifest", type=Path, default=None,
+                   help="Verify and read local train_sft Parquet shards strictly offline in fixed manifest order")
     for name in ("verify", "run"):
         m = cmds.add_parser(name)
         m.add_argument("frozen", type=Path)
@@ -196,7 +245,7 @@ def main():
             m.add_argument("output", type=Path)
     a = p.parse_args()
     if a.action == "freeze":
-        freeze(a.output)
+        freeze(a.output, shards_manifest=a.shards_manifest)
     elif a.action == "verify":
         if sha(a.frozen) != a.sha256.lower():
             raise ValueError("Frozen data digest mismatch")

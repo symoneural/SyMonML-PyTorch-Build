@@ -8,20 +8,22 @@ Use a committed checkout of the review branch on SYMON. Run the following **from
 set -e
 LAB="$HOME/symon-lab/repro-36k"
 mkdir -p "$LAB"
+PY="$HOME/SymonStack/.venv/bin/python"
 RUNNER=SymonTraining/learn_by_interaction/sft_chat_322m/repro_sft.py
 BASE="$HOME/SymonStack/SymonTraining/learn_by_bin/fineweb_322m/checkpoints/best.pt"
-.venv/bin/python "$RUNNER" freeze "$LAB/ultrachat.json"
+# Strictly offline freeze from staged + SHA-256 verified train_sft Parquet shards:
+HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 "$PY" "$RUNNER" freeze "$LAB/ultrachat.json" --shards-manifest "$LAB/shards_manifest.json"
 sha256sum "$LAB/ultrachat.json" > "$LAB/ultrachat.sha256"
 read -r DIGEST _ < "$LAB/ultrachat.sha256"
-.venv/bin/python "$RUNNER" verify "$LAB/ultrachat.json" "$DIGEST"
-.venv/bin/python "$RUNNER" run "$LAB/ultrachat.json" "$DIGEST" "$BASE" "$LAB/baseline-a"
+HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 "$PY" "$RUNNER" verify "$LAB/ultrachat.json" "$DIGEST"
+HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 "$PY" "$RUNNER" run "$LAB/ultrachat.json" "$DIGEST" "$BASE" "$LAB/baseline-a"
 ```
 
 For a second run, **reuse the frozen file and recorded checksum** rather than running freeze again:
 
 ```bash
 read -r DIGEST _ < "$LAB/ultrachat.sha256"
-.venv/bin/python "$RUNNER" run "$LAB/ultrachat.json" "$DIGEST" "$BASE" "$LAB/baseline-b"
+HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 "$PY" "$RUNNER" run "$LAB/ultrachat.json" "$DIGEST" "$BASE" "$LAB/baseline-b"
 ```
 
 ## Evidence written as the run happens
