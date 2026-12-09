@@ -224,14 +224,26 @@ Full evidence: [2026-12-09-sft-baseline-receipt.md](SymonTraining/docs/receipts/
 
 ## 8. Runbook F — MinIO S3 Artifact Sync
 
-- **What / When:** Keeps large gitignored artifacts (`*.pt`, `*.bin`, `*.safetensors`, `*.gguf`) backed up and SHA-256 verified against self-hosted MinIO S3 (`local/symon-model-training` on `127.0.0.1:9000`, Console `:9001`; [engine/storage/README.md](engine/storage/README.md)).
+- **What / When:** Keeps large gitignored working artifacts (`*.pt`, `*.bin`, `*.safetensors`, `*.gguf` under `SymonTraining/`) backed up in self-hosted MinIO S3 (`local/symon-model-training` on `http://127.0.0.1:9000`, Console `:9001`; [engine/storage/README.md](engine/storage/README.md)).
+- **Working Checkpoints vs. MinIO Backing Data (CRITICAL):**
+  - **Working project files (edit/train/export here):** `SymonTraining/` (`*.pt`, `*.bin`, `*.safetensors`, `*.gguf`).
+  - **Live MinIO backing store (NEVER edit, copy, or delete backing files directly — use `mc` / `sync_artifacts.sh` over S3):** `/home/google/SymonStack/engine/storage/minio-data` (real directory, gitignored via `/engine/storage/minio-data/` in [.gitignore](.gitignore), served by `~/.config/systemd/user/minio.service`, credentials in `~/.config/minio/env` `chmod 600`).
+  - **Temporary rollback copy (do not write to; pending explicit cleanup approval):** `/home/google/minio-data` (unit backup at `~/.config/systemd/user/minio.service.pre-move-20261209.bak`). Relocation & 20/20 S3 SHA-256 verification receipt: [2026-12-09-minio-storage-relocation.md](SymonTraining/docs/receipts/2026-12-09-minio-storage-relocation.md).
+  - **Same-disk note:** `SymonTraining/`, `engine/storage/minio-data/`, and temporary `/home/google/minio-data` all live on the **same disk** (`/dev/nvme0n1p3`, `ext4`, UUID `8ae3fbb6-4851-4cdf-86da-037671ad2bb6`) — they are **not** independent backups against drive failure.
 - **Start in:** `cd /home/google/SymonStack`
 - **Commands:**
-  - Verify (read-only): `make sync-verify` *(calls [SymonTraining/sync_artifacts.sh](SymonTraining/sync_artifacts.sh))*
-  - Push new artifacts (conflict-safe): `make sync-push` *(uploads with `--checksum SHA256`; refuses to overwrite differing remote bytes)*
+  - Verify live MinIO root, filesystem, and artifact size parity (read-only):
+    ```bash
+    systemctl --user show minio.service -p ActiveState -p MainPID -p FragmentPath -p ExecStart
+    /home/google/go/bin/mc admin info local --json | python3 -c 'import json,sys; d=json.load(sys.stdin)["info"]; print("mode="+d["mode"], "buckets="+str(d["buckets"]["count"]), "objects="+str(d["objects"]["count"]), "drives="+str([dr["endpoint"] for s in d["servers"] for dr in s["drives"]]))'
+    findmnt -no TARGET,SOURCE,FSTYPE,UUID -T /home/google/SymonStack/engine/storage/minio-data
+    make sync-verify
+    ```
+  - Push new artifacts (conflict-safe, checks content SHA-256): `make sync-push` *(calls [SymonTraining/sync_artifacts.sh](SymonTraining/sync_artifacts.sh); uploads with `--checksum SHA256`; refuses to overwrite differing remote bytes)*
   - Intentionally overwrite updated checkpoints (e.g. after a new training run): `FORCE=1 bash SymonTraining/sync_artifacts.sh push`
   - Restore missing artifacts: `make sync-pull`
-- **Success:** `Verified: N/N matched (... GiB total), 0 failed.`
+- **Success:** `ActiveState=active`, `drives=['/home/google/SymonStack/engine/storage/minio-data']`, and `make sync-verify` reports `Verified: N/N matched (... GiB total), 0 failed.` *(Note: `make sync-verify` compares byte sizes via `mc stat`; use `mc cat ... | sha256sum` or [2026-12-09-minio-storage-relocation.md](SymonTraining/docs/receipts/2026-12-09-minio-storage-relocation.md) for full S3 SHA-256 verification.)*
+- **Rollback of MinIO storage path (only if zero new writes landed after cutover):** Check `/home/google/go/bin/mc ls --recursive --json local/symon-model-training` first (if new writes exist, preserve both stores rather than rolling back over them); otherwise stop `minio.service`, copy `~/.config/systemd/user/minio.service.pre-move-20261209.bak` back over `~/.config/systemd/user/minio.service`, run `systemctl --user daemon-reload && systemctl --user start minio.service`, and verify via `mc admin info local`.
 - **Common failure / recovery:** Exit `7` with `[CONFLICT]` means local and remote bytes differ (even if byte sizes match!) — confirm which side is newer before running with `FORCE=1`. If MinIO is unreachable, check `systemctl --user status minio.service`.
 
 ---
@@ -267,14 +279,15 @@ Full evidence: [2026-12-09-sft-baseline-receipt.md](SymonTraining/docs/receipts/
 ## 11. Receipts, Machine-Specific Dependencies and Full Inventory
 
 - **Sanitized Receipts (`CURRENT`):**
+  - MinIO Storage Relocation and 20/20 S3 SHA-256 Receipt: [2026-12-09-minio-storage-relocation.md](SymonTraining/docs/receipts/2026-12-09-minio-storage-relocation.md)
   - Paired 36k -> Chat SFT Baseline Receipt: [2026-12-09-sft-baseline-receipt.md](SymonTraining/docs/receipts/2026-12-09-sft-baseline-receipt.md)
   - Layout Consolidation Receipt and Exceptions: [2026-12-09-layout-consolidation.md](SymonTraining/docs/receipts/2026-12-09-layout-consolidation.md)
   - Local Reconciliation Log and CPU Test Receipt: [2026-12-08-reconciliation.md](SymonTraining/docs/receipts/2026-12-08-reconciliation.md) · [2026-12-08-test-receipt.md](SymonTraining/docs/receipts/2026-12-08-test-receipt.md)
-- **Full Per-Category Physical File Inventory (280 files):** [SymonTraining/docs/FILE-INVENTORY.md](SymonTraining/docs/FILE-INVENTORY.md)
+- **Full Per-Category Physical File Inventory (281 files):** [SymonTraining/docs/FILE-INVENTORY.md](SymonTraining/docs/FILE-INVENTORY.md)
 - **Reference Docs and Theory (`REFERENCE-ONLY`):** [README.md](README.md) · [PORTS.md](PORTS.md) · [SymonTraining/docs/HANDOFF.md](SymonTraining/docs/HANDOFF.md) · [PROJECT_ASSESSMENT.md](SymonTraining/docs/PROJECT_ASSESSMENT.md) · [theory.md](SymonTraining/docs/theory.md) · [evidence.md](SymonTraining/docs/evidence.md) · [create.md](SymonTraining/docs/create.md)
 - **Machine-Specific Host Dependencies (outside Git checkout):**
-  - Systemd units (`~/.config/systemd/user/symonstack.service` -> `systemd/symonstack.service`, `~/.config/systemd/user/symonstack.service.d/react-flask.conf`, `~/.config/systemd/user/minio.service`) — verify with `systemctl --user is-active symonstack.service minio.service`.
+  - Systemd units (`~/.config/systemd/user/symonstack.service` -> `systemd/symonstack.service`, `~/.config/systemd/user/symonstack.service.d/react-flask.conf`, `~/.config/systemd/user/minio.service` + rollback backup `minio.service.pre-move-20261209.bak`) — verify with `systemctl --user is-active symonstack.service minio.service`.
   - Reverse proxy (`/etc/caddy/Caddyfile`, reference in [portal/caddy_symontraining.caddy](portal/caddy_symontraining.caddy)) — verify with `systemctl is-active caddy`.
-  - MinIO backing store (`/home/google/minio-data`), HuggingFace cache (`~/.cache/huggingface`), protected credential files (`~/.config/symon/stripe.env`, `~/.config/minio/env`).
+  - Temporary MinIO rollback folder (`/home/google/minio-data`, rollback only; active store is now in-project at `engine/storage/minio-data/`, gitignored), HuggingFace cache (`~/.cache/huggingface`), protected credential files (`~/.config/symon/stripe.env`, `~/.config/minio/env`).
   - Third-party C++ build clone (`engine/cpp/src/llama.cpp`, gitignored; rebuilt anytime via `make build-cpp`).
   - Git provenance: single canonical checkout `/home/google/SymonStack` on branch `main`; integration branch ref `reconcile/2026-12-08-integration` is preserved inside `.git` with no separate sibling worktree remaining.

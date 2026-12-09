@@ -19,8 +19,9 @@ __pycache__/
 # Local secret env files (real credentials live outside repo in ~/.config/)
 *.env
 
-# Runtime SQLite databases, local C++ build trees, & cached training datasets
+# Runtime SQLite databases, local MinIO backing store, C++ build trees, & cached training datasets
 engine/api/data/
+/engine/storage/minio-data/
 *.sqlite3
 *.sqlite3-wal
 *.sqlite3-shm

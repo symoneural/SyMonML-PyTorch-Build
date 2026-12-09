@@ -1,6 +1,6 @@
 # SymonStack — Per-Category File Inventory
 
-Generated from physical files on disk under `/home/google/SymonStack` (excluding `.git/`, `.venv/`, `node_modules/`, `portal/web/dist/`, `engine/cpp/{src,build}/`, `engine/api/data/` runtime DBs/private logs, and `.agents/`).
+Generated from physical files on disk under `/home/google/SymonStack` (excluding `.git/`, `.venv/`, `node_modules/`, `portal/web/dist/`, `engine/cpp/{src,build}/`, `engine/api/data/` runtime DBs/private logs, `engine/storage/minio-data/` live MinIO backing store, and `.agents/`).
 Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 
 ## 1. Project Root Entry Points & Docs (7 files)
@@ -10,12 +10,12 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [.gitignore](../../.gitignore) | 1.1 KiB |  |
 | [Makefile](../../Makefile) | 5.5 KiB |  |
 | [PORTS.md](../../PORTS.md) | 1.9 KiB |  |
-| [PROJECT-MAP.md](../../PROJECT-MAP.md) | 33.2 KiB |  |
+| [PROJECT-MAP.md](../../PROJECT-MAP.md) | 36.1 KiB |  |
 | [README.md](../../README.md) | 4.9 KiB |  |
 | [SymonStack.code-workspace](../../SymonStack.code-workspace) | 176 B |  |
 | [requirements.txt](../../requirements.txt) | 1.1 KiB |  |
 
-## 2. SymonTraining — Core, Docs & Receipts (24 files)
+## 2. SymonTraining — Core, Docs & Receipts (25 files)
 
 | Path (relative to repo root) | Size | Notes |
 | :--- | ---: | :--- |
@@ -23,7 +23,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [SymonTraining/Makefile](../../SymonTraining/Makefile) | 4.0 KiB |  |
 | [SymonTraining/README.md](../../SymonTraining/README.md) | 3.6 KiB |  |
 | [SymonTraining/docs/CHECKPOINTS_PT_GUIDE.md](../../SymonTraining/docs/CHECKPOINTS_PT_GUIDE.md) | 8.6 KiB |  |
-| [SymonTraining/docs/FILE-INVENTORY.md](../../SymonTraining/docs/FILE-INVENTORY.md) | 37.0 KiB |  |
+| [SymonTraining/docs/FILE-INVENTORY.md](../../SymonTraining/docs/FILE-INVENTORY.md) | 37.2 KiB |  |
 | [SymonTraining/docs/HANDOFF.md](../../SymonTraining/docs/HANDOFF.md) | 17.1 KiB |  |
 | [SymonTraining/docs/LLM_Roadmap_Guide.pdf](../../SymonTraining/docs/LLM_Roadmap_Guide.pdf) | 124.8 KiB |  |
 | [SymonTraining/docs/PROJECT_ASSESSMENT.md](../../SymonTraining/docs/PROJECT_ASSESSMENT.md) | 5.7 KiB |  |
@@ -37,6 +37,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [SymonTraining/docs/receipts/2026-12-08-reconciliation.md](../../SymonTraining/docs/receipts/2026-12-08-reconciliation.md) | 7.5 KiB |  |
 | [SymonTraining/docs/receipts/2026-12-08-test-receipt.md](../../SymonTraining/docs/receipts/2026-12-08-test-receipt.md) | 4.0 KiB |  |
 | [SymonTraining/docs/receipts/2026-12-09-layout-consolidation.md](../../SymonTraining/docs/receipts/2026-12-09-layout-consolidation.md) | 9.7 KiB |  |
+| [SymonTraining/docs/receipts/2026-12-09-minio-storage-relocation.md](../../SymonTraining/docs/receipts/2026-12-09-minio-storage-relocation.md) | 9.3 KiB |  |
 | [SymonTraining/docs/receipts/2026-12-09-sft-baseline-receipt.md](../../SymonTraining/docs/receipts/2026-12-09-sft-baseline-receipt.md) | 5.8 KiB |  |
 | [SymonTraining/docs/theory.md](../../SymonTraining/docs/theory.md) | 10.2 KiB |  |
 | [SymonTraining/hwinfo.txt](../../SymonTraining/hwinfo.txt) | 5.2 KiB |  |
@@ -244,7 +245,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [engine/cpp/build_llama_server.sh](../../engine/cpp/build_llama_server.sh) | 1.6 KiB |  |
 | [engine/cpp/run_llama_server.sh](../../engine/cpp/run_llama_server.sh) | 1.8 KiB |  |
 | [engine/storage/PORT](../../engine/storage/PORT) | 5 B |  |
-| [engine/storage/README.md](../../engine/storage/README.md) | 771 B |  |
+| [engine/storage/README.md](../../engine/storage/README.md) | 3.1 KiB |  |
 
 ## 8. bridges/ (MCP Bridge :9300) (11 files)
 
