@@ -12,8 +12,12 @@ __pycache__/
 *.pt.tmp
 *.pt.prev
 *.bin
+*.parquet
 *.safetensors
 *.gguf
+
+# Local secret env files (real credentials live outside repo in ~/.config/)
+*.env
 
 # Runtime SQLite databases, local C++ build trees, & cached training datasets
 engine/api/data/

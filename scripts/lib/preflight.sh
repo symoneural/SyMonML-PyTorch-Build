@@ -333,12 +333,14 @@ check_source_files() {
             return 1
         fi
     done
-    for f in portal/server.py start_stack.sh; do
-        if [[ ! -e "${live}/${f}" ]]; then
-            echo "FATAL: ${live}/${f} missing (wrong LIVE path?)"
-            return 1
-        fi
-    done
+    if [[ ! -e "${live}/portal/server.py" ]]; then
+        echo "FATAL: ${live}/portal/server.py missing (wrong LIVE path?)"
+        return 1
+    fi
+    if [[ ! -e "${live}/scripts/start_stack.sh" && ! -e "${live}/start_stack.sh" ]]; then
+        echo "FATAL: ${live}/scripts/start_stack.sh missing (wrong LIVE path?)"
+        return 1
+    fi
     echo "   source files present (worktree build + live checkout)"
     return 0
 }

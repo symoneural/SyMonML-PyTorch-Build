@@ -5,5 +5,8 @@
 			"path": "."
 		}
 	],
-	"settings": {}
+	"settings": {
+		"neo-git-graph.showCurrentBranchByDefault": true,
+		"neo-git-graph.fetchAvatars": true
+	}
 }

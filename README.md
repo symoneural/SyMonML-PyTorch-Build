@@ -34,7 +34,7 @@ MCP clients ←→ Symon bridge (separate tool interface)
 
 ## Start with the part you need
 
-- **Find your way around:** [Port registry](PORTS.md) and [training documentation](SymonTraining/README.md). On a configured host, `bash ports.sh` shows listener status.
+- **Find your way around:** Start at [PROJECT-MAP.md](PROJECT-MAP.md) for all build, run, train, export, deploy, and test procedures, plus [PORTS.md](PORTS.md) and [training documentation](SymonTraining/README.md). On a configured host, `make status` (or `bash scripts/ports.sh`) shows listener status.
 - **Build the web UI:** From the repo root, with Node and pnpm installed:
 
   ```bash
@@ -42,7 +42,7 @@ MCP clients ←→ Symon bridge (separate tool interface)
   pnpm --dir portal/web build
   ```
 
-  These commands build the UI into `portal/web/dist/`; they don’t start a server. The Flask entry point is `portal/flask_app.py`; its [Python dependencies](portal/requirements-flask.txt) are separate. The checked-in [stack launcher](start_stack.sh) calls the [legacy portal launcher](portal/run_portal.sh), which starts `server.py`, not Flask.
+  These commands build the UI into `portal/web/dist/`; they don’t start a server. The Flask entry point is `portal/flask_app.py`; its [Python dependencies](portal/requirements-flask.txt) are also included in root [requirements.txt](requirements.txt). The checked-in [stack launcher](scripts/start_stack.sh) calls [portal/run_portal.sh](portal/run_portal.sh), which starts `flask_app.py` when `portal/web/dist/` and Flask are present (falling back to stdlib `server.py`, or when `PORTAL_LEGACY=1`).
 - **Review deploy safety:** The [deploy script](scripts/deploy-react-flask.sh) has a `--dry-run` mode that does not write or restart, and the [preflight tests](scripts/test-preflight.sh) exercise trainer isolation using disposable processes. A web restart must not take down an active training job.
 
 ## Project status

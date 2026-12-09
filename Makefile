@@ -20,8 +20,8 @@ help:
 	@echo "========================================================================="
 	@echo " Stack & Services:"
 	@echo "   make status           Live ports, user systemd services & GPU VRAM"
-	@echo "   make ports            Port & UP/DOWN table (ports.sh)"
-	@echo "   make start            Run stack interactively in foreground (start_stack.sh)"
+	@echo "   make ports            Port & UP/DOWN table (scripts/ports.sh)"
+	@echo "   make start            Run stack interactively in foreground (scripts/start_stack.sh)"
 	@echo "   make restart          Restart systemd --user symonstack.service"
 	@echo "   make stop             Stop systemd --user symonstack.service"
 	@echo "   make logs             Tail last 60 lines of symonstack.service journal"
@@ -34,7 +34,7 @@ help:
 	@echo ""
 	@echo " Verification & Tests:"
 	@echo "   make test             Run ALL 4 suites (training + stack + unit + preflight)"
-	@echo "   make test-stack       Run verify_stack.py (7/7)"
+	@echo "   make test-stack       Run tests/verify_stack.py (7/7)"
 	@echo "   make test-training    Run SymonTraining/test_all.py (10/10)"
 	@echo "   make test-unit        Run tests/ Python unit suite (59 tests)"
 	@echo "   make test-preflight   Run scripts/test-preflight.sh (20 tests)"
@@ -57,10 +57,10 @@ help:
 	@echo "========================================================================="
 
 ports:
-	@bash "$(STACK_ROOT)/ports.sh"
+	@bash "$(STACK_ROOT)/scripts/ports.sh"
 
 status:
-	@bash "$(STACK_ROOT)/ports.sh"
+	@bash "$(STACK_ROOT)/scripts/ports.sh"
 	@echo ""
 	@echo "=== User Services ==="
 	@systemctl --user is-active minio.service symonstack.service antigravity-cli-daemon.service || true
@@ -68,12 +68,12 @@ status:
 	@nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu --format=csv,noheader || true
 
 start:
-	@bash "$(STACK_ROOT)/start_stack.sh"
+	@bash "$(STACK_ROOT)/scripts/start_stack.sh"
 
 restart:
 	@systemctl --user restart symonstack.service
 	@sleep 2
-	@bash "$(STACK_ROOT)/ports.sh"
+	@bash "$(STACK_ROOT)/scripts/ports.sh"
 
 stop:
 	@systemctl --user stop symonstack.service
@@ -98,7 +98,7 @@ test-training:
 	@"$(PY)" "$(STACK_ROOT)/SymonTraining/test_all.py"
 
 test-stack:
-	@"$(PY)" "$(STACK_ROOT)/verify_stack.py"
+	@"$(PY)" "$(STACK_ROOT)/tests/verify_stack.py"
 
 test-unit:
 	@"$(PY)" -m unittest discover -s "$(STACK_ROOT)/tests" -p 'test_*.py'

@@ -9,7 +9,7 @@ WorkingDirectory=/home/google/SymonStack
 EnvironmentFile=-%h/.config/symon/stripe.env
 Environment=PATH=/home/google/SymonStack/.venv/bin:/home/google/.local/bin:/home/google/go/bin:/usr/local/bin:/usr/bin:/bin
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/bash /home/google/SymonStack/start_stack.sh
+ExecStart=/usr/bin/bash /home/google/SymonStack/scripts/start_stack.sh
 Restart=on-failure
 RestartSec=3
 KillMode=control-group

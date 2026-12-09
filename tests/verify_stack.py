@@ -26,7 +26,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-STACK_ROOT = Path(__file__).resolve().parent
+STACK_ROOT = Path(__file__).resolve().parent.parent
 
 
 def free_port() -> int:

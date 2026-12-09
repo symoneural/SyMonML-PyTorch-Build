@@ -1,7 +1,7 @@
 # SyMoNeuRaL Machine Port Registry (`~/SymonStack`)
 
 Every application folder owns a single-line `PORT` file at its root.
-Run `bash ~/SymonStack/ports.sh` at any time to see every app, its role, its port, and whether it is `[UP]` or `[DOWN]`.
+Run `bash ~/SymonStack/scripts/ports.sh` (or `make ports`) at any time to see every app, its role, its port, and whether it is `[UP]` or `[DOWN]`.
 
 ## Memory-Friendly Port Blocks
 

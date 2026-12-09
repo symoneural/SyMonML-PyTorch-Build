@@ -6,24 +6,32 @@ Use a committed checkout of the review branch on SYMON. Run the following **from
 
 ```bash
 set -e
-LAB="$HOME/symon-lab/repro-36k"
-mkdir -p "$LAB"
-PY="$HOME/SymonStack/.venv/bin/python"
-RUNNER=SymonTraining/learn_by_interaction/sft_chat_322m/repro_sft.py
-BASE="$HOME/SymonStack/SymonTraining/learn_by_bin/fineweb_322m/checkpoints/best.pt"
-# Strictly offline freeze from staged + SHA-256 verified train_sft Parquet shards:
-HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 "$PY" "$RUNNER" freeze "$LAB/ultrachat.json" --shards-manifest "$LAB/shards_manifest.json"
-sha256sum "$LAB/ultrachat.json" > "$LAB/ultrachat.sha256"
-read -r DIGEST _ < "$LAB/ultrachat.sha256"
-HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 "$PY" "$RUNNER" verify "$LAB/ultrachat.json" "$DIGEST"
-HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 "$PY" "$RUNNER" run "$LAB/ultrachat.json" "$DIGEST" "$BASE" "$LAB/baseline-a"
+cd /home/google/SymonStack
+PY=".venv/bin/python"
+RUNNER="SymonTraining/learn_by_interaction/sft_chat_322m/repro_sft.py"
+BASE="SymonTraining/learn_by_bin/fineweb_322m/checkpoints/best.pt"
+DATA_DIR="SymonTraining/learn_by_interaction/sft_chat_322m/data/repro-36k"
+
+# Verify the frozen split already staged in-project (strictly offline):
+read -r DIGEST _ < "$DATA_DIR/ultrachat.sha256"
+HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 "$PY" "$RUNNER" verify "$DATA_DIR/ultrachat.json" "$DIGEST"
+
+# Optional: re-freeze offline into a fresh scratch file outside the checkout from verified local shards:
+# SCRATCH="/tmp/symon-repro-scratch"
+# mkdir -p "$SCRATCH"
+# HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 "$PY" "$RUNNER" freeze "$SCRATCH/ultrachat.json" \
+#   --shards-manifest "$DATA_DIR/shards_manifest.in-project.json"
+
+# Launch a new isolated 100-step run into a NEW scratch directory outside the checkout:
+OUT="/tmp/symon-repro-run-$(date +%Y%m%d-%H%M%S)"
+HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 "$PY" "$RUNNER" run "$DATA_DIR/ultrachat.json" "$DIGEST" "$BASE" "$OUT"
 ```
 
-For a second run, **reuse the frozen file and recorded checksum** rather than running freeze again:
+For a repeat run, **reuse the exact same frozen file and recorded checksum** into a second new directory outside the checkout:
 
 ```bash
-read -r DIGEST _ < "$LAB/ultrachat.sha256"
-HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 "$PY" "$RUNNER" run "$LAB/ultrachat.json" "$DIGEST" "$BASE" "$LAB/baseline-b"
+read -r DIGEST _ < "$DATA_DIR/ultrachat.sha256"
+HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 "$PY" "$RUNNER" run "$DATA_DIR/ultrachat.json" "$DIGEST" "$BASE" "${OUT}-b"
 ```
 
 ## Evidence written as the run happens

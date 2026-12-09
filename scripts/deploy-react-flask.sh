@@ -168,7 +168,7 @@ for f in portal/landing.html portal/symonchat.html portal/administration.html po
          portal/server.py portal/run_portal.sh \
          engine/api/app.py \
          engine/api/hooks/auth_hook.py engine/api/hooks/billing_hook.py engine/api/hooks/cpp_hook.py \
-         start_stack.sh .gitignore portal/flask_app.py portal/requirements-flask.txt; do
+         scripts/start_stack.sh start_stack.sh .gitignore portal/flask_app.py portal/requirements-flask.txt; do
     dest="${BACKUP}/${f}"
     if [[ -f "${LIVE}/${f}" ]]; then
         mkdir -p "$(dirname "${dest}")"

@@ -3,11 +3,11 @@
 # ports.sh — Instant Port & Liveness Dashboard for ~/SymonStack
 # ==============================================================================
 # Scans every app's root PORT file so you NEVER have to hunt for a port again.
-# Usage: bash ~/SymonStack/ports.sh
+# Usage: bash ~/SymonStack/scripts/ports.sh  (or: make ports)
 # ==============================================================================
 set -euo pipefail
 
-STACK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+STACK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 printf "====================================================================================\n"
 printf " SYMONSTACK LIVE PORT MAP  (%s)\n" "${STACK_ROOT}"

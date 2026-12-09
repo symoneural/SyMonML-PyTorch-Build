@@ -10,9 +10,12 @@ __pycache__/
 # Run: bash sync_artifacts.sh verify (byte-verify all local artifacts against bucket)
 *.pt
 *.pt.tmp
+*.pt.prev
 *.bin
+*.parquet
 *.safetensors
 *.gguf
+*.env
 
 # IDE / OS
 .idea/

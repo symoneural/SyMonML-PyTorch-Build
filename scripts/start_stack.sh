@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# start_stack.sh — Launch SyMoNeuRaL Engine API (:9100), MCP Bridge (:9300),
-# and Decoupled Portal (:8000) together with clean Ctrl+C shutdown.
+# scripts/start_stack.sh — Launch SyMoNeuRaL Engine API (:9100), C++ (:9200),
+# MCP Bridge (:9300), and Decoupled Portal (:8000) with clean Ctrl+C shutdown.
 # ==============================================================================
 set -euo pipefail
 
-STACK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+STACK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PIDS=()
 
 cleanup() {
