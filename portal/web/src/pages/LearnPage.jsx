@@ -247,7 +247,10 @@ export default function LearnPage() {
           <h2>Live Teaching Studio</h2>
           <p style={{ marginBottom: 0 }}>
             Record verified prompt-and-answer pairs to taught memory (SQLite + JSONL), or switch to{" "}
-            <a href="/symontraining/">Training</a> for full GPU runs.
+            <a href="/symontraining/" onClick={(e) => handleLinkClick(e, "/symontraining/", true)} style={{ textDecoration: "underline" }}>
+              Training
+            </a>{" "}
+            for Commercial Readiness &amp; batch GPU runs.
           </p>
         </div>
 

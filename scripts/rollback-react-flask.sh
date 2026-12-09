@@ -87,7 +87,7 @@ TRAIN_PIDS_PRE=("${BASELINE_PIDS[@]}")
 files_to_restore=()
 while IFS= read -r -d '' src; do
     files_to_restore+=("${src#${BACKUP}/}")
-done < <(find "${BACKUP}" -type f -not -path "${BACKUP}/portal/web/dist/*" -not -path "${BACKUP}/portal/web/src/*" -not -name '.no_previous_dist' -print0)
+done < <(find "${BACKUP}" -type f -not -path "${BACKUP}/portal/web/dist/*" -not -path "${BACKUP}/portal/web/src/*" -not -name '.no_previous_dist' -not -name '.files-absent-in-prior' -print0)
 
 has_dist_backup=0
 [[ -d "${BACKUP}/portal/web/dist" ]] && has_dist_backup=1
@@ -98,13 +98,13 @@ has_no_prev_dist_marker=0
 
 echo "-- Plan --"
 echo "   ${#files_to_restore[@]} regular files will be restored (each replaces live copy)"
+if [[ -f "${BACKUP}/.files-absent-in-prior" ]]; then
+    absent_count=$(grep -cv '^[[:space:]]*$' "${BACKUP}/.files-absent-in-prior" 2>/dev/null || echo 0)
+    echo "   ${absent_count} newer file(s) absent in prior release WILL BE REMOVED"
+fi
+
 if [[ ${has_src_backup} -eq 1 ]]; then
     echo "   portal/web/src: WILL BE REPLACED from backup"
-fi
-if [[ ${has_src_backup} -eq 1 ]]; then
-    rm -rf "${LIVE}/portal/web/src"
-    cp -a "${BACKUP}/portal/web/src" "${LIVE}/portal/web/src"
-    echo "   restored portal/web/src (previous React source tree)"
 fi
 
 if [[ ${has_dist_backup} -eq 1 ]]; then
@@ -120,6 +120,13 @@ if [[ ${DRY_RUN} -eq 1 ]]; then
     for rel in "${files_to_restore[@]}"; do
         echo "     - ${rel}"
     done
+    if [[ -f "${BACKUP}/.files-absent-in-prior" ]]; then
+        echo "   (dry-run) newer files that would be removed:"
+        while IFS= read -r abs_rel; do
+            [[ -z "${abs_rel}" ]] && continue
+            echo "     - ${abs_rel}"
+        done < "${BACKUP}/.files-absent-in-prior"
+    fi
     [[ "${SKIP_RESTART}" != "1" ]] && echo "   would restart ${WEB_SERVICE}.service"
     echo "== dry-run complete; nothing written =="
     exit 0
@@ -135,6 +142,16 @@ for rel in "${files_to_restore[@]}"; do
     echo "   restored ${rel}"
     restored=$((restored + 1))
 done
+
+if [[ -f "${BACKUP}/.files-absent-in-prior" ]]; then
+    while IFS= read -r abs_rel; do
+        [[ -z "${abs_rel}" ]] && continue
+        if [[ -f "${LIVE}/${abs_rel}" ]]; then
+            rm -f "${LIVE}/${abs_rel}"
+            echo "   removed newer file absent in prior release: ${abs_rel}"
+        fi
+    done < "${BACKUP}/.files-absent-in-prior"
+fi
 
 if [[ ${has_src_backup} -eq 1 ]]; then
     rm -rf "${LIVE}/portal/web/src"

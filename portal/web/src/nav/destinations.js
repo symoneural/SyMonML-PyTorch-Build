@@ -42,7 +42,6 @@ export function sanitizeNextPath(raw) {
     const u = new URL(trimmed, window.location.origin);
     if (u.origin !== window.location.origin) return null;
     const norm = normalizePath(u.pathname);
-    // Avoid infinite redirect back to bare sign-in page
     if (norm === "/administration" && u.searchParams.has("next")) {
       return null;
     }
@@ -54,8 +53,7 @@ export function sanitizeNextPath(raw) {
 
 /**
  * Canonical destination definitions shared by drawer, bottom bars, and CTAs.
- * `spa: true` transitions via History API; `spa: false` performs full navigation
- * so Flask's server-side auth gate / standalone HTML templates run cleanly.
+ * Design Preview is retired; all live pages share the Design Preview design system.
  */
 export const DESTINATIONS = [
   // Explore (Public)
@@ -76,6 +74,16 @@ export const DESTINATIONS = [
     shortLabel: "Stack",
     href: "/architecture/",
     icon: "layers",
+    roles: "public",
+    spa: true,
+  },
+  {
+    id: "gallery",
+    group: "explore",
+    label: "Gallery",
+    shortLabel: "Gallery",
+    href: "/gallery/",
+    icon: "image",
     roles: "public",
     spa: true,
   },
@@ -119,7 +127,17 @@ export const DESTINATIONS = [
     href: "/symontraining/",
     icon: "cpu",
     roles: "admin",
-    spa: false,
+    spa: true,
+  },
+  {
+    id: "portal",
+    group: "apps",
+    label: "Portal",
+    shortLabel: "Portal",
+    href: "/portal/",
+    icon: "grid",
+    roles: "admin",
+    spa: true,
   },
   {
     id: "administration",
@@ -142,28 +160,6 @@ export const DESTINATIONS = [
     roles: "admin",
     spa: true,
   },
-  {
-    id: "portal",
-    group: "apps",
-    label: "Control Portal",
-    shortLabel: "Portal",
-    href: "/portal/",
-    icon: "grid",
-    roles: "admin",
-    spa: false,
-  },
-
-  // Tools (Admin-only secondary UI preview)
-  {
-    id: "design-preview",
-    group: "tools",
-    label: "Design Preview",
-    shortLabel: "Preview",
-    href: "/design-preview/",
-    icon: "swatch",
-    roles: "admin",
-    spa: true,
-  },
 ];
 
 export const ADMIN_TABS = [
@@ -174,9 +170,17 @@ export const ADMIN_TABS = [
   { id: "minio", label: "MinIO", href: "/administration/minio/", icon: "database" },
 ];
 
+export const PORTAL_TABS = [
+  { id: "readiness", label: "Readiness", href: "/portal/", icon: "check" },
+  { id: "system", label: "System", href: "/portal/system/", icon: "grid" },
+  { id: "advanced", label: "Advanced", href: "/portal/advanced/", icon: "cpu" },
+  { id: "mcp", label: "MCP", href: "/portal/mcp/", icon: "terminal" },
+];
+
 const BUILTIN_SLUGS = new Set([
   "/",
   "/architecture",
+  "/gallery",
   "/pricing",
   "/symonchat",
   "/learn",
@@ -184,7 +188,6 @@ const BUILTIN_SLUGS = new Set([
   "/administration",
   "/administration/minio",
   "/portal",
-  "/design-preview",
 ]);
 
 /**
@@ -200,7 +203,6 @@ export function getVisibleGroups(user) {
 
   const explore = DESTINATIONS.filter((d) => d.group === "explore" && canSee(d));
   const apps = DESTINATIONS.filter((d) => d.group === "apps" && canSee(d));
-  const tools = DESTINATIONS.filter((d) => d.group === "tools" && canSee(d));
 
   // Surface any additional explicitly granted non-admin custom routes for members/customers
   const customAccess = [];
@@ -220,7 +222,7 @@ export function getVisibleGroups(user) {
     }
   }
 
-  return { explore, apps, customAccess, tools };
+  return { explore, apps, customAccess, tools: [] };
 }
 
 /**
@@ -234,6 +236,9 @@ export function parseRoute(rawPathname) {
   if (norm === "/architecture") {
     return { page: "landing", view: "stack", activeId: "architecture" };
   }
+  if (norm === "/gallery") {
+    return { page: "gallery", view: "gallery", activeId: "gallery" };
+  }
   if (norm === "/pricing") {
     return { page: "landing", view: "pricing", activeId: "pricing" };
   }
@@ -242,6 +247,21 @@ export function parseRoute(rawPathname) {
   }
   if (norm === "/learn") {
     return { page: "learn", view: "teach", activeId: "learn" };
+  }
+  if (norm === "/portal" || norm === "/portal/readiness") {
+    return { page: "portal", tab: "readiness", activeId: "portal" };
+  }
+  if (norm === "/portal/system") {
+    return { page: "portal", tab: "system", activeId: "portal" };
+  }
+  if (norm === "/portal/advanced") {
+    return { page: "portal", tab: "advanced", activeId: "portal" };
+  }
+  if (norm === "/portal/mcp") {
+    return { page: "portal", tab: "mcp", activeId: "portal" };
+  }
+  if (norm === "/symontraining") {
+    return { page: "portal", tab: "readiness", activeId: "training", isTrainingEntry: true };
   }
   if (norm === "/administration") {
     return { page: "administration", tab: "users", activeId: "administration" };
@@ -261,15 +281,12 @@ export function parseRoute(rawPathname) {
   if (norm === "/administration/minio") {
     return { page: "administration", tab: "minio", activeId: "minio" };
   }
-  if (norm === "/design-preview") {
-    return { page: "design-preview", view: "composer", activeId: "design-preview" };
-  }
   return { page: "not-found", path: rawPathname || "/", activeId: "" };
 }
 
 /**
  * Navigate cleanly via History API for SPA routes (preserving Back/Forward & fast switching),
- * or full browser navigation for server-rendered/protected HTML mounts (/symontraining/, /portal/).
+ * or full browser navigation for non-SPA external/custom routes.
  */
 export function navigateTo(href, { spa = true, replace = false } = {}) {
   if (!href) return;

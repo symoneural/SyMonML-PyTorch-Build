@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppShell, { BottomTabBar } from "../components/AppShell.jsx";
 import SiteDrawerNav from "../components/SiteDrawerNav.jsx";
-import { TopBar } from "../components/TopBar.jsx";
+import { Toolbar, TopBar } from "../components/TopBar.jsx";
 import {
   IconCard,
   IconClock,
@@ -93,6 +93,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
   const setupToken = useMemo(() => (params.get("setup") || "").trim(), [params]);
 
   const [authReady, setAuthReady] = useState(false);
+  const tabStripRef = useRef(null);
   const [sessionUser, setSessionUser] = useState(null);
   const [loginMsg, setLoginMsg] = useState({ text: "", kind: "" });
   const [setupMsg, setSetupMsg] = useState({ text: "", kind: "" });
@@ -127,6 +128,13 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
   const [inviteOut, setInviteOut] = useState("");
 
   const tab = TAB_TITLES[activeTab] ? activeTab : "users";
+
+  useEffect(() => {
+    const activeEl = tabStripRef.current?.querySelector('[aria-selected="true"]');
+    if (activeEl && typeof activeEl.scrollIntoView === "function") {
+      activeEl.scrollIntoView({ inline: "nearest", block: "nearest" });
+    }
+  }, [tab, authReady]);
 
   const loadMinio = useCallback(async () => {
     try {
@@ -193,8 +201,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
     } catch {
       if (!isAdmin) return false;
     }
-    const isServerPage = nextPath.startsWith("/symontraining") || nextPath.startsWith("/portal");
-    navigateTo(nextPath, { spa: !isServerPage, replace: true });
+    navigateTo(nextPath, { spa: true, replace: true });
     return true;
   }, [nextPath]);
 
@@ -653,6 +660,30 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
     />
   );
 
+  const adminTabBar = (
+    <Toolbar className="toolbar-fluid">
+      <div ref={tabStripRef} className="bar-scroll-strip" role="tablist" aria-label="Administration sections">
+        {ADMIN_TABS.map((t) => {
+          const active = tab === t.id;
+          return (
+            <a
+              key={t.id}
+              href={t.href}
+              role="tab"
+              aria-selected={active}
+              data-admin-tab={t.id}
+              className={`btn btn-sm ${active ? "btn-primary" : ""}`}
+              style={{ minHeight: 36 }}
+              onClick={(e) => handleLinkClick(e, t.href, true)}
+            >
+              {t.label}
+            </a>
+          );
+        })}
+      </div>
+    </Toolbar>
+  );
+
   return (
     <>
       <AppShell
@@ -661,6 +692,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
         drawerOpen={drawerOpen}
         onToggleDrawer={() => setDrawerOpen((v) => !v)}
         onCloseDrawer={() => setDrawerOpen(false)}
+        subBar={adminTabBar}
         sidebarHeader={
           <a className="brand" href="/" onClick={(e) => handleLinkClick(e, "/", true, () => setDrawerOpen(false))}>
             <span className="brand-mark">S</span>

@@ -39,6 +39,7 @@ from pydantic import BaseModel, Field
 
 from hooks.auth_hook import AccessChangedError, AuthAccessHook, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS
 from hooks.billing_hook import BillingLedgerHook
+from hooks.chat_guard import format_symon_prompt
 from hooks.cpp_hook import cpp_chat_completion, cpp_chat_completion_stream, cpp_health, cpp_models
 from hooks.minio_hook import list_artifacts, sync_action
 from hooks.model_hook import ModelRuntimeHook
@@ -61,53 +62,9 @@ REQUIRE_AUTH_ENV = os.environ.get("SYMON_REQUIRE_AUTH", "0") == "1"
 CHAT_DEFAULT_BACKEND = os.environ.get("SYMON_CHAT_DEFAULT_BACKEND", "pytorch").strip().lower() or "pytorch"
 CHAT_MODEL_LABEL = os.environ.get("SYMON_CHAT_MODEL_LABEL", "").strip()
 CHAT_BUILD_NOTE = os.environ.get("SYMON_CHAT_BUILD_NOTE", "").strip()
-GUEST_MAX_TURNS = int(os.environ.get("SYMON_GUEST_MAX_TURNS", "3"))
-GUEST_MAX_TOKENS = int(os.environ.get("SYMON_GUEST_MAX_TOKENS", "160"))
-GUEST_WINDOW_SECONDS = 24 * 3600
-GUEST_COOKIE_NAME = "symon_guest"
 
 _USER_CHAT_LOCKS_GUARD = threading.Lock()
 _USER_CHAT_LOCKS: dict[int, threading.Lock] = {}
-_GUEST_LOCK = threading.Lock()
-_GUEST_USAGE: dict[str, list[float]] = {}
-
-
-def _guest_client_ip(request: Request) -> str:
-    fwd = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-    return fwd or (request.client.host if request.client else "127.0.0.1")
-
-
-def _guest_counts(ip: str, guest_id: str | None) -> int:
-    cutoff = time.time() - GUEST_WINDOW_SECONDS
-    with _GUEST_LOCK:
-        ip_ts = [t for t in _GUEST_USAGE.get(f"ip:{ip}", []) if t >= cutoff]
-        _GUEST_USAGE[f"ip:{ip}"] = ip_ts
-        used = len(ip_ts)
-        if guest_id:
-            cid_ts = [t for t in _GUEST_USAGE.get(f"cid:{guest_id}", []) if t >= cutoff]
-            _GUEST_USAGE[f"cid:{guest_id}"] = cid_ts
-            used = max(used, len(cid_ts))
-        return used
-
-
-def _guest_consume_turn(ip: str, guest_id: str) -> tuple[bool, int]:
-    now = time.time()
-    cutoff = now - GUEST_WINDOW_SECONDS
-    with _GUEST_LOCK:
-        ip_key = f"ip:{ip}"
-        cid_key = f"cid:{guest_id}"
-        ip_ts = [t for t in _GUEST_USAGE.get(ip_key, []) if t >= cutoff]
-        cid_ts = [t for t in _GUEST_USAGE.get(cid_key, []) if t >= cutoff]
-        used = max(len(ip_ts), len(cid_ts))
-        if used >= GUEST_MAX_TURNS:
-            _GUEST_USAGE[ip_key] = ip_ts
-            _GUEST_USAGE[cid_key] = cid_ts
-            return False, 0
-        ip_ts.append(now)
-        cid_ts.append(now)
-        _GUEST_USAGE[ip_key] = ip_ts
-        _GUEST_USAGE[cid_key] = cid_ts
-        return True, max(0, GUEST_MAX_TURNS - max(len(ip_ts), len(cid_ts)))
 
 
 def _get_user_chat_lock(user_id: int) -> threading.Lock:
@@ -338,8 +295,7 @@ class AdminGrantTokensRequest(BaseModel):
 
 
 def _format_messages(messages: list[ChatMessage]) -> str:
-    parts = [f"{m.role.title()}: {m.content}" for m in messages]
-    return "\n".join(parts) + "\nAssistant:"
+    return format_symon_prompt([{"role": m.role, "content": m.content} for m in messages])
 
 
 @app.get("/health")
@@ -924,159 +880,133 @@ def unload_model() -> dict[str, Any]:
     return {"ok": True, "model": model_hook.unload_checkpoint()}
 
 
-@app.get("/api/chat/guest-status")
-def chat_guest_status(
-    request: Request,
-    symon_guest: str | None = Cookie(default=None),
-) -> dict[str, Any]:
-    ip = _guest_client_ip(request)
-    used = _guest_counts(ip, symon_guest)
-    return {
-        "ok": True,
-        "limit": GUEST_MAX_TURNS,
-        "used": used,
-        "remaining": max(0, GUEST_MAX_TURNS - used),
-        "max_tokens": GUEST_MAX_TOKENS,
-        **_active_chat_meta(),
+@app.get("/api/admin/readiness")
+def admin_commercial_readiness(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
+    """Read-only Commercial Readiness report: evaluated existing candidates, one bounded next
+    action, explicit release gates with provenance/commercial-use flags, and planned tracks."""
+    stack_root = Path(__file__).resolve().parents[2]
+    eval_path = stack_root / "SymonTraining/docs/receipts/2026-12-09-commercial-readiness-eval.json"
+    eval_data: dict[str, Any] = {}
+    if eval_path.is_file():
+        try:
+            eval_data = json.loads(eval_path.read_text(encoding="utf-8"))
+        except Exception:
+            eval_data = {}
+
+    gates = [
+        {
+            "id": "template_stop_guard",
+            "title": "Prompt Template, Stop Config & Control-Tag Guard",
+            "status": "pass",
+            "blocking": False,
+            "summary": "C++ llama-server routed via /v1/completions with native User:/Assistant: prompt, explicit stop sequences, and chunk-boundary StreamingStopGuard (0 raw <|im_end|>/<|im_start|>/<|endoftext|> tags across 18/18 candidate probes and split-chunk tests).",
+        },
+        {
+            "id": "held_out_chat_quality",
+            "title": "Held-Out Quality & Clean Turn Stopping",
+            "status": "blocked",
+            "blocking": True,
+            "summary": "HOLD FOR COMMERCIAL CHAT RELEASE: Served 17k base GGUF loops and hits length cap on 'Hello'; 36k base hits length cap; 100-step SFT Baseline A stops cleanly on 'Hello' (34 tok) and passes multi-turn recall, but still fails factual explanation, instruction formatting, and Python coding.",
+        },
+        {
+            "id": "provenance_commercial_clearance",
+            "title": "Dataset, Tokenizer & Model Commercial-Use Clearance",
+            "status": "review_required",
+            "blocking": True,
+            "summary": "FineWeb-Edu (ODC-By 1.0, requires attribution), GPT-2 tiktoken (MIT), llama.cpp (MIT), MinIO (AGPL-3.0 external HTTP S3 only). FLAGGED UNKNOWN: UltraChat 200k repo is MIT, but contains synthetic OpenAI API generations — legal/commercial clearance must be confirmed before commercial release.",
+        },
+        {
+            "id": "reproducible_checkpoints",
+            "title": "Reproducible Checkpoints & Verified Storage",
+            "status": "pass",
+            "blocking": False,
+            "summary": "Paired Baseline A/B proved 267/267 model tensors + 798/798 optimizer tensors bit-exact; 24/24 artifacts (31.33 GiB) SHA-256 verified in MinIO; repro_sft.py fixed to write new runs to gitignored in-project runs/ instead of RAM-backed /tmp.",
+        },
+        {
+            "id": "serving_export_rollback",
+            "title": "Candidate Export, Serving Latency/VRAM & Rollback",
+            "status": "pending",
+            "blocking": True,
+            "summary": "Pending candidate passing held-out quality gate: export Q8_0 GGUF from approved SFT checkpoint, benchmark CUDA/CPU latency and VRAM, verify clean 'Hello' stop on live llama-server, and preserve rollback to prior GGUF.",
+        },
+    ]
+
+    recommended_next_action = {
+        "title": "Run One Bounded Offline Chat SFT Candidate from Pinned 36k Base",
+        "ready_to_launch_automatically": False,
+        "why": (
+            "Held-out evaluation proved the 17k served base and 36k base do not stop cleanly on 'Hello' "
+            "or follow instructions, while 100-step SFT Baseline A learned clean turn stopping and multi-turn "
+            "recall but was too short (100 steps / 1,889 rows) for factual and coding accuracy."
+        ),
+        "spec": {
+            "base_checkpoint": "SymonTraining/learn_by_bin/fineweb_322m/checkpoints/best.pt",
+            "base_sha256": "aa7df6d570f62400d4fcb1529fa6d301840e4bcc291d964bdd835b7a3857187a",
+            "dataset_manifest": "SymonTraining/learn_by_interaction/sft_chat_322m/data/repro-36k/shards_manifest.in-project.json",
+            "dataset_revision": "8049631c405ae6576f93f445c6b8166f76f5505a",
+            "proposed_rows": 20000,
+            "proposed_steps": 1500,
+            "batching": "micro=4 x accum=8 (32 dialogues/step), grad_ckpt=True, SEED=42",
+            "lr_schedule": "5e-5 -> 5e-6 cosine with 100 warmup steps",
+            "output_dir": "SymonTraining/learn_by_interaction/sft_chat_322m/runs/repro-36k/candidate-1500 (gitignored, persistent ext4)",
+        },
+        "acceptance_criteria": [
+            "Clean stop (finish_reason=stop, 0 control tags) on 'Hello' and multi-turn recall.",
+            "Accurate factual answers ('Why is the sky blue?', 'Capital of France'), exact 3-line instruction formatting, and valid Python reverse_string function.",
+            "Commercial-use provenance review completed before any public serving promotion.",
+            "Zero serving swap until post-export GGUF passes live latency, VRAM, and stop verification.",
+        ],
+        "prereq_note": "No GPU training, model promotion, or GGUF swap runs automatically from this screen. Launch only after explicit approval and in AMD headless GPU compute mode.",
     }
 
-
-@app.post("/api/chat/guest")
-def chat_guest(
-    req: ChatCompletionRequest,
-    request: Request,
-    symon_guest: str | None = Cookie(default=None),
-):
-    """Limited free trial chat for unauthenticated landing visitors (3 turns / 24h, capped tokens)."""
-    ip = _guest_client_ip(request)
-    guest_id = (symon_guest or "").strip() or uuid.uuid4().hex
-    allowed, remaining = _guest_consume_turn(ip, guest_id)
-    if not allowed:
-        raise HTTPException(
-            status_code=402,
-            detail=f"You have used all {GUEST_MAX_TURNS} free guest messages. Sign in or create an account to continue.",
-        )
-
-    capped_msgs = [
-        {"role": m.role, "content": (m.content or "")[:800]}
-        for m in req.messages[-4:]
-        if m.role in ("user", "assistant", "system")
+    planned_tracks = [
+        {"id": "long_context_322m", "name": "Long Context 322M (4k-8k RoPE)", "status": "planned", "runnable": False},
+        {"id": "moe_sparse_600m", "name": "Sparse MoE 600M", "status": "planned", "runnable": False},
+        {"id": "code_lora_322m", "name": "Code LoRA 322M", "status": "planned", "runnable": False},
+        {"id": "reasoning_grpo_322m", "name": "Reasoning GRPO 322M", "status": "planned", "runnable": False},
+        {"id": "custom_docs_lora", "name": "Custom Docs LoRA", "status": "planned", "runnable": False},
+        {"id": "synthetic_textbooks", "name": "Synthetic Textbooks", "status": "planned", "runnable": False},
+        {"id": "dpo_align_322m", "name": "DPO Alignment 322M", "status": "planned", "runnable": False},
     ]
-    if not capped_msgs:
-        raise HTTPException(status_code=400, detail="At least one message is required.")
 
-    capped_tokens = min(max(16, int(req.max_tokens or GUEST_MAX_TOKENS)), GUEST_MAX_TOKENS)
-    active_meta = _active_chat_meta()
-    backend = (req.backend or CHAT_DEFAULT_BACKEND or "pytorch").strip().lower()
-    is_https = (request.headers.get("x-forwarded-proto") or request.url.scheme).lower() == "https"
-
-    if backend == "cpp":
-        cpp_label = active_meta["active_model_label"]
-        payload = {
-            "messages": capped_msgs,
-            "max_tokens": capped_tokens,
-            "temperature": min(max(float(req.temperature or 0.7), 0.0), 1.2),
-            "stream": True,
-        }
-        try:
-            raw_stream = cpp_chat_completion_stream(payload)
-        except Exception as exc:
-            raise HTTPException(status_code=503, detail=f"engine/cpp unavailable: {exc}") from exc
-
-        def guest_sse():
-            t0 = time.perf_counter()
-            gen_chunks = 0
-            for raw_line in raw_stream:
-                text_line = raw_line.decode("utf-8", errors="replace") if isinstance(raw_line, (bytes, bytearray)) else str(raw_line)
-                stripped = text_line.strip()
-                if not stripped or not stripped.startswith("data:"):
-                    continue
-                payload_str = stripped[5:].strip()
-                if payload_str == "[DONE]":
-                    elapsed = max(time.perf_counter() - t0, 1e-3)
-                    meta_chunk = {
-                        "id": f"guest-{uuid.uuid4().hex[:10]}",
-                        "object": "chat.completion.chunk",
-                        "created": int(time.time()),
-                        "model": cpp_label,
-                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-                        "usage": {
-                            "total_tokens": max(1, gen_chunks),
-                            "tok_per_sec": round(max(1, gen_chunks) / elapsed, 1),
-                            "guest_remaining": remaining,
-                        },
-                    }
-                    yield f"data: {json.dumps(meta_chunk)}\n\n"
-                    yield "data: [DONE]\n\n"
-                    continue
-                try:
-                    chunk = json.loads(payload_str)
-                except json.JSONDecodeError:
-                    continue
-                if chunk.get("model"):
-                    chunk["model"] = cpp_label
-                delta = ((chunk.get("choices") or [{}])[0].get("delta") or {}).get("content") or ""
-                if delta:
-                    gen_chunks += 1
-                if chunk.get("usage"):
-                    chunk["usage"]["guest_remaining"] = remaining
-                yield f"data: {json.dumps(chunk)}\n\n"
-
-        resp = StreamingResponse(guest_sse(), media_type="text/event-stream")
-        resp.set_cookie(
-            key=GUEST_COOKIE_NAME,
-            value=guest_id,
-            max_age=GUEST_WINDOW_SECONDS,
-            httponly=True,
-            samesite="lax",
-            secure=is_https,
-            path="/",
-        )
-        return resp
-
-    if model_hook.model is None:
-        raise HTTPException(status_code=503, detail="No model loaded.")
-
-    prompt_text = "\n".join(f"{m['role'].title()}: {m['content']}" for m in capped_msgs) + "\nAssistant:"
-    req_id = f"guest-{uuid.uuid4().hex[:10]}"
-
-    def pt_guest_sse():
-        for ev in model_hook.generate_stream(prompt_text, max_tokens=capped_tokens, temperature=req.temperature, top_p=req.top_p):
-            if ev["type"] == "delta":
-                yield f"data: {json.dumps({'id': req_id, 'choices': [{'index': 0, 'delta': {'content': ev['text']}, 'finish_reason': None}]})}\n\n"
-            elif ev["type"] == "done":
-                tot = ev["prompt_tokens"] + ev["completion_tokens"]
-                yield f"data: {json.dumps({'id': req_id, 'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'stop'}], 'usage': {'total_tokens': tot, 'tok_per_sec': ev.get('tok_per_sec', 0), 'guest_remaining': remaining}})}\n\n"
-        yield "data: [DONE]\n\n"
-
-    resp = StreamingResponse(pt_guest_sse(), media_type="text/event-stream")
-    resp.set_cookie(
-        key=GUEST_COOKIE_NAME,
-        value=guest_id,
-        max_age=GUEST_WINDOW_SECONDS,
-        httponly=True,
-        samesite="lax",
-        secure=is_https,
-        path="/",
-    )
-    return resp
+    return {
+        "ok": True,
+        "release_status": "hold",
+        "blocking_gate": "held_out_chat_quality",
+        "active_chat": _active_chat_meta(),
+        "evaluation": eval_data,
+        "gates": gates,
+        "recommended_next_action": recommended_next_action,
+        "planned_tracks": planned_tracks,
+    }
 
 
 @app.post("/v1/chat/completions")
 def chat_completions(
     req: ChatCompletionRequest,
     request: Request,
+    authorization: str | None = Header(default=None),
     symon_session: str | None = Cookie(default=None),
 ):
-    # Commercial token metering: owners/admins chat unlimited for testing; customers must have >0 tokens.
-    # Serialize concurrent requests per metered customer so two low-balance requests cannot double-spend.
+    # Commercial token metering & strict auth:
+    # Anonymous generation is completely disabled across all chat paths.
+    # Accepts either a valid logged-in session cookie OR a valid owner/admin Bearer token.
     user = _extract_session_user(request, symon_session)
+    bearer_admin = False
+    if user is None and authorization and authorization.startswith("Bearer "):
+        provided = authorization.removeprefix("Bearer ").strip()
+        if (ADMIN_TOKEN and provided == ADMIN_TOKEN) or (
+            auth_hook.verify_api_token(provided, required_scope="symontraining") is not None
+        ):
+            bearer_admin = True
+        else:
+            raise HTTPException(status_code=401, detail="Invalid or revoked Bearer token.")
+
     meter_user: dict[str, Any] | None = None
     user_lock: threading.Lock | None = None
-    if user is None:
-        if REQUIRE_AUTH_ENV or _is_remote_host(request):
-            raise HTTPException(status_code=401, detail="Please sign in at /symonchat/ to chat with Symon.")
-    elif user["role"] not in ("owner", "admin"):
+    if user is None and not bearer_admin:
+        raise HTTPException(status_code=401, detail="Please sign in at /symonchat/ to chat with Symon.")
+    elif user is not None and user["role"] not in ("owner", "admin"):
         user_lock = _get_user_chat_lock(int(user["id"]))
         user_lock.acquire()
         try:

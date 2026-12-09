@@ -215,3 +215,5 @@ button, input, textarea, select {
 }
 
 .badge.up { color: var(--accent); }
+.badge.warn { color: var(--amber); }
+.badge.err { color: var(--red); }

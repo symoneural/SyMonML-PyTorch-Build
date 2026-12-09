@@ -50,6 +50,8 @@ LEGACY_ALIASES = {
     "/minio/": "/administration/minio/",
     "/checkpoints": "/administration/minio/",
     "/checkpoints/": "/administration/minio/",
+    "/design-preview": "/",
+    "/design-preview/": "/",
 }
 
 # Ordered longest-prefix first so sub-mounts (e.g. /administration/minio) match before /administration.
@@ -60,16 +62,24 @@ MOUNT_PREFIXES = (
     "/administration/sessions",
     "/administration/minio",
     "/administration",
+    "/portal/readiness",
+    "/portal/system",
+    "/portal/advanced",
+    "/portal/mcp",
+    "/portal",
     "/symontraining",
     "/symonchat",
     "/architecture",
+    "/gallery",
     "/pricing",
     "/learn",
-    "/portal",
-    "/design-preview",
 )
 PROTECTED_MOUNTS = (
     "/symontraining",
+    "/portal/readiness",
+    "/portal/system",
+    "/portal/advanced",
+    "/portal/mcp",
     "/portal",
     "/learn",
     "/administration/minio",
@@ -81,16 +91,22 @@ PROTECTED_MOUNTS = (
 REACT_MOUNT_FALLBACKS = {
     "": "landing.html",
     "/architecture": "landing.html",
+    "/gallery": "landing.html",
     "/pricing": "landing.html",
     "/symonchat": "symonchat.html",
     "/learn": "index.html",
+    "/portal": "index.html",
+    "/portal/readiness": "index.html",
+    "/portal/system": "index.html",
+    "/portal/advanced": "index.html",
+    "/portal/mcp": "index.html",
+    "/symontraining": "index.html",
     "/administration": "administration.html",
     "/administration/users": "administration.html",
     "/administration/billing": "administration.html",
     "/administration/routes": "administration.html",
     "/administration/sessions": "administration.html",
     "/administration/minio": "administration.html",
-    "/design-preview": "landing.html",
 }
 API_PREFIXES = ("/api/", "/v1/", "/health", "/docs", "/openapi.json", "/redoc")
 HOP_BY_HOP = {
@@ -393,13 +409,9 @@ def dispatch(subpath: str) -> Response:
     if stripped.startswith("/assets/"):
         return _serve_static_file(WEB_DIST_DIR, stripped, immutable=True)
 
-    # React surfaces
+    # React surfaces (including unified Portal & Training SPA after server-side auth gate)
     if mount in REACT_MOUNT_FALLBACKS and stripped in ("/", "", "/index.html"):
         return _serve_react_entry(PORTAL_DIR / REACT_MOUNT_FALLBACKS[mount])
-
-    # Existing Portal/Training surfaces (preserved cleanly)
-    if mount in ("/portal", "/symontraining") and stripped in ("/", "/index.html"):
-        return _serve_static_file(PORTAL_DIR, "index.html")
 
     # Static assets in portal/ (css/*, js/*, etc.)
     if stripped.startswith(("/css/", "/js/")) or Path(stripped).suffix in (".js", ".css", ".png", ".svg", ".ico", ".jpg", ".webp", ".woff2", ".map"):

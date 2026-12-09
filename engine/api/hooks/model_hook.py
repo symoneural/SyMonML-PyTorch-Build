@@ -17,6 +17,7 @@ import torch
 import torch.nn.functional as F
 
 from config_322m import ModelConfig
+from hooks.chat_guard import NATIVE_STOP_SEQUENCES, StreamingStopGuard
 from transformer_322m import ModernTransformerLM
 
 
@@ -180,7 +181,10 @@ class ModelRuntimeHook:
 
             cur_pos = idx.size(1)
             out_ids: list[int] = []
-            prev_text = ""
+            prev_decoded = ""
+            emitted_parts: list[str] = []
+            guard = StreamingStopGuard(NATIVE_STOP_SEQUENCES, strip_leading_space=True)
+            finish_reason = "length"
 
             for _ in range(max_tokens):
                 if cur_pos >= self.model.cfg.context_len:
@@ -188,35 +192,38 @@ class ModelRuntimeHook:
                 tok = self._sample_next(logits, temperature, top_p, recent_ids=out_ids, repetition_penalty=1.15)
                 tid = int(tok.item())
                 if tid == self.enc.eot_token:
+                    finish_reason = "stop"
                     break
                 out_ids.append(tid)
                 full_text = self.enc.decode(out_ids)
-                # Stop cleanly if base/SFT model begins hallucinating the next User turn
-                stop_hit = None
-                for marker in ("\nUser:", "\nHuman:", "\nSystem:"):
-                    if marker in full_text:
-                        stop_hit = marker
-                        break
-                if stop_hit is not None:
-                    trimmed = full_text.split(stop_hit, 1)[0]
-                    if len(trimmed) > len(prev_text):
-                        yield {"type": "delta", "text": trimmed[len(prev_text) :]}
-                        prev_text = trimmed
-                    break
                 if not full_text.endswith("\ufffd"):
-                    delta = full_text[len(prev_text) :]
-                    prev_text = full_text
-                    if delta:
-                        yield {"type": "delta", "text": delta}
+                    raw_delta = full_text[len(prev_decoded) :]
+                    prev_decoded = full_text
+                    if raw_delta:
+                        safe = guard.feed(raw_delta)
+                        if safe:
+                            emitted_parts.append(safe)
+                            yield {"type": "delta", "text": safe}
+                        if guard.stopped:
+                            finish_reason = "stop"
+                            break
 
                 with torch.amp.autocast(device_type=self.device.type, dtype=torch.bfloat16):
                     logits, _, kv_caches = self.model(tok, targets=None, kv_caches=kv_caches, start_pos=cur_pos)
                 cur_pos += 1
 
+            tail = guard.flush()
+            if tail:
+                emitted_parts.append(tail)
+                yield {"type": "delta", "text": tail}
+            if guard.stopped:
+                finish_reason = "stop"
+
             dt = max(time.perf_counter() - t0, 1e-6)
             yield {
                 "type": "done",
-                "text": prev_text,
+                "text": "".join(emitted_parts),
+                "finish_reason": finish_reason,
                 "prompt_tokens": len(ids),
                 "completion_tokens": len(out_ids),
                 "tok_per_sec": round(len(out_ids) / dt, 1),

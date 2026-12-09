@@ -132,7 +132,9 @@ UPDATED_FILES=(
     engine/api/app.py
     engine/api/hooks/auth_hook.py
     engine/api/hooks/billing_hook.py
+    engine/api/hooks/chat_guard.py
     engine/api/hooks/cpp_hook.py
+    engine/api/hooks/model_hook.py
     portal/landing.html portal/symonchat.html portal/administration.html portal/index.html
     portal/css/symon.css
     portal/js/app.js portal/js/chat_app.js portal/js/admin_app.js
@@ -167,40 +169,37 @@ if [[ ${DRY_RUN} -eq 1 ]]; then
     exit 0
 fi
 
-mkdir -p "${BACKUP}"
-
-# ---------- Backup originals ----------
-# Includes: the vanilla portal/* files + portal/server.py (rollback target),
-# the current portal/run_portal.sh (so rollback restores the launcher),
-# backend files (engine/api/app.py + hooks), portal/web/src, and the current
-# portal/web/dist tree. The dist+src backup makes React→React rollback restore
-# the exact previous bundle hash and matching React source files.
 echo "-- Backup --"
-for f in portal/landing.html portal/symonchat.html portal/administration.html portal/index.html \
-         portal/css/symon.css portal/js/app.js portal/js/chat_app.js portal/js/admin_app.js \
-         portal/server.py portal/run_portal.sh \
-         engine/api/app.py \
-         engine/api/hooks/auth_hook.py engine/api/hooks/billing_hook.py engine/api/hooks/cpp_hook.py \
-         scripts/start_stack.sh start_stack.sh .gitignore portal/flask_app.py portal/requirements-flask.txt; do
-    dest="${BACKUP}/${f}"
-    if [[ -f "${LIVE}/${f}" ]]; then
-        mkdir -p "$(dirname "${dest}")"
-        [[ -f "${dest}" ]] || cp -a "${LIVE}/${f}" "${dest}"
-    fi
-done
-mkdir -p "${BACKUP}/portal/web"
-if [[ -d "${LIVE}/portal/web/src" ]]; then
-    [[ -d "${BACKUP}/portal/web/src" ]] || cp -a "${LIVE}/portal/web/src" "${BACKUP}/portal/web/src"
-fi
-if [[ -d "${LIVE}/portal/web/dist" ]]; then
-    [[ -d "${BACKUP}/portal/web/dist" ]] || cp -a "${LIVE}/portal/web/dist" "${BACKUP}/portal/web/dist"
-    echo "   backed up previous portal/web/dist (React→React rollback-ready)"
+if [[ -n "${PRIOR_COMMIT:-}" ]]; then
+    LIVE="${LIVE}" PRIOR_COMMIT="${PRIOR_COMMIT}" bash "${REPO_ROOT}/scripts/snapshot-prior-release.sh" "${BACKUP}"
 else
-    # Mark absence so rollback knows the previous state had no React dist.
-    : > "${BACKUP}/portal/web/.no_previous_dist"
-    echo "   no previous portal/web/dist to back up (first React deploy)"
+    mkdir -p "${BACKUP}"
+    for f in portal/landing.html portal/symonchat.html portal/administration.html portal/index.html \
+             portal/css/symon.css portal/js/app.js portal/js/chat_app.js portal/js/admin_app.js \
+             portal/server.py portal/run_portal.sh \
+             engine/api/app.py \
+             engine/api/hooks/auth_hook.py engine/api/hooks/billing_hook.py engine/api/hooks/chat_guard.py engine/api/hooks/cpp_hook.py engine/api/hooks/model_hook.py \
+             scripts/start_stack.sh start_stack.sh .gitignore portal/flask_app.py portal/requirements-flask.txt; do
+        dest="${BACKUP}/${f}"
+        if [[ -f "${LIVE}/${f}" ]]; then
+            mkdir -p "$(dirname "${dest}")"
+            [[ -f "${dest}" ]] || cp -a "${LIVE}/${f}" "${dest}"
+        fi
+    done
+    mkdir -p "${BACKUP}/portal/web"
+    if [[ -d "${LIVE}/portal/web/src" ]]; then
+        [[ -d "${BACKUP}/portal/web/src" ]] || cp -a "${LIVE}/portal/web/src" "${BACKUP}/portal/web/src"
+    fi
+    if [[ -d "${LIVE}/portal/web/dist" ]]; then
+        [[ -d "${BACKUP}/portal/web/dist" ]] || cp -a "${LIVE}/portal/web/dist" "${BACKUP}/portal/web/dist"
+        echo "   backed up previous portal/web/dist (React→React rollback-ready)"
+    else
+        # Mark absence so rollback knows the previous state had no React dist.
+        : > "${BACKUP}/portal/web/.no_previous_dist"
+        echo "   no previous portal/web/dist to back up (first React deploy)"
+    fi
+    echo "   backup complete in ${BACKUP}"
 fi
-echo "   backup complete in ${BACKUP}"
 
 # ---------- Copy files ----------
 if [[ ${SAME_TREE} -eq 1 ]]; then
@@ -223,7 +222,9 @@ else
     cp -a "${WT}/engine/api/app.py"                "${LIVE}/engine/api/app.py"
     cp -a "${WT}/engine/api/hooks/auth_hook.py"    "${LIVE}/engine/api/hooks/auth_hook.py"
     cp -a "${WT}/engine/api/hooks/billing_hook.py" "${LIVE}/engine/api/hooks/billing_hook.py"
+    [[ -f "${WT}/engine/api/hooks/chat_guard.py" ]] && cp -a "${WT}/engine/api/hooks/chat_guard.py" "${LIVE}/engine/api/hooks/chat_guard.py"
     cp -a "${WT}/engine/api/hooks/cpp_hook.py"     "${LIVE}/engine/api/hooks/cpp_hook.py"
+    [[ -f "${WT}/engine/api/hooks/model_hook.py" ]] && cp -a "${WT}/engine/api/hooks/model_hook.py" "${LIVE}/engine/api/hooks/model_hook.py"
 
     cp -a "${WT}/portal/landing.html"        "${LIVE}/portal/landing.html"
     cp -a "${WT}/portal/symonchat.html"      "${LIVE}/portal/symonchat.html"
@@ -322,11 +323,21 @@ echo "   /health 200 OK"
 
 GUEST_ROUTES=$(curl -sS --max-time 5 http://127.0.0.1:9100/openapi.json \
     | python3 -c 'import sys,json; d=json.load(sys.stdin); print(len([p for p in d.get("paths",{}) if "guest" in p]))')
-if [[ "${GUEST_ROUTES}" != "2" ]]; then
-    echo "FATAL: engine has ${GUEST_ROUTES} guest routes (expected 2); roll back NOW."
+if [[ "${GUEST_ROUTES}" != "0" ]]; then
+    echo "FATAL: engine still exposes ${GUEST_ROUTES} guest routes (expected 0); roll back NOW."
     exit 22
 fi
-echo "   engine exposes ${GUEST_ROUTES} guest routes"
+echo "   engine exposes ${GUEST_ROUTES} guest routes (guest trial removed)"
+
+ANON_CHAT_CODE=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' -X POST \
+    -H 'Content-Type: application/json' \
+    -d '{"messages":[{"role":"user","content":"Hello"}],"stream":false}' \
+    http://127.0.0.1:8000/v1/chat/completions)
+if [[ "${ANON_CHAT_CODE}" != "401" ]]; then
+    echo "FATAL: anonymous /v1/chat/completions returned ${ANON_CHAT_CODE} (expected 401); roll back NOW."
+    exit 22
+fi
+echo "   anonymous chat refused (401)"
 
 if ! curl -sS --max-time 5 http://127.0.0.1:8000/ | head -c 500 | grep -q 'id="root"'; then
     echo "FATAL: / does not look like the React entry; roll back NOW."
@@ -334,19 +345,26 @@ if ! curl -sS --max-time 5 http://127.0.0.1:8000/ | head -c 500 | grep -q 'id="r
 fi
 echo "   / serves React entry"
 
-for nav_path in /architecture/ /pricing/ /symonchat/ /administration/; do
+for nav_path in /architecture/ /gallery/ /pricing/ /symonchat/ /administration/; do
     nav_code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000${nav_path}")
     if [[ "${nav_code}" != "200" ]]; then
         echo "FATAL: ${nav_path} returned ${nav_code} (expected 200); roll back NOW."
         exit 23
     fi
 done
-minio_api_code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000/api/admin/minio/checkpoints")
-if [[ "${minio_api_code}" != "401" ]]; then
-    echo "FATAL: unauthenticated /api/admin/minio/checkpoints returned ${minio_api_code} (expected 401); roll back NOW."
+dp_code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000/design-preview")
+if [[ "${dp_code}" != "301" ]]; then
+    echo "FATAL: /design-preview returned ${dp_code} (expected 301 redirect to /); roll back NOW."
     exit 23
 fi
-echo "   canonical navigation routes (200) and admin MinIO API auth gate (401) verified"
+for admin_api in /api/admin/minio/checkpoints /api/admin/readiness; do
+    api_code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000${admin_api}")
+    if [[ "${api_code}" != "401" ]]; then
+        echo "FATAL: unauthenticated ${admin_api} returned ${api_code} (expected 401); roll back NOW."
+        exit 23
+    fi
+done
+echo "   canonical routes (200), /design-preview (301), and admin API gates (401) verified"
 
 # Baseline-pid aliveness — a trainer that disappeared is a DEPLOY FAILURE.
 if ! check_expected_trainers_alive "${TRAIN_PIDS_PRE[@]}"; then

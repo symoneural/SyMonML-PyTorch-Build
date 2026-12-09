@@ -38,7 +38,7 @@ async function reqJson(path, opts = {}) {
 }
 
 function convKey(email) {
-  return `symonchat_convs_v2_${email || "guest"}`;
+  return `symonchat_convs_v2_${email || "user"}`;
 }
 
 function loadConvs(email) {
@@ -153,8 +153,8 @@ function MarkdownContent({ content }) {
 }
 
 export default function SymonChatPage() {
+  const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState(null);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState("signin");
   const [inEmail, setInEmail] = useState("");
   const [inPw, setInPw] = useState("");
@@ -163,20 +163,12 @@ export default function SymonChatPage() {
   const [upPw2, setUpPw2] = useState("");
   const [authMsg, setAuthMsg] = useState({ text: "", kind: "" });
 
-  const [guest, setGuest] = useState({
-    limit: 3,
-    remaining: 3,
-    max_tokens: 160,
-    active_model_label: "Symon 322M",
-    build_note: "Limited guest preview",
-  });
-
   const [wallet, setWallet] = useState({
     unlimited: false,
     balance_tokens: 0,
     ledger: [],
     active_model_label: "Symon 322M",
-    build_note: "Symon 322M · Training build",
+    build_note: "Symon 322M · Dedicated local compute",
   });
   const [packsData, setPacksData] = useState({ stripe: null, packs: [] });
   const [packsOpen, setPacksOpen] = useState(false);
@@ -206,7 +198,7 @@ export default function SymonChatPage() {
     [convs, activeConvId]
   );
 
-  // Sync visualViewport height/offset so composer stays visible above iPhone Safari keyboard
+  // Sync visualViewport height/offset so composer stays pinned above iPhone Safari keyboard
   useEffect(() => {
     const syncViewport = () => {
       const vv = window.visualViewport;
@@ -231,32 +223,19 @@ export default function SymonChatPage() {
     };
   }, []);
 
-  // Close Parameters or Auth modal on Escape
   useEffect(() => {
-    if (!settingsOpen && !authModalOpen) return;
+    if (!settingsOpen) return;
     const onKey = (e) => {
-      if (e.key === "Escape") {
-        setSettingsOpen(false);
-        setAuthModalOpen(false);
-      }
+      if (e.key === "Escape") setSettingsOpen(false);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [settingsOpen, authModalOpen]);
+  }, [settingsOpen]);
 
   const refreshBalance = useCallback(async () => {
     const data = await reqJson("/api/billing/balance");
     setWallet((prev) => ({ ...prev, ...data }));
     return data;
-  }, []);
-
-  const refreshGuestStatus = useCallback(async () => {
-    try {
-      const g = await reqJson("/symonchat/api/chat/guest-status");
-      setGuest((prev) => ({ ...prev, ...g }));
-    } catch {
-      // keep default guest state
-    }
   }, []);
 
   const loadPacks = useCallback(async () => {
@@ -283,17 +262,17 @@ export default function SymonChatPage() {
     }
   }, [refreshBalance]);
 
-  const openAuth = useCallback((mode = "signin", notice = "") => {
-    setAuthMode(mode);
-    setAuthMsg(notice ? { text: notice, kind: "" } : { text: "", kind: "" });
-    setAuthModalOpen(true);
-  }, []);
-
   const boot = useCallback(async () => {
     const params = new URLSearchParams(window.location.search);
     const checkoutState = params.get("checkout");
     const sessionId = params.get("session_id");
     const authParam = params.get("auth");
+
+    if (authParam === "signup") {
+      setAuthMode("signup");
+    } else if (authParam === "signin") {
+      setAuthMode("signin");
+    }
 
     if (checkoutState === "success") {
       setCheckoutBanner({
@@ -311,15 +290,12 @@ export default function SymonChatPage() {
       const me = await reqJson("/api/auth/me");
       if (!me.authenticated || !me.user) {
         setUser(null);
-        await refreshGuestStatus();
-        if (authParam === "signin" || authParam === "signup") {
-          setAuthMode(authParam);
-          setAuthModalOpen(true);
-        }
+        setAuthReady(true);
         return;
       }
+
       setUser(me.user);
-      setAuthModalOpen(false);
+      setAuthReady(true);
       const loaded = loadConvs(me.user.email);
       setConvs(loaded);
       setActiveConvId(loaded[0]?.id || null);
@@ -348,9 +324,9 @@ export default function SymonChatPage() {
       }
     } catch {
       setUser(null);
-      await refreshGuestStatus();
+      setAuthReady(true);
     }
-  }, [openPacksModal, refreshBalance, refreshGuestStatus]);
+  }, [openPacksModal, refreshBalance]);
 
   useEffect(() => {
     boot();
@@ -382,12 +358,13 @@ export default function SymonChatPage() {
         body: JSON.stringify({ email, password }),
       });
       setInPw("");
-      setAuthModalOpen(false);
       const nextParam = sanitizeNextPath(new URLSearchParams(window.location.search).get("next"));
       if (nextParam && loginRes.user && (isAdminUser(loginRes.user) || !isAdminOnlyPath(nextParam))) {
-        const isServerPage = nextParam.startsWith("/symontraining") || nextParam.startsWith("/portal");
-        navigateTo(nextParam, { spa: !isServerPage, replace: true });
+        navigateTo(nextParam, { spa: true, replace: true });
         return;
+      }
+      if (window.location.search) {
+        window.history.replaceState({}, "", "/symonchat/");
       }
       await boot();
     } catch (err) {
@@ -413,7 +390,9 @@ export default function SymonChatPage() {
       });
       setUpPw1("");
       setUpPw2("");
-      setAuthModalOpen(false);
+      if (window.location.search) {
+        window.history.replaceState({}, "", "/symonchat/");
+      }
       await boot();
     } catch (err) {
       setAuthMsg({ text: err.message, kind: "err" });
@@ -429,7 +408,6 @@ export default function SymonChatPage() {
     setPacksOpen(false);
     setLedgerOpen(false);
     setSettingsOpen(false);
-    await refreshGuestStatus();
   }
 
   function handleNewChat() {
@@ -463,6 +441,7 @@ export default function SymonChatPage() {
   }
 
   async function sendMessage(overrideText = null) {
+    if (!user) return;
     if (abortRef.current) {
       abortRef.current.abort();
       abortRef.current = null;
@@ -473,13 +452,7 @@ export default function SymonChatPage() {
     const text = (overrideText !== null ? overrideText : inputText).trim();
     if (!text) return;
 
-    const isGuest = !user;
-    if (isGuest) {
-      if (Number(guest.remaining || 0) <= 0) {
-        openAuth("signup", `You've used your ${guest.limit} free guest messages. Sign in or create an account to continue.`);
-        return;
-      }
-    } else if (!wallet.unlimited && Number(wallet.balance_tokens || 0) <= 0) {
+    if (!wallet.unlimited && Number(wallet.balance_tokens || 0) <= 0) {
       openPacksModal();
       return;
     }
@@ -491,7 +464,7 @@ export default function SymonChatPage() {
       : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const priorMessages = existing ? existing.messages : [];
     const nextHistory = [...priorMessages, { role: "user", content: text }]
-      .slice(isGuest ? -4 : -10)
+      .slice(-10)
       .map((m) => ({ role: m.role, content: m.content }));
 
     setConvs((prev) => {
@@ -516,7 +489,7 @@ export default function SymonChatPage() {
           ],
         };
       }
-      if (user) saveConvs(user.email, list);
+      saveConvs(user.email, list);
       return list;
     });
     setActiveConvId(convId);
@@ -536,7 +509,7 @@ export default function SymonChatPage() {
           }
           return { ...c, messages: msgs };
         });
-        if (user) saveConvs(user.email, next);
+        saveConvs(user.email, next);
         return next;
       });
     };
@@ -548,48 +521,39 @@ export default function SymonChatPage() {
     let fullReply = "";
     let usage = null;
     try {
-      // Use /symonchat/ prefix so Caddy's explicit flush_interval -1 applies to SSE streaming
-      const endpoint = isGuest ? "/symonchat/api/chat/guest" : "/symonchat/v1/chat/completions";
-      const res = await fetch(endpoint, {
+      // /symonchat/ prefix guarantees Caddy flush_interval -1 applies to SSE chunks
+      const res = await fetch("/symonchat/v1/chat/completions", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         signal: ctrl.signal,
         body: JSON.stringify({
           messages: nextHistory,
-          max_tokens: isGuest ? Number(guest.max_tokens || 160) : Number(maxTokens || 256),
+          max_tokens: Number(maxTokens || 256),
           temperature: Number(temperature ?? 0.7),
           stream: true,
         }),
       });
 
+      if (res.status === 401) {
+        setUser(null);
+        setAuthMsg({ text: "Session expired — sign in to continue chatting.", kind: "err" });
+        return;
+      }
+
       if (res.status === 402) {
-        if (isGuest) {
-          setGuest((prev) => ({ ...prev, remaining: 0 }));
-          updateLastAssistant(
-            {
-              content: `Free preview limit reached (${guest.limit} messages). Sign in or create an account to keep chatting.`,
-              meta: "0 free left",
-              streaming: false,
-              tone: "warn",
-            },
-            true
-          );
-          openAuth("signup", "Create an account or sign in to continue chatting with Symon.");
-        } else {
-          updateLastAssistant(
-            {
-              content: "Out of SymonChat tokens. Choose a token pack to continue.",
-              meta: "0 tokens",
-              streaming: false,
-              tone: "warn",
-            },
-            true
-          );
-          setWallet((prev) => ({ ...prev, balance_tokens: 0 }));
-          refreshBalance().catch(() => {});
-          openPacksModal();
-        }
+        updateLastAssistant(
+          {
+            content: "Out of SymonChat tokens. Choose a token pack to continue.",
+            meta: "0 tokens",
+            streaming: false,
+            tone: "warn",
+          },
+          true
+        );
+        setWallet((prev) => ({ ...prev, balance_tokens: 0 }));
+        refreshBalance().catch(() => {});
+        openPacksModal();
         return;
       }
       if (!res.ok) {
@@ -629,27 +593,21 @@ export default function SymonChatPage() {
 
       let metaText = "done";
       if (usage) {
-        if (isGuest && usage.guest_remaining !== undefined) {
-          setGuest((prev) => ({ ...prev, remaining: usage.guest_remaining }));
-          const tps = usage.tok_per_sec ? ` · ${usage.tok_per_sec} tok/s` : "";
-          metaText = `${usage.guest_remaining} free left${tps}`;
-        } else {
-          const rem =
-            usage.remaining_tokens !== undefined
-              ? ` · ${Number(usage.remaining_tokens).toLocaleString()} left`
-              : "";
-          const tps =
-            usage.tok_per_sec !== undefined && usage.tok_per_sec !== null
-              ? ` · ${usage.tok_per_sec} tok/s`
-              : "";
-          metaText = `${usage.total_tokens} tok${tps}${rem}`;
-          if (usage.remaining_tokens !== undefined) {
-            setWallet((prev) => ({ ...prev, balance_tokens: usage.remaining_tokens }));
-          }
+        const rem =
+          usage.remaining_tokens !== undefined
+            ? ` · ${Number(usage.remaining_tokens).toLocaleString()} left`
+            : "";
+        const tps =
+          usage.tok_per_sec !== undefined && usage.tok_per_sec !== null
+            ? ` · ${usage.tok_per_sec} tok/s`
+            : "";
+        metaText = `${usage.total_tokens} tok${tps}${rem}`;
+        if (usage.remaining_tokens !== undefined) {
+          setWallet((prev) => ({ ...prev, balance_tokens: usage.remaining_tokens }));
         }
       }
       updateLastAssistant({ content: fullReply, meta: metaText, streaming: false });
-      if (!isGuest) refreshBalance().catch(() => {});
+      refreshBalance().catch(() => {});
     } catch (err) {
       if (err.name === "AbortError") {
         updateLastAssistant({ content: fullReply, meta: "stopped", streaming: false });
@@ -669,70 +627,238 @@ export default function SymonChatPage() {
 
   const balanceNum = Number(wallet.balance_tokens || 0);
   const stripeMode = packsData.stripe?.mode || "unconfigured";
-  const activeModelLabel = user
-    ? wallet.active_model_label || "Symon 322M"
-    : guest.active_model_label || "Symon 322M";
-  const activeBuildNote = user
-    ? wallet.build_note || "Symon 322M · Training build"
-    : `${guest.build_note || activeModelLabel} · ${guest.remaining} of ${guest.limit} free`;
+  const activeModelLabel = wallet.active_model_label || "Symon 322M";
+  const activeBuildNote = wallet.build_note || "Symon 322M · Dedicated local compute";
+
+  // Signed-out state: clear, finished Design Preview sign-in card inside shared AppShell (ZERO guest trial)
+  if (!user) {
+    return (
+      <div ref={viewportRef} className="chat-viewport">
+        <AppShell
+          id="sc-auth-shell"
+          title="SymonChat"
+          subtitle="Sign in to chat"
+          drawerOpen={railOpen}
+          onToggleDrawer={() => setRailOpen((v) => !v)}
+          onCloseDrawer={() => setRailOpen(false)}
+          sidebarBody={
+            <SiteDrawerNav user={null} activeId="symonchat" onNavigate={() => setRailOpen(false)} />
+          }
+          sidebarFooter={
+            <span className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>
+              © 2026 SymonSaysLLC
+            </span>
+          }
+          topRight={
+            <a
+              className="btn btn-sm"
+              href="/pricing/"
+              onClick={(e) => handleLinkClick(e, "/pricing/", true)}
+            >
+              Pricing
+            </a>
+          }
+        >
+          <div className="screen-pane">
+            {!authReady ? (
+              <div className="modal-card" style={{ maxWidth: 420, margin: "0 auto" }}>
+                <p className="mono" style={{ margin: 0, color: "var(--fg-secondary)" }}>
+                  Checking session…
+                </p>
+              </div>
+            ) : (
+              <div
+                id="sc-auth-view"
+                data-auth-state="signed-out"
+                className="modal-card"
+                style={{ maxWidth: 420, margin: "0 auto" }}
+                role="region"
+                aria-label="Sign in to SymonChat"
+              >
+                <div className="modal-head">
+                  <div>
+                    <h2>Sign in to SymonChat</h2>
+                    <span className="modal-sub">
+                      Sign in or create an account to chat with Symon on dedicated local compute.
+                    </span>
+                  </div>
+                </div>
+
+                <div className="segmented" role="tablist" aria-label="Authentication mode">
+                  <button
+                    id="tab-signin"
+                    type="button"
+                    role="tab"
+                    aria-selected={authMode === "signin"}
+                    className={`seg-btn ${authMode === "signin" ? "active" : ""}`}
+                    onClick={() => {
+                      setAuthMode("signin");
+                      setAuthMsg({ text: "", kind: "" });
+                    }}
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    id="tab-signup"
+                    type="button"
+                    role="tab"
+                    aria-selected={authMode === "signup"}
+                    className={`seg-btn ${authMode === "signup" ? "active" : ""}`}
+                    onClick={() => {
+                      setAuthMode("signup");
+                      setAuthMsg({ text: "", kind: "" });
+                    }}
+                  >
+                    Create Account
+                  </button>
+                </div>
+
+                {authMode === "signin" ? (
+                  <form id="sc-signin-form" onSubmit={handleSignIn}>
+                    <label className="field">
+                      <span>Email</span>
+                      <input
+                        id="sc-in-email"
+                        name="email"
+                        type="email"
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        placeholder="you@example.com"
+                        required
+                        value={inEmail}
+                        onChange={(e) => setInEmail(e.target.value)}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Password</span>
+                      <input
+                        id="sc-in-pw"
+                        name="password"
+                        type="password"
+                        autoComplete="current-password"
+                        required
+                        value={inPw}
+                        onChange={(e) => setInPw(e.target.value)}
+                      />
+                    </label>
+                    <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
+                      Continue to SymonChat
+                    </button>
+                  </form>
+                ) : (
+                  <form id="sc-signup-form" onSubmit={handleSignUp}>
+                    <label className="field">
+                      <span>Email</span>
+                      <input
+                        id="sc-up-email"
+                        name="email"
+                        type="email"
+                        autoComplete="email"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        placeholder="you@example.com"
+                        required
+                        value={upEmail}
+                        onChange={(e) => setUpEmail(e.target.value)}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Password (min 8 characters)</span>
+                      <input
+                        id="sc-up-pw1"
+                        name="password"
+                        type="password"
+                        minLength={8}
+                        autoComplete="new-password"
+                        required
+                        value={upPw1}
+                        onChange={(e) => setUpPw1(e.target.value)}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Confirm Password</span>
+                      <input
+                        id="sc-up-pw2"
+                        name="password2"
+                        type="password"
+                        minLength={8}
+                        autoComplete="new-password"
+                        required
+                        value={upPw2}
+                        onChange={(e) => setUpPw2(e.target.value)}
+                      />
+                    </label>
+                    <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
+                      Create Account
+                    </button>
+                    <p className="auth-note">Prepaid token packs starting at $5 via Stripe Checkout.</p>
+                  </form>
+                )}
+
+                {authMsg.text && (
+                  <div id="sc-auth-msg" className={`notice ${authMsg.kind}`} role="alert">
+                    {authMsg.text}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </AppShell>
+      </div>
+    );
+  }
 
   const chatActionsSlot = (
     <div className="drawer-section" data-nav-group="chat-actions">
       <div className="drawer-section-label">Chat</div>
-      <button
-        id="btn-rail-new-chat"
-        type="button"
-        className="drawer-item"
-        onClick={handleNewChat}
-      >
+      <button id="btn-rail-new-chat" type="button" className="drawer-item" onClick={handleNewChat}>
         <span className="drawer-item-icon"><IconNewChat /></span>
         <span>New Chat</span>
       </button>
-      {user && (
-        <>
-          <button
-            type="button"
-            className="drawer-item"
-            onClick={() => {
-              setRailOpen(false);
-              openPacksModal();
-            }}
-          >
-            <span className="drawer-item-icon"><IconCard /></span>
-            <span>Buy Tokens</span>
-          </button>
-          <button
-            id="btn-toggle-ledger"
-            type="button"
-            className="drawer-item"
-            onClick={() => {
-              setRailOpen(false);
-              openLedgerModal();
-            }}
-          >
-            <span className="drawer-item-icon"><IconClock /></span>
-            <span>Usage History</span>
-          </button>
-          <button
-            id="btn-settings"
-            type="button"
-            className="drawer-item"
-            aria-controls="settings-pop"
-            aria-expanded={String(settingsOpen)}
-            onClick={() => {
-              setRailOpen(false);
-              setSettingsOpen(true);
-            }}
-          >
-            <span className="drawer-item-icon"><IconSliders /></span>
-            <span>Parameters</span>
-          </button>
-        </>
-      )}
+      <button
+        type="button"
+        className="drawer-item"
+        onClick={() => {
+          setRailOpen(false);
+          openPacksModal();
+        }}
+      >
+        <span className="drawer-item-icon"><IconCard /></span>
+        <span>Buy Tokens</span>
+      </button>
+      <button
+        id="btn-toggle-ledger"
+        type="button"
+        className="drawer-item"
+        onClick={() => {
+          setRailOpen(false);
+          openLedgerModal();
+        }}
+      >
+        <span className="drawer-item-icon"><IconClock /></span>
+        <span>Usage History</span>
+      </button>
+      <button
+        id="btn-settings"
+        type="button"
+        className="drawer-item"
+        aria-controls="settings-pop"
+        aria-expanded={String(settingsOpen)}
+        onClick={() => {
+          setRailOpen(false);
+          setSettingsOpen(true);
+        }}
+      >
+        <span className="drawer-item-icon"><IconSliders /></span>
+        <span>Parameters</span>
+      </button>
     </div>
   );
 
-  const recentConvsSlot = user ? (
+  const recentConvsSlot = (
     <div className="drawer-section">
       <div className="drawer-section-label">Recent</div>
       <div id="conv-list">
@@ -766,17 +892,13 @@ export default function SymonChatPage() {
         )}
       </div>
     </div>
-  ) : null;
+  );
 
   return (
     <div ref={viewportRef} className="chat-viewport">
       <AppShell
         id="sc-chat-view"
-        title={
-          <span id="active-conv-title">
-            {activeConv?.title || "SymonChat"}
-          </span>
-        }
+        title={<span id="active-conv-title">{activeConv?.title || "SymonChat"}</span>}
         subtitle={<span id="sc-model-chip">{activeModelLabel}</span>}
         drawerOpen={railOpen}
         onToggleDrawer={() => setRailOpen((v) => !v)}
@@ -797,83 +919,46 @@ export default function SymonChatPage() {
           />
         }
         sidebarFooter={
-          user ? (
-            <>
-              <div id="sc-user-sub" className="wallet-email">
-                {user.email}
-              </div>
-              <button
-                id="btn-sc-logout"
-                type="button"
-                className="bar-icon-btn"
-                title="Sign Out"
-                aria-label="Sign Out"
-                style={{ color: "var(--red)" }}
-                onClick={handleLogout}
-              >
-                <IconLogOut />
-              </button>
-            </>
-          ) : (
+          <>
+            <div id="sc-user-sub" className="wallet-email">{user.email}</div>
             <button
+              id="btn-sc-logout"
               type="button"
-              className="btn btn-primary"
-              style={{ width: "100%" }}
-              onClick={() => {
-                setRailOpen(false);
-                openAuth("signin");
-              }}
+              className="bar-icon-btn"
+              title="Sign Out"
+              aria-label="Sign Out"
+              style={{ color: "var(--red)" }}
+              onClick={handleLogout}
             >
-              Sign in / Create account
+              <IconLogOut />
             </button>
-          )
+          </>
         }
         topRight={
-          user ? (
-            <>
-              <button
-                id="btn-new-chat"
-                type="button"
-                className="bar-icon-btn"
-                title="New Chat"
-                aria-label="New Chat"
-                onClick={handleNewChat}
-              >
-                <IconNewChat />
-              </button>
-              <button
-                id="btn-toggle-packs"
-                type="button"
-                className={`bar-pill ${!wallet.unlimited && balanceNum <= 0 ? "warn" : ""}`}
-                title="Token balance & top-up"
-                onClick={openPacksModal}
-              >
-                <span className={`status-dot ${wallet.unlimited || balanceNum > 0 ? "ok" : "warn"}`} />
-                <span id="sc-balance-pill">
-                  {wallet.unlimited ? "UNLIMITED" : `${balanceNum.toLocaleString()} tok`}
-                </span>
-              </button>
-            </>
-          ) : (
-            <>
-              <span
-                id="sc-guest-pill"
-                className={`bar-pill ${guest.remaining <= 0 ? "warn" : ""}`}
-                style={{ cursor: "default" }}
-              >
-                <span className={`status-dot ${guest.remaining > 0 ? "ok" : "warn"}`} />
-                <span>{guest.remaining} free</span>
+          <>
+            <button
+              id="btn-new-chat"
+              type="button"
+              className="bar-icon-btn"
+              title="New Chat"
+              aria-label="New Chat"
+              onClick={handleNewChat}
+            >
+              <IconNewChat />
+            </button>
+            <button
+              id="btn-toggle-packs"
+              type="button"
+              className={`bar-pill ${!wallet.unlimited && balanceNum <= 0 ? "warn" : ""}`}
+              title="Token balance & top-up"
+              onClick={openPacksModal}
+            >
+              <span className={`status-dot ${wallet.unlimited || balanceNum > 0 ? "ok" : "warn"}`} />
+              <span id="sc-balance-pill">
+                {wallet.unlimited ? "UNLIMITED" : `${balanceNum.toLocaleString()} tok`}
               </span>
-              <button
-                id="btn-open-auth"
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => openAuth("signin")}
-              >
-                Sign in
-              </button>
-            </>
-          )
+            </button>
+          </>
         }
         subBar={
           <>
@@ -882,41 +967,16 @@ export default function SymonChatPage() {
                 <span className={`toolbar-msg ${checkoutBanner.kind}`}>{checkoutBanner.text}</span>
               </Toolbar>
             )}
-            {!user && Number(guest.remaining || 0) <= 0 && (
-              <Toolbar id="sc-guest-exhausted-banner" tone="warn" className="toolbar-fluid">
-                <span className="toolbar-msg">
-                  <strong>Free preview limit reached ({guest.limit} of {guest.limit} used).</strong> Sign in or create an account to keep chatting.
-                </span>
-                <button
-                  id="btn-guest-exhausted-signin"
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() =>
-                    openAuth(
-                      "signin",
-                      `You've used your ${guest.limit} free guest messages. Sign in or create an account to continue.`
-                    )
-                  }
-                >
-                  Sign in
-                </button>
-              </Toolbar>
-            )}
             <Toolbar
               id="sc-zero-banner"
               tone="warn"
               className="toolbar-fluid"
-              style={{ display: user && !wallet.unlimited && balanceNum <= 0 ? "block" : "none" }}
+              style={{ display: !wallet.unlimited && balanceNum <= 0 ? "block" : "none" }}
             >
               <span className="toolbar-msg">
                 <strong>0 tokens remaining.</strong> Add a token pack to continue.
               </span>
-              <button
-                id="btn-zero-buy"
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={openPacksModal}
-              >
+              <button id="btn-zero-buy" type="button" className="btn btn-primary btn-sm" onClick={openPacksModal}>
                 Add Credits
               </button>
             </Toolbar>
@@ -930,210 +990,64 @@ export default function SymonChatPage() {
             onOpenPlugins={() => setPluginsOpen(true)}
             streaming={streaming}
             buildNote={activeBuildNote}
-            placeholder={
-              !user && Number(guest.remaining || 0) <= 0
-                ? "Free preview limit reached — sign in to continue"
-                : "Message Symon…"
-            }
             inputRef={textareaRef}
           />
         }
       >
         <div ref={scrollRef} id="sc-scroll" className="thread-scroll">
-            {!activeConv || activeConv.messages.length === 0 ? (
-              <div id="sc-welcome" className="welcome">
-                <div className="welcome-logo">S</div>
-                <h2>Ask Symon</h2>
-                <p>
-                  {user
-                    ? "Dedicated local inference on SyMoNeuRaL hardware."
-                    : `Try Symon free (${guest.remaining} of ${guest.limit} guest messages left), or sign in for full access.`}
-                </p>
-              </div>
-            ) : (
-              <div id="sc-log" className="thread">
-                {activeConv.messages.map((m, i) =>
-                  m.role === "user" ? (
-                    <div key={`u-${i}`} className="turn user">
-                      <div className="bubble">{m.content}</div>
-                    </div>
-                  ) : (
-                    <div key={`a-${i}`} className="turn assistant">
-                      <div className="avatar">S</div>
-                      <div className="asst-col">
-                        <div
-                          className={`asst-body ${m.streaming ? "cursor-blink" : ""}`}
-                          style={
-                            m.tone === "warn"
-                              ? { color: "var(--amber)" }
-                              : m.tone === "err"
-                              ? { color: "var(--red)" }
-                              : undefined
-                          }
-                        >
-                          <MarkdownContent content={m.content} />
-                        </div>
-                        <div className="asst-meta">
-                          <span>{m.meta || ""}</span>
-                          {!m.streaming && m.content && (
-                            <button
-                              type="button"
-                              className="meta-copy"
-                              onClick={() => {
-                                navigator.clipboard?.writeText(m.content);
-                                setCopiedIdx(i);
-                                setTimeout(() => setCopiedIdx(-1), 1200);
-                              }}
-                            >
-                              {copiedIdx === i ? "Copied" : "Copy"}
-                            </button>
-                          )}
-                        </div>
+          {!activeConv || activeConv.messages.length === 0 ? (
+            <div id="sc-welcome" className="welcome">
+              <div className="welcome-logo">S</div>
+              <h2>Ask Symon</h2>
+              <p>Dedicated local inference on SyMoNeuRaL hardware.</p>
+            </div>
+          ) : (
+            <div id="sc-log" className="thread">
+              {activeConv.messages.map((m, i) =>
+                m.role === "user" ? (
+                  <div key={`u-${i}`} className="turn user">
+                    <div className="bubble">{m.content}</div>
+                  </div>
+                ) : (
+                  <div key={`a-${i}`} className="turn assistant">
+                    <div className="avatar">S</div>
+                    <div className="asst-col">
+                      <div
+                        className={`asst-body ${m.streaming ? "cursor-blink" : ""}`}
+                        style={
+                          m.tone === "warn"
+                            ? { color: "var(--amber)" }
+                            : m.tone === "err"
+                            ? { color: "var(--red)" }
+                            : undefined
+                        }
+                      >
+                        <MarkdownContent content={m.content} />
+                      </div>
+                      <div className="asst-meta">
+                        <span>{m.meta || ""}</span>
+                        {!m.streaming && m.content && (
+                          <button
+                            type="button"
+                            className="meta-copy"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(m.content);
+                              setCopiedIdx(i);
+                              setTimeout(() => setCopiedIdx(-1), 1200);
+                            }}
+                          >
+                            {copiedIdx === i ? "Copied" : "Copy"}
+                          </button>
+                        )}
                       </div>
                     </div>
-                  )
-                )}
-              </div>
-            )}
-          </div>
-      </AppShell>
-
-      {/* Sign In / Create Account Modal (FormData + Safari AutoFill safe) */}
-      <div
-        id="sc-auth-view"
-        className={`modal-backdrop ${authModalOpen ? "open" : ""}`}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) setAuthModalOpen(false);
-        }}
-      >
-        <div className="modal-card" style={{ maxWidth: 400 }} role="dialog" aria-label="Sign in to SymonChat">
-          <div className="modal-head">
-            <div>
-              <h2>SymonChat</h2>
-              <span className="modal-sub">Sign in or create an account to continue.</span>
-            </div>
-            <button type="button" className="btn btn-sm" onClick={() => setAuthModalOpen(false)}>
-              Close
-            </button>
-          </div>
-
-          <div className="segmented" role="tablist" aria-label="Authentication mode">
-            <button
-              id="tab-signin"
-              type="button"
-              className={`seg-btn ${authMode === "signin" ? "active" : ""}`}
-              onClick={() => {
-                setAuthMode("signin");
-                setAuthMsg({ text: "", kind: "" });
-              }}
-            >
-              Sign In
-            </button>
-            <button
-              id="tab-signup"
-              type="button"
-              className={`seg-btn ${authMode === "signup" ? "active" : ""}`}
-              onClick={() => {
-                setAuthMode("signup");
-                setAuthMsg({ text: "", kind: "" });
-              }}
-            >
-              Create Account
-            </button>
-          </div>
-
-          {authMode === "signin" ? (
-            <form id="sc-signin-form" onSubmit={handleSignIn}>
-              <label className="field">
-                <span>Email</span>
-                <input
-                  id="sc-in-email"
-                  name="email"
-                  type="email"
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  placeholder="you@example.com"
-                  required
-                  value={inEmail}
-                  onChange={(e) => setInEmail(e.target.value)}
-                />
-              </label>
-              <label className="field">
-                <span>Password</span>
-                <input
-                  id="sc-in-pw"
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  value={inPw}
-                  onChange={(e) => setInPw(e.target.value)}
-                />
-              </label>
-              <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
-                Continue
-              </button>
-            </form>
-          ) : (
-            <form id="sc-signup-form" onSubmit={handleSignUp}>
-              <label className="field">
-                <span>Email</span>
-                <input
-                  id="sc-up-email"
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  placeholder="you@example.com"
-                  required
-                  value={upEmail}
-                  onChange={(e) => setUpEmail(e.target.value)}
-                />
-              </label>
-              <label className="field">
-                <span>Password (min 8 characters)</span>
-                <input
-                  id="sc-up-pw1"
-                  name="password"
-                  type="password"
-                  minLength={8}
-                  autoComplete="new-password"
-                  required
-                  value={upPw1}
-                  onChange={(e) => setUpPw1(e.target.value)}
-                />
-              </label>
-              <label className="field">
-                <span>Confirm Password</span>
-                <input
-                  id="sc-up-pw2"
-                  name="password2"
-                  type="password"
-                  minLength={8}
-                  autoComplete="new-password"
-                  required
-                  value={upPw2}
-                  onChange={(e) => setUpPw2(e.target.value)}
-                />
-              </label>
-              <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
-                Create Commercial Account
-              </button>
-              <p className="auth-note">Prepaid token packs starting at $5 via Stripe Checkout.</p>
-            </form>
-          )}
-
-          {authMsg.text && (
-            <div id="sc-auth-msg" className={`notice ${authMsg.kind}`}>
-              {authMsg.text}
+                  </div>
+                )
+              )}
             </div>
           )}
         </div>
-      </div>
+      </AppShell>
 
       {/* Parameters Modal Sheet */}
       <div

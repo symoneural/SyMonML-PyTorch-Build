@@ -322,15 +322,17 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
         memb = self._opener("nav-member@example.test", "NavMemberPass!123")
         owner = self._opener("nav-owner@example.test", "NavOwnerPass!123")
 
-        # Public canonical routes return 200
-        for pub in ("/", "/architecture/", "/pricing/", "/symonchat/", "/administration/", "/design-preview/"):
+        # Public canonical routes return 200 (Gallery added; Design Preview retired -> 301 /)
+        for pub in ("/", "/architecture/", "/gallery/", "/pricing/", "/symonchat/", "/administration/"):
             st, _, _ = _http(anon, "GET", f"{self.site_base}{pub}")
             self.assertEqual(st, 200, f"Expected 200 on {pub}, got {st}")
 
-        # Explicit aliases redirect 301 to canonical paths preserving query string
+        # Explicit aliases & retired /design-preview redirect 301 to canonical paths preserving query string
         alias_expect = {
             "/overview": "/",
             "/home": "/",
+            "/design-preview": "/",
+            "/design-preview/": "/",
             "/stack": "/architecture/",
             "/chat?auth=signin": "/symonchat/?auth=signin",
             "/teach": "/learn/",
@@ -339,8 +341,10 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
             "/minio": "/administration/minio/",
             "/checkpoints": "/administration/minio/",
             "/architecture": "/architecture/",
+            "/gallery": "/gallery/",
             "/pricing": "/pricing/",
             "/learn": "/learn/",
+            "/portal": "/portal/",
             "/administration/minio": "/administration/minio/",
         }
         for src, dst in alias_expect.items():
@@ -349,13 +353,21 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
             self.assertEqual(st, 301, f"Alias {src} expected 301, got {st}")
             self.assertTrue(loc.endswith(dst), f"Alias {src} redirected to {loc}, expected suffix {dst}")
 
+        # Retired guest trial & anonymous chat generation must be blocked server-side
+        st_gs, _, _ = _http(anon, "GET", f"{self.site_base}/symonchat/api/chat/guest-status")
+        self.assertEqual(st_gs, 404)
+        st_gp, _, _ = _http(anon, "POST", f"{self.site_base}/symonchat/api/chat/guest", {"messages": [{"role": "user", "content": "hi"}]})
+        self.assertEqual(st_gp, 404)
+        st_ac, _, _ = _http(anon, "POST", f"{self.site_base}/symonchat/v1/chat/completions", {"messages": [{"role": "user", "content": "hi"}], "stream": False})
+        self.assertEqual(st_ac, 401)
+
         # Unknown paths return real HTTP 404 (never silently fall back to 200 homepage)
         for bad in ("/does-not-exist", "/symonchat/unknown", "/administration/unknown", "/foo/bar/baz"):
             st, _, _ = _http(anon, "GET", f"{self.site_base}{bad}")
             self.assertEqual(st, 404, f"Unknown path {bad} expected 404, got {st}")
 
         # Protected destinations: unauthenticated -> 302 -> /administration/?next=...
-        protected = ("/learn/", "/symontraining/", "/portal/", "/administration/minio/", "/administration/users/")
+        protected = ("/learn/", "/symontraining/", "/portal/", "/portal/advanced/", "/administration/minio/", "/administration/users/")
         for p in protected:
             st, hdrs, _ = _http(anon, "GET", f"{self.site_base}{p}")
             self.assertEqual(st, 302, f"Unauthed {p} expected 302, got {st}")
@@ -367,13 +379,14 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                 st, _, body = _http(cli, "GET", f"{self.site_base}{p}")
                 self.assertEqual(st, 403, f"{label} on {p} expected 403, got {st}")
                 self.assertNotIn("/administration/", body)
-            for api_p in ("/api/admin/minio/checkpoints", "/api/admin/users", "/api/memory"):
+            for api_p in ("/api/admin/minio/checkpoints", "/api/admin/readiness", "/api/admin/users", "/api/memory"):
                 st, _, _ = _http(cli, "GET", f"{self.site_base}{api_p}")
                 self.assertEqual(st, 403, f"{label} on {api_p} expected 403, got {st}")
 
-        # Unauthenticated gets 401 on /api/admin/minio/checkpoints
-        st_u, _, _ = _http(anon, "GET", f"{self.site_base}/api/admin/minio/checkpoints")
-        self.assertEqual(st_u, 401)
+        # Unauthenticated gets 401 on admin APIs
+        for api_p in ("/api/admin/minio/checkpoints", "/api/admin/readiness"):
+            st_u, _, _ = _http(anon, "GET", f"{self.site_base}{api_p}")
+            self.assertEqual(st_u, 401)
 
         # Owner allowed 200 on every protected destination & sanitized MinIO checkpoint API
         for p in protected:
@@ -403,11 +416,26 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
         except ImportError:
             self.skipTest("websockets package required for CDP browser checks")
 
+        shot_dir_raw = os.environ.get("SYMON_CAPTURE_SCREENSHOTS_DIR", "").strip()
+        shot_dir = Path(shot_dir_raw) if shot_dir_raw else None
+        if shot_dir:
+            shot_dir.mkdir(parents=True, exist_ok=True)
+
+        async def snap(cdp: _CDP, name: str) -> None:
+            if not shot_dir:
+                return
+            import base64
+            res = await cdp.call("Page.captureScreenshot", {"format": "png"})
+            if res.get("data"):
+                (shot_dir / f"{name}.png").write_bytes(base64.b64decode(res["data"]))
+
         async def run() -> None:
-            # --- A. GUEST across 320px, 390px, 1280px ---
+            # --- A. SIGNED-OUT VISITOR across 320px, 390px, 1280px (no guest trial, Design Preview retired) ---
             for width, height, mobile in ((320, 568, True), (390, 844, True), (1280, 900, False)):
                 ws, cdp, tid = await self._open_tab(f"{self.site_base}/", width, height, mobile)
                 try:
+                    if width in (320, 390, 1280):
+                        await snap(cdp, f"01_overview_{width}px")
                     if mobile:
                         await cdp.eval("document.getElementById('btn-mobile-rail').click()")
                         await asyncio.sleep(0.2)
@@ -415,23 +443,26 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                       const items = [...document.querySelectorAll('.side-drawer a[data-nav-id]')];
                       const heights = items.map(a => Math.round(a.getBoundingClientRect().height));
                       const homeCta = document.getElementById('btn-home-chat-symon');
+                      const bodyText = document.body.textContent || '';
                       return {
                         ids: items.map(a => a.dataset.navId),
                         minH: heights.length ? Math.min(...heights) : 0,
                         overflow: document.documentElement.scrollWidth - window.innerWidth,
                         homeCtaText: homeCta ? homeCta.textContent.trim() : null,
                         homeCtaH: homeCta ? Math.round(homeCta.getBoundingClientRect().height) : 0,
+                        hasGuestTrialCopy: /3 free|three-message|3-message/i.test(bodyText),
                       };
                     })()""")
-                    self.assertEqual(guest_nav["ids"], ["overview", "architecture", "pricing", "symonchat"])
+                    self.assertEqual(guest_nav["ids"], ["overview", "architecture", "gallery", "pricing", "symonchat"])
+                    self.assertNotIn("design-preview", guest_nav["ids"])
                     self.assertEqual(guest_nav["homeCtaText"], "Chat with Symon")
+                    self.assertFalse(guest_nav["hasGuestTrialCopy"], "Retired 3-message guest trial copy still present on /")
                     self.assertGreaterEqual(guest_nav["homeCtaH"], 44, f"Chat with Symon CTA <44px at {width}px")
-                    self.assertLessEqual(guest_nav["overflow"], 0, f"Guest home overflow at {width}px")
+                    self.assertLessEqual(guest_nav["overflow"], 0, f"Overview overflow at {width}px")
                     if mobile:
                         self.assertGreaterEqual(guest_nav["minH"], 44, f"Mobile tap target <44px at {width}px")
 
-                    # Walk from home -> Architecture -> Pricing -> Back/Forward -> Reload -> Home
-                    # -> click homepage "Chat with Symon" -> stream 3 replies -> exhausted quota + sign-in handoff
+                    # Walk Overview -> Architecture -> Gallery -> Pricing -> Back/Forward -> Reload -> Home -> Chat with Symon (sign-in gate)
                     if width == 390:
                         await cdp.eval("document.querySelector('a[data-nav-id=\"architecture\"]').click()")
                         await cdp.wait_for("window.location.pathname === '/architecture/'")
@@ -439,13 +470,20 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
 
                         await cdp.eval("document.getElementById('btn-mobile-rail').click()")
                         await asyncio.sleep(0.15)
+                        await cdp.eval("document.querySelector('a[data-nav-id=\"gallery\"]').click()")
+                        await cdp.wait_for("window.location.pathname === '/gallery/' && document.querySelector('[data-page-state=\"gallery\"]') !== null")
+                        self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0)
+                        await snap(cdp, "02_gallery_390px")
+
+                        await cdp.eval("document.getElementById('btn-mobile-rail').click()")
+                        await asyncio.sleep(0.15)
                         await cdp.eval("document.querySelector('a[data-nav-id=\"pricing\"]').click()")
                         await cdp.wait_for("window.location.pathname === '/pricing/'")
                         self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0)
 
-                        # Browser Back -> Architecture, Forward -> Pricing
+                        # Browser Back -> Gallery, Forward -> Pricing
                         await cdp.eval("window.history.back()")
-                        await cdp.wait_for("window.location.pathname === '/architecture/'")
+                        await cdp.wait_for("window.location.pathname === '/gallery/'")
                         await cdp.eval("window.history.forward()")
                         await cdp.wait_for("window.location.pathname === '/pricing/'")
 
@@ -453,78 +491,47 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                         await cdp.call("Page.reload")
                         await cdp.wait_for("document.readyState === 'complete' && window.location.pathname === '/pricing/' && document.body.textContent.includes('Prepaid Token Packs')")
 
-                        # Return to Overview via bottom tab bar, then enter guest chat via homepage "Chat with Symon"
+                        # Return to Overview via bottom tab bar, click "Chat with Symon" -> signed-out sign-in card (NO guest composer)
                         await cdp.eval("document.querySelector('.bottom-tabbar a[href=\"/\"]').click()")
                         await cdp.wait_for("window.location.pathname === '/' && !!document.getElementById('btn-home-chat-symon')")
                         await cdp.eval("document.getElementById('btn-home-chat-symon').click()")
                         await cdp.wait_for(
-                            "window.location.pathname === '/symonchat/' && !!document.getElementById('sc-input') && document.getElementById('sc-guest-pill')?.textContent?.includes('3 free')"
+                            "window.location.pathname === '/symonchat/' && document.querySelector('#sc-auth-view[data-auth-state=\"signed-out\"]') !== null"
                         )
-                        # Must NOT open sign-in modal on guest entry
-                        auth_open_initially = await cdp.eval(
-                            "document.getElementById('sc-auth-view')?.classList.contains('open')"
-                        )
-                        self.assertFalse(auth_open_initially, "Guest entry from homepage Chat with Symon unexpectedly prompted sign-in")
-
-                        # Stream all 3 guest replies through the canonical chat & quota cap (3 -> 2 -> 1 -> 0)
-                        for turn, expected_rem in ((1, "2 free"), (2, "1 free"), (3, "0 free")):
-                            await cdp.eval(f"""(() => {{
-                              const inp = document.getElementById('sc-input');
-                              const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
-                              setter.call(inp, 'Hello guest turn {turn}');
-                              inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                            }})()""")
-                            await asyncio.sleep(0.08)
-                            await cdp.eval("document.getElementById('btn-sc-send').click()")
-                            await cdp.wait_for(
-                                f"document.querySelectorAll('#sc-log .turn.assistant').length === {turn}"
-                                f" && document.querySelectorAll('#sc-log .asst-body')[{turn - 1}]?.textContent?.includes('Stubbed stream reply.')"
-                                f" && document.getElementById('sc-guest-pill')?.textContent?.includes('{expected_rem}')"
-                            )
-
-                        # Exhausted quota banner, placeholder, and sign-in handoff
-                        await cdp.wait_for("!!document.getElementById('sc-guest-exhausted-banner') && !!document.getElementById('btn-guest-exhausted-signin')")
-                        exhausted_state = await cdp.eval("""(() => ({
-                          banner: document.getElementById('sc-guest-exhausted-banner')?.textContent?.trim(),
-                          placeholder: document.getElementById('sc-input')?.getAttribute('placeholder'),
+                        signed_out_chat = await cdp.eval("""(() => ({
+                          hasComposer: !!document.getElementById('sc-input'),
+                          hasGuestPill: !!document.getElementById('sc-guest-pill'),
+                          hasSignInForm: !!document.getElementById('sc-signin-form'),
                           overflow: document.documentElement.scrollWidth - window.innerWidth,
                         }))()""")
-                        self.assertIn("Free preview limit reached", exhausted_state["banner"])
-                        self.assertIn("sign in", exhausted_state["placeholder"].lower())
-                        self.assertLessEqual(exhausted_state["overflow"], 0)
+                        self.assertFalse(signed_out_chat["hasComposer"], "Signed-out /symonchat/ must not expose generation composer")
+                        self.assertFalse(signed_out_chat["hasGuestPill"], "Retired guest pill still visible")
+                        self.assertTrue(signed_out_chat["hasSignInForm"])
+                        self.assertLessEqual(signed_out_chat["overflow"], 0)
+                        await snap(cdp, "03_chat_signed_out_390px")
 
-                        # Attempting a 4th message preserves cap & opens sign-in/create-account handoff
-                        await cdp.eval("""(() => {
-                          const inp = document.getElementById('sc-input');
-                          const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
-                          setter.call(inp, 'Fourth message should be capped');
-                          inp.dispatchEvent(new Event('input', { bubbles: true }));
-                        })()""")
-                        await asyncio.sleep(0.08)
-                        await cdp.eval("document.getElementById('btn-sc-send').click()")
-                        await cdp.wait_for(
-                            "document.getElementById('sc-auth-view')?.classList.contains('open')"
-                            " && document.getElementById('sc-auth-msg')?.textContent?.includes('3 free guest messages')"
-                        )
-                        self.assertEqual(await cdp.eval("document.querySelectorAll('#sc-log .turn.assistant').length"), 3)
-
-                        # Server-side 402 enforcement on direct 4th POST with the same browser guest cookie
-                        direct_402 = await cdp.eval("""(async () => {
-                          const r = await fetch('/symonchat/api/chat/guest', {
+                        # Verify anonymous browser fetch cannot generate on any chat path
+                        anon_codes = await cdp.eval("""(async () => {
+                          const r1 = await fetch('/symonchat/v1/chat/completions', {
                             method: 'POST',
                             credentials: 'same-origin',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ messages: [{ role: 'user', content: 'over cap' }], stream: true, max_tokens: 16 }),
+                            body: JSON.stringify({ messages: [{ role: 'user', content: 'Hello' }], stream: true }),
                           });
-                          return r.status;
+                          const r2 = await fetch('/symonchat/api/chat/guest', {
+                            method: 'POST',
+                            credentials: 'same-origin',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ messages: [{ role: 'user', content: 'Hello' }], stream: true }),
+                          });
+                          return { v1: r1.status, guest: r2.status };
                         })()""")
-                        self.assertEqual(direct_402, 402)
+                        self.assertEqual(anon_codes["v1"], 401)
+                        self.assertEqual(anon_codes["guest"], 404)
 
-                        # Banner "Sign in" button also hands off cleanly to auth modal
-                        await cdp.eval("document.querySelector('#sc-auth-view .modal-head button').click()")
-                        await cdp.wait_for("!document.getElementById('sc-auth-view')?.classList.contains('open')")
-                        await cdp.eval("document.getElementById('btn-guest-exhausted-signin').click()")
-                        await cdp.wait_for("document.getElementById('sc-auth-view')?.classList.contains('open')")
+                        # Direct /design-preview/ redirects to /
+                        await cdp.call("Page.navigate", {"url": f"{self.site_base}/design-preview/"})
+                        await cdp.wait_for("window.location.pathname === '/' && !!document.getElementById('btn-home-chat-symon')")
 
                         # Direct unknown URL -> honest 404 NotFoundPage with recovery back to /
                         await cdp.call("Page.navigate", {"url": f"{self.site_base}/unknown-route-xyz"})
@@ -534,8 +541,8 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                 finally:
                     await self._close_tab(ws, cdp, tid)
 
-            # --- B. CUSTOMER (metered chat + 402 + denial on admin) ---
-            ws, cdp, tid = await self._open_tab(f"{self.site_base}/symonchat/?auth=signin", 390, 844, True)
+            # --- B. CUSTOMER (signed-in metered chat + 402 + denial on admin/portal) ---
+            ws, cdp, tid = await self._open_tab(f"{self.site_base}/symonchat/", 390, 844, True)
             try:
                 await cdp.wait_for("!!document.getElementById('sc-in-email')")
                 await cdp.eval("""(() => {
@@ -560,14 +567,15 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                 await asyncio.sleep(0.1)
                 await cdp.eval("document.getElementById('btn-sc-send').click()")
                 await cdp.wait_for("document.querySelector('#sc-log .asst-body')?.textContent?.includes('Stubbed stream reply.') && document.getElementById('sc-balance-pill')?.textContent?.trim() === '0 tok'")
+                await snap(cdp, "04_chat_signed_in_390px")
 
                 # Walk back to / as signed-in customer -> drawer has only permitted routes
                 await cdp.eval("document.getElementById('btn-mobile-rail').click()")
                 await asyncio.sleep(0.15)
                 cust_nav = await cdp.eval("[...document.querySelectorAll('.side-drawer a[data-nav-id]')].map(a => a.dataset.navId)")
-                self.assertEqual(cust_nav, ["overview", "architecture", "pricing", "symonchat"])
+                self.assertEqual(cust_nav, ["overview", "architecture", "gallery", "pricing", "symonchat"])
 
-                # Visiting /administration/ as customer shows honest Access Restricted UI (not Admin Login)
+                # Visiting /administration/ as customer shows honest Access Restricted UI
                 await cdp.call("Page.navigate", {"url": f"{self.site_base}/administration/"})
                 await cdp.wait_for("document.querySelector('[data-access-state=\"forbidden\"]') !== null")
 
@@ -643,6 +651,18 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                 for forbidden in ("127.0.0.1", ":9000", ":9001", "/home/google", "Push Local", "Delete"):
                     self.assertNotIn(forbidden, minio_ui["text"], f"Forbidden text in MinIO browser: {forbidden}")
                 self.assertFalse(any("127.0.0.1" in href or ":900" in href for href in minio_ui["links"]))
+                await snap(cdp, "07_admin_minio_390px")
+
+                # Verify finished Admin top tab strip renders with clear active state on MinIO
+                admin_tab_check = await cdp.eval("""(() => {
+                  const tabs = [...document.querySelectorAll('[data-admin-tab]')];
+                  return {
+                    ids: tabs.map(t => t.dataset.adminTab),
+                    active: tabs.find(t => t.getAttribute('aria-selected') === 'true')?.dataset.adminTab,
+                  };
+                })()""")
+                self.assertEqual(admin_tab_check["ids"], ["users", "billing", "routes", "sessions", "minio"])
+                self.assertEqual(admin_tab_check["active"], "minio")
 
                 # Walk back to front door (/) and verify exact Apps order: MinIO nested immediately under Administration
                 await cdp.eval("document.getElementById('btn-mobile-rail').click()")
@@ -670,7 +690,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                         overflow: document.documentElement.scrollWidth - window.innerWidth,
                       };
                     })()""")
-                    self.assertEqual(admin_nav["appIds"], ["symonchat", "learn", "training", "administration", "minio", "portal"])
+                    self.assertEqual(admin_nav["appIds"], ["symonchat", "learn", "training", "portal", "administration", "minio"])
                     self.assertTrue(admin_nav["minioIsChild"])
                     self.assertLessEqual(admin_nav["overflow"], 0, f"Admin home overflow at {width}px")
                     if mobile:
@@ -691,36 +711,54 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                 })()""")
                 await cdp.wait_for("document.body.textContent.includes('Portal runs on port 8000.')")
 
-                # Walk from /learn/ -> Training (/symontraining/) and verify 320px/390px/1280px layout + Site back-links
-                await cdp.eval("document.querySelector('a[data-nav-id=\"training\"]').click()")
-                await cdp.wait_for("window.location.pathname === '/symontraining/' && !!document.getElementById('view-training')")
+                # Walk from /learn/ -> Portal (/portal/) and verify unified Commercial Readiness + Advanced across 320/390/1280px
+                await cdp.eval("document.querySelector('a[data-nav-id=\"portal\"]').click()")
+                await cdp.wait_for("window.location.pathname === '/portal/' && document.querySelector('[data-portal-view=\"readiness\"]') !== null")
+                await cdp.wait_for("document.querySelector('[data-gate-id=\"held_out_chat_quality\"]') !== null")
                 for width, height, mobile in ((320, 568, True), (390, 844, True), (1280, 900, False)):
                     await cdp.call(
                         "Emulation.setDeviceMetricsOverride",
                         {"width": width, "height": height, "deviceScaleFactor": 2 if mobile else 1, "mobile": mobile},
                     )
                     await asyncio.sleep(0.15)
-                    tr_check = await cdp.eval("""(() => {
-                      const links = [...document.querySelectorAll('.sidebar a.nav-site-link')].map(a => a.getAttribute('href'));
-                      const navH = [...document.querySelectorAll('.sidebar .nav-btn')].map(b => Math.round(b.getBoundingClientRect().height));
-                      return {
-                        links,
-                        minNavH: Math.min(...navH),
-                        overflow: document.documentElement.scrollWidth - window.innerWidth,
-                      };
-                    })()""")
-                    self.assertEqual(tr_check["links"], ["/", "/symonchat/", "/learn/", "/administration/", "/administration/minio/"])
-                    self.assertLessEqual(tr_check["overflow"], 0, f"SymonTraining overflow at {width}px")
-                    if mobile:
-                        self.assertGreaterEqual(tr_check["minNavH"], 44, f"SymonTraining mobile nav <44px at {width}px")
+                    p_check = await cdp.eval("""(() => ({
+                      tabs: [...document.querySelectorAll('[data-portal-tab]')].map(t => t.dataset.portalTab),
+                      activeTab: document.querySelector('[data-portal-tab][aria-selected=\"true\"]')?.dataset.portalTab,
+                      overflow: document.documentElement.scrollWidth - window.innerWidth,
+                      text: document.body.textContent || '',
+                    }))()""")
+                    self.assertEqual(p_check["tabs"], ["readiness", "system", "advanced", "mcp"])
+                    self.assertEqual(p_check["activeTab"], "readiness")
+                    self.assertIn("Commercial Readiness", p_check["text"])
+                    self.assertIn("HOLD", p_check["text"])
+                    self.assertLessEqual(p_check["overflow"], 0, f"Portal Readiness overflow at {width}px")
+                    if width in (320, 390, 1280):
+                        await snap(cdp, f"05_portal_readiness_{width}px")
 
-                # Walk from Training -> MinIO via sidebar link, check 320px overflow & live search/filter
+                # Switch to Portal -> Advanced and verify planned tracks are explicitly NOT runnable
+                await cdp.eval("document.querySelector('[data-portal-tab=\"advanced\"]').click()")
+                await cdp.wait_for("window.location.pathname === '/portal/advanced/' && document.querySelector('[data-portal-view=\"advanced\"]') !== null")
+                adv_check = await cdp.eval("""(() => {
+                  const planned = [...document.querySelectorAll('[data-planned-track]')];
+                  const plannedButtons = planned.reduce((acc, el) => acc + el.querySelectorAll('button').length, 0);
+                  return { plannedCount: planned.length, plannedButtons, overflow: document.documentElement.scrollWidth - window.innerWidth };
+                })()""")
+                self.assertEqual(adv_check["plannedCount"], 7)
+                self.assertEqual(adv_check["plannedButtons"], 0, "Planned tracks must NOT look runnable")
+                self.assertLessEqual(adv_check["overflow"], 0)
+                await snap(cdp, "06_portal_advanced_1280px")
+
+                # Walk from Portal -> MinIO via shared drawer, check 320px overflow & live search/filter
                 await cdp.call("Emulation.setDeviceMetricsOverride", {"width": 320, "height": 568, "deviceScaleFactor": 2, "mobile": True})
-                await cdp.eval("document.querySelector('.sidebar a[href=\"/administration/minio/\"]').click()")
+                await asyncio.sleep(0.15)
+                await cdp.eval("document.getElementById('btn-mobile-rail').click()")
+                await asyncio.sleep(0.15)
+                await cdp.eval("document.querySelector('a[data-nav-id=\"minio\"]').click()")
                 await cdp.wait_for("window.location.pathname === '/administration/minio/' && !!document.getElementById('minio-browser')")
                 self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0, "MinIO overflow at 320px")
+                await snap(cdp, "07_admin_minio_320px")
 
-                # Verify MinIO search & category filter narrow results cleanly (when live MinIO is online)
+                # Verify MinIO search narrows results cleanly (when live MinIO is online)
                 has_items = await cdp.eval("document.querySelectorAll('#minio-browser .admin-row').length > 0")
                 if has_items:
                     await cdp.eval("""(() => {
@@ -733,22 +771,18 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                     repro_rows = await cdp.eval("document.querySelectorAll('#minio-browser .admin-row').length")
                     self.assertGreaterEqual(repro_rows, 4, "Expected >=4 repro-36k checkpoint rows in MinIO browser")
 
-                # Verify Administration tab URL switching + Back/Forward + Reload
-                await cdp.eval("document.querySelector('.bottom-tab[href=\"/administration/routes/\"]').click()")
+                # Verify Administration tab URL switching + Back/Forward + Reload + desktop screenshot
+                await cdp.call("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 900, "deviceScaleFactor": 1, "mobile": False})
+                await asyncio.sleep(0.15)
+                await snap(cdp, "08_admin_minio_1280px")
+                await cdp.eval("document.querySelector('[data-admin-tab=\"routes\"]').click()")
                 await cdp.wait_for("window.location.pathname === '/administration/routes/'")
                 await cdp.eval("window.history.back()")
                 await cdp.wait_for("window.location.pathname === '/administration/minio/'")
                 await cdp.eval("window.history.forward()")
                 await cdp.wait_for("window.location.pathname === '/administration/routes/'")
                 await cdp.call("Page.reload")
-                await cdp.wait_for("document.readyState === 'complete' && window.location.pathname === '/administration/routes/' && !!document.getElementById('btn-mobile-rail')")
-
-                # Walk to Control Portal (/portal/) and verify it loads cleanly
-                await cdp.eval("document.getElementById('btn-mobile-rail').click()")
-                await asyncio.sleep(0.15)
-                await cdp.eval("document.querySelector('a[data-nav-id=\"portal\"]').click()")
-                await cdp.wait_for("window.location.pathname === '/portal/' && !!document.getElementById('view-home')")
-                self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0, "Portal overflow at 320px")
+                await cdp.wait_for("document.readyState === 'complete' && window.location.pathname === '/administration/routes/' && document.querySelector('[data-admin-tab=\"routes\"][aria-selected=\"true\"]') !== null")
 
                 # Expired session test: revoke all owner sessions server-side -> visiting /symontraining/ redirects -> login returns to /symontraining/
                 for sess in self.auth.list_sessions():
@@ -766,7 +800,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                   setVal(document.querySelector('input[name=\"password\"]'), 'NavOwnerPass!123');
                   document.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
                 })()""")
-                await cdp.wait_for("window.location.pathname === '/symontraining/' && !!document.getElementById('view-training')")
+                await cdp.wait_for("window.location.pathname === '/symontraining/' && document.querySelector('[data-portal-view=\"readiness\"]') !== null")
                 await cdp.call("Network.clearBrowserCookies")
             finally:
                 await self._close_tab(ws, cdp, tid)

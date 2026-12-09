@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import AppShell, { BottomTabBar } from "../components/AppShell.jsx";
 import SiteDrawerNav from "../components/SiteDrawerNav.jsx";
-import { IconCard, IconChat, IconHome, IconLayers, IconLogOut } from "../components/Icons.jsx";
-import { handleLinkClick, isAdminUser, navigateTo } from "../nav/destinations.js";
+import { IconCard, IconChat, IconHome, IconImage, IconLayers, IconLogOut } from "../components/Icons.jsx";
+import { handleLinkClick, isAdminUser } from "../nav/destinations.js";
 
 const TIERS = [
   {
@@ -37,17 +37,17 @@ const PILLARS = [
   {
     tag: "02 · Adaptation",
     title: "Assistant-Masked SFT",
-    body: "Continuous human teaching with assistant-only loss masking to improve without forgetting.",
+    body: "Reproducible instruction tuning and live teaching with assistant-only loss masking.",
   },
   {
     tag: "03 · Streaming",
     title: "Unbuffered SSE Delivery",
-    body: "Token-by-token streaming from local compute with clean stop controls.",
+    body: "Token-by-token streaming from local compute with stop controls and strict tag guards.",
   },
   {
     tag: "04 · Governance",
-    title: "Reviewed Access & Metering",
-    body: "Role-gated routes, self-hosted S3 checkpoints, atomic prepaid token accounting via Stripe.",
+    title: "Role-Gated Access & Metering",
+    body: "Server-side route permissions, self-hosted S3 checkpoints, and atomic prepaid token billing.",
   },
 ];
 
@@ -97,6 +97,7 @@ export default function LandingPage({ view = "home" }) {
   const bottomTabs = [
     { id: "overview", label: "Home", href: "/", icon: <IconHome />, spa: true },
     { id: "architecture", label: "Stack", href: "/architecture/", icon: <IconLayers />, spa: true },
+    { id: "gallery", label: "Gallery", href: "/gallery/", icon: <IconImage />, spa: true },
     { id: "pricing", label: "Pricing", href: "/pricing/", icon: <IconCard />, spa: true },
     { id: "symonchat", label: "Chat", href: "/symonchat/", icon: <IconChat />, spa: true },
   ];
@@ -126,24 +127,13 @@ export default function LandingPage({ view = "home" }) {
   );
 
   const topRight = user ? (
-    <>
-      {isAdmin && (
-        <a
-          className="btn btn-sm"
-          href="/administration/"
-          onClick={(e) => handleLinkClick(e, "/administration/", true)}
-        >
-          Admin
-        </a>
-      )}
-      <a
-        className="btn btn-primary btn-sm"
-        href="/symonchat/"
-        onClick={(e) => handleLinkClick(e, "/symonchat/", true)}
-      >
-        SymonChat
-      </a>
-    </>
+    <a
+      className="btn btn-primary btn-sm"
+      href={isAdmin ? "/portal/" : "/symonchat/"}
+      onClick={(e) => handleLinkClick(e, isAdmin ? "/portal/" : "/symonchat/", true)}
+    >
+      {isAdmin ? "Portal" : "SymonChat"}
+    </a>
   ) : (
     <a
       className="btn btn-primary btn-sm"
@@ -157,7 +147,7 @@ export default function LandingPage({ view = "home" }) {
   return (
     <AppShell
       title={TITLES[view] || "SyMoNeuRaL"}
-      subtitle={user ? `${user.email} · ${user.role}` : ""}
+      subtitle={user ? `${user.email} · ${user.role}` : "Sovereign Native AI"}
       drawerOpen={drawerOpen}
       onToggleDrawer={() => setDrawerOpen((v) => !v)}
       onCloseDrawer={() => setDrawerOpen(false)}
@@ -171,83 +161,47 @@ export default function LandingPage({ view = "home" }) {
           <section className="hero-block" style={{ marginBottom: 24 }}>
             <div className="status-pill">
               <span className="status-dot ok" />
-              <span>Sovereign Local AI · Active Build</span>
+              <span>Dedicated Local Compute</span>
             </div>
-            <h1>Sovereign AI, built from the weights up.</h1>
-            <p style={{ marginBottom: 0 }}>
-              Dedicated local inference and custom model training paired with transparent,
-              prepaid token access — no subscriptions, no cloud lock-in.
+            <h1>Private AI, built from the weights up.</h1>
+            <p style={{ marginBottom: 18 }}>
+              Native PyTorch training, local C++ serving, and prepaid token access on dedicated
+              hardware — no subscriptions, no third-party model lock-in.
             </p>
-            <div className="hero-actions" style={{ marginTop: 16, display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <div className="hero-actions">
               <a
                 id="btn-home-chat-symon"
                 className="btn btn-primary"
-                style={{ minHeight: 44 }}
+                style={{ minHeight: 44, padding: "0 20px" }}
                 href="/symonchat/"
                 onClick={(e) => handleLinkClick(e, "/symonchat/", true)}
               >
-                {user ? "Open SymonChat" : "Chat with Symon"}
+                Chat with Symon
               </a>
-              <a
-                className="btn"
-                style={{ minHeight: 44 }}
-                href="/architecture/"
-                onClick={(e) => handleLinkClick(e, "/architecture/", true)}
-              >
-                Architecture
-              </a>
-              <a
-                className="btn"
-                style={{ minHeight: 44 }}
-                href="/pricing/"
-                onClick={(e) => handleLinkClick(e, "/pricing/", true)}
-              >
-                Pricing
-              </a>
-              {isAdmin && (
-                <>
-                  <a className="btn" style={{ minHeight: 44 }} href="/learn/" onClick={(e) => handleLinkClick(e, "/learn/", true)}>
-                    Learn
-                  </a>
-                  <a className="btn" style={{ minHeight: 44 }} href="/symontraining/">
-                    Training
-                  </a>
-                  <a
-                    className="btn"
-                    style={{ minHeight: 44 }}
-                    href="/administration/minio/"
-                    onClick={(e) => handleLinkClick(e, "/administration/minio/", true)}
-                  >
-                    MinIO
-                  </a>
-                </>
-              )}
             </div>
-            {!user && (
-              <p className="mono" style={{ marginTop: 10, marginBottom: 0, fontSize: 12, color: "var(--fg-secondary)" }}>
-                Try 3 free guest messages immediately — no sign-in required.
-              </p>
-            )}
           </section>
 
-          <section className="preview-frame" style={{ marginBottom: 16 }} aria-label="SymonChat preview">
+          <section className="preview-frame" style={{ marginBottom: 0 }} aria-label="SymonChat interface example">
             <div className="preview-bar">
               <span className="mono">symoneural.com/symonchat</span>
-              <a
-                href="/symonchat/"
-                onClick={(e) => handleLinkClick(e, "/symonchat/", true)}
-                style={{ color: "var(--fg-primary)", textDecoration: "none", fontWeight: 500 }}
-              >
-                {user ? "Open SymonChat →" : "Chat with Symon →"}
-              </a>
+              <span className="mono">Account required</span>
             </div>
             <div className="preview-body">
-              <div className="pv-user">What makes SyMoNeuRaL different from wrapper apps?</div>
-              <div className="pv-asst">
-                <span className="brand-mark">S</span>
-                <div className="pv-asst-text">
-                  Every layer runs natively on dedicated hardware — custom PyTorch training,
-                  local C++ GGUF serving, atomic token accounting, and self-hosted artifact storage.
+              <div className="turn user">
+                <div className="bubble">How is SyMoNeuRaL different from wrapper apps?</div>
+              </div>
+              <div className="turn assistant">
+                <div className="avatar">S</div>
+                <div className="asst-col">
+                  <div className="asst-body">
+                    <p>
+                      Every layer runs natively on dedicated hardware — custom PyTorch training,
+                      local C++ GGUF serving, atomic token accounting, and self-hosted artifact storage.
+                    </p>
+                  </div>
+                  <div className="asst-meta">
+                    <span>Dedicated hardware · Prepaid tokens</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -256,84 +210,60 @@ export default function LandingPage({ view = "home" }) {
       )}
 
       {view === "stack" && (
-        <div className="screen-pane">
+        <div className="screen-pane screen-pane-top">
           <div className="section-head">
-            <h2>What Symon does for you</h2>
+            <h2>Native Architecture</h2>
             <p style={{ marginBottom: 0 }}>
-              You get a private AI you own — the weights run on dedicated hardware you can
-              audit, every reply streams token-by-token, and you pay only for what you use.
+              Every layer — training, export, C++ inference, billing, and storage — runs on
+              dedicated local hardware with auditable boundaries.
             </p>
           </div>
 
-          <details className="compact-card" open style={{ marginTop: 16 }}>
-            <summary style={{ cursor: "pointer", fontWeight: 600 }}>
-              Under the hood — four native subsystems
-            </summary>
-            <div className="compact-grid-4" style={{ marginTop: 12 }}>
-              {PILLARS.map((p) => (
-                <article className="compact-card" key={p.tag} style={{ background: "transparent" }}>
-                  <div className="kicker">{p.tag}</div>
-                  <h3>{p.title}</h3>
-                  <p style={{ marginBottom: 0 }}>{p.body}</p>
-                </article>
-              ))}
-            </div>
-          </details>
-
-          <div style={{ marginTop: 16, display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => navigateTo("/symonchat/", { spa: true })}
-            >
-              Open SymonChat
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => navigateTo("/pricing/", { spa: true })}
-            >
-              View Pricing
-            </button>
+          <div className="compact-grid-4" style={{ marginTop: 16 }}>
+            {PILLARS.map((p) => (
+              <article className="compact-card" key={p.tag}>
+                <div className="kicker">{p.tag}</div>
+                <h3>{p.title}</h3>
+                <p style={{ marginBottom: 0 }}>{p.body}</p>
+              </article>
+            ))}
           </div>
         </div>
       )}
 
       {view === "pricing" && (
-        <div className="screen-pane">
+        <div className="screen-pane screen-pane-top">
           <div className="section-head">
             <h2>Prepaid Token Packs</h2>
-            <p>Buy inside SymonChat via Stripe Checkout. No monthly fee.</p>
+            <p>Sign in to SymonChat to purchase via Stripe Checkout. No monthly fee.</p>
           </div>
-          <div className="pricing-grid">
+
+          <div className="pricing-tight" style={{ marginTop: 14 }}>
             {TIERS.map((t) => (
-              <div className={`tier-card ${t.featured ? "featured" : ""}`} key={t.name}>
-                <div className="tier-top">
-                  <span className="tier-name">{t.name}</span>
-                  {t.featured && <span className="tier-tag">Best value</span>}
+              <div className={`pricing-tight-row ${t.featured ? "featured" : ""}`} key={t.name}>
+                <div className="pricing-tight-left">
+                  <div className="pricing-tight-top">
+                    <span className="pricing-tight-name">{t.name}</span>
+                    {t.featured && <span className="tier-tag">Best value</span>}
+                  </div>
+                  <span className="pricing-tight-desc">{t.note}</span>
                 </div>
-                <div className="tier-price">{t.price}</div>
-                <div className="tier-tokens">{t.tokens}</div>
-                <div className="mono" style={{ marginTop: 6, fontSize: 12, color: "var(--fg-secondary)" }}>
-                  {t.note}
+                <div className="pricing-tight-right">
+                  <div className="pricing-tight-price">{t.price}</div>
+                  <div className="pricing-tight-tok">{t.tokens}</div>
                 </div>
               </div>
             ))}
           </div>
-          <div style={{ marginTop: 18, display: "flex", gap: 8, flexWrap: "wrap" }}>
+
+          <div style={{ marginTop: 18 }}>
             <a
-              className="btn btn-primary btn-sm"
+              className="btn btn-primary"
+              style={{ minHeight: 44 }}
               href={user ? "/symonchat/" : "/symonchat/?auth=signup"}
               onClick={(e) => handleLinkClick(e, user ? "/symonchat/" : "/symonchat/?auth=signup", true)}
             >
-              {user ? "Buy tokens in SymonChat" : "Create account & buy tokens"}
-            </a>
-            <a
-              className="btn btn-sm"
-              href="/symonchat/"
-              onClick={(e) => handleLinkClick(e, "/symonchat/", true)}
-            >
-              {user ? "Back to Chat" : "Chat with Symon (3 free)"}
+              {user ? "Buy tokens in SymonChat" : "Sign in or create account"}
             </a>
           </div>
         </div>

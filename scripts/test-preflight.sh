@@ -825,6 +825,91 @@ else
     _t T19-full-deploy-and-rollback-all-changed-files 0 1
 fi
 
+# ---------------------------------------------------------------- T20 PRIOR_COMMIT snapshot + rollback restores TRUE active prior release
+echo
+echo "-- T20: snapshot-prior-release + rollback restores active prior commit & live dist on same-checkout repo --"
+FAKE_GIT_T20="${TMP}/fake_git_t20"
+FAKE_SNAP_T20="${TMP}/fake_snap_t20"
+mkdir -p "${FAKE_GIT_T20}/engine/api/hooks" "${FAKE_GIT_T20}/portal/css" "${FAKE_GIT_T20}/portal/js" \
+         "${FAKE_GIT_T20}/portal/web/src/pages" "${FAKE_GIT_T20}/portal/web/dist/assets" \
+         "${FAKE_GIT_T20}/scripts" "${FAKE_GIT_T20}/.venv/bin"
+git -C "${FAKE_GIT_T20}" init -q
+git -C "${FAKE_GIT_T20}" config user.email "test@example.test"
+git -C "${FAKE_GIT_T20}" config user.name "Test"
+echo "APP_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/engine/api/app.py"
+echo "AUTH_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/engine/api/hooks/auth_hook.py"
+echo "CPP_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/engine/api/hooks/cpp_hook.py"
+echo "FLASK_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/portal/flask_app.py"
+echo "INDEX_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/portal/index.html"
+echo "RUN_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/portal/run_portal.sh"
+echo "SERVER_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/portal/server.py"
+echo "PREVIEW_SRC_PRIOR" > "${FAKE_GIT_T20}/portal/web/src/pages/DesignPreviewPage.jsx"
+echo "START_PRIOR" > "${FAKE_GIT_T20}/scripts/start_stack.sh"
+git -C "${FAKE_GIT_T20}" add -A
+git -C "${FAKE_GIT_T20}" commit -q -m "Active prior release"
+PRIOR_SHA_T20="$(git -C "${FAKE_GIT_T20}" rev-parse HEAD)"
+
+# Simulate live prior bundle on disk (gitignored) while newer commit is already edited on disk
+echo "DIST_PRIOR_HTML" > "${FAKE_GIT_T20}/portal/web/dist/index.html"
+echo "DIST_PRIOR_JS" > "${FAKE_GIT_T20}/portal/web/dist/assets/index-prior.js"
+echo "APP_CANDIDATE_V2" > "${FAKE_GIT_T20}/engine/api/app.py"
+echo "CHAT_GUARD_NEW_V2" > "${FAKE_GIT_T20}/engine/api/hooks/chat_guard.py"
+echo "FLASK_CANDIDATE_V2" > "${FAKE_GIT_T20}/portal/flask_app.py"
+echo "INDEX_CANDIDATE_V2" > "${FAKE_GIT_T20}/portal/index.html"
+rm -f "${FAKE_GIT_T20}/portal/web/src/pages/DesignPreviewPage.jsx"
+echo "PORTAL_NEW_V2" > "${FAKE_GIT_T20}/portal/web/src/pages/PortalPage.jsx"
+git -C "${FAKE_GIT_T20}" add -A
+git -C "${FAKE_GIT_T20}" commit -q -m "Candidate release on disk"
+
+# Snapshot active prior release BEFORE overwriting dist with candidate build
+LIVE="${FAKE_GIT_T20}" PRIOR_COMMIT="${PRIOR_SHA_T20}" \
+    bash "${REPO_ROOT}/scripts/snapshot-prior-release.sh" "${FAKE_SNAP_T20}" >"${TMP}/t20_snap.out" 2>&1
+rc_s=$?
+
+# Now overwrite dist with candidate v2 build
+rm -rf "${FAKE_GIT_T20}/portal/web/dist"
+mkdir -p "${FAKE_GIT_T20}/portal/web/dist/assets"
+echo "DIST_V2_HTML" > "${FAKE_GIT_T20}/portal/web/dist/index.html"
+echo "DIST_V2_JS" > "${FAKE_GIT_T20}/portal/web/dist/assets/index-v2.js"
+
+# Dry-run rollback first — MUST leave every candidate file, portal/web/src, and dist 100% untouched!
+LIVE="${FAKE_GIT_T20}" BACKUP="${FAKE_SNAP_T20}" \
+    WEB_SERVICE="${WEB_UNIT}" TRAIN_PATTERN="any" \
+    PREFLIGHT_PGREP="${TMP}/pgrep_nomatch_t17" \
+    bash "${REPO_ROOT}/scripts/rollback-react-flask.sh" --dry-run >"${TMP}/t20_dry.out" 2>&1
+rc_dry=$?
+t20_dry_ok=1
+[[ "${rc_dry}" == "0" ]] || t20_dry_ok=0
+[[ -f "${FAKE_GIT_T20}/engine/api/hooks/chat_guard.py" ]] || t20_dry_ok=0
+[[ -f "${FAKE_GIT_T20}/portal/web/src/pages/PortalPage.jsx" ]] || t20_dry_ok=0
+[[ ! -e "${FAKE_GIT_T20}/portal/web/src/pages/DesignPreviewPage.jsx" ]] || t20_dry_ok=0
+[[ -f "${FAKE_GIT_T20}/portal/web/dist/assets/index-v2.js" ]] || t20_dry_ok=0
+
+# Rollback from the prior-release snapshot and assert TRUE active prior release is restored
+SKIP_RESTART=1 LIVE="${FAKE_GIT_T20}" BACKUP="${FAKE_SNAP_T20}" \
+    WEB_SERVICE="${WEB_UNIT}" TRAIN_PATTERN="any" \
+    PREFLIGHT_PGREP="${TMP}/pgrep_nomatch_t17" \
+    bash "${REPO_ROOT}/scripts/rollback-react-flask.sh" >"${TMP}/t20_rb.out" 2>&1
+rc_rb=$?
+
+t20_ok=1
+[[ "${rc_s}" == "0" && "${t20_dry_ok}" == "1" && "${rc_rb}" == "0" ]] || t20_ok=0
+grep -q '^APP_PRIOR_ACTIVE$' "${FAKE_GIT_T20}/engine/api/app.py" || t20_ok=0
+grep -q '^FLASK_PRIOR_ACTIVE$' "${FAKE_GIT_T20}/portal/flask_app.py" || t20_ok=0
+grep -q '^INDEX_PRIOR_ACTIVE$' "${FAKE_GIT_T20}/portal/index.html" || t20_ok=0
+grep -q '^RUN_PRIOR_ACTIVE$' "${FAKE_GIT_T20}/portal/run_portal.sh" || t20_ok=0
+[[ ! -e "${FAKE_GIT_T20}/engine/api/hooks/chat_guard.py" ]] || t20_ok=0
+[[ -f "${FAKE_GIT_T20}/portal/web/src/pages/DesignPreviewPage.jsx" ]] || t20_ok=0
+[[ ! -e "${FAKE_GIT_T20}/portal/web/src/pages/PortalPage.jsx" ]] || t20_ok=0
+[[ -f "${FAKE_GIT_T20}/portal/web/dist/assets/index-prior.js" ]] || t20_ok=0
+[[ ! -e "${FAKE_GIT_T20}/portal/web/dist/assets/index-v2.js" ]] || t20_ok=0
+if [[ ${t20_ok} -eq 1 ]]; then
+    _t T20-prior-release-snapshot-and-rollback 0 0
+else
+    cat "${TMP}/t20_snap.out" "${TMP}/t20_rb.out" | sed 's/^/   /'
+    _t T20-prior-release-snapshot-and-rollback 0 1
+fi
+
 echo
 echo "===================================================================="
 echo "preflight tests: ${pass} pass, ${fail} fail"

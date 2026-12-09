@@ -24,6 +24,21 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 TRAINER = HERE / "train_sft.py"
 CODE = [Path(__file__).resolve(), TRAINER, HERE.parent / "config_322m.py", HERE.parent / "transformer_322m.py"]
+ALLOWED_IN_REPO_DATA_DIR = (HERE / "data").resolve()
+ALLOWED_IN_REPO_RUNS_DIR = (HERE / "runs").resolve()
+
+
+def _is_gitignored_in_repo(target: Path, allowed_parent: Path) -> bool:
+    """Allow project-local outputs strictly under documented gitignored data/ or runs/ dirs."""
+    resolved = target.resolve()
+    if not resolved.is_relative_to(allowed_parent):
+        return False
+    res = subprocess.run(
+        ["git", "check-ignore", "-q", str(resolved)],
+        cwd=REPO,
+        capture_output=True,
+    )
+    return res.returncode == 0
 
 
 def sha(path):
@@ -124,8 +139,9 @@ def load_local_shard_rows(manifest_path):
 
 
 def freeze(out, shards_manifest=None, count=COUNT):
-    if out.resolve().is_relative_to(REPO):
-        raise ValueError("Keep frozen token data outside the checkout")
+    resolved_out = out.resolve()
+    if resolved_out.is_relative_to(REPO) and not _is_gitignored_in_repo(resolved_out, ALLOWED_IN_REPO_DATA_DIR):
+        raise ValueError("Keep frozen token data outside tracked checkout paths (use gitignored sft_chat_322m/data/ or an external path)")
     import tiktoken
     import train_sft
     tokenizer = tiktoken.get_encoding("gpt2")
@@ -167,8 +183,8 @@ def run(frozen, expected, base, out):
     if command("git", "status", "--porcelain", "--", *rel):
         raise RuntimeError("Commit the runner and training modules before running")
     git = command("git", "rev-parse", "HEAD")
-    if out.is_relative_to(REPO) or out.exists():
-        raise ValueError("Use a new run directory outside the checkout")
+    if (out.is_relative_to(REPO) and not _is_gitignored_in_repo(out, ALLOWED_IN_REPO_RUNS_DIR)) or out.exists():
+        raise ValueError("Use a new run directory in gitignored sft_chat_322m/runs/ or outside the checkout")
     active_trainer()
     gpu = command("nvidia-smi", "--query-gpu=name,driver_version,memory.free", "--format=csv,noheader,nounits")
     if len(gpu.splitlines()) != 1 or int(gpu.split(",")[-1].strip()) < 12000:
@@ -182,7 +198,8 @@ def run(frozen, expected, base, out):
     (out / "manifest.json").write_bytes(encoded(dict(
         started_utc=now(), git=git, code_sha256={f: sha(REPO / f) for f in rel},
         checkpoint=str(base), checkpoint_sha256=BASE_SHA, frozen=str(frozen), frozen_sha256=expected.lower(),
-        seed=SEED, train_rows=len(train), val_rows=len(val), dataset=DATASET, dataset_revision=REVISION,
+        seed=SEED, train_rows=len(train), val_rows=len(val), dataset=DATASET,
+        dataset_revision=REVISION, full_dataset_revision=FULL_REVISION,
         gpu=gpu, host=platform.platform(), python=sys.version, arguments=args,
         packages=sorted(f"{d.metadata.get('Name')}=={d.version}" for d in importlib.metadata.distributions()),
         strict_torch_determinism=True)))

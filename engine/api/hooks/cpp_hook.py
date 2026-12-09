@@ -1,15 +1,30 @@
 """
 engine/api/hooks/cpp_hook.py — Dedicated HTTP Boundary Hook to engine/cpp (llama-server :9200).
 Zero cross-folder Python imports; reads engine/cpp/PORT or CPP_BASE_URL.
+
+Routes chat requests to llama-server's `/v1/completions` endpoint using Symon's native
+`User: ...\\nAssistant:` prompt format, explicit stop sequences, and `StreamingStopGuard`
+so llama-server never injects Qwen3 ChatML `<|im_start|>`/`<|im_end|>` control tags into
+GPT-2-tokenized Symon models.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
+from typing import Any
+
+from hooks.chat_guard import (
+    NATIVE_STOP_SEQUENCES,
+    StreamingStopGuard,
+    format_symon_prompt,
+    strip_at_stop,
+)
 
 
 def _default_cpp_url() -> str:
@@ -39,39 +54,79 @@ def cpp_models() -> dict:
         return {"data": []}
 
 
-def _clean_cpp_payload(payload: dict) -> dict:
-    """Strip Symon-only routing keys before forwarding to OpenAI-compatible llama-server."""
-    out = {k: v for k, v in payload.items() if k != "backend" and v is not None}
-    return out
+def _merge_stops(extra: Any) -> list[str]:
+    merged = list(NATIVE_STOP_SEQUENCES)
+    if isinstance(extra, str) and extra:
+        if extra not in merged:
+            merged.append(extra)
+    elif isinstance(extra, (list, tuple)):
+        for item in extra:
+            if isinstance(item, str) and item and item not in merged:
+                merged.append(item)
+    return merged
+
+
+def _build_completion_payload(payload: dict, *, stream: bool) -> tuple[dict, list[str]]:
+    """Build a llama-server `/v1/completions` payload with native prompt & stop markers."""
+    messages = payload.get("messages") or []
+    prompt = payload.get("prompt") if not messages else format_symon_prompt(messages)
+    stops = _merge_stops(payload.get("stop"))
+    out: dict[str, Any] = {
+        "prompt": prompt or "User: Hello\nAssistant:",
+        "max_tokens": int(payload.get("max_tokens") or 160),
+        "temperature": float(payload["temperature"]) if payload.get("temperature") is not None else 0.7,
+        "top_p": float(payload["top_p"]) if payload.get("top_p") is not None else 0.9,
+        "repeat_penalty": float(payload["repeat_penalty"]) if payload.get("repeat_penalty") is not None else 1.15,
+        "stop": stops,
+        "stream": stream,
+    }
+    if stream:
+        out["stream_options"] = {"include_usage": True}
+    return out, stops
 
 
 def cpp_chat_completion(payload: dict) -> dict:
     base = _default_cpp_url()
-    clean = _clean_cpp_payload({**payload, "stream": False})
+    clean, stops = _build_completion_payload(payload, stream=False)
     data = json.dumps(clean).encode("utf-8")
     req = urllib.request.Request(
-        f"{base}/v1/chat/completions",
+        f"{base}/v1/completions",
         data=data,
         headers={"Content-Type": "application/json"},
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=180) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+        raw = json.loads(resp.read().decode("utf-8"))
+
+    raw_choice = (raw.get("choices") or [{}])[0]
+    raw_text = str(raw_choice.get("text") or "")
+    clean_text, hit_stop, _ = strip_at_stop(raw_text, stops)
+    finish_reason = "stop" if hit_stop else (raw_choice.get("finish_reason") or "stop")
+    return {
+        "id": raw.get("id") or f"chatcmpl-{uuid.uuid4().hex[:12]}",
+        "object": "chat.completion",
+        "created": int(raw.get("created") or time.time()),
+        "model": raw.get("model") or "symon-cpp",
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": clean_text.strip()},
+                "finish_reason": finish_reason,
+            }
+        ],
+        "usage": raw.get("usage") or {},
+    }
 
 
 def cpp_chat_completion_stream(payload: dict):
-    """Stream SSE JSON chunks from engine/cpp llama-server (:9200) with usage reporting."""
+    """Stream OpenAI chat.completion.chunk SSE lines from llama-server `/v1/completions`
+    filtered through `StreamingStopGuard` so raw control tags or stop sequences split
+    across chunk boundaries can never leak."""
     base = _default_cpp_url()
-    clean = _clean_cpp_payload(
-        {
-            **payload,
-            "stream": True,
-            "stream_options": {"include_usage": True},
-        }
-    )
+    clean, stops = _build_completion_payload(payload, stream=True)
     data = json.dumps(clean).encode("utf-8")
     req = urllib.request.Request(
-        f"{base}/v1/chat/completions",
+        f"{base}/v1/completions",
         data=data,
         headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
         method="POST",
@@ -79,9 +134,126 @@ def cpp_chat_completion_stream(payload: dict):
     resp = urllib.request.urlopen(req, timeout=180)
 
     def _gen():
+        guard = StreamingStopGuard(stops, strip_leading_space=True)
+        req_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
+        created = int(time.time())
+        model_id = "symon-cpp"
+        last_finish_reason = "stop"
+        done_emitted = False
+
         try:
             for raw_line in resp:
-                yield raw_line
+                text_line = (
+                    raw_line.decode("utf-8", errors="replace")
+                    if isinstance(raw_line, (bytes, bytearray))
+                    else str(raw_line)
+                )
+                stripped = text_line.strip()
+                if not stripped or not stripped.startswith("data:"):
+                    continue
+                payload_str = stripped[5:].strip()
+                if payload_str == "[DONE]":
+                    tail = guard.flush()
+                    if tail:
+                        chunk_out = {
+                            "id": req_id,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": model_id,
+                            "choices": [{"index": 0, "delta": {"content": tail}, "finish_reason": None}],
+                        }
+                        yield f"data: {json.dumps(chunk_out)}\n\n".encode("utf-8")
+                    yield b"data: [DONE]\n\n"
+                    done_emitted = True
+                    break
+
+                try:
+                    src = json.loads(payload_str)
+                except json.JSONDecodeError:
+                    continue
+
+                if src.get("id"):
+                    req_id = str(src["id"])
+                if src.get("created"):
+                    created = int(src["created"])
+                if src.get("model"):
+                    model_id = str(src["model"])
+
+                src_choices = src.get("choices") or []
+                usage = src.get("usage")
+                raw_delta = ""
+                fr = None
+                if src_choices:
+                    c0 = src_choices[0]
+                    if "text" in c0 and c0.get("text") is not None:
+                        raw_delta = str(c0.get("text") or "")
+                    else:
+                        raw_delta = str((c0.get("delta") or {}).get("content") or "")
+                    fr = c0.get("finish_reason")
+                    if fr:
+                        last_finish_reason = str(fr)
+
+                safe_text = guard.feed(raw_delta) if raw_delta else ""
+                if safe_text:
+                    chunk_out = {
+                        "id": req_id,
+                        "object": "chat.completion.chunk",
+                        "created": created,
+                        "model": model_id,
+                        "choices": [{"index": 0, "delta": {"content": safe_text}, "finish_reason": None}],
+                    }
+                    yield f"data: {json.dumps(chunk_out)}\n\n".encode("utf-8")
+
+                if guard.stopped:
+                    stop_chunk: dict[str, Any] = {
+                        "id": req_id,
+                        "object": "chat.completion.chunk",
+                        "created": created,
+                        "model": model_id,
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    }
+                    if usage:
+                        stop_chunk["usage"] = usage
+                    yield f"data: {json.dumps(stop_chunk)}\n\n".encode("utf-8")
+                    yield b"data: [DONE]\n\n"
+                    done_emitted = True
+                    break
+
+                if usage or fr:
+                    if fr:
+                        tail = guard.flush()
+                        if tail:
+                            tail_chunk = {
+                                "id": req_id,
+                                "object": "chat.completion.chunk",
+                                "created": created,
+                                "model": model_id,
+                                "choices": [{"index": 0, "delta": {"content": tail}, "finish_reason": None}],
+                            }
+                            yield f"data: {json.dumps(tail_chunk)}\n\n".encode("utf-8")
+                    meta_chunk: dict[str, Any] = {
+                        "id": req_id,
+                        "object": "chat.completion.chunk",
+                        "created": created,
+                        "model": model_id,
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": fr or last_finish_reason}],
+                    }
+                    if usage:
+                        meta_chunk["usage"] = usage
+                    yield f"data: {json.dumps(meta_chunk)}\n\n".encode("utf-8")
+
+            if not done_emitted:
+                tail = guard.flush()
+                if tail:
+                    tail_chunk = {
+                        "id": req_id,
+                        "object": "chat.completion.chunk",
+                        "created": created,
+                        "model": model_id,
+                        "choices": [{"index": 0, "delta": {"content": tail}, "finish_reason": None}],
+                    }
+                    yield f"data: {json.dumps(tail_chunk)}\n\n".encode("utf-8")
+                yield b"data: [DONE]\n\n"
         finally:
             resp.close()
 

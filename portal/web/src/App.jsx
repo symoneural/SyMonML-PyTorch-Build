@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
 import AdministrationPage from "./pages/AdministrationPage.jsx";
-import DesignPreviewPage from "./pages/DesignPreviewPage.jsx";
+import GalleryPage from "./pages/GalleryPage.jsx";
 import LandingPage from "./pages/LandingPage.jsx";
 import LearnPage from "./pages/LearnPage.jsx";
 import NotFoundPage from "./pages/NotFoundPage.jsx";
+import PortalPage from "./pages/PortalPage.jsx";
 import SymonChatPage from "./pages/SymonChatPage.jsx";
 import { NAV_EVENT, parseRoute } from "./nav/destinations.js";
 
@@ -31,7 +32,15 @@ export default function App() {
 
   useEffect(() => {
     if (route.page === "administration") {
-      document.title = route.tab === "minio" ? "MinIO Checkpoints — Administration — SyMoNeuRaL" : "Administration — SyMoNeuRaL";
+      document.title =
+        route.tab === "minio"
+          ? "MinIO Checkpoints — Administration — SyMoNeuRaL"
+          : "Administration — SyMoNeuRaL";
+      document.body.className = "chat-page";
+    } else if (route.page === "portal") {
+      document.title = route.isTrainingEntry
+        ? "Training — Commercial Readiness — SyMoNeuRaL"
+        : "Portal — Commercial Readiness — SyMoNeuRaL";
       document.body.className = "chat-page";
     } else if (route.page === "symonchat") {
       document.title = "SymonChat — SyMoNeuRaL";
@@ -39,8 +48,8 @@ export default function App() {
     } else if (route.page === "learn") {
       document.title = "Learn — Live Teaching — SyMoNeuRaL";
       document.body.className = "chat-page";
-    } else if (route.page === "design-preview") {
-      document.title = "Design Preview — SyMoNeuRaL";
+    } else if (route.page === "gallery") {
+      document.title = "Gallery — SyMoNeuRaL";
       document.body.className = "public-page";
     } else if (route.page === "not-found") {
       document.title = "404 Not Found — SyMoNeuRaL";
@@ -55,10 +64,13 @@ export default function App() {
       document.title = "SyMoNeuRaL — Sovereign Native AI";
       document.body.className = "public-page";
     }
-  }, [route.page, route.tab, route.view]);
+  }, [route.page, route.tab, route.view, route.isTrainingEntry]);
 
   if (route.page === "administration") {
     return <AdministrationPage activeTab={route.tab} search={loc.search} />;
+  }
+  if (route.page === "portal") {
+    return <PortalPage activeTab={route.tab} isTrainingEntry={Boolean(route.isTrainingEntry)} />;
   }
   if (route.page === "symonchat") {
     return <SymonChatPage />;
@@ -66,8 +78,8 @@ export default function App() {
   if (route.page === "learn") {
     return <LearnPage />;
   }
-  if (route.page === "design-preview") {
-    return <DesignPreviewPage />;
+  if (route.page === "gallery") {
+    return <GalleryPage />;
   }
   if (route.page === "not-found") {
     return <NotFoundPage path={route.path} />;

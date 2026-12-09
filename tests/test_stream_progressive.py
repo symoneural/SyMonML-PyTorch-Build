@@ -107,11 +107,7 @@ class ProgressiveStreamingTests(unittest.TestCase):
         api_module.CHAT_DEFAULT_BACKEND = "pytorch"
 
     def setUp(self) -> None:
-        # Reset the in-process guest-turn counter so this test's guest call is not
-        # blocked by quota consumed by earlier tests in the same process (e.g.
-        # test_guest_trial_limit which legitimately exhausts the IP bucket).
-        with api_module._GUEST_LOCK:
-            api_module._GUEST_USAGE.clear()
+        pass
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -163,8 +159,8 @@ class ProgressiveStreamingTests(unittest.TestCase):
         )
         self.assertIn(EXPECTED_TEXT, joined)
 
-    # ---- test 2: guest /api/chat/guest progressive stream ----
-    def test_guest_stream_progressive(self) -> None:
+    # ---- test 2: anonymous /v1/chat/completions & retired /api/chat/guest are rejected ----
+    def test_anonymous_generation_refused(self) -> None:
         client = TestClient(api_module.app)
         req_body = {
             "messages": [{"role": "user", "content": "timing test"}],
@@ -172,27 +168,14 @@ class ProgressiveStreamingTests(unittest.TestCase):
             "max_tokens": 32,
             "temperature": 0.0,
         }
-        times, texts, status = _collect_stream_deltas(
+        _, _, guest_status = _collect_stream_deltas(
             client.stream("POST", "/api/chat/guest", json=req_body)
         )
-        self.assertEqual(status, 200)
-        self.assertGreaterEqual(
-            len(times), MIN_DELTAS,
-            f"expected >= {MIN_DELTAS} guest content deltas, got {len(times)}: {texts!r}",
+        self.assertEqual(guest_status, 404)
+        _, _, anon_status = _collect_stream_deltas(
+            client.stream("POST", "/v1/chat/completions", json=req_body)
         )
-        spread = times[-1] - times[0]
-        joined = "".join(texts)
-        self.addCleanup(
-            lambda s=spread, n=len(times): print(
-                f"[guest_stream] deltas={n} spread={s * 1000:.1f}ms"
-            )
-        )
-        self.assertGreater(
-            spread, MIN_SPREAD_SECONDS,
-            f"guest stream arrived in <{MIN_SPREAD_SECONDS * 1000:.0f}ms "
-            f"spread={spread * 1000:.1f}ms -> streaming collapsed into one chunk",
-        )
-        self.assertIn(EXPECTED_TEXT, joined)
+        self.assertEqual(anon_status, 401)
 
 
 if __name__ == "__main__":

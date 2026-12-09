@@ -34,9 +34,10 @@ SymonTraining/learn_by_interaction/sft_chat_322m/runs/
 # Local third-party agent skills
 .agents/
 
-# React / Vite frontend build artifacts
+# React / Vite frontend build artifacts & local deploy rollback snapshots
 portal/web/node_modules/
 portal/web/dist/
+.deploy-backup/
 
 # IDE / OS
 .idea/

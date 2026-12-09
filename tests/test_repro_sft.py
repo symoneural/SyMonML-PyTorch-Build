@@ -171,9 +171,11 @@ class ReproSftOfflineFixtureTests(unittest.TestCase):
         bad_ckpt = self.tmp / "bad.pt"
         bad_ckpt.write_bytes(b"wrong-checkpoint")
 
+        sub_env = {**os.environ, "HOME": str(self.tmp)}
         r_bad_data = subprocess.run(
             [sys.executable, str(RUNNER), "verify", str(frozen), "0" * 64],
             cwd=str(REPO_ROOT),
+            env=sub_env,
             capture_output=True,
             text=True,
         )
@@ -183,12 +185,30 @@ class ReproSftOfflineFixtureTests(unittest.TestCase):
         r_bad_ckpt = subprocess.run(
             [sys.executable, str(RUNNER), "run", str(frozen), _sha256(frozen), str(bad_ckpt), str(self.tmp / "out")],
             cwd=str(REPO_ROOT),
+            env=sub_env,
             capture_output=True,
             text=True,
         )
         self.assertNotEqual(r_bad_ckpt.returncode, 0)
         self.assertIn("Frozen data or 36k checkpoint digest mismatch", r_bad_ckpt.stderr)
         self.assertFalse((self.tmp / "out").exists())
+
+    def test_5_repo_path_guard_refuses_tracked_allows_gitignored_project_dirs(self) -> None:
+        manifest, _ = self._build_two_shard_fixture(n_per_shard=20)
+        # Non-gitignored in-repo path MUST be refused for both freeze and run
+        tracked_out = SFT_DIR / "should_never_write_tracked.json"
+        with self.assertRaisesRegex(ValueError, "outside tracked checkout paths"):
+            repro_sft.freeze(tracked_out, shards_manifest=manifest, count=30)
+        self.assertFalse(tracked_out.exists())
+        self.assertFalse(repro_sft._is_gitignored_in_repo(SFT_DIR / "bad_run_dir", repro_sft.ALLOWED_IN_REPO_RUNS_DIR))
+
+        # Documented gitignored project-local directories MUST be accepted by the path guard
+        gitignored_run = SFT_DIR / "runs" / "repro-36k" / "cpu-test-candidate"
+        gitignored_data = SFT_DIR / "data" / "repro-36k" / "cpu-test-freeze.json"
+        self.assertTrue(repro_sft._is_gitignored_in_repo(gitignored_run, repro_sft.ALLOWED_IN_REPO_RUNS_DIR))
+        self.assertTrue(repro_sft._is_gitignored_in_repo(gitignored_data, repro_sft.ALLOWED_IN_REPO_DATA_DIR))
+        # Cross-directory (data/ path passed to runs/ guard) must still be refused
+        self.assertFalse(repro_sft._is_gitignored_in_repo(gitignored_data, repro_sft.ALLOWED_IN_REPO_RUNS_DIR))
 
 
 if __name__ == "__main__":

@@ -149,7 +149,26 @@ def test_4_5_6_live_api_and_mcp() -> None:
         models = http_json(f"http://127.0.0.1:{api_port}/v1/models")
         assert len(models.get("data", [])) >= 1
 
-        # 4b. Live SSE token streaming
+        # 4b. Verify anonymous chat is rejected (401), then live SSE token streaming with admin auth
+        anon_req = urllib.request.Request(
+            f"http://127.0.0.1:{api_port}/v1/chat/completions",
+            data=json.dumps({"messages": [{"role": "user", "content": "Hello"}], "max_tokens": 8, "stream": True}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(anon_req, timeout=10)
+            raise AssertionError("Anonymous /v1/chat/completions unexpectedly succeeded")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 401, f"Expected 401 on anonymous chat, got {exc.code}"
+
+        # Authenticate owner session on temp API DB for SSE streaming check
+        sys.path.insert(0, str(STACK_ROOT / "engine/api"))
+        from hooks.auth_hook import AuthAccessHook
+        _stack_auth = AuthAccessHook(Path(api_env["SYMON_AUTH_DB"]))
+        _stack_auth.create_user("verify-stack-owner@example.test", role="owner", password="VerifyOwner!123")
+        _tok, _ = _stack_auth.authenticate_and_create_session("verify-stack-owner@example.test", "VerifyOwner!123")
+
         req = urllib.request.Request(
             f"http://127.0.0.1:{api_port}/v1/chat/completions",
             data=json.dumps(
@@ -160,7 +179,7 @@ def test_4_5_6_live_api_and_mcp() -> None:
                     "stream": True,
                 }
             ).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "Cookie": f"symon_session={_tok}"},
             method="POST",
         )
         sse_chunks = 0
