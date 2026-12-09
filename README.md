@@ -1,32 +1,50 @@
-# SymonStack — Standalone Native AI Server, Bridges & Portal
+# SymonStack
 
-Location-independent architecture on Linux (RTX 5070 Ti):
-every component communicates strictly over clean transport contracts (`HTTP/REST/SSE`, `MCP stdio / HTTP`, `S3 HTTP`) — zero `shared/` folders, zero cross-folder Python imports, zero Node/npm bloat.
+**Train, evaluate, and serve your own language model on Linux.** SymonStack is the self-hosted AI stack behind [SyMoNeuRaL](https://symoneural.com). It brings the whole path into one repository: turn a dataset into a checkpoint, run that checkpoint behind a streaming chat API, and connect tools without baking them into the model.
 
-## Three Clean Zones (No Server/Client Confusion)
+We’re building Symon in two layers: **the model**, which learns how to respond, and **the application**, which manages chat, access, and tools. That separation lets us improve our own weights while keeping the app usable with a compatible model. The development target is a single **RTX 5070 Ti (16 GB)** on Linux; it’s a reference machine, not a blanket hardware requirement.
 
-1. **`engine/` — Headless Server Core** (owns compute and storage)
-   - `engine/storage/` (Port **`9000`** / UI **`9001`**): Self-hosted MinIO S3 object storage (`~/minio-data`). Isolated behind HTTP S3 API (zero AGPL linkage into proprietary code).
-   - `engine/api/` (Port **`9100`**): Custom FastAPI + Uvicorn REST/SSE server (OpenAI chat completions with token streaming, checkpoint hot-swap from local/MinIO, live teaching + persistent memory, private RTX 5070 Ti telemetry & capacity advisories).
-   - `engine/cpp/` (Port **`9200`**): Dedicated native C++ / `llama.cpp` GGUF inference hook (CUDA `sm_120a`).
-2. **`SymonTraining/` — Standalone Model Training Repo** (its own Git repo `symoneural/SyMonML-PyTorch-Build`, branch `main` + MinIO `sync_artifacts.sh`)
-   - 5 standalone scopes (`learn_by_docs/`, `learn_by_bin/`, `learn_by_code/`, `learn_by_interaction/`, `deploy/`) + `docs/` + `test_all.py`.
-3. **`bridges/` — Client↔Server Crossovers** (calls upstream APIs/services as a *client*, serves clean MCP/HTTP locally as a *server*)
-   - `bridges/symon-mcp/` (Port **`9300`** + **`stdio`**): Native MCP server exposing `generate`, `chat`, `teach_correction`, `search_memory`, `list_minio_artifacts`, `sync_minio_artifact`, and `gpu_telemetry`.
-   - Drop future bridges (`bridges/kalshi/` `:9301`, `bridges/weather/` `:9302`, etc.) right beside it.
-4. **`portal/` — Decoupled Web App / Website** (Port **`8000`**)
-   - Zero-bloat custom HTML5 + CSS (SyMoNeuRaL obsidian/emerald palette) + vanilla ES modules.
-   - Talks **only** over HTTP/SSE to `engine/api` and `bridges/` — can be hosted anywhere without changing a line of server code.
+## How it fits together
 
-## Quick Commands
+```text
+Dataset → PyTorch training → checkpoint → evaluation
+                               ├─→ PyTorch inference
+                               └─→ HF export → GGUF when configured → llama.cpp
 
-```bash
-# Check every app's port and live UP/DOWN status
-bash ~/SymonStack/ports.sh
-
-# Run full end-to-end verification suite
-~/SymonStack/.venv/bin/python ~/SymonStack/verify_stack.py
-
-# Launch API (:9100), MCP HTTP (:9300), and Portal (:8000) together
-bash ~/SymonStack/start_stack.sh
+Browser ←→ Flask portal ←→ FastAPI ←→ selected inference backend
+                              │
+                          MinIO (artifacts)
+MCP clients ←→ Symon bridge (separate tool interface)
 ```
+
+| Component | What it does |
+| --- | --- |
+| [SymonTraining](SymonTraining/README.md) | Trains decoder-only Transformers. FineWeb-Edu and TinyStories are 322M-parameter experiments; TinyShakespeare is a smaller learning track. The chat pipeline adds assistant-masked supervised fine-tuning (SFT), which trains on the assistant’s replies. |
+| [Inference API](engine/api/app.py) and [llama.cpp runtime](engine/cpp/README.md) | Serve native PyTorch checkpoints or GGUF models through an OpenAI-compatible chat completions API. Responses stream as server-sent events (SSE). |
+| [Web portal](portal/flask_app.py) and [React source](portal/web/src/App.jsx) | Flask serves the compiled Vite/React landing page and SymonChat and proxies API traffic. The landing page has a limited guest trial; the full chat and operations dashboards have separate access paths. Node is used to build the frontend, not to run Flask. |
+| [MCP bridge](bridges/symon-mcp/run_mcp_http.sh) | Separate tool interface for compatible MCP clients. A connector available in another assistant is not automatically connected to Symon. |
+| [Artifact storage](engine/storage/README.md) | Self-hosted MinIO stores large model files and dataset shards outside Git. The S3 API and browser console are separate endpoints. Keep them private. |
+
+## From training run to a chat candidate
+
+1. **Pretrain** a base model on tokenized data. The base model learns to predict text; a working endpoint alone doesn’t make it a useful chat assistant.
+2. **Fine-tune for chat** from a known checkpoint. Record the source checkpoint and the training data used so the result can be reproduced and its eligibility for distribution reviewed.
+3. **Evaluate and export.** Check actual answers for factual accuracy, instruction following, and continuity across turns. Export Hugging Face-compatible weights and, with the conversion tools configured, GGUF. Check that the artifact you intend to serve loads and behaves correctly in that runtime.
+4. **Choose what to serve.** A good training loss, a successful export, and an unbuffered stream are different checks. None of them, by itself, is a release decision.
+
+## Start with the part you need
+
+- **Find your way around:** [Port registry](PORTS.md) and [training documentation](SymonTraining/README.md). On a configured host, `bash ports.sh` shows listener status.
+- **Build the web UI:** From the repo root, with Node and pnpm installed:
+
+  ```bash
+  pnpm --dir portal/web install --frozen-lockfile
+  pnpm --dir portal/web build
+  ```
+
+  These commands build the UI into `portal/web/dist/`; they don’t start a server. The Flask entry point is `portal/flask_app.py`; its [Python dependencies](portal/requirements-flask.txt) are separate. The checked-in [stack launcher](start_stack.sh) calls the [legacy portal launcher](portal/run_portal.sh), which starts `server.py`, not Flask.
+- **Review deploy safety:** The [deploy script](scripts/deploy-react-flask.sh) has a `--dry-run` mode that does not write or restart, and the [preflight tests](scripts/test-preflight.sh) exercise trainer isolation using disposable processes. A web restart must not take down an active training job.
+
+## Project status
+
+Training, export, serving, and the web portal are in the repo. Work continues on making Symon’s own chat checkpoints more useful and verifying app integrations one at a time. The hosted app may run a different model or revision than this checkout. A production model or paid release needs its own evidence for answer quality, artifact provenance, access control, and end-to-end billing.
