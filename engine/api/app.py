@@ -1010,7 +1010,7 @@ def admin_commercial_readiness(_: dict[str, Any] = Depends(require_logged_in_adm
             "title": "Dataset, Tokenizer & Model Commercial-Use Clearance",
             "status": "review_required",
             "blocking": True,
-            "summary": "FineWeb-Edu (ODC-By 1.0, requires attribution), GPT-2 tiktoken (MIT), llama.cpp (MIT), MinIO (AGPL-3.0 external HTTP S3 only). FLAGGED UNKNOWN: UltraChat 200k repo is MIT, but contains synthetic OpenAI API generations — legal/commercial clearance must be confirmed before commercial release.",
+            "summary": "Chat-SFT training inputs switched to Apache-2.0 sources: OpenAssistant/oasst2@179dd21fc5 (ready English conversation trees) + CohereLabs/aya_dataset@f9ea0458 (default/train eng, original-annotations only). Pretrain: FineWeb-Edu (ODC-By 1.0, attribution required). Tokenizer: GPT-2 tiktoken (MIT). Serving: llama.cpp (MIT), MinIO (AGPL-3.0 external HTTP S3 only). Per-source revision and per-file SHA-256 are recorded in SymonTraining/.../commercial-7h/frozen/MANIFEST.json and re-verified by the 7h preflight before Run. REVIEW REQUIRED before commercial public serving: legal confirmation that Apache-2.0 on the dataset repos covers the full distribution and derivative-model terms the intended commercial use needs; UltraChat 200k artifacts remain on disk but are NOT used by this training run.",
         },
         {
             "id": "reproducible_checkpoints",
@@ -1039,13 +1039,13 @@ def admin_commercial_readiness(_: dict[str, Any] = Depends(require_logged_in_adm
         "spec": {
             "base_checkpoint": "SymonTraining/learn_by_bin/fineweb_322m/checkpoints/best.pt",
             "base_sha256": "aa7df6d570f62400d4fcb1529fa6d301840e4bcc291d964bdd835b7a3857187a",
-            "dataset_manifest": "SymonTraining/learn_by_interaction/sft_chat_322m/data/repro-36k/shards_manifest.in-project.json",
-            "dataset_revision": "8049631c405ae6576f93f445c6b8166f76f5505a",
-            "proposed_rows": 20000,
-            "proposed_steps": 1500,
+            "dataset_manifest": "SymonTraining/learn_by_interaction/sft_chat_322m/data/commercial-7h/frozen/MANIFEST.json",
+            "dataset_sources": "OpenAssistant/oasst2@179dd21fc5 (Apache-2.0) + CohereLabs/aya_dataset@f9ea0458 eng/original (Apache-2.0)",
+            "proposed_rows": 25661,
+            "proposed_steps": 2280,
             "batching": "micro=4 x accum=8 (32 dialogues/step), grad_ckpt=True, SEED=42",
             "lr_schedule": "5e-5 -> 5e-6 cosine with 100 warmup steps",
-            "output_dir": "SymonTraining/learn_by_interaction/sft_chat_322m/runs/repro-36k/candidate-1500 (gitignored, persistent ext4)",
+            "output_dir": "SymonTraining/learn_by_interaction/sft_chat_322m/runs/commercial-7h/sft-chat-7h-<ts> (gitignored, persistent ext4)",
         },
         "acceptance_criteria": [
             "Clean stop (finish_reason=stop, 0 control tags) on 'Hello' and multi-turn recall.",

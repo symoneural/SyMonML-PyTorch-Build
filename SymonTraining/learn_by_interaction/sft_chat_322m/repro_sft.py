@@ -267,6 +267,15 @@ def main():
     f.add_argument("output", type=Path)
     f.add_argument("--shards-manifest", type=Path, default=None,
                    help="Verify and read local train_sft Parquet shards strictly offline in fixed manifest order")
+    f.add_argument("--count", type=int, default=COUNT,
+                   help=(
+                       "Total frozen dialogues (train + val) to produce. Default preserves the "
+                       "2,000-dialogue reproducibility smoke split. Pass a larger count to freeze "
+                       "the full eligible pinned corpus for the 7-hour wall-clock SFT run (the live "
+                       "7h preflight requires at least 66,400 to clear the 3x epoch-exposure gate "
+                       "at the 6,225-step hard cap x batch 32). The deterministic prompt-group "
+                       "split (val = prompt_key % 20 == 0) and assistant-only masking are unchanged."
+                   ))
     for name in ("verify", "run"):
         m = cmds.add_parser(name)
         m.add_argument("frozen", type=Path)
@@ -287,7 +296,7 @@ def main():
             )
     a = p.parse_args()
     if a.action == "freeze":
-        freeze(a.output, shards_manifest=a.shards_manifest)
+        freeze(a.output, shards_manifest=a.shards_manifest, count=a.count)
     elif a.action == "verify":
         if sha(a.frozen) != a.sha256.lower():
             raise ValueError("Frozen data digest mismatch")

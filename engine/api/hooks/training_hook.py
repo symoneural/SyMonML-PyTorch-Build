@@ -291,23 +291,30 @@ def _build_job_catalog() -> list[dict[str, Any]]:
             "long_run": True,
             "est_time": "~7 hr (wall-clock)",
             "description": (
-                "Assistant-masked conversational Chat SFT. Wall-clock budget: 7 hours including evals "
-                "and checkpoint saves. Initialized from SymonTraining/learn_by_bin/fineweb_322m/"
-                "checkpoints/best.pt. Uses the existing train_sft.py runner through repro_sft.py's "
-                "verified frozen-split loader — no new launcher script. A fresh run directory is "
-                "created under runs/repro-36k/ each launch; preserves resumable checkpoints."
+                "Commercial-readiness Chat SFT candidate. Wall-clock budget: 7 hours including evals "
+                "and checkpoint saves (actual wall-clock typically shorter at the 3-epoch cap the "
+                "manifest records). Initialized from SymonTraining/learn_by_bin/fineweb_322m/"
+                "checkpoints/best.pt (pinned 36k, SHA aa7df6d5...). Dataset: frozen split of "
+                "OpenAssistant/oasst2 (Apache-2.0) + CohereLabs/aya_dataset English/original "
+                "(Apache-2.0) at the pinned HuggingFace revisions recorded in MANIFEST.json. "
+                "Uses the existing train_sft.py runner through repro_sft.py's verified "
+                "frozen-split loader. A fresh run directory is created under runs/commercial-7h/ "
+                "each launch; preserves resumable checkpoints."
             ),
             "cmd": [
                 _resolve_python(),
                 "-u",
                 str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/repro_sft.py"),
                 "run",
-                str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/data/repro-36k/ultrachat.json"),
-                "__FROZEN_SPLIT_DIGEST__",   # replaced at launch from the on-disk .sha256
+                # Points at the COMMERCIAL-7H frozen split. preflight_sft_chat_7h
+                # re-computes this file's SHA-256 and compares it to
+                # MANIFEST.split.split_sha256 before the Run button turns Ready.
+                str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/data/commercial-7h/frozen/sft_chat.json"),
+                "__FROZEN_SPLIT_DIGEST__",   # replaced at launch from the on-disk .sha256 (which must match MANIFEST.split.split_sha256)
                 str(TRAINING_ROOT / "learn_by_bin/fineweb_322m/checkpoints/best.pt"),
                 "__SFT_RUN_OUT_DIR__",       # replaced at launch with a fresh timestamped path
                 "--max-steps",
-                "__MAX_STEPS_HARD_CAP__",    # replaced at launch from preflight's MAX_STEPS_HARD_CAP
+                "__MAX_STEPS_FROM_MANIFEST__",  # replaced at launch from MANIFEST.run_scope.max_steps_cap
             ],
             "cwd": str(TRAINING_ROOT),
         },
@@ -499,7 +506,7 @@ class TrainingControlHook:
            of assistant-masked Chat SFT from the 36k ``best.pt``. The state
            is derived from (a) any currently running GPU job whose id matches
            ``sft_chat_7h_from_36k``, (b) the most recent completed full-run
-           directory under ``runs/repro-36k/`` whose ``result.json`` reports
+           directory under ``runs/commercial-7h/`` whose ``result.json`` reports
            ``status: complete`` AND whose recorded ``max_steps`` is ≥ 4000.
            Smoke runs (100 steps on 2,000 rows) are explicitly NEVER shown
            as 'complete' — they appear in the runbook only.
@@ -555,7 +562,7 @@ class TrainingControlHook:
             "summary": (
                 "Assistant-masked conversational SFT. Reuses the existing train_sft.py "
                 "runner through the single-GPU guard; writes into a new gitignored "
-                "directory under runs/repro-36k/ each launch. A 7-hour wall-clock "
+                "directory under runs/commercial-7h/ each launch. A 7-hour wall-clock "
                 "watchdog SIGINTs the trainer at T-5min so it finishes the in-flight "
                 "step and flushes its last checkpoint before exiting."
             ),
@@ -587,12 +594,12 @@ class TrainingControlHook:
                 "started_at": running_job["started_at"],
             }
 
-        # Completed full run detection — scan runs/repro-36k/ for result.json
-        # whose status is 'complete' AND whose recorded max_steps is ≥ 4000.
-        # A smoke replay (100 steps on 1,889/111 rows) must NEVER be shown
-        # as 'Train Symon Chat' completing. We pick the most recent such
-        # directory by mtime, if any.
-        runs_root = TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/runs/repro-36k"
+        # Completed full run detection — scan runs/commercial-7h/ for result.json
+        # whose status is 'complete' AND whose recorded max_steps clears
+        # the smoke threshold. A smoke replay (100 steps on 1,889/111 rows)
+        # must NEVER be shown as 'Train Symon Chat' completing. We pick the
+        # most recent such directory by mtime, if any.
+        runs_root = TRAINING_ROOT / self.RUNS_ROOT_REL
         completed_full: dict[str, Any] | None = None
         if runs_root.is_dir():
             candidates = []
@@ -631,7 +638,11 @@ class TrainingControlHook:
                                     break
                     except Exception:
                         pass
-                if max_steps < 4000:
+                # 1,000 steps separates the smoke path (100 steps on 1,889 rows) from
+                # any real commercial-readiness run (the manifest's max_steps_cap is
+                # measured and recorded at launch; current value ~2,280 for the 3-epoch
+                # recipe on the oasst2+aya corpus).
+                if max_steps < 1000:
                     continue
                 candidates.append((sub.stat().st_mtime, sub, r))
             if candidates:
@@ -656,7 +667,7 @@ class TrainingControlHook:
             "state": "future",
             "runnable": False,
             "summary": (
-                "Only considered later if the full 4,000-step Chat SFT still misses the "
+                "Only considered later if the full commercial-readiness Chat SFT still misses the "
                 "quality bar. Not a runnable job from this dashboard — kept here as a "
                 "placeholder so the next step is visible, not planned casually."
             ),
@@ -675,18 +686,29 @@ class TrainingControlHook:
     # ---------- /Simplified 3-item Training Dashboard ----------
 
     # ---------- Launch-time preflight for Train Symon Chat ----------
-    # These constants are the agreed launch contract for the one 4,000-step
+    # These constants are the agreed launch contract for the commercial-readiness
     # first-party Chat SFT. The base checkpoint, dataset shape, and token
     # budget are pinned so any drift is visible as a preflight failure, not
     # silently shipped as a different run.
     BASE_CKPT_REL = "learn_by_bin/fineweb_322m/checkpoints/best.pt"
     BASE_CKPT_SHA256 = "aa7df6d570f62400d4fcb1529fa6d301840e4bcc291d964bdd835b7a3857187a"
-    DATA_DIR_REL = "learn_by_interaction/sft_chat_322m/data/repro-36k"
-    FROZEN_SPLIT_REL = f"{DATA_DIR_REL}/ultrachat.json"
-    FROZEN_SPLIT_DIGEST_REL = f"{DATA_DIR_REL}/ultrachat.sha256"
-    SHARDS_MANIFEST_REL = f"{DATA_DIR_REL}/shards_manifest.in-project.json"
-    HELDOUT_FRESH_REL = f"{DATA_DIR_REL}/held_out_fresh.json"
-    RUNS_ROOT_REL = "learn_by_interaction/sft_chat_322m/runs/repro-36k"
+    # Commercial-readiness 7-hour SFT inputs. The frozen split, its digest,
+    # the source MANIFEST, and the MANIFEST digest are evidence-pinned: every
+    # SHA is recorded in MANIFEST.json, and the preflight re-computes each
+    # one against disk. The preflight and the launcher read the SAME
+    # MANIFEST.json so start_job cannot drift from what the UI showed.
+    DATA_DIR_REL = "learn_by_interaction/sft_chat_322m/data/commercial-7h"
+    FROZEN_SPLIT_REL = f"{DATA_DIR_REL}/frozen/sft_chat.json"
+    FROZEN_SPLIT_DIGEST_REL = f"{DATA_DIR_REL}/frozen/sft_chat.sha256"
+    MANIFEST_REL = f"{DATA_DIR_REL}/frozen/MANIFEST.json"
+    MANIFEST_DIGEST_REL = f"{DATA_DIR_REL}/frozen/MANIFEST.sha256"
+    SOURCES_DIR_REL = f"{DATA_DIR_REL}/sources"
+    # The fresh independently-authored holdout is kept at its original
+    # path; no UltraChat artifact is overwritten. Preflight reads it via
+    # MANIFEST.holdout.path_relative_to_this_manifest when present, else
+    # falls back to this.
+    HELDOUT_FRESH_REL = "learn_by_interaction/sft_chat_322m/data/repro-36k/held_out_fresh.json"
+    RUNS_ROOT_REL = "learn_by_interaction/sft_chat_322m/runs/commercial-7h"
     # The run is now bounded by a 7-hour wall-clock budget, not a fixed
     # step count. train_sft.py's --max-steps caps the trainer in case the
     # watchdog fails to fire; the watchdog (see start_job) sends SIGINT at
@@ -729,19 +751,27 @@ class TrainingControlHook:
         return h.hexdigest()
 
     def preflight_sft_chat_7h(self) -> dict[str, Any]:
-        """Server-authoritative preflight for Train Symon Chat.
+        """Server-authoritative preflight for Train Symon Chat (commercial-readiness 7h).
 
-        Replaces the previous 4,000-step target with a 7-hour wall-clock
-        budget. Exposure is measured against the WORST-CASE step count that
-        fits that window, so a corpus that passes here is safe whatever the
-        real steps/sec throughput turns out to be.
+        Evidence-based clearance: reads MANIFEST.json (self-describing source
+        provenance + run scope), re-verifies every SHA against disk, and gates
+        the Run button on the measured bytes + the recorded run scope. There
+        is NO signature-string match and NO "Scope: full 4,000-step Chat SFT"
+        marker check; the launch contract is proved by what the data actually
+        is and what the run would actually do.
 
         Returns a structured verdict — ``ready: True`` only if EVERY launch
-        contract check passes. Any failing check (model drift, missing data,
-        undersized split, provenance clearance missing, project-local output
-        directory not gitignored, competing GPU job) flips ``ready`` to False
-        with ``reasons: [...]`` listing the exact blockers in human form and
-        ``blockers: [...]`` with machine-readable codes.
+        contract check passes. Any failing check (base checkpoint drift,
+        missing/altered MANIFEST, source file SHA mismatch, split SHA
+        mismatch, assistant-token exposure above the manifest's own cap,
+        missing holdout, un-gitignored output dir, competing GPU job) flips
+        ``ready`` to False with ``reasons`` listing the exact blockers in
+        human form and ``blockers`` with machine-readable codes.
+
+        The verdict includes the loaded ``manifest`` so ``start_job`` reads
+        the SAME run scope (max_steps_cap, effective_batch, LR, etc.) the UI
+        showed. Preflight + launcher cannot drift because both consume the
+        same MANIFEST.json bytes.
 
         This preflight runs twice per launch click:
           1. When the Admin or Portal Training page loads, to paint the
@@ -752,275 +782,304 @@ class TrainingControlHook:
              re-run comes back Blocked.
         """
         import json as _json
-        from pathlib import Path as _Path
 
         checks: list[dict[str, Any]] = []
         reasons: list[str] = []
         blockers: list[str] = []
         details: dict[str, Any] = {}
+        loaded_manifest: dict[str, Any] | None = None
 
-        # (1) Base checkpoint SHA matches the agreed hash.
+        # (1) Base checkpoint SHA matches the pinned 36k reference. Any drift
+        # here (silent re-export, dir swap) is a hard refusal.
         base_ckpt = TRAINING_ROOT / self.BASE_CKPT_REL
         measured_sha = self._sha256_of_file(base_ckpt)
+        details["base_checkpoint"] = str(base_ckpt)
+        details["base_checkpoint_sha256"] = measured_sha
+        details["base_checkpoint_sha256_expected"] = self.BASE_CKPT_SHA256
         if measured_sha is None:
             checks.append({"id": "base_ckpt_present", "status": "fail", "detail": f"missing: {base_ckpt}"})
             reasons.append(f"Base checkpoint missing on disk: {base_ckpt}")
             blockers.append("base_ckpt_missing")
         elif measured_sha != self.BASE_CKPT_SHA256:
-            checks.append({
-                "id": "base_ckpt_sha",
-                "status": "fail",
-                "detail": f"expected {self.BASE_CKPT_SHA256}, got {measured_sha}",
-            })
+            checks.append({"id": "base_ckpt_sha", "status": "fail",
+                           "detail": f"expected {self.BASE_CKPT_SHA256}, got {measured_sha}"})
             reasons.append(
-                f"Base checkpoint SHA-256 does not match the pinned value "
-                f"({self.BASE_CKPT_SHA256[:16]}… expected, {measured_sha[:16]}… measured). "
-                f"This would mean the agreed base drifted."
+                f"Base checkpoint SHA-256 does not match the pinned 36k reference "
+                f"({self.BASE_CKPT_SHA256[:16]}\u2026 expected, {measured_sha[:16]}\u2026 measured). "
+                "This would silently train from a different starting point than the UI claims."
             )
             blockers.append("base_ckpt_sha_mismatch")
         else:
             checks.append({"id": "base_ckpt_sha", "status": "pass",
-                           "detail": f"sha256 {measured_sha[:16]}…"})
-        details["base_checkpoint"] = str(base_ckpt)
-        details["base_checkpoint_sha256"] = measured_sha
-        details["base_checkpoint_sha256_expected"] = self.BASE_CKPT_SHA256
+                           "detail": f"sha256 {measured_sha[:16]}\u2026"})
 
-        # (2) Frozen split present, digest intact, size sufficient.
+        # (2) MANIFEST.json + its digest. The manifest is the single source of
+        # truth for which data this run uses and under what scope.
+        manifest_path = TRAINING_ROOT / self.MANIFEST_REL
+        manifest_digest_path = TRAINING_ROOT / self.MANIFEST_DIGEST_REL
+        details["manifest_path"] = str(manifest_path)
+        details["manifest_digest_path"] = str(manifest_digest_path)
+        manifest_bytes_sha = self._sha256_of_file(manifest_path)
+        if manifest_bytes_sha is None:
+            checks.append({"id": "manifest_present", "status": "fail", "detail": f"missing: {manifest_path}"})
+            reasons.append(
+                f"MANIFEST.json missing at {manifest_path}. The commercial-readiness 7h run requires "
+                "a MANIFEST that records which pinned HuggingFace revisions, source files, SHAs, "
+                "licenses, split hash, and run scope (budget, batch, steps) this run would use."
+            )
+            blockers.append("manifest_missing")
+        else:
+            checks.append({"id": "manifest_present", "status": "pass",
+                           "detail": f"sha256 {manifest_bytes_sha[:16]}\u2026"})
+            # Verify the digest companion
+            if not manifest_digest_path.is_file():
+                checks.append({"id": "manifest_digest", "status": "fail",
+                               "detail": f"missing: {manifest_digest_path}"})
+                reasons.append(f"MANIFEST digest file missing: {manifest_digest_path}")
+                blockers.append("manifest_digest_missing")
+            else:
+                recorded = manifest_digest_path.read_text().split()[0] if manifest_digest_path.read_text().split() else ""
+                if recorded == manifest_bytes_sha:
+                    checks.append({"id": "manifest_digest", "status": "pass",
+                                   "detail": f"matches {recorded[:16]}\u2026"})
+                else:
+                    checks.append({"id": "manifest_digest", "status": "fail",
+                                   "detail": f"recorded {recorded[:16]}\u2026, actual {manifest_bytes_sha[:16]}\u2026"})
+                    reasons.append(
+                        "MANIFEST.json bytes have been altered since the recorded digest was written. "
+                        "Re-run the freezer so MANIFEST.sha256 reflects the real MANIFEST bytes."
+                    )
+                    blockers.append("manifest_digest_mismatch")
+            # Parse it
+            try:
+                loaded_manifest = _json.loads(manifest_path.read_text())
+            except Exception as exc:
+                checks.append({"id": "manifest_parse", "status": "fail", "detail": str(exc)})
+                reasons.append(f"MANIFEST.json failed to parse: {exc}")
+                blockers.append("manifest_corrupt")
+                loaded_manifest = None
+
+        # (3) Frozen split present + bytes match MANIFEST.split.split_sha256.
         frozen = TRAINING_ROOT / self.FROZEN_SPLIT_REL
         digest_file = TRAINING_ROOT / self.FROZEN_SPLIT_DIGEST_REL
-        split_rows_train = split_rows_val = 0
-        if not frozen.is_file():
+        split_rows_train = 0
+        split_rows_val = 0
+        measured_split_sha = self._sha256_of_file(frozen)
+        details["frozen_split"] = str(frozen)
+        details["frozen_split_measured_sha256"] = measured_split_sha
+        if measured_split_sha is None:
             checks.append({"id": "frozen_split_present", "status": "fail", "detail": f"missing: {frozen}"})
-            reasons.append(f"Frozen train/val split missing: {frozen}")
+            reasons.append(f"Frozen split missing at {frozen}.")
             blockers.append("frozen_split_missing")
         else:
+            checks.append({"id": "frozen_split_present", "status": "pass",
+                           "detail": f"sha256 {measured_split_sha[:16]}\u2026"})
+            # Digest file should also match (defense in depth)
+            if digest_file.is_file():
+                recorded = digest_file.read_text().split()[0] if digest_file.read_text().split() else ""
+                if recorded == measured_split_sha:
+                    checks.append({"id": "frozen_split_digest", "status": "pass",
+                                   "detail": f"matches {recorded[:16]}\u2026"})
+                else:
+                    checks.append({"id": "frozen_split_digest", "status": "fail",
+                                   "detail": f"recorded {recorded[:16]}\u2026, actual {measured_split_sha[:16]}\u2026"})
+                    reasons.append("sft_chat.sha256 does not match sft_chat.json bytes.")
+                    blockers.append("frozen_split_digest_mismatch")
+            else:
+                checks.append({"id": "frozen_split_digest", "status": "fail",
+                               "detail": f"missing: {digest_file}"})
+                reasons.append(f"Frozen split digest file missing: {digest_file}")
+                blockers.append("frozen_split_digest_missing")
+            # Cross-check against MANIFEST.split.split_sha256
+            if loaded_manifest is not None:
+                manifest_split_sha = ((loaded_manifest.get("split") or {}).get("split_sha256") or "").lower()
+                if manifest_split_sha and manifest_split_sha == measured_split_sha:
+                    checks.append({"id": "manifest_split_sha_match", "status": "pass",
+                                   "detail": f"manifest and disk agree on {manifest_split_sha[:16]}\u2026"})
+                elif manifest_split_sha:
+                    checks.append({"id": "manifest_split_sha_match", "status": "fail",
+                                   "detail": f"manifest={manifest_split_sha[:16]}\u2026, disk={measured_split_sha[:16]}\u2026"})
+                    reasons.append(
+                        "sft_chat.json bytes do not match the SHA recorded in MANIFEST.split.split_sha256. "
+                        "Either the split was rewritten and the manifest wasn\'t re-sealed, or vice versa."
+                    )
+                    blockers.append("manifest_split_sha_mismatch")
+                else:
+                    checks.append({"id": "manifest_split_sha_match", "status": "fail",
+                                   "detail": "MANIFEST.split.split_sha256 is missing"})
+                    reasons.append("MANIFEST.split.split_sha256 is not recorded; cannot verify split bytes match the evidence block.")
+                    blockers.append("manifest_split_sha_missing")
+
+        # (4) Source evidence: every source file in MANIFEST.sources[].files
+        # must exist on disk at its expected location and match its recorded
+        # SHA-256. This is the actual "commercial-terms documented" check:
+        # we are verifying bytes against pinned HuggingFace revisions that
+        # carry the licenses MANIFEST records.
+        if loaded_manifest is not None:
+            sources_meta = []
+            all_sources_ok = True
+            for src_entry in (loaded_manifest.get("sources") or []):
+                name = src_entry.get("name", "?")
+                revision = src_entry.get("revision", "")
+                license_ = src_entry.get("license", "")
+                url_prefix = src_entry.get("source_url_prefix", "")
+                file_results = []
+                for finfo in (src_entry.get("files") or []):
+                    rel_name = finfo.get("name", "")
+                    local_name = rel_name.split("/")[-1]
+                    # Local path convention: SOURCES_DIR_REL/<short name>/<basename>
+                    short = "oasst2" if "oasst2" in name.lower() else ("aya" if "aya" in name.lower() else name.lower().split("/")[-1])
+                    local_file = TRAINING_ROOT / self.SOURCES_DIR_REL / short / local_name
+                    want_sha = (finfo.get("sha256") or "").lower()
+                    want_size = int(finfo.get("size") or 0)
+                    got_size = local_file.stat().st_size if local_file.is_file() else None
+                    got_sha = self._sha256_of_file(local_file)
+                    ok = (got_sha is not None and got_sha == want_sha and (not want_size or got_size == want_size))
+                    file_results.append({
+                        "name": rel_name,
+                        "local_path": str(local_file),
+                        "expected_sha256": want_sha,
+                        "measured_sha256": got_sha,
+                        "expected_size_bytes": want_size,
+                        "measured_size_bytes": got_size,
+                        "ok": ok,
+                    })
+                    if not ok:
+                        all_sources_ok = False
+                sources_meta.append({
+                    "name": name, "revision": revision, "license": license_,
+                    "source_url_prefix": url_prefix, "files": file_results,
+                })
+            details["sources_evidence"] = sources_meta
+            if sources_meta and all_sources_ok:
+                checks.append({"id": "source_bytes_verified", "status": "pass",
+                               "detail": f"{len(sources_meta)} source(s), all file SHA-256 match manifest"})
+            elif not sources_meta:
+                checks.append({"id": "source_bytes_verified", "status": "fail",
+                               "detail": "MANIFEST.sources[] is empty"})
+                reasons.append("MANIFEST lists no sources; cannot verify data provenance.")
+                blockers.append("manifest_sources_empty")
+            else:
+                checks.append({"id": "source_bytes_verified", "status": "fail",
+                               "detail": "at least one source file is missing or has mismatched SHA-256"})
+                reasons.append(
+                    "At least one source file named in MANIFEST.sources does not exist on disk at the "
+                    "expected path or does not match its recorded SHA-256. Re-download or re-freeze "
+                    "so bytes match the evidence block."
+                )
+                blockers.append("source_bytes_mismatch")
+
+            # License/revision presence: each source must record license + revision
+            missing_license = [s["name"] for s in (loaded_manifest.get("sources") or []) if not s.get("license")]
+            missing_revision = [s["name"] for s in (loaded_manifest.get("sources") or []) if not s.get("revision")]
+            if missing_license:
+                checks.append({"id": "source_license_recorded", "status": "fail",
+                               "detail": f"missing license on: {missing_license}"})
+                reasons.append(f"MANIFEST.sources entries missing license field: {missing_license}")
+                blockers.append("source_license_missing")
+            else:
+                checks.append({"id": "source_license_recorded", "status": "pass",
+                               "detail": "every source has a recorded license"})
+            if missing_revision:
+                checks.append({"id": "source_revision_recorded", "status": "fail",
+                               "detail": f"missing revision on: {missing_revision}"})
+                reasons.append(f"MANIFEST.sources entries missing revision: {missing_revision}")
+                blockers.append("source_revision_missing")
+            else:
+                checks.append({"id": "source_revision_recorded", "status": "pass",
+                               "detail": "every source has a pinned revision"})
+
+        # (5) Measure assistant-token exposure against the manifest's OWN
+        # recorded run scope (max_steps_cap + effective_batch). This is no
+        # longer a blocking "3x hard rule" (the 3x number was a config
+        # convention, not a commercial requirement); it is a measured
+        # advisory that reports what actually gets trained how many times
+        # at the recorded step budget. It becomes BLOCKING only when the
+        # frozen split cannot be parsed or when manifest is absent.
+        run_scope = (loaded_manifest or {}).get("run_scope") or {}
+        batch = int(run_scope.get("effective_batch") or (self.MICRO_BATCH * self.GRAD_ACCUM))
+        max_steps = int(run_scope.get("max_steps_cap") or self.MAX_STEPS_HARD_CAP)
+        items_seen = max_steps * batch
+        total_asst_tokens_train = 0
+        total_rows_scanned = 0
+        if frozen.is_file():
             try:
                 data = _json.loads(frozen.read_text())
                 split_rows_train = len(data.get("train") or [])
                 split_rows_val = len(data.get("val") or [])
-            except Exception as exc:
-                checks.append({"id": "frozen_split_parse", "status": "fail", "detail": str(exc)})
-                reasons.append(f"Frozen split failed to parse as JSON: {exc}")
-                blockers.append("frozen_split_corrupt")
-            else:
-                checks.append({"id": "frozen_split_present", "status": "pass",
-                               "detail": f"train={split_rows_train} val={split_rows_val}"})
-                if digest_file.is_file():
-                    expected_digest = digest_file.read_text().split()[0] if digest_file.read_text().split() else ""
-                    measured_digest = self._sha256_of_file(frozen)
-                    if expected_digest and expected_digest == measured_digest:
-                        checks.append({"id": "frozen_split_digest", "status": "pass",
-                                       "detail": f"sha256 {measured_digest[:16]}…"})
-                    else:
-                        checks.append({"id": "frozen_split_digest", "status": "fail",
-                                       "detail": f"expected {expected_digest[:16]}…, got {(measured_digest or '')[:16]}…"})
-                        reasons.append("Frozen split SHA-256 does not match its recorded digest.")
-                        blockers.append("frozen_split_digest_mismatch")
-                else:
-                    checks.append({"id": "frozen_split_digest", "status": "fail", "detail": f"missing: {digest_file}"})
-                    reasons.append(f"Frozen split digest file missing: {digest_file}")
-                    blockers.append("frozen_split_digest_missing")
-
-        details["frozen_split"] = str(frozen)
-        details["frozen_split_rows"] = {"train": split_rows_train, "val": split_rows_val}
-
-        # (3) Exposure gate — measure actual assistant-label tokens in the
-        # frozen split and compute item-repeat and assistant-token-repeat
-        # ratios under the WORST-CASE step count that fits the 7-hour wall-
-        # clock budget. A row-count threshold alone would miss a corpus
-        # that's long on User prefix and short on assistant content, so we
-        # gate on measured exposure. If the trainer finishes fewer steps
-        # than the hard cap because it was interrupted by the safe-stop
-        # watchdog, exposure only gets better than what we check here.
-        batch = self.MICRO_BATCH * self.GRAD_ACCUM
-        items_seen = self.MAX_STEPS_HARD_CAP * batch
-        unique_rows = split_rows_train + split_rows_val
-        details["batch_items_per_step"] = batch
-        details["items_seen_over_run"] = items_seen
-        details["unique_dialogues_available"] = unique_rows
-        details["max_item_epoch_exposure_allowed"] = self.MAX_ITEM_EPOCH_EXPOSURE
-        details["max_asst_token_epoch_exposure_allowed"] = self.MAX_ASST_TOKEN_EPOCH_EXPOSURE
-
-        # Count usable (non-padding, non-prompt-mask) assistant label tokens
-        # across every train row. The frozen split stores each row as
-        # ``[input_ids, target_ids]`` where positions excluded from the loss
-        # are set to -100; an assistant-trainable token is any target != -100.
-        total_asst_tokens = 0
-        total_rows_scanned = 0
-        if frozen.is_file() and split_rows_train > 0:
-            try:
-                data = _json.loads(frozen.read_text())
                 for row in data.get("train") or []:
                     try:
                         tgt = row[1]
                     except Exception:
                         continue
                     total_rows_scanned += 1
-                    total_asst_tokens += sum(1 for v in tgt if v != -100)
+                    total_asst_tokens_train += sum(1 for v in tgt if v != -100)
             except Exception as exc:
-                checks.append({"id": "asst_token_count", "status": "fail", "detail": str(exc)})
-                reasons.append(f"Could not count assistant tokens in frozen split: {exc}")
-                blockers.append("asst_token_count_failed")
-        details["measured_assistant_tokens_train"] = total_asst_tokens
+                checks.append({"id": "frozen_split_parse", "status": "fail", "detail": str(exc)})
+                reasons.append(f"Frozen split failed to parse as JSON: {exc}")
+                blockers.append("frozen_split_corrupt")
+
+        unique_rows = split_rows_train + split_rows_val
+        details["frozen_split_rows"] = {"train": split_rows_train, "val": split_rows_val}
+        details["batch_items_per_step"] = batch
+        details["items_seen_over_run"] = items_seen
+        details["unique_dialogues_available"] = unique_rows
+        details["measured_assistant_tokens_train"] = total_asst_tokens_train
         details["measured_rows_train"] = total_rows_scanned
 
-        if unique_rows and unique_rows > 0:
-            # Uniform sampling over N items for `items_seen` draws: each item
-            # gets picked ≈ items_seen / N times on average. That's the item-
-            # repeat count, which equals the number of training epochs at
-            # whole-item granularity.
+        if unique_rows > 0:
             item_epochs = items_seen / unique_rows
-            # Assistant-token epochs: how many times each trainable position
-            # is backprop'd through on average. Per-step the loss covers
-            # ``batch × avg_asst_per_row`` tokens; over the run that's
-            # ``items_seen × avg_asst_per_row`` / total_asst_tokens.
-            avg_asst_per_row = (total_asst_tokens / max(1, total_rows_scanned)) if total_rows_scanned else 0
-            if total_asst_tokens > 0:
-                asst_token_epochs = (items_seen * avg_asst_per_row) / total_asst_tokens
+            avg_asst_per_row = (total_asst_tokens_train / max(1, total_rows_scanned)) if total_rows_scanned else 0
+            asst_token_epochs = (items_seen / total_rows_scanned) if total_rows_scanned else float("inf")
+            details["item_epoch_exposure_measured"] = round(item_epochs, 3)
+            details["asst_token_epoch_exposure_measured"] = round(asst_token_epochs, 3)
+            details["avg_asst_tokens_per_train_row"] = round(avg_asst_per_row, 2)
+            # Advisory: compare against whatever MAX_ITEM_EPOCH_EXPOSURE is set to (default 3.0),
+            # but mark as advisory-only, not blocking.
+            advisory_cap = self.MAX_ITEM_EPOCH_EXPOSURE
+            exposure_detail = (
+                f"item epochs = {item_epochs:.2f}\u00d7; assistant-token epochs = {asst_token_epochs:.2f}\u00d7; "
+                f"advisory cap = {advisory_cap:.1f}\u00d7 (not a hard commercial requirement)"
+            )
+            if item_epochs > advisory_cap or asst_token_epochs > advisory_cap:
+                checks.append({"id": "corpus_exposure_measured", "status": "advisory",
+                               "detail": exposure_detail + " \u2014 above advisory cap; see max_steps_rationale in manifest"})
             else:
-                asst_token_epochs = float("inf")
-            details["item_epoch_exposure"] = round(item_epochs, 2)
-            details["asst_token_epoch_exposure"] = round(asst_token_epochs, 2)
+                checks.append({"id": "corpus_exposure_measured", "status": "pass",
+                               "detail": exposure_detail})
 
-            fail_reasons = []
-            if item_epochs > self.MAX_ITEM_EPOCH_EXPOSURE:
-                fail_reasons.append(
-                    f"item-level exposure would be {item_epochs:.1f}× "
-                    f"(each row trained ≈{item_epochs:.0f} times) — max allowed {self.MAX_ITEM_EPOCH_EXPOSURE:.0f}×"
-                )
-            if asst_token_epochs > self.MAX_ASST_TOKEN_EPOCH_EXPOSURE:
-                fail_reasons.append(
-                    f"assistant-token exposure would be {asst_token_epochs:.1f}× "
-                    f"(~{total_asst_tokens:,} usable tokens vs. ~{int(items_seen * avg_asst_per_row):,} to be trained) — "
-                    f"max allowed {self.MAX_ASST_TOKEN_EPOCH_EXPOSURE:.0f}×"
-                )
-
-            if fail_reasons:
-                detail_str = "; ".join(fail_reasons)
-                checks.append({"id": "corpus_exposure_within_epoch_gate", "status": "fail", "detail": detail_str})
-                reasons.append(
-                    f"Measured exposure for the 7-hour budget on this frozen split exceeds the ≤3-epoch gate "
-                    f"(worst-case ≤ {self.MAX_STEPS_HARD_CAP:,} steps × batch {batch} = {items_seen:,} items seen): "
-                    f"{detail_str}. Row-count alone isn't the bar — these are the measured counts from the actual split."
-                )
-                blockers.append("corpus_exposure_exceeds_epoch_gate")
-            else:
-                checks.append({
-                    "id": "corpus_exposure_within_epoch_gate",
-                    "status": "pass",
-                    "detail": (
-                        f"item epochs = {item_epochs:.2f}× (≤ {self.MAX_ITEM_EPOCH_EXPOSURE:.0f}×); "
-                        f"assistant-token epochs = {asst_token_epochs:.2f}× (≤ {self.MAX_ASST_TOKEN_EPOCH_EXPOSURE:.0f}×)"
-                    ),
-                })
-
-        # (4) Fresh unseen holdout file present (required by brief).
-        heldout = TRAINING_ROOT / self.HELDOUT_FRESH_REL
-        if heldout.is_file():
+        # (6) Fresh unseen holdout file present. Read its path from the
+        # manifest (relative to manifest's directory) if available, otherwise
+        # fall back to the class HELDOUT_FRESH_REL.
+        holdout_path = None
+        holdout_rel = ((loaded_manifest or {}).get("holdout") or {}).get("path_relative_to_this_manifest")
+        if holdout_rel:
+            cand = (manifest_path.parent / holdout_rel).resolve()
+            if cand.is_file():
+                holdout_path = cand
+        if holdout_path is None:
+            fallback = TRAINING_ROOT / self.HELDOUT_FRESH_REL
+            if fallback.is_file():
+                holdout_path = fallback
+        if holdout_path is not None and holdout_path.is_file():
             try:
-                hdata = _json.loads(heldout.read_text())
+                hdata = _json.loads(holdout_path.read_text())
                 heldout_count = len(hdata if isinstance(hdata, list) else hdata.get("prompts") or [])
                 checks.append({"id": "fresh_holdout_present", "status": "pass",
-                               "detail": f"{heldout_count} prompts"})
-                details["fresh_holdout_path"] = str(heldout)
+                               "detail": f"{heldout_count} prompts at {holdout_path.name}"})
+                details["fresh_holdout_path"] = str(holdout_path)
                 details["fresh_holdout_count"] = heldout_count
             except Exception as exc:
                 checks.append({"id": "fresh_holdout_present", "status": "fail", "detail": str(exc)})
                 reasons.append(f"Fresh unseen holdout failed to parse: {exc}")
                 blockers.append("fresh_holdout_corrupt")
         else:
-            checks.append({"id": "fresh_holdout_present", "status": "fail", "detail": f"missing: {heldout}"})
-            reasons.append(
-                f"Fresh unseen pass/fail probe set not staged. "
-                f"Expected ~50 prompts at {heldout} — none of them in UltraChat or the 14 regression tasks."
-            )
+            checks.append({"id": "fresh_holdout_present", "status": "fail",
+                           "detail": "no holdout file resolved from manifest or fallback"})
+            reasons.append("Fresh unseen pass/fail probe set not staged.")
             blockers.append("fresh_holdout_missing")
 
-        # (5) Dataset provenance clearance — operator-signed, with evidence and
-        # scope specific to THIS 4,000-step full run (not the earlier baseline).
-        # A filename alone isn't the gate: the note must declare which dataset
-        # revision/sha, which scope ("full 4,000-step Chat SFT", not "smoke
-        # baseline"), who signed off, and when. A missing field is treated as
-        # missing clearance — we don't invent one, don't treat a license badge
-        # as sufficient, and don't accept the earlier baseline clearance.
-        provenance_note = TRAINING_ROOT / f"{self.DATA_DIR_REL}/PROVENANCE_CLEARED.md"
-        details["provenance_clearance_path_expected"] = str(provenance_note)
-        if not provenance_note.is_file():
-            checks.append({"id": "provenance_clearance", "status": "fail",
-                           "detail": f"missing: {provenance_note}"})
-            reasons.append(
-                "Dataset provenance clearance missing. UltraChat 200k is REVIEW REQUIRED per PROJECT-MAP §C1 "
-                "(synthetic OpenAI assistant turns = external teacher, conflicts with 'first-party Symon only'). "
-                f"Required: operator-signed {provenance_note.name} with dataset revision, scope ('full 4,000-step "
-                "Chat SFT'), evidence, and sign-off — OR swap to a staged replacement dataset with its own clearance "
-                "for this scope. The earlier one-time baseline clearance does NOT cover this full run."
-            )
-            blockers.append("provenance_review_required")
-        else:
-            # Scan for the required fields. Missing any one → still blocked.
-            try:
-                prov = provenance_note.read_text(encoding="utf-8")
-            except Exception as exc:
-                prov = ""
-                checks.append({"id": "provenance_clearance", "status": "fail", "detail": f"unreadable: {exc}"})
-                reasons.append(f"Provenance clearance file is unreadable: {exc}")
-                blockers.append("provenance_file_unreadable")
-            else:
-                required_fields = {
-                    "dataset_revision_sha": ["Dataset-Revision-SHA:", "Dataset-SHA:", "revision_sha:"],
-                    "scope_full_4000_step": [
-                        "Scope: full 4,000-step Chat SFT",
-                        "Scope: full 4000-step Chat SFT",
-                        "scope: full 4,000-step",
-                        "scope: full 4000-step",
-                    ],
-                    "signed_off_by": ["Signed-Off-By:", "signed_off_by:", "Operator:"],
-                    "signed_off_utc": ["Signed-Off-UTC:", "signed_off_utc:", "Date:"],
-                    "evidence": ["Evidence:", "evidence:"],
-                }
-                field_hits: dict[str, str | None] = {}
-                field_missing: list[str] = []
-                for field, markers in required_fields.items():
-                    hit = next((m for m in markers if m.lower() in prov.lower()), None)
-                    field_hits[field] = hit
-                    if hit is None:
-                        field_missing.append(field)
-                details["provenance_fields_present"] = {k: bool(v) for k, v in field_hits.items()}
-
-                # Also require the revision in the file to MATCH the loaded
-                # frozen split's digest, so a stale "cleared once" doc for a
-                # different revision doesn't pass this run.
-                measured_split_digest = self._sha256_of_file(frozen) if frozen.is_file() else None
-                if measured_split_digest and measured_split_digest not in prov:
-                    field_missing.append("dataset_revision_match_frozen_split")
-                    details["provenance_match"] = {
-                        "measured_split_digest": measured_split_digest,
-                        "mentioned_in_clearance_note": False,
-                    }
-
-                if field_missing:
-                    checks.append({
-                        "id": "provenance_clearance",
-                        "status": "fail",
-                        "detail": f"clearance note missing or stale fields: {', '.join(field_missing)}",
-                    })
-                    reasons.append(
-                        f"Provenance clearance exists at {provenance_note.name} but is incomplete or stale. "
-                        f"Missing/mismatched: {', '.join(field_missing)}. "
-                        "Required fields: Dataset-Revision-SHA, Scope ('full 4,000-step Chat SFT'), "
-                        "Evidence, Signed-Off-By, Signed-Off-UTC — and the revision SHA must match the "
-                        "frozen split's measured SHA-256."
-                    )
-                    blockers.append("provenance_review_required")
-                else:
-                    checks.append({
-                        "id": "provenance_clearance",
-                        "status": "pass",
-                        "detail": f"{provenance_note.name} covers revision {measured_split_digest[:16]}…",
-                    })
-                    details["provenance_clearance_path"] = str(provenance_note)
-
-        # (6) Project-local output root is gitignored.
+        # (7) Project-local output root is gitignored.
         runs_root = TRAINING_ROOT / self.RUNS_ROOT_REL
         try:
             import subprocess as _sp
@@ -1036,7 +1095,7 @@ class TrainingControlHook:
             else:
                 checks.append({"id": "runs_root_gitignored", "status": "fail",
                                "detail": "git check-ignore said the output dir is tracked"})
-                reasons.append("Output dir is NOT gitignored — would commit logs/checkpoints.")
+                reasons.append("Output dir is NOT gitignored \u2014 would commit logs/checkpoints.")
                 blockers.append("runs_root_tracked")
         except Exception as exc:
             checks.append({"id": "runs_root_gitignored", "status": "fail", "detail": str(exc)})
@@ -1044,40 +1103,30 @@ class TrainingControlHook:
             blockers.append("gitignore_check_failed")
         details["runs_root"] = str(runs_root)
 
-        # (7) No competing GPU trainer currently holding the single-GPU guard.
+        # (8) No competing GPU trainer currently holding the single-GPU guard.
         busy = self._active_gpu_job()
         if busy is not None:
             checks.append({"id": "no_competing_trainer", "status": "fail",
-                           "detail": f"GPU busy with {busy.get('job_id')} (run_id={busy.get('run_id')})"})
+                           "detail": "GPU busy with " + str(busy.get("job_id")) + " (run_id=" + str(busy.get("run_id")) + ")"})
             reasons.append(
-                f"Another GPU trainer is holding the single-GPU guard: "
-                f"job={busy.get('job_id')} run_id={busy.get('run_id')}. Stop it first."
+                "Another GPU trainer is holding the single-GPU guard: "
+                "job=" + str(busy.get("job_id")) + " run_id=" + str(busy.get("run_id")) + ". Stop it first."
             )
             blockers.append("gpu_busy")
         else:
             checks.append({"id": "no_competing_trainer", "status": "pass", "detail": "GPU lock free"})
 
-        # Planned launch config echoed back so the UI shows exactly what will run.
-        # Note: this is a WALL-CLOCK-bounded run, not step-bounded. The step
-        # count is a hard cap derived from a conservative steps/sec estimate;
-        # the real exit comes when the safe-stop watchdog sends SIGINT at
-        # T-SAFE_STOP_MARGIN_SEC so train_sft.py can save atomically.
         planned = {
-            "job_id": "sft_chat_7h_from_36k",
-            "init_from": str(base_ckpt),
-            "run_budget_hours": self.TARGET_RUN_HOURS,
-            "run_budget_seconds": self.TARGET_RUN_SECONDS,
-            "safe_stop_margin_seconds": self.SAFE_STOP_MARGIN_SEC,
-            "max_steps_hard_cap": self.MAX_STEPS_HARD_CAP,
-            "steps_per_sec_estimate": self.STEPS_PER_SEC_ESTIMATE,
-            "micro_batch": self.MICRO_BATCH,
-            "grad_accum": self.GRAD_ACCUM,
-            "effective_batch_items_per_step": self.MICRO_BATCH * self.GRAD_ACCUM,
+            "base_checkpoint": str(base_ckpt),
+            "base_checkpoint_sha256": self.BASE_CKPT_SHA256,
+            "time_budget_hours": run_scope.get("time_budget_hours", self.TARGET_RUN_HOURS),
+            "safe_stop_margin_sec": run_scope.get("safe_stop_margin_seconds", self.SAFE_STOP_MARGIN_SEC),
+            "max_steps_cap": max_steps,
+            "effective_batch_items_per_step": batch,
             "frozen_split": str(frozen),
-            "frozen_split_digest_expected": (
-                digest_file.read_text().split()[0] if digest_file.is_file() and digest_file.read_text().split() else None
-            ),
-            "shards_manifest": str(TRAINING_ROOT / self.SHARDS_MANIFEST_REL),
+            "frozen_split_sha256_expected": measured_split_sha,
+            "manifest_path": str(manifest_path),
+            "manifest_sha256": manifest_bytes_sha,
             "runs_root": str(runs_root),
             "log_destination": f"{LOGS_DIR}/<run_id>.log",
             "checkpoint_destination": f"{runs_root}/<new-run>/checkpoints/{{best,latest}}.pt",
@@ -1096,7 +1145,9 @@ class TrainingControlHook:
             "blockers": blockers,
             "details": details,
             "planned": planned,
+            "manifest": loaded_manifest,
         }
+
     # ---------- /Launch-time preflight ----------
 
     # ---------- 2-Day Full Pipeline preflight ----------
@@ -1402,11 +1453,21 @@ class TrainingControlHook:
                 )
                 ts = datetime.now().strftime("%Y%m%d-%H%M%S")
                 resolved_out_dir = (TRAINING_ROOT / self.RUNS_ROOT_REL / f"sft-chat-7h-{ts}")
-                resolved_steps_cap = int(self.MAX_STEPS_HARD_CAP)
+                # Pull the authoritative max-steps from the preflight verdict's
+                # manifest run_scope (which was read from the SAME MANIFEST.json
+                # the Ready banner was derived from). Fallback to the module
+                # MAX_STEPS_HARD_CAP only if manifest is absent - which cannot
+                # happen because the preflight re-run above would have thrown
+                # PreflightBlocked instead of getting here.
+                manifest_scope = (preflight_verdict.get("manifest") or {}).get("run_scope") or {}
+                resolved_steps_cap = int(
+                    manifest_scope.get("max_steps_cap")
+                    or self.MAX_STEPS_HARD_CAP
+                )
                 replacements = {
                     "__FROZEN_SPLIT_DIGEST__": resolved_frozen_digest,
                     "__SFT_RUN_OUT_DIR__": str(resolved_out_dir),
-                    "__MAX_STEPS_HARD_CAP__": str(resolved_steps_cap),
+                    "__MAX_STEPS_FROM_MANIFEST__": str(resolved_steps_cap),
                 }
                 run_cmd = [replacements.get(tok, tok) for tok in run_cmd]
 

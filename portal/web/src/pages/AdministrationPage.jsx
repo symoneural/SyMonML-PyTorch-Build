@@ -1194,10 +1194,15 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                         </div>
                         <div className="admin-row" style={{ padding: "7px 10px" }}>
                           <div className="admin-row-main">
-                            <div className="admin-row-title">Shards manifest</div>
+                            <div className="admin-row-title">Source MANIFEST</div>
                             <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)", overflowWrap: "anywhere" }}>
-                              {training.preflight7h.planned.shards_manifest}
+                              {training.preflight7h.planned.manifest_path}
                             </div>
+                            {training.preflight7h.planned.manifest_sha256 && (
+                              <div className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>
+                                sha256 {String(training.preflight7h.planned.manifest_sha256).slice(0, 16)}...
+                              </div>
+                            )}
                           </div>
                         </div>
                         <div className="admin-row" style={{ padding: "7px 10px" }}>
@@ -1677,11 +1682,11 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
             </p>
             {confirmStartTraining?.kind === "7h" && confirmStartTraining?.planned && (
               <ul style={{ margin: "0 0 10px 18px", padding: 0, fontSize: 13 }}>
-                <li>Base: <span className="mono">{confirmStartTraining.planned.init_from?.split("/").slice(-4).join("/")}</span></li>
-                <li>Budget: <strong>{confirmStartTraining.planned.run_budget_hours}-hour wall-clock</strong> including evals and checkpoint saves (worst-case ≤ {confirmStartTraining.planned.max_steps_hard_cap?.toLocaleString?.() || "?"} steps)</li>
+                <li>Base: <span className="mono">{confirmStartTraining.planned.base_checkpoint?.split("/").slice(-4).join("/")}</span></li>
+                <li>Budget: <strong>{confirmStartTraining.planned.time_budget_hours}-hour wall-clock</strong> including evals and checkpoint saves (worst-case ≤ {confirmStartTraining.planned.max_steps_cap?.toLocaleString?.() || "?"} steps)</li>
                 <li>Batch: micro={confirmStartTraining.planned.micro_batch} × accum={confirmStartTraining.planned.grad_accum} ({confirmStartTraining.planned.effective_batch_items_per_step} items/step)</li>
-                <li>Safe stop: SIGINT at T−{Math.round((confirmStartTraining.planned.safe_stop_margin_seconds || 300) / 60)}min so the trainer finishes the in-flight step and flushes a checkpoint; SIGTERM at T; SIGKILL at T+30s.</li>
-                <li>Checkpoints: <span className="mono">runs/repro-36k/sft-chat-7h-&lt;ts&gt;/checkpoints/</span> (gitignored, resumable)</li>
+                <li>Safe stop: SIGINT at T−{Math.round((confirmStartTraining.planned.safe_stop_margin_sec || 300) / 60)}min so the trainer finishes the in-flight step and flushes a checkpoint; SIGTERM at T; SIGKILL at T+30s.</li>
+                <li>Checkpoints: <span className="mono">runs/commercial-7h/sft-chat-7h-&lt;ts&gt;/checkpoints/</span> (gitignored, resumable)</li>
                 <li>No export, no live model swap, no network downloads.</li>
               </ul>
             )}
