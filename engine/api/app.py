@@ -1607,6 +1607,19 @@ def training_live_metrics() -> dict[str, Any]:
     }
 
 
+@app.get("/api/training/preflight/sft_chat_4000", dependencies=[Depends(require_admin_auth)])
+def training_preflight_sft_chat_4000() -> dict[str, Any]:
+    """Admin-visible readiness check for the one 4,000-step Train Symon Chat run.
+
+    Returns the full preflight verdict (``ready``, ``checks``, ``reasons``,
+    ``blockers``, ``details``, ``planned``). The Admin/Portal Training page
+    paints Blocked/Ready from this response. The server also re-runs the
+    same preflight inside ``POST /api/training/jobs`` for job_id
+    ``sft_chat_4000_from_36k`` so a stale UI cannot push the run through.
+    """
+    return {"ok": True, **training_hook.preflight_sft_chat_4000()}
+
+
 @app.get("/api/training/jobs", dependencies=[Depends(require_admin_auth)])
 def training_jobs(limit: int = Query(default=20, ge=1, le=100)) -> dict[str, Any]:
     return {"ok": True, "jobs": training_hook.list_jobs(limit=limit)}
@@ -1626,6 +1639,18 @@ def start_training_job(req: StartTrainingJobRequest) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except training_hook.PreflightBlocked as exc:
+        # 409 Conflict with the structured verdict so the Admin UI can repaint
+        # the Blocked banner from the authoritative reason list instead of the
+        # client's stale copy.
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "preflight_blocked",
+                "message": str(exc),
+                "preflight": exc.verdict,
+            },
+        ) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 

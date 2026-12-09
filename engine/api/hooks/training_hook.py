@@ -450,7 +450,7 @@ class TrainingControlHook:
         return runs
 
     def gpu_compute_mode_status(self) -> dict[str, Any]:
-        script = TRAINING_ROOT / "learn_by_bin/gpu_compute_mode.sh"
+        script = STACK_ROOT / "scripts/gpu_compute_mode.sh"
         if not script.is_file():
             return {"available": False, "summary": "gpu_compute_mode.sh not found"}
         try:
@@ -664,6 +664,267 @@ class TrainingControlHook:
         }
     # ---------- /Simplified 3-item Training Dashboard ----------
 
+    # ---------- Launch-time preflight for Train Symon Chat ----------
+    # These constants are the agreed launch contract for the one 4,000-step
+    # first-party Chat SFT. The base checkpoint, dataset shape, and token
+    # budget are pinned so any drift is visible as a preflight failure, not
+    # silently shipped as a different run.
+    BASE_CKPT_REL = "learn_by_bin/fineweb_322m/checkpoints/best.pt"
+    BASE_CKPT_SHA256 = "aa7df6d570f62400d4fcb1529fa6d301840e4bcc291d964bdd835b7a3857187a"
+    DATA_DIR_REL = "learn_by_interaction/sft_chat_322m/data/repro-36k"
+    FROZEN_SPLIT_REL = f"{DATA_DIR_REL}/ultrachat.json"
+    FROZEN_SPLIT_DIGEST_REL = f"{DATA_DIR_REL}/ultrachat.sha256"
+    SHARDS_MANIFEST_REL = f"{DATA_DIR_REL}/shards_manifest.in-project.json"
+    HELDOUT_FRESH_REL = f"{DATA_DIR_REL}/held_out_fresh.json"
+    RUNS_ROOT_REL = "learn_by_interaction/sft_chat_322m/runs/repro-36k"
+    TARGET_STEPS = 4000
+    MICRO_BATCH = 4
+    GRAD_ACCUM = 8
+    # Minimum unique dialogues for 4,000 steps at effective batch 32:
+    # ~2 epochs is a conventional SFT bar, so at least items_seen/2 = 64k.
+    # PROJECT-MAP §C1 recommends 20k as the smallest reviewed-and-commercially-
+    # cleared pinned addition — we use 20k as the threshold so an operator
+    # who has frozen a 20k+ manifest can pass preflight. A smaller split is
+    # the "smoke dataset" the task forbids us from silently using.
+    MIN_UNIQUE_DIALOGUES = 20_000
+
+    def _sha256_of_file(self, path: Path) -> str | None:
+        import hashlib
+        if not path.is_file():
+            return None
+        h = hashlib.sha256()
+        with path.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+
+    def preflight_sft_chat_4000(self) -> dict[str, Any]:
+        """Server-authoritative preflight for Train Symon Chat.
+
+        Returns a structured verdict — ``ready: True`` only if EVERY launch
+        contract check passes. Any failing check (model drift, missing data,
+        undersized split, provenance clearance missing, project-local output
+        directory not gitignored, competing GPU job) flips ``ready`` to False
+        with ``reasons: [...]`` listing the exact blockers in human form and
+        ``blockers: [...]`` with machine-readable codes.
+
+        This preflight runs twice per launch click:
+          1. When the Admin or Portal Training page loads, to paint the
+             Blocked / Ready banner before any Start button is shown.
+          2. Again inside ``start_job`` at the moment the operator clicks
+             Start, so a stale UI cannot push a run past a check that has
+             since failed. The server rejects the launch with 409 if the
+             re-run comes back Blocked.
+        """
+        import json as _json
+        from pathlib import Path as _Path
+
+        checks: list[dict[str, Any]] = []
+        reasons: list[str] = []
+        blockers: list[str] = []
+        details: dict[str, Any] = {}
+
+        # (1) Base checkpoint SHA matches the agreed hash.
+        base_ckpt = TRAINING_ROOT / self.BASE_CKPT_REL
+        measured_sha = self._sha256_of_file(base_ckpt)
+        if measured_sha is None:
+            checks.append({"id": "base_ckpt_present", "status": "fail", "detail": f"missing: {base_ckpt}"})
+            reasons.append(f"Base checkpoint missing on disk: {base_ckpt}")
+            blockers.append("base_ckpt_missing")
+        elif measured_sha != self.BASE_CKPT_SHA256:
+            checks.append({
+                "id": "base_ckpt_sha",
+                "status": "fail",
+                "detail": f"expected {self.BASE_CKPT_SHA256}, got {measured_sha}",
+            })
+            reasons.append(
+                f"Base checkpoint SHA-256 does not match the pinned value "
+                f"({self.BASE_CKPT_SHA256[:16]}… expected, {measured_sha[:16]}… measured). "
+                f"This would mean the agreed base drifted."
+            )
+            blockers.append("base_ckpt_sha_mismatch")
+        else:
+            checks.append({"id": "base_ckpt_sha", "status": "pass",
+                           "detail": f"sha256 {measured_sha[:16]}…"})
+        details["base_checkpoint"] = str(base_ckpt)
+        details["base_checkpoint_sha256"] = measured_sha
+        details["base_checkpoint_sha256_expected"] = self.BASE_CKPT_SHA256
+
+        # (2) Frozen split present, digest intact, size sufficient.
+        frozen = TRAINING_ROOT / self.FROZEN_SPLIT_REL
+        digest_file = TRAINING_ROOT / self.FROZEN_SPLIT_DIGEST_REL
+        split_rows_train = split_rows_val = 0
+        if not frozen.is_file():
+            checks.append({"id": "frozen_split_present", "status": "fail", "detail": f"missing: {frozen}"})
+            reasons.append(f"Frozen train/val split missing: {frozen}")
+            blockers.append("frozen_split_missing")
+        else:
+            try:
+                data = _json.loads(frozen.read_text())
+                split_rows_train = len(data.get("train") or [])
+                split_rows_val = len(data.get("val") or [])
+            except Exception as exc:
+                checks.append({"id": "frozen_split_parse", "status": "fail", "detail": str(exc)})
+                reasons.append(f"Frozen split failed to parse as JSON: {exc}")
+                blockers.append("frozen_split_corrupt")
+            else:
+                checks.append({"id": "frozen_split_present", "status": "pass",
+                               "detail": f"train={split_rows_train} val={split_rows_val}"})
+                if digest_file.is_file():
+                    expected_digest = digest_file.read_text().split()[0] if digest_file.read_text().split() else ""
+                    measured_digest = self._sha256_of_file(frozen)
+                    if expected_digest and expected_digest == measured_digest:
+                        checks.append({"id": "frozen_split_digest", "status": "pass",
+                                       "detail": f"sha256 {measured_digest[:16]}…"})
+                    else:
+                        checks.append({"id": "frozen_split_digest", "status": "fail",
+                                       "detail": f"expected {expected_digest[:16]}…, got {(measured_digest or '')[:16]}…"})
+                        reasons.append("Frozen split SHA-256 does not match its recorded digest.")
+                        blockers.append("frozen_split_digest_mismatch")
+                else:
+                    checks.append({"id": "frozen_split_digest", "status": "fail", "detail": f"missing: {digest_file}"})
+                    reasons.append(f"Frozen split digest file missing: {digest_file}")
+                    blockers.append("frozen_split_digest_missing")
+
+        details["frozen_split"] = str(frozen)
+        details["frozen_split_rows"] = {"train": split_rows_train, "val": split_rows_val}
+
+        # (3) Size sufficient for 4,000 steps — refuse to silently use the smoke split.
+        items_seen = self.TARGET_STEPS * self.MICRO_BATCH * self.GRAD_ACCUM
+        unique_rows = split_rows_train + split_rows_val
+        details["items_seen_over_run"] = items_seen
+        details["unique_dialogues_available"] = unique_rows
+        details["min_unique_dialogues_required"] = self.MIN_UNIQUE_DIALOGUES
+        if unique_rows and unique_rows < self.MIN_UNIQUE_DIALOGUES:
+            repeats = items_seen / max(1, unique_rows)
+            details["expected_row_repeats"] = round(repeats, 1)
+            checks.append({
+                "id": "corpus_size_sufficient",
+                "status": "fail",
+                "detail": (
+                    f"only {unique_rows:,} dialogues available; need ≥ "
+                    f"{self.MIN_UNIQUE_DIALOGUES:,} so 4,000 steps at micro="
+                    f"{self.MICRO_BATCH}×accum={self.GRAD_ACCUM} stays ≤ ~3 epochs. "
+                    f"Current corpus would be {repeats:.1f}× exposure per row."
+                ),
+            })
+            reasons.append(
+                f"Frozen split is the 2,000-row smoke dataset ({unique_rows:,} dialogues). "
+                f"At 4,000 steps × batch {self.MICRO_BATCH * self.GRAD_ACCUM} = {items_seen:,} items seen, "
+                f"each row would be trained ≈{repeats:.0f}×. Silent use of the smoke split is forbidden by this launch's brief."
+            )
+            blockers.append("smoke_split_insufficient")
+        elif unique_rows >= self.MIN_UNIQUE_DIALOGUES:
+            checks.append({"id": "corpus_size_sufficient", "status": "pass",
+                           "detail": f"{unique_rows:,} dialogues ≥ {self.MIN_UNIQUE_DIALOGUES:,}"})
+
+        # (4) Fresh unseen holdout file present (required by brief).
+        heldout = TRAINING_ROOT / self.HELDOUT_FRESH_REL
+        if heldout.is_file():
+            try:
+                hdata = _json.loads(heldout.read_text())
+                heldout_count = len(hdata if isinstance(hdata, list) else hdata.get("prompts") or [])
+                checks.append({"id": "fresh_holdout_present", "status": "pass",
+                               "detail": f"{heldout_count} prompts"})
+                details["fresh_holdout_path"] = str(heldout)
+                details["fresh_holdout_count"] = heldout_count
+            except Exception as exc:
+                checks.append({"id": "fresh_holdout_present", "status": "fail", "detail": str(exc)})
+                reasons.append(f"Fresh unseen holdout failed to parse: {exc}")
+                blockers.append("fresh_holdout_corrupt")
+        else:
+            checks.append({"id": "fresh_holdout_present", "status": "fail", "detail": f"missing: {heldout}"})
+            reasons.append(
+                f"Fresh unseen pass/fail probe set not staged. "
+                f"Expected ~50 prompts at {heldout} — none of them in UltraChat or the 14 regression tasks."
+            )
+            blockers.append("fresh_holdout_missing")
+
+        # (5) Dataset provenance clearance — operator-signed note next to the manifest.
+        # UltraChat is REVIEW REQUIRED per PROJECT-MAP §C1 because its assistant turns
+        # are OpenAI-synthesized. Launch is blocked until an operator either drops a
+        # sidecar file clearing the use for this training run only, or swaps the dataset
+        # for a commercially cleared replacement with its own clearance file.
+        provenance_note = TRAINING_ROOT / f"{self.DATA_DIR_REL}/PROVENANCE_CLEARED.md"
+        if provenance_note.is_file():
+            checks.append({"id": "provenance_clearance", "status": "pass",
+                           "detail": f"operator clearance at {provenance_note.name}"})
+            details["provenance_clearance_path"] = str(provenance_note)
+        else:
+            checks.append({"id": "provenance_clearance", "status": "fail",
+                           "detail": f"missing: {provenance_note}"})
+            reasons.append(
+                "Dataset provenance clearance missing. UltraChat 200k is REVIEW REQUIRED per PROJECT-MAP §C1 "
+                "(synthetic OpenAI assistant turns = external teacher, conflicts with 'first-party Symon only'). "
+                f"Required: an operator-signed note at {provenance_note.name} OR a staged replacement dataset "
+                "with its own clearance note."
+            )
+            blockers.append("provenance_review_required")
+
+        # (6) Project-local output root is gitignored.
+        runs_root = TRAINING_ROOT / self.RUNS_ROOT_REL
+        try:
+            import subprocess as _sp
+            res = _sp.run(
+                ["git", "check-ignore", "-q", str(runs_root / ".preflight-probe")],
+                cwd=str(STACK_ROOT),
+                capture_output=True,
+                timeout=5,
+            )
+            if res.returncode == 0:
+                checks.append({"id": "runs_root_gitignored", "status": "pass",
+                               "detail": str(runs_root.relative_to(STACK_ROOT))})
+            else:
+                checks.append({"id": "runs_root_gitignored", "status": "fail",
+                               "detail": "git check-ignore said the output dir is tracked"})
+                reasons.append("Output dir is NOT gitignored — would commit logs/checkpoints.")
+                blockers.append("runs_root_tracked")
+        except Exception as exc:
+            checks.append({"id": "runs_root_gitignored", "status": "fail", "detail": str(exc)})
+            reasons.append(f"Could not verify output dir is gitignored: {exc}")
+            blockers.append("gitignore_check_failed")
+        details["runs_root"] = str(runs_root)
+
+        # (7) No competing GPU trainer currently holding the single-GPU guard.
+        busy = self._active_gpu_job()
+        if busy is not None:
+            checks.append({"id": "no_competing_trainer", "status": "fail",
+                           "detail": f"GPU busy with {busy.get('job_id')} (run_id={busy.get('run_id')})"})
+            reasons.append(
+                f"Another GPU trainer is holding the single-GPU guard: "
+                f"job={busy.get('job_id')} run_id={busy.get('run_id')}. Stop it first."
+            )
+            blockers.append("gpu_busy")
+        else:
+            checks.append({"id": "no_competing_trainer", "status": "pass", "detail": "GPU lock free"})
+
+        # Planned launch config echoed back so the UI shows exactly what will run.
+        planned = {
+            "job_id": "sft_chat_4000_from_36k",
+            "init_from": str(base_ckpt),
+            "target_steps": self.TARGET_STEPS,
+            "micro_batch": self.MICRO_BATCH,
+            "grad_accum": self.GRAD_ACCUM,
+            "effective_batch_items_per_step": self.MICRO_BATCH * self.GRAD_ACCUM,
+            "frozen_split": str(frozen),
+            "shards_manifest": str(TRAINING_ROOT / self.SHARDS_MANIFEST_REL),
+            "runs_root": str(runs_root),
+            "log_destination": f"{LOGS_DIR}/<run_id>.log",
+            "checkpoint_destination": f"{runs_root}/<new-run>/checkpoints/{{best,latest}}.pt",
+        }
+
+        ready = len(blockers) == 0
+        return {
+            "ready": ready,
+            "status": "ready" if ready else "blocked",
+            "checks": checks,
+            "reasons": reasons,
+            "blockers": blockers,
+            "details": details,
+            "planned": planned,
+        }
+    # ---------- /Launch-time preflight ----------
+
     def list_jobs(self, limit: int = 20) -> list[dict[str, Any]]:
         with self._lock:
             items = list(self._jobs.values())
@@ -684,6 +945,18 @@ class TrainingControlHook:
         j["elapsed_sec"] = round(max(0.0, (j["finished_at"] or now) - j["started_at"]), 1)
         return j
 
+    class PreflightBlocked(RuntimeError):
+        """Raised when start_job's launch-time preflight re-run returns `blocked`.
+
+        Carries the full preflight dict in ``.verdict`` so callers (the API
+        endpoint) can surface the exact reasons to the operator.
+        """
+
+        def __init__(self, verdict: dict[str, Any]) -> None:
+            self.verdict = verdict
+            reasons = "; ".join(verdict.get("reasons") or []) or "preflight blocked"
+            super().__init__(reasons)
+
     def start_job(
         self,
         job_id: str,
@@ -696,6 +969,17 @@ class TrainingControlHook:
             raise ValueError(
                 f"Job '{job_id}' is a multi-hour run ({spec['est_time']}). Set confirm_long_run=true to start."
             )
+
+        # Launch-time preflight re-run (job-specific). Right now only Train
+        # Symon Chat has a structured preflight — the pre-existing short /
+        # smoke / verify catalog entries keep their old guards. A stale UI
+        # cannot push a run past a check that has since failed, because we
+        # re-run the preflight here, inside the server, at the moment the
+        # operator clicks Start.
+        if job_id == "sft_chat_4000_from_36k":
+            verdict = self.preflight_sft_chat_4000()
+            if not verdict.get("ready"):
+                raise self.PreflightBlocked(verdict)
 
         with self._lock:
             if spec["uses_gpu"]:

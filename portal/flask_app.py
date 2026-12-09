@@ -57,6 +57,7 @@ LEGACY_ALIASES = {
 # Ordered longest-prefix first so sub-mounts (e.g. /administration/minio) match before /administration.
 MOUNT_PREFIXES = (
     "/administration/settings",
+    "/administration/training",
     "/administration/users",
     "/administration/billing",
     "/administration/routes",
@@ -85,6 +86,7 @@ PROTECTED_MOUNTS = (
     "/learn",
     "/administration/minio",
     "/administration/settings",
+    "/administration/training",
     "/administration/users",
     "/administration/billing",
     "/administration/routes",
@@ -105,6 +107,7 @@ REACT_MOUNT_FALLBACKS = {
     "/symontraining": "index.html",
     "/administration": "administration.html",
     "/administration/settings": "administration.html",
+    "/administration/training": "administration.html",
     "/administration/users": "administration.html",
     "/administration/billing": "administration.html",
     "/administration/routes": "administration.html",

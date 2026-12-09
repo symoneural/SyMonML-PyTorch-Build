@@ -82,7 +82,7 @@ logs:
 	@journalctl --user -u symonstack.service -n 60 --no-pager
 
 gpu-status:
-	@bash "$(STACK_ROOT)/SymonTraining/learn_by_bin/gpu_compute_mode.sh" status
+	@bash "$(STACK_ROOT)/scripts/gpu_compute_mode.sh" status
 
 install-deps:
 	@"$(PY)" -m pip install -r "$(STACK_ROOT)/requirements.txt"

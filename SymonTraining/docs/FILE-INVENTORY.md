@@ -76,7 +76,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [SymonTraining/learn_by_bin/fineweb_322m/runs/events.out.tfevents.1796724192.symon.65364.0](../../SymonTraining/learn_by_bin/fineweb_322m/runs/events.out.tfevents.1796724192.symon.65364.0) | 2.5 MiB |  |
 | [SymonTraining/learn_by_bin/fineweb_322m/runs/fineweb_322m.log](../../SymonTraining/learn_by_bin/fineweb_322m/runs/fineweb_322m.log) | 814.1 KiB |  |
 | [SymonTraining/learn_by_bin/fineweb_322m/sample.sh](../../SymonTraining/learn_by_bin/fineweb_322m/sample.sh) | 301 B |  |
-| [SymonTraining/learn_by_bin/gpu_compute_mode.sh](../../SymonTraining/learn_by_bin/gpu_compute_mode.sh) | 3.4 KiB |  |
+| [scripts/gpu_compute_mode.sh](../../scripts/gpu_compute_mode.sh) | 3.4 KiB |  |
 | [SymonTraining/learn_by_bin/long_context_322m/README.md](../../SymonTraining/learn_by_bin/long_context_322m/README.md) | 519 B |  |
 | [SymonTraining/learn_by_bin/long_context_322m/checklist.md](../../SymonTraining/learn_by_bin/long_context_322m/checklist.md) | 574 B |  |
 | [SymonTraining/learn_by_bin/long_context_322m/run.sh](../../SymonTraining/learn_by_bin/long_context_322m/run.sh) | 664 B |  |
