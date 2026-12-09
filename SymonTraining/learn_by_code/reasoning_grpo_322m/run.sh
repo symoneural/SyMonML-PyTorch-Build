@@ -8,5 +8,5 @@ ensure_env core
 echo "========================================================================"
 echo "Track 9 · GRPO Verifiable-Reward Reasoning RL"
 echo "Status   : [PLANNED] — follow learn_by_code/reasoning_grpo_322m/checklist.md to unlock"
-echo "Target   : `learn_by_code/reasoning_grpo_322m/checkpoints/best.pt` (`+15%` verifier `pass@1`)"
+echo 'Target   : learn_by_code/reasoning_grpo_322m/checkpoints/best.pt (+15% verifier pass@1)'
 echo "========================================================================"

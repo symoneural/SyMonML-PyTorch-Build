@@ -8,5 +8,5 @@ ensure_env core
 echo "========================================================================"
 echo "Track 12 · Direct Preference Optimization (DPO)"
 echo "Status   : [PLANNED] — follow learn_by_interaction/dpo_align_322m/checklist.md to unlock"
-echo "Target   : `learn_by_interaction/dpo_align_322m/checkpoints/best.pt` (`margin > +0.5`, `acc > 65%`)"
+echo 'Target   : learn_by_interaction/dpo_align_322m/checkpoints/best.pt (margin > +0.5, acc > 65%)'
 echo "========================================================================"

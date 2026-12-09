@@ -8,5 +8,5 @@ ensure_env core
 echo "========================================================================"
 echo "Track 2 · Custom Docs LoRA (.txt/.md Adaptation)"
 echo "Status   : [PLANNED] — follow learn_by_docs/custom_docs_lora/checklist.md to unlock"
-echo "Target   : `learn_by_docs/custom_docs_lora/checkpoints/adapter_best.pt` + merged `best.pt`"
+echo 'Target   : learn_by_docs/custom_docs_lora/checkpoints/adapter_best.pt + merged best.pt'
 echo "========================================================================"

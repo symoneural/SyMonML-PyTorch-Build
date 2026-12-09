@@ -1,0 +1,35 @@
+# =============================================================================
+# SyMoNeuRaL SymonStack — Unified Root Python Environment (.venv)
+# =============================================================================
+# Rebuild from scratch:
+#   python3 -m venv /home/google/SymonStack/.venv
+#   /home/google/SymonStack/.venv/bin/pip install -r /home/google/SymonStack/requirements.txt
+#
+# Individual zones keep their own minimal requirements.txt so each zone remains
+# independently installable with zero cross-zone imports.
+# =============================================================================
+
+# --- Core ML & CUDA Training (SymonTraining/) ---
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch>=2.7.0
+numpy>=1.26.0
+tiktoken>=0.8.0
+datasets>=2.20.0
+tqdm>=4.66.0
+tensorboard>=2.17.0
+reportlab>=4.0.0
+
+# --- HF & GGUF Export (SymonTraining/deploy/) ---
+safetensors>=0.4.0
+gguf>=0.14.0
+transformers>=4.48.0
+sentencepiece>=0.2.0
+
+# --- Headless Inference, Auth & Billing API (engine/api/) ---
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+pydantic>=2.9.0
+
+# --- React + Waitress Portal Server (portal/) ---
+flask>=3.0,<4.0
+waitress>=3.0,<4.0

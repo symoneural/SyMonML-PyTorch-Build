@@ -1,8 +1,12 @@
 --extra-index-url https://download.pytorch.org/whl/cu128
 torch>=2.7.0
 numpy>=1.26.0
-tiktoken>=0.7.0
+tiktoken>=0.8.0
 datasets>=2.20.0
 tqdm>=4.66.0
 tensorboard>=2.17.0
 reportlab>=4.0.0
+safetensors>=0.4.0
+gguf>=0.14.0
+transformers>=4.48.0
+sentencepiece>=0.2.0

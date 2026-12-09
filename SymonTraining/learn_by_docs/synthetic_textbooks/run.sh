@@ -8,5 +8,5 @@ ensure_env core
 echo "========================================================================"
 echo "Track 3 · Synthetic Textbook Distillation"
 echo "Status   : [PLANNED] — follow learn_by_docs/synthetic_textbooks/checklist.md to unlock"
-echo "Target   : `learn_by_docs/synthetic_textbooks/checkpoints/best.pt`"
+echo 'Target   : learn_by_docs/synthetic_textbooks/checkpoints/best.pt'
 echo "========================================================================"

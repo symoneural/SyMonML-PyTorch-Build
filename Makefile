@@ -1,0 +1,139 @@
+# =============================================================================
+# SyMoNeuRaL SymonStack — Unified Root Command Hub
+# =============================================================================
+# Run `make` or `make help` from /home/google/SymonStack for all commands.
+SHELL := /usr/bin/env bash
+STACK_ROOT := $(CURDIR)
+PY := $(if $(wildcard $(STACK_ROOT)/.venv/bin/python),$(STACK_ROOT)/.venv/bin/python,python3)
+PNPM := $(shell if command -v corepack >/dev/null 2>&1; then echo "corepack pnpm@10.15.0"; else echo "pnpm"; fi)
+
+.PHONY: help status ports start restart stop logs gpu-status \
+        build-web build-cpp install-deps \
+        test test-stack test-training test-unit test-preflight \
+        sync-verify sync-push sync-pull \
+        train-sft-smoke train-sft-full train-overnight train-2day export-gguf \
+        set-password stripe-setup
+
+help:
+	@echo "========================================================================="
+	@echo " SyMoNeuRaL SymonStack — Unified Launcher & Operations Hub"
+	@echo "========================================================================="
+	@echo " Stack & Services:"
+	@echo "   make status           Live ports, user systemd services & GPU VRAM"
+	@echo "   make ports            Port & UP/DOWN table (ports.sh)"
+	@echo "   make start            Run stack interactively in foreground (start_stack.sh)"
+	@echo "   make restart          Restart systemd --user symonstack.service"
+	@echo "   make stop             Stop systemd --user symonstack.service"
+	@echo "   make logs             Tail last 60 lines of symonstack.service journal"
+	@echo "   make gpu-status       Show NVIDIA/AMD display compute mode"
+	@echo ""
+	@echo " Build & Environment:"
+	@echo "   make install-deps     Install/update unified Python deps into .venv"
+	@echo "   make build-web        Build React/Vite frontend into portal/web/dist/"
+	@echo "   make build-cpp        Build native CUDA sm_120a llama-server & llama-quantize"
+	@echo ""
+	@echo " Verification & Tests:"
+	@echo "   make test             Run ALL 4 suites (training + stack + unit + preflight)"
+	@echo "   make test-stack       Run verify_stack.py (7/7)"
+	@echo "   make test-training    Run SymonTraining/test_all.py (10/10)"
+	@echo "   make test-unit        Run tests/ Python unit suite (59 tests)"
+	@echo "   make test-preflight   Run scripts/test-preflight.sh (20 tests)"
+	@echo ""
+	@echo " MinIO S3 Artifacts (local/symon-model-training):"
+	@echo "   make sync-verify      SHA-256 verify all local artifacts vs MinIO"
+	@echo "   make sync-push        Push new local artifacts to MinIO (safe; FORCE=1 overwrites)"
+	@echo "   make sync-pull        Restore artifacts from MinIO"
+	@echo ""
+	@echo " Training & Export:"
+	@echo "   make train-sft-smoke  100-step Chat SFT smoke test (~3 min)"
+	@echo "   make train-sft-full   3,000-step Chat SFT on 60k dialogues (~3.5 hr)"
+	@echo "   make train-overnight  FineWeb cooldown + Chat SFT + HF/GGUF export"
+	@echo "   make train-2day       Extended FineWeb + 4k Chat SFT + HF/GGUF export"
+	@echo "   make export-gguf      Export fineweb_322m/checkpoints/best.pt -> HF & GGUF"
+	@echo ""
+	@echo " Admin & Billing:"
+	@echo "   make set-password     Interactive owner/admin password & invite helper"
+	@echo "   make stripe-setup     Run Stripe Sandbox product/price setup CLI"
+	@echo "========================================================================="
+
+ports:
+	@bash "$(STACK_ROOT)/ports.sh"
+
+status:
+	@bash "$(STACK_ROOT)/ports.sh"
+	@echo ""
+	@echo "=== User Services ==="
+	@systemctl --user is-active minio.service symonstack.service antigravity-cli-daemon.service || true
+	@echo "=== GPU ==="
+	@nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu --format=csv,noheader || true
+
+start:
+	@bash "$(STACK_ROOT)/start_stack.sh"
+
+restart:
+	@systemctl --user restart symonstack.service
+	@sleep 2
+	@bash "$(STACK_ROOT)/ports.sh"
+
+stop:
+	@systemctl --user stop symonstack.service
+
+logs:
+	@journalctl --user -u symonstack.service -n 60 --no-pager
+
+gpu-status:
+	@bash "$(STACK_ROOT)/SymonTraining/learn_by_bin/gpu_compute_mode.sh" status
+
+install-deps:
+	@"$(PY)" -m pip install -r "$(STACK_ROOT)/requirements.txt"
+
+build-web:
+	@$(PNPM) --dir "$(STACK_ROOT)/portal/web" install --frozen-lockfile
+	@$(PNPM) --dir "$(STACK_ROOT)/portal/web" build
+
+build-cpp:
+	@bash "$(STACK_ROOT)/engine/cpp/build_llama_server.sh"
+
+test-training:
+	@"$(PY)" "$(STACK_ROOT)/SymonTraining/test_all.py"
+
+test-stack:
+	@"$(PY)" "$(STACK_ROOT)/verify_stack.py"
+
+test-unit:
+	@"$(PY)" -m unittest discover -s "$(STACK_ROOT)/tests" -p 'test_*.py'
+
+test-preflight:
+	@bash "$(STACK_ROOT)/scripts/test-preflight.sh"
+
+test: test-training test-stack test-unit test-preflight
+
+sync-verify:
+	@bash "$(STACK_ROOT)/SymonTraining/sync_artifacts.sh" verify
+
+sync-push:
+	@bash "$(STACK_ROOT)/SymonTraining/sync_artifacts.sh" push
+
+sync-pull:
+	@bash "$(STACK_ROOT)/SymonTraining/sync_artifacts.sh" pull
+
+train-sft-smoke:
+	@bash "$(STACK_ROOT)/SymonTraining/learn_by_interaction/sft_chat_322m/run.sh" smoke
+
+train-sft-full:
+	@bash "$(STACK_ROOT)/SymonTraining/learn_by_interaction/sft_chat_322m/run.sh" full
+
+train-overnight:
+	@bash "$(STACK_ROOT)/SymonTraining/learn_by_interaction/sft_chat_322m/run.sh" overnight
+
+train-2day:
+	@bash "$(STACK_ROOT)/SymonTraining/learn_by_interaction/sft_chat_322m/run.sh" 2day
+
+export-gguf:
+	@bash "$(STACK_ROOT)/SymonTraining/deploy/quant_serve_322m/run.sh" export
+
+set-password:
+	@bash "$(STACK_ROOT)/engine/api/set_password.sh"
+
+stripe-setup:
+	@bash "$(STACK_ROOT)/engine/api/stripe_setup.sh" --sandbox

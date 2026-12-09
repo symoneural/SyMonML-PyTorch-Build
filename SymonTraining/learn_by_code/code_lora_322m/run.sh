@@ -8,5 +8,5 @@ ensure_env core
 echo "========================================================================"
 echo "Track 8 · Code & Fill-in-the-Middle LoRA"
 echo "Status   : [PLANNED] — follow learn_by_code/code_lora_322m/checklist.md to unlock"
-echo "Target   : `learn_by_code/code_lora_322m/checkpoints/adapter_best.pt` + merged `best.pt`"
+echo 'Target   : learn_by_code/code_lora_322m/checkpoints/adapter_best.pt + merged best.pt'
 echo "========================================================================"
