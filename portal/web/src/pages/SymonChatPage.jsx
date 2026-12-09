@@ -252,7 +252,7 @@ export default function SymonChatPage() {
 
   const refreshGuestStatus = useCallback(async () => {
     try {
-      const g = await reqJson("/api/chat/guest-status");
+      const g = await reqJson("/symonchat/api/chat/guest-status");
       setGuest((prev) => ({ ...prev, ...g }));
     } catch {
       // keep default guest state
@@ -548,7 +548,8 @@ export default function SymonChatPage() {
     let fullReply = "";
     let usage = null;
     try {
-      const endpoint = isGuest ? "/api/chat/guest" : "/v1/chat/completions";
+      // Use /symonchat/ prefix so Caddy's explicit flush_interval -1 applies to SSE streaming
+      const endpoint = isGuest ? "/symonchat/api/chat/guest" : "/symonchat/v1/chat/completions";
       const res = await fetch(endpoint, {
         method: "POST",
         credentials: "same-origin",
@@ -881,6 +882,26 @@ export default function SymonChatPage() {
                 <span className={`toolbar-msg ${checkoutBanner.kind}`}>{checkoutBanner.text}</span>
               </Toolbar>
             )}
+            {!user && Number(guest.remaining || 0) <= 0 && (
+              <Toolbar id="sc-guest-exhausted-banner" tone="warn" className="toolbar-fluid">
+                <span className="toolbar-msg">
+                  <strong>Free preview limit reached ({guest.limit} of {guest.limit} used).</strong> Sign in or create an account to keep chatting.
+                </span>
+                <button
+                  id="btn-guest-exhausted-signin"
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() =>
+                    openAuth(
+                      "signin",
+                      `You've used your ${guest.limit} free guest messages. Sign in or create an account to continue.`
+                    )
+                  }
+                >
+                  Sign in
+                </button>
+              </Toolbar>
+            )}
             <Toolbar
               id="sc-zero-banner"
               tone="warn"
@@ -909,6 +930,11 @@ export default function SymonChatPage() {
             onOpenPlugins={() => setPluginsOpen(true)}
             streaming={streaming}
             buildNote={activeBuildNote}
+            placeholder={
+              !user && Number(guest.remaining || 0) <= 0
+                ? "Free preview limit reached — sign in to continue"
+                : "Message Symon…"
+            }
             inputRef={textareaRef}
           />
         }

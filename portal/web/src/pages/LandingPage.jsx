@@ -178,23 +178,27 @@ export default function LandingPage({ view = "home" }) {
               Dedicated local inference and custom model training paired with transparent,
               prepaid token access — no subscriptions, no cloud lock-in.
             </p>
-            <div style={{ marginTop: 16, display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <div className="hero-actions" style={{ marginTop: 16, display: "flex", gap: 8, flexWrap: "wrap" }}>
               <a
-                className="btn btn-primary btn-sm"
+                id="btn-home-chat-symon"
+                className="btn btn-primary"
+                style={{ minHeight: 44 }}
                 href="/symonchat/"
                 onClick={(e) => handleLinkClick(e, "/symonchat/", true)}
               >
-                {user ? "Open SymonChat" : "Try 3-message trial"}
+                {user ? "Open SymonChat" : "Chat with Symon"}
               </a>
               <a
-                className="btn btn-sm"
+                className="btn"
+                style={{ minHeight: 44 }}
                 href="/architecture/"
                 onClick={(e) => handleLinkClick(e, "/architecture/", true)}
               >
                 Architecture
               </a>
               <a
-                className="btn btn-sm"
+                className="btn"
+                style={{ minHeight: 44 }}
                 href="/pricing/"
                 onClick={(e) => handleLinkClick(e, "/pricing/", true)}
               >
@@ -202,14 +206,15 @@ export default function LandingPage({ view = "home" }) {
               </a>
               {isAdmin && (
                 <>
-                  <a className="btn btn-sm" href="/learn/" onClick={(e) => handleLinkClick(e, "/learn/", true)}>
+                  <a className="btn" style={{ minHeight: 44 }} href="/learn/" onClick={(e) => handleLinkClick(e, "/learn/", true)}>
                     Learn
                   </a>
-                  <a className="btn btn-sm" href="/symontraining/">
+                  <a className="btn" style={{ minHeight: 44 }} href="/symontraining/">
                     Training
                   </a>
                   <a
-                    className="btn btn-sm"
+                    className="btn"
+                    style={{ minHeight: 44 }}
                     href="/administration/minio/"
                     onClick={(e) => handleLinkClick(e, "/administration/minio/", true)}
                   >
@@ -218,12 +223,23 @@ export default function LandingPage({ view = "home" }) {
                 </>
               )}
             </div>
+            {!user && (
+              <p className="mono" style={{ marginTop: 10, marginBottom: 0, fontSize: 12, color: "var(--fg-secondary)" }}>
+                Try 3 free guest messages immediately — no sign-in required.
+              </p>
+            )}
           </section>
 
           <section className="preview-frame" style={{ marginBottom: 16 }} aria-label="SymonChat preview">
             <div className="preview-bar">
               <span className="mono">symoneural.com/symonchat</span>
-              <span>Illustrative preview</span>
+              <a
+                href="/symonchat/"
+                onClick={(e) => handleLinkClick(e, "/symonchat/", true)}
+                style={{ color: "var(--fg-primary)", textDecoration: "none", fontWeight: 500 }}
+              >
+                {user ? "Open SymonChat →" : "Chat with Symon →"}
+              </a>
             </div>
             <div className="preview-body">
               <div className="pv-user">What makes SyMoNeuRaL different from wrapper apps?</div>
@@ -317,7 +333,7 @@ export default function LandingPage({ view = "home" }) {
               href="/symonchat/"
               onClick={(e) => handleLinkClick(e, "/symonchat/", true)}
             >
-              {user ? "Back to Chat" : "Try 3 free messages first"}
+              {user ? "Back to Chat" : "Chat with Symon (3 free)"}
             </a>
           </div>
         </div>

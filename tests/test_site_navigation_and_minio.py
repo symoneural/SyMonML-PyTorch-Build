@@ -414,18 +414,24 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                     guest_nav = await cdp.eval("""(() => {
                       const items = [...document.querySelectorAll('.side-drawer a[data-nav-id]')];
                       const heights = items.map(a => Math.round(a.getBoundingClientRect().height));
+                      const homeCta = document.getElementById('btn-home-chat-symon');
                       return {
                         ids: items.map(a => a.dataset.navId),
                         minH: heights.length ? Math.min(...heights) : 0,
                         overflow: document.documentElement.scrollWidth - window.innerWidth,
+                        homeCtaText: homeCta ? homeCta.textContent.trim() : null,
+                        homeCtaH: homeCta ? Math.round(homeCta.getBoundingClientRect().height) : 0,
                       };
                     })()""")
                     self.assertEqual(guest_nav["ids"], ["overview", "architecture", "pricing", "symonchat"])
+                    self.assertEqual(guest_nav["homeCtaText"], "Chat with Symon")
+                    self.assertGreaterEqual(guest_nav["homeCtaH"], 44, f"Chat with Symon CTA <44px at {width}px")
                     self.assertLessEqual(guest_nav["overflow"], 0, f"Guest home overflow at {width}px")
                     if mobile:
                         self.assertGreaterEqual(guest_nav["minH"], 44, f"Mobile tap target <44px at {width}px")
 
-                    # Walk from home -> Architecture -> Pricing -> SymonChat + Back/Forward + Reload
+                    # Walk from home -> Architecture -> Pricing -> Back/Forward -> Reload -> Home
+                    # -> click homepage "Chat with Symon" -> stream 3 replies -> exhausted quota + sign-in handoff
                     if width == 390:
                         await cdp.eval("document.querySelector('a[data-nav-id=\"architecture\"]').click()")
                         await cdp.wait_for("window.location.pathname === '/architecture/'")
@@ -447,20 +453,78 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                         await cdp.call("Page.reload")
                         await cdp.wait_for("document.readyState === 'complete' && window.location.pathname === '/pricing/' && document.body.textContent.includes('Prepaid Token Packs')")
 
-                        # Walk to SymonChat & verify guest streaming works
-                        await cdp.eval("document.getElementById('btn-mobile-rail').click()")
-                        await asyncio.sleep(0.15)
-                        await cdp.eval("document.querySelector('a[data-nav-id=\"symonchat\"]').click()")
-                        await cdp.wait_for("window.location.pathname === '/symonchat/' && !!document.getElementById('sc-input')")
+                        # Return to Overview via bottom tab bar, then enter guest chat via homepage "Chat with Symon"
+                        await cdp.eval("document.querySelector('.bottom-tabbar a[href=\"/\"]').click()")
+                        await cdp.wait_for("window.location.pathname === '/' && !!document.getElementById('btn-home-chat-symon')")
+                        await cdp.eval("document.getElementById('btn-home-chat-symon').click()")
+                        await cdp.wait_for(
+                            "window.location.pathname === '/symonchat/' && !!document.getElementById('sc-input') && document.getElementById('sc-guest-pill')?.textContent?.includes('3 free')"
+                        )
+                        # Must NOT open sign-in modal on guest entry
+                        auth_open_initially = await cdp.eval(
+                            "document.getElementById('sc-auth-view')?.classList.contains('open')"
+                        )
+                        self.assertFalse(auth_open_initially, "Guest entry from homepage Chat with Symon unexpectedly prompted sign-in")
+
+                        # Stream all 3 guest replies through the canonical chat & quota cap (3 -> 2 -> 1 -> 0)
+                        for turn, expected_rem in ((1, "2 free"), (2, "1 free"), (3, "0 free")):
+                            await cdp.eval(f"""(() => {{
+                              const inp = document.getElementById('sc-input');
+                              const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+                              setter.call(inp, 'Hello guest turn {turn}');
+                              inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                            }})()""")
+                            await asyncio.sleep(0.08)
+                            await cdp.eval("document.getElementById('btn-sc-send').click()")
+                            await cdp.wait_for(
+                                f"document.querySelectorAll('#sc-log .turn.assistant').length === {turn}"
+                                f" && document.querySelectorAll('#sc-log .asst-body')[{turn - 1}]?.textContent?.includes('Stubbed stream reply.')"
+                                f" && document.getElementById('sc-guest-pill')?.textContent?.includes('{expected_rem}')"
+                            )
+
+                        # Exhausted quota banner, placeholder, and sign-in handoff
+                        await cdp.wait_for("!!document.getElementById('sc-guest-exhausted-banner') && !!document.getElementById('btn-guest-exhausted-signin')")
+                        exhausted_state = await cdp.eval("""(() => ({
+                          banner: document.getElementById('sc-guest-exhausted-banner')?.textContent?.trim(),
+                          placeholder: document.getElementById('sc-input')?.getAttribute('placeholder'),
+                          overflow: document.documentElement.scrollWidth - window.innerWidth,
+                        }))()""")
+                        self.assertIn("Free preview limit reached", exhausted_state["banner"])
+                        self.assertIn("sign in", exhausted_state["placeholder"].lower())
+                        self.assertLessEqual(exhausted_state["overflow"], 0)
+
+                        # Attempting a 4th message preserves cap & opens sign-in/create-account handoff
                         await cdp.eval("""(() => {
                           const inp = document.getElementById('sc-input');
                           const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
-                          setter.call(inp, 'Hello guest');
+                          setter.call(inp, 'Fourth message should be capped');
                           inp.dispatchEvent(new Event('input', { bubbles: true }));
                         })()""")
-                        await asyncio.sleep(0.1)
+                        await asyncio.sleep(0.08)
                         await cdp.eval("document.getElementById('btn-sc-send').click()")
-                        await cdp.wait_for("document.querySelector('#sc-log .asst-body')?.textContent?.includes('Stubbed stream reply.')")
+                        await cdp.wait_for(
+                            "document.getElementById('sc-auth-view')?.classList.contains('open')"
+                            " && document.getElementById('sc-auth-msg')?.textContent?.includes('3 free guest messages')"
+                        )
+                        self.assertEqual(await cdp.eval("document.querySelectorAll('#sc-log .turn.assistant').length"), 3)
+
+                        # Server-side 402 enforcement on direct 4th POST with the same browser guest cookie
+                        direct_402 = await cdp.eval("""(async () => {
+                          const r = await fetch('/symonchat/api/chat/guest', {
+                            method: 'POST',
+                            credentials: 'same-origin',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ messages: [{ role: 'user', content: 'over cap' }], stream: true, max_tokens: 16 }),
+                          });
+                          return r.status;
+                        })()""")
+                        self.assertEqual(direct_402, 402)
+
+                        # Banner "Sign in" button also hands off cleanly to auth modal
+                        await cdp.eval("document.querySelector('#sc-auth-view .modal-head button').click()")
+                        await cdp.wait_for("!document.getElementById('sc-auth-view')?.classList.contains('open')")
+                        await cdp.eval("document.getElementById('btn-guest-exhausted-signin').click()")
+                        await cdp.wait_for("document.getElementById('sc-auth-view')?.classList.contains('open')")
 
                         # Direct unknown URL -> honest 404 NotFoundPage with recovery back to /
                         await cdp.call("Page.navigate", {"url": f"{self.site_base}/unknown-route-xyz"})

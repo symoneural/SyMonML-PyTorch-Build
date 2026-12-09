@@ -211,14 +211,15 @@ Full evidence: [2026-12-09-sft-baseline-receipt.md](SymonTraining/docs/receipts/
 
 ## 7. Runbook E — Deploy, Update and Rollback Web and API
 
-- **What / When:** Safely deploys built React UI (`portal/web/dist/`) + Flask/API changes into live `/home/google/SymonStack` and restarts `symonstack.service` **only** when zero trainers share the web service cgroup. *(Only `--dry-run` and disposable preflight tests were executed during this pass; no live deploy/restart performed.)*
+- **What / When:** Safely deploys built React UI (`portal/web/dist/`) + Flask/API/template changes into live `/home/google/SymonStack` and restarts `symonstack.service` **only** when zero trainers share the web service cgroup. Covers all changed templates (`portal/index.html`, `portal/css/symon.css`, `portal/js/app.js`, fallback HTMLs), backend files (`portal/flask_app.py`, `engine/api/app.py`, `engine/api/hooks/{auth,billing,cpp}_hook.py`), `portal/run_portal.sh` (`.venv`-aware), `portal/web/src/`, and `portal/web/dist/`. *(Only `--dry-run` and disposable preflight tests were executed during this pass; no live deploy/restart performed.)*
 - **Start in:** `cd /home/google/SymonStack`
-- **Commands:**
-  1. Build fresh bundle: `make build-web`
-  2. Dry-run preflight (writes nothing, restarts nothing): `bash scripts/deploy-react-flask.sh --dry-run`
-  3. Full trainer-safe deploy: `bash scripts/deploy-react-flask.sh` *(uses [scripts/lib/preflight.sh](scripts/lib/preflight.sh); refuses stale `dist/` [exit 13/14] or in-cgroup trainer [exit 10])*
-  4. Rollback if needed: `BACKUP=/path/to/backup bash scripts/rollback-react-flask.sh --dry-run` (then without `--dry-run`)
-- **Outputs / Success:** Prints backup directory path, `flask_app imports OK`, `symonstack.service` healthy on `:8000`/`:9100`.
+- **Commands (single-checkout in-place deploy when `WT == LIVE`):**
+  1. *(Recommended before rebuilding in-place)* Snapshot the currently-served `portal/web/dist/` before overwriting it: `cp -a portal/web/dist ".deploy-backup/pre-build-dist-$(date -u +%Y%m%dT%H%M%SZ)"`
+  2. Build fresh bundle: `make build-web`
+  3. Dry-run preflight (writes nothing, restarts nothing): `bash scripts/deploy-react-flask.sh --dry-run`
+  4. Full trainer-safe deploy: `bash scripts/deploy-react-flask.sh` *(uses [scripts/lib/preflight.sh](scripts/lib/preflight.sh); detects `WT == LIVE` to skip self-copy/`rm -rf` and preserve `.venv`-aware `portal/run_portal.sh`; refuses stale `dist/` [exit 13/14] or in-cgroup trainer [exit 10]; verifies `/health`, `2` guest routes, `/`, `/architecture/`, `/pricing/`, `/symonchat/`, `/administration/`, and `401` on unauthenticated `/api/admin/minio/checkpoints`)*
+  5. Rollback if needed: `BACKUP=/path/to/backup bash scripts/rollback-react-flask.sh --dry-run` (then without `--dry-run`; restores all backed-up templates, backend files, `portal/web/src`, and `portal/web/dist`; for in-place code rollback to an earlier commit, restore the pre-build `dist/` snapshot plus the prior commit's files)
+- **Outputs / Success:** Prints backup directory path, `flask_app imports OK`, `symonstack.service` healthy on `:8000`/`:9100`, canonical routes `200`, and `/api/admin/minio/checkpoints` `401`.
 - **Common failure / recovery:** Exit `10` means a trainer is inside `symonstack.service`'s cgroup or `pgrep` failed — wait for training to finish or detach the trainer before retrying. Exit `14` means `portal/web/src` is newer than `dist/` — run `make build-web`.
 
 ---
@@ -280,6 +281,7 @@ Maintenance reference only — users navigate directly through the shared drawer
 | Custom DB routes (e.g. `/<slug>/`) | Member-granted routes from `user.accessible_routes` | Explicitly granted `member`/`customer` + `admin` | `/api/auth/check` DB route grant | — | My Access (dynamic) |
 | Unknown paths | Honest `404 — Page Not Found` ([NotFoundPage.jsx](portal/web/src/pages/NotFoundPage.jsx)) | Public | HTTP `404` (no silent homepage fallback) | — | — |
 
+- **Homepage guest Chat journey (single implementation, no duplicate mini-chat):** Clicking **Chat with Symon** (`#btn-home-chat-symon`) on `/` transitions directly to `/symonchat/` without prompting for sign-in or typing a URL. Guests use the single canonical limited preview (`GET /symonchat/api/chat/guest-status` + `POST /symonchat/api/chat/guest` — prefixed with `/symonchat` so Caddy's `flush_interval -1` applies to SSE streaming). After `3` streamed turns (`3 -> 2 -> 1 -> 0`), `#sc-guest-exhausted-banner` appears with a direct **Sign in** button, the 4th attempt is capped client-side & `402`-enforced server-side, and the user is handed off to Sign In / Create Account (`#sc-auth-view`).
 - **Non-page / internal endpoints (kept out of browser navigation):** Raw JSON/SSE/MCP APIs (`/api/*`, `/v1/*`, `/mcp/*`, `/health`), external Caddy docs proxy (`/docs*`, `/openapi.json*`, `/symon_links/*` -> `127.0.0.1:65080`), and loopback-only daemons (`:9000` MinIO S3, `:9001` MinIO Console, `:9100` FastAPI, `:9200` `llama-server`, `:9300` MCP HTTP).
 
 ---
@@ -289,9 +291,9 @@ Maintenance reference only — users navigate directly through the shared drawer
 - **Start in:** `cd /home/google/SymonStack`
 - **Canonical Commands (single entry per suite):**
   - **All 4 suites together:** `make test`
-  - **CPU-only security, billing, navigation, MinIO browser, recovery and repro-SFT unit suite (65 tests, zero GPU):** `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 .venv/bin/python -m unittest discover -s tests -p 'test_*.py' -v` ([tests/](tests/))
-  - **Site navigation, server auth & MinIO checkpoint browser suite (reproducible standalone, builds Vite into a temp dir without touching live `portal/web/dist/`):** `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 .venv/bin/python -m unittest tests/test_site_navigation_and_minio.py -v` ([test_site_navigation_and_minio.py](tests/test_site_navigation_and_minio.py)) — exercises Flask routes/aliases/`404`/`302`/`403`, `GET /api/admin/minio/checkpoints` anti-leakage, plus Linux Headless Chromium CDP front-door journeys across Guest, Customer (with stubbed 20-token chat streaming & `402` exhaustion), Member (custom route grant), and Owner/Admin at `320x568`, `390x844` (mobile emulation), and `1280x900` (desktop). *(Real iOS Safari is not available on Debian Linux; verify on an iPhone after an approved deploy.)*
-  - **Disposable deploy/rollback preflight suite (20 tests, zero live changes):** `make test-preflight` ([scripts/test-preflight.sh](scripts/test-preflight.sh))
+  - **CPU-only security, billing, navigation, guest-chat, MinIO browser, recovery and repro-SFT unit suite (65 tests, zero GPU):** `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 .venv/bin/python -m unittest discover -s tests -p 'test_*.py' -v` ([tests/](tests/))
+  - **Site navigation, homepage guest chat, server auth & MinIO checkpoint browser suite (reproducible standalone, builds Vite into a temp dir without touching live `portal/web/dist/`):** `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 .venv/bin/python -m unittest tests/test_site_navigation_and_minio.py -v` ([test_site_navigation_and_minio.py](tests/test_site_navigation_and_minio.py)) — exercises Flask routes/aliases/`404`/`302`/`403`, `GET /api/admin/minio/checkpoints` anti-leakage, plus Linux Headless Chromium CDP front-door journeys across Guest (homepage **Chat with Symon** → `/symonchat/` without sign-in → 3 streamed replies → exhausted-quota banner, `402` server cap & sign-in handoff), Customer (stubbed 20-token chat streaming & `402` exhaustion), Member (custom route grant), and Owner/Admin at `320x568`, `390x844` (mobile emulation), and `1280x900` (desktop). *(Real iOS Safari is not available on Debian Linux; verify on an iPhone after an approved deploy.)*
+  - **Disposable deploy/rollback preflight suite (22 tests, zero live changes — includes T18 same-tree in-place deploy safety & T19 full templates/backend/`src`/`dist` rollback round-trip):** `make test-preflight` ([scripts/test-preflight.sh](scripts/test-preflight.sh))
   - **7-part live stack E2E suite (spins up temp API/MCP/Portal servers):** `make test-stack` ([tests/verify_stack.py](tests/verify_stack.py))
   - **10-part SymonTraining standalone/CUDA/PDF suite:** `make test-training` ([SymonTraining/test_all.py](SymonTraining/test_all.py))
   - **Graphite browser & stubbed 402 wallet check:** `bash tests/run_graphite_checks.sh` ([test_graphite_browser_checks.py](tests/test_graphite_browser_checks.py))

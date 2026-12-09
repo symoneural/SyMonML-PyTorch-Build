@@ -680,6 +680,151 @@ else
     _t T17-explicit-no-match-proceeds 0 1
 fi
 
+# ---------------------------------------------------------------- T18 same-tree (WT == LIVE) safe in-place deploy
+echo
+echo "-- T18: same-tree in-place deploy (WT == LIVE) skips self-copy/rm-rf and preserves .venv launcher --"
+FAKE_INPLACE_T18="${TMP}/fake_inplace_t18"
+FAKE_BACKUP_T18="${TMP}/fake_backup_t18"
+mkdir -p "${FAKE_INPLACE_T18}/portal/web/src/nav" "${FAKE_INPLACE_T18}/portal/web/dist/assets" \
+         "${FAKE_INPLACE_T18}/portal/css" "${FAKE_INPLACE_T18}/portal/js" \
+         "${FAKE_INPLACE_T18}/engine/api/hooks" "${FAKE_INPLACE_T18}/scripts" \
+         "${FAKE_INPLACE_T18}/.venv/bin"
+echo "export const NAV = true;" > "${FAKE_INPLACE_T18}/portal/web/src/nav/destinations.js"
+sleep 0.05
+echo "<html id='root'></html>" > "${FAKE_INPLACE_T18}/portal/web/dist/index.html"
+echo "bundle-v2" > "${FAKE_INPLACE_T18}/portal/web/dist/assets/index-v2.js"
+echo "flask-v2" > "${FAKE_INPLACE_T18}/portal/flask_app.py"
+echo "req" > "${FAKE_INPLACE_T18}/portal/requirements-flask.txt"
+echo "server-py" > "${FAKE_INPLACE_T18}/portal/server.py"
+echo "start-stack" > "${FAKE_INPLACE_T18}/scripts/start_stack.sh"
+echo "app-v2" > "${FAKE_INPLACE_T18}/engine/api/app.py"
+echo "auth-v2" > "${FAKE_INPLACE_T18}/engine/api/hooks/auth_hook.py"
+echo "index-v2" > "${FAKE_INPLACE_T18}/portal/index.html"
+echo "css-v2" > "${FAKE_INPLACE_T18}/portal/css/symon.css"
+echo "js-v2" > "${FAKE_INPLACE_T18}/portal/js/app.js"
+cat > "${FAKE_INPLACE_T18}/portal/run_portal.sh" <<'EOS'
+#!/usr/bin/env bash
+# SENTINEL_VENV_LAUNCHER
+PY="${STACK_ROOT}/.venv/bin/python"
+exec "${PY}" -u "${PORTAL_DIR}/flask_app.py"
+EOS
+chmod +x "${FAKE_INPLACE_T18}/portal/run_portal.sh"
+cp -a "${FAKE_LIVE_T17}/.venv/bin/python" "${FAKE_INPLACE_T18}/.venv/bin/python"
+
+SKIP_RESTART=1 WT="${FAKE_INPLACE_T18}" LIVE="${FAKE_INPLACE_T18}" BACKUP="${FAKE_BACKUP_T18}" \
+    WEB_SERVICE="${WEB_UNIT}" TRAIN_PATTERN="any" \
+    PREFLIGHT_PGREP="${TMP}/pgrep_nomatch_t17" \
+    bash "${REPO_ROOT}/scripts/deploy-react-flask.sh" >"${TMP}/t18.out" 2>&1
+rc=$?
+cat "${TMP}/t18.out" | sed 's/^/   /'
+t18_ok=1
+[[ "${rc}" == "0" ]] || t18_ok=0
+grep -q 'in-place (WT == LIVE; self-copy skipped)' "${TMP}/t18.out" || t18_ok=0
+[[ -f "${FAKE_INPLACE_T18}/portal/web/src/nav/destinations.js" ]] || t18_ok=0
+[[ -f "${FAKE_INPLACE_T18}/portal/web/dist/assets/index-v2.js" ]] || t18_ok=0
+grep -q 'SENTINEL_VENV_LAUNCHER' "${FAKE_INPLACE_T18}/portal/run_portal.sh" || t18_ok=0
+[[ -f "${FAKE_BACKUP_T18}/portal/index.html" ]] || t18_ok=0
+[[ -f "${FAKE_BACKUP_T18}/engine/api/app.py" ]] || t18_ok=0
+[[ -f "${FAKE_BACKUP_T18}/engine/api/hooks/auth_hook.py" ]] || t18_ok=0
+[[ -f "${FAKE_BACKUP_T18}/portal/web/dist/assets/index-v2.js" ]] || t18_ok=0
+if [[ ${t18_ok} -eq 1 ]]; then
+    _t T18-same-tree-inplace-deploy-safe 0 0
+else
+    _t T18-same-tree-inplace-deploy-safe 0 1
+fi
+
+# ---------------------------------------------------------------- T19 full templates + backend + src + dist deploy & rollback round-trip
+echo
+echo "-- T19: deploy and rollback cover all templates, backend files, portal/web/src, and matching web bundle --"
+FAKE_WT_T19="${TMP}/fake_wt_t19"
+FAKE_LIVE_T19="${TMP}/fake_live_t19"
+FAKE_BACKUP_T19="${TMP}/fake_backup_t19"
+mkdir -p "${FAKE_WT_T19}/portal/web/src/nav" "${FAKE_WT_T19}/portal/web/dist/assets" \
+         "${FAKE_WT_T19}/portal/css" "${FAKE_WT_T19}/portal/js" \
+         "${FAKE_WT_T19}/engine/api/hooks"
+mkdir -p "${FAKE_LIVE_T19}/portal/web/src/pages" "${FAKE_LIVE_T19}/portal/web/dist/assets" \
+         "${FAKE_LIVE_T19}/portal/css" "${FAKE_LIVE_T19}/portal/js" \
+         "${FAKE_LIVE_T19}/engine/api/hooks" "${FAKE_LIVE_T19}/scripts" "${FAKE_LIVE_T19}/.venv/bin"
+
+# Populate v1 live files
+echo "APP_V1" > "${FAKE_LIVE_T19}/engine/api/app.py"
+echo "AUTH_V1" > "${FAKE_LIVE_T19}/engine/api/hooks/auth_hook.py"
+echo "BILL_V1" > "${FAKE_LIVE_T19}/engine/api/hooks/billing_hook.py"
+echo "CPP_V1" > "${FAKE_LIVE_T19}/engine/api/hooks/cpp_hook.py"
+echo "FLASK_V1" > "${FAKE_LIVE_T19}/portal/flask_app.py"
+echo "INDEX_V1" > "${FAKE_LIVE_T19}/portal/index.html"
+echo "CSS_V1" > "${FAKE_LIVE_T19}/portal/css/symon.css"
+echo "JS_V1" > "${FAKE_LIVE_T19}/portal/js/app.js"
+echo "SERVER_V1" > "${FAKE_LIVE_T19}/portal/server.py"
+echo "RUN_PORTAL_V1" > "${FAKE_LIVE_T19}/portal/run_portal.sh"
+echo "START_STACK_V1" > "${FAKE_LIVE_T19}/scripts/start_stack.sh"
+echo "LANDING_SRC_V1" > "${FAKE_LIVE_T19}/portal/web/src/pages/LandingPage.jsx"
+echo "DIST_HTML_V1" > "${FAKE_LIVE_T19}/portal/web/dist/index.html"
+echo "DIST_JS_V1" > "${FAKE_LIVE_T19}/portal/web/dist/assets/index-v1.js"
+cp -a "${FAKE_LIVE_T17}/.venv/bin/python" "${FAKE_LIVE_T19}/.venv/bin/python"
+
+# Populate v2 worktree files (including newly added nav/destinations.js and hashed v2 bundle)
+echo "APP_V2" > "${FAKE_WT_T19}/engine/api/app.py"
+echo "AUTH_V2" > "${FAKE_WT_T19}/engine/api/hooks/auth_hook.py"
+echo "BILL_V2" > "${FAKE_WT_T19}/engine/api/hooks/billing_hook.py"
+echo "CPP_V2" > "${FAKE_WT_T19}/engine/api/hooks/cpp_hook.py"
+echo "FLASK_V2" > "${FAKE_WT_T19}/portal/flask_app.py"
+echo "REQ_V2" > "${FAKE_WT_T19}/portal/requirements-flask.txt"
+for f in landing.html symonchat.html administration.html index.html; do
+    echo "V2_${f}" > "${FAKE_WT_T19}/portal/${f}"
+done
+echo "CSS_V2" > "${FAKE_WT_T19}/portal/css/symon.css"
+for f in app.js chat_app.js admin_app.js; do
+    echo "V2_${f}" > "${FAKE_WT_T19}/portal/js/${f}"
+done
+echo "GITIGNORE_V2" > "${FAKE_WT_T19}/.gitignore"
+echo "RUN_PORTAL_V2_VENV" > "${FAKE_WT_T19}/portal/run_portal.sh"
+echo "DEST_SRC_V2" > "${FAKE_WT_T19}/portal/web/src/nav/destinations.js"
+sleep 0.05
+echo "DIST_HTML_V2" > "${FAKE_WT_T19}/portal/web/dist/index.html"
+echo "DIST_JS_V2" > "${FAKE_WT_T19}/portal/web/dist/assets/index-v2.js"
+
+SKIP_RESTART=1 WT="${FAKE_WT_T19}" LIVE="${FAKE_LIVE_T19}" BACKUP="${FAKE_BACKUP_T19}" \
+    WEB_SERVICE="${WEB_UNIT}" TRAIN_PATTERN="any" \
+    PREFLIGHT_PGREP="${TMP}/pgrep_nomatch_t17" \
+    bash "${REPO_ROOT}/scripts/deploy-react-flask.sh" >"${TMP}/t19_deploy.out" 2>&1
+rc_d=$?
+
+t19_ok=1
+[[ "${rc_d}" == "0" ]] || t19_ok=0
+grep -q '^APP_V2$' "${FAKE_LIVE_T19}/engine/api/app.py" || t19_ok=0
+grep -q '^AUTH_V2$' "${FAKE_LIVE_T19}/engine/api/hooks/auth_hook.py" || t19_ok=0
+grep -q '^V2_index.html$' "${FAKE_LIVE_T19}/portal/index.html" || t19_ok=0
+grep -q '^CSS_V2$' "${FAKE_LIVE_T19}/portal/css/symon.css" || t19_ok=0
+grep -q '^V2_app.js$' "${FAKE_LIVE_T19}/portal/js/app.js" || t19_ok=0
+grep -q '^RUN_PORTAL_V2_VENV$' "${FAKE_LIVE_T19}/portal/run_portal.sh" || t19_ok=0
+[[ -f "${FAKE_LIVE_T19}/portal/web/src/nav/destinations.js" ]] || t19_ok=0
+[[ -f "${FAKE_LIVE_T19}/portal/web/dist/assets/index-v2.js" ]] || t19_ok=0
+
+SKIP_RESTART=1 LIVE="${FAKE_LIVE_T19}" BACKUP="${FAKE_BACKUP_T19}" \
+    WEB_SERVICE="${WEB_UNIT}" TRAIN_PATTERN="any" \
+    PREFLIGHT_PGREP="${TMP}/pgrep_nomatch_t17" \
+    bash "${REPO_ROOT}/scripts/rollback-react-flask.sh" >"${TMP}/t19_rb.out" 2>&1
+rc_r=$?
+[[ "${rc_r}" == "0" ]] || t19_ok=0
+grep -q '^APP_V1$' "${FAKE_LIVE_T19}/engine/api/app.py" || t19_ok=0
+grep -q '^AUTH_V1$' "${FAKE_LIVE_T19}/engine/api/hooks/auth_hook.py" || t19_ok=0
+grep -q '^FLASK_V1$' "${FAKE_LIVE_T19}/portal/flask_app.py" || t19_ok=0
+grep -q '^INDEX_V1$' "${FAKE_LIVE_T19}/portal/index.html" || t19_ok=0
+grep -q '^CSS_V1$' "${FAKE_LIVE_T19}/portal/css/symon.css" || t19_ok=0
+grep -q '^JS_V1$' "${FAKE_LIVE_T19}/portal/js/app.js" || t19_ok=0
+grep -q '^RUN_PORTAL_V1$' "${FAKE_LIVE_T19}/portal/run_portal.sh" || t19_ok=0
+grep -q '^LANDING_SRC_V1$' "${FAKE_LIVE_T19}/portal/web/src/pages/LandingPage.jsx" || t19_ok=0
+[[ ! -e "${FAKE_LIVE_T19}/portal/web/src/nav/destinations.js" ]] || t19_ok=0
+[[ -f "${FAKE_LIVE_T19}/portal/web/dist/assets/index-v1.js" ]] || t19_ok=0
+[[ ! -e "${FAKE_LIVE_T19}/portal/web/dist/assets/index-v2.js" ]] || t19_ok=0
+if [[ ${t19_ok} -eq 1 ]]; then
+    _t T19-full-deploy-and-rollback-all-changed-files 0 0
+else
+    cat "${TMP}/t19_deploy.out" "${TMP}/t19_rb.out" | sed 's/^/   /'
+    _t T19-full-deploy-and-rollback-all-changed-files 0 1
+fi
+
 echo
 echo "===================================================================="
 echo "preflight tests: ${pass} pass, ${fail} fail"

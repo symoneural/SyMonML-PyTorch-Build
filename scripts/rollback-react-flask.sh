@@ -87,15 +87,26 @@ TRAIN_PIDS_PRE=("${BASELINE_PIDS[@]}")
 files_to_restore=()
 while IFS= read -r -d '' src; do
     files_to_restore+=("${src#${BACKUP}/}")
-done < <(find "${BACKUP}" -type f -not -path "${BACKUP}/portal/web/dist/*" -not -name '.no_previous_dist' -print0)
+done < <(find "${BACKUP}" -type f -not -path "${BACKUP}/portal/web/dist/*" -not -path "${BACKUP}/portal/web/src/*" -not -name '.no_previous_dist' -print0)
 
 has_dist_backup=0
 [[ -d "${BACKUP}/portal/web/dist" ]] && has_dist_backup=1
+has_src_backup=0
+[[ -d "${BACKUP}/portal/web/src" ]] && has_src_backup=1
 has_no_prev_dist_marker=0
 [[ -f "${BACKUP}/portal/web/.no_previous_dist" ]] && has_no_prev_dist_marker=1
 
 echo "-- Plan --"
 echo "   ${#files_to_restore[@]} regular files will be restored (each replaces live copy)"
+if [[ ${has_src_backup} -eq 1 ]]; then
+    echo "   portal/web/src: WILL BE REPLACED from backup"
+fi
+if [[ ${has_src_backup} -eq 1 ]]; then
+    rm -rf "${LIVE}/portal/web/src"
+    cp -a "${BACKUP}/portal/web/src" "${LIVE}/portal/web/src"
+    echo "   restored portal/web/src (previous React source tree)"
+fi
+
 if [[ ${has_dist_backup} -eq 1 ]]; then
     echo "   portal/web/dist: WILL BE REPLACED from backup (React→React rollback)"
 elif [[ ${has_no_prev_dist_marker} -eq 1 ]]; then
@@ -124,6 +135,12 @@ for rel in "${files_to_restore[@]}"; do
     echo "   restored ${rel}"
     restored=$((restored + 1))
 done
+
+if [[ ${has_src_backup} -eq 1 ]]; then
+    rm -rf "${LIVE}/portal/web/src"
+    cp -a "${BACKUP}/portal/web/src" "${LIVE}/portal/web/src"
+    echo "   restored portal/web/src (previous React source tree)"
+fi
 
 if [[ ${has_dist_backup} -eq 1 ]]; then
     rm -rf "${LIVE}/portal/web/dist"

@@ -68,9 +68,17 @@ WEB_SERVICE="${WEB_SERVICE:-symonstack}"
 TRAIN_PATTERN="${TRAIN_PATTERN:-train_bin.py}"
 SKIP_RESTART="${SKIP_RESTART:-0}"
 
+WT_REAL="$(cd "${WT}" 2>/dev/null && pwd -P || echo "${WT}")"
+LIVE_REAL="$(cd "${LIVE}" 2>/dev/null && pwd -P || echo "${LIVE}")"
+SAME_TREE=0
+if [[ "${WT_REAL}" == "${LIVE_REAL}" ]]; then
+    SAME_TREE=1
+fi
+
 echo "== deploy-react-flask @ ${STAMP} =="
 echo "   source   : ${WT}"
 echo "   target   : ${LIVE}"
+echo "   mode     : $([[ ${SAME_TREE} -eq 1 ]] && echo 'in-place (WT == LIVE; self-copy skipped)' || echo 'worktree -> live')"
 echo "   backup   : ${BACKUP}"
 echo "   service  : ${WEB_SERVICE}  (user)"
 echo "   trainer  : pattern '${TRAIN_PATTERN}'"
@@ -146,8 +154,12 @@ if [[ ${DRY_RUN} -eq 1 ]]; then
     done
     echo "   would write NEW: ${NEW_FILES[*]}"
     echo "   would write UPDATED: ${UPDATED_FILES[*]}"
-    echo "   would copy portal/web subtrees: ${WEB_SUBDIRS[*]}"
-    echo "   would rewrite portal/run_portal.sh to launch flask_app.py"
+    if [[ ${SAME_TREE} -eq 1 ]]; then
+        echo "   in-place mode: self-copy and portal/web rm-rf skipped; existing .venv-aware portal/run_portal.sh preserved"
+    else
+        echo "   would copy portal/web subtrees: ${WEB_SUBDIRS[*]}"
+        echo "   would sync portal/run_portal.sh (.venv-aware Flask launcher)"
+    fi
     if [[ "${SKIP_RESTART}" != "1" ]]; then
         echo "   would restart ${WEB_SERVICE}.service"
     fi
@@ -159,9 +171,10 @@ mkdir -p "${BACKUP}"
 
 # ---------- Backup originals ----------
 # Includes: the vanilla portal/* files + portal/server.py (rollback target),
-# the current portal/run_portal.sh (so rollback restores the launcher), and
-# — new in this revision — the current portal/web/dist tree. The dist backup
-# is what makes a React→React rollback restore the previous bundle hash.
+# the current portal/run_portal.sh (so rollback restores the launcher),
+# backend files (engine/api/app.py + hooks), portal/web/src, and the current
+# portal/web/dist tree. The dist+src backup makes React→React rollback restore
+# the exact previous bundle hash and matching React source files.
 echo "-- Backup --"
 for f in portal/landing.html portal/symonchat.html portal/administration.html portal/index.html \
          portal/css/symon.css portal/js/app.js portal/js/chat_app.js portal/js/admin_app.js \
@@ -176,6 +189,9 @@ for f in portal/landing.html portal/symonchat.html portal/administration.html po
     fi
 done
 mkdir -p "${BACKUP}/portal/web"
+if [[ -d "${LIVE}/portal/web/src" ]]; then
+    [[ -d "${BACKUP}/portal/web/src" ]] || cp -a "${LIVE}/portal/web/src" "${BACKUP}/portal/web/src"
+fi
 if [[ -d "${LIVE}/portal/web/dist" ]]; then
     [[ -d "${BACKUP}/portal/web/dist" ]] || cp -a "${LIVE}/portal/web/dist" "${BACKUP}/portal/web/dist"
     echo "   backed up previous portal/web/dist (React→React rollback-ready)"
@@ -187,51 +203,75 @@ fi
 echo "   backup complete in ${BACKUP}"
 
 # ---------- Copy files ----------
-echo "-- Copying files --"
-cp -a "${WT}/portal/flask_app.py"           "${LIVE}/portal/flask_app.py"
-cp -a "${WT}/portal/requirements-flask.txt" "${LIVE}/portal/requirements-flask.txt"
+if [[ ${SAME_TREE} -eq 1 ]]; then
+    echo "-- In-place checkout (WT == LIVE): files already in place; skipping self-copy --"
+else
+    echo "-- Copying files --"
+    cp -a "${WT}/portal/flask_app.py"           "${LIVE}/portal/flask_app.py"
+    cp -a "${WT}/portal/requirements-flask.txt" "${LIVE}/portal/requirements-flask.txt"
 
-mkdir -p "${LIVE}/portal/web"
-for sub in "${WEB_SUBDIRS[@]}"; do
-    if [[ -e "${WT}/portal/web/${sub}" ]]; then
-        rm -rf "${LIVE}/portal/web/${sub}"
-        cp -a "${WT}/portal/web/${sub}" "${LIVE}/portal/web/${sub}"
-    fi
-done
+    mkdir -p "${LIVE}/portal/web"
+    for sub in "${WEB_SUBDIRS[@]}"; do
+        if [[ -e "${WT}/portal/web/${sub}" ]]; then
+            rm -rf "${LIVE}/portal/web/${sub}"
+            cp -a "${WT}/portal/web/${sub}" "${LIVE}/portal/web/${sub}"
+        fi
+    done
 
-# Defensive: create target dirs in case a partial LIVE layout is missing one.
-mkdir -p "${LIVE}/engine/api/hooks" "${LIVE}/portal/css" "${LIVE}/portal/js"
-cp -a "${WT}/engine/api/app.py"                "${LIVE}/engine/api/app.py"
-cp -a "${WT}/engine/api/hooks/auth_hook.py"    "${LIVE}/engine/api/hooks/auth_hook.py"
-cp -a "${WT}/engine/api/hooks/billing_hook.py" "${LIVE}/engine/api/hooks/billing_hook.py"
-cp -a "${WT}/engine/api/hooks/cpp_hook.py"     "${LIVE}/engine/api/hooks/cpp_hook.py"
+    # Defensive: create target dirs in case a partial LIVE layout is missing one.
+    mkdir -p "${LIVE}/engine/api/hooks" "${LIVE}/portal/css" "${LIVE}/portal/js"
+    cp -a "${WT}/engine/api/app.py"                "${LIVE}/engine/api/app.py"
+    cp -a "${WT}/engine/api/hooks/auth_hook.py"    "${LIVE}/engine/api/hooks/auth_hook.py"
+    cp -a "${WT}/engine/api/hooks/billing_hook.py" "${LIVE}/engine/api/hooks/billing_hook.py"
+    cp -a "${WT}/engine/api/hooks/cpp_hook.py"     "${LIVE}/engine/api/hooks/cpp_hook.py"
 
-cp -a "${WT}/portal/landing.html"        "${LIVE}/portal/landing.html"
-cp -a "${WT}/portal/symonchat.html"      "${LIVE}/portal/symonchat.html"
-cp -a "${WT}/portal/administration.html" "${LIVE}/portal/administration.html"
-cp -a "${WT}/portal/index.html"          "${LIVE}/portal/index.html"
-cp -a "${WT}/portal/css/symon.css"       "${LIVE}/portal/css/symon.css"
-cp -a "${WT}/portal/js/app.js"           "${LIVE}/portal/js/app.js"
-cp -a "${WT}/portal/js/chat_app.js"      "${LIVE}/portal/js/chat_app.js"
-cp -a "${WT}/portal/js/admin_app.js"     "${LIVE}/portal/js/admin_app.js"
+    cp -a "${WT}/portal/landing.html"        "${LIVE}/portal/landing.html"
+    cp -a "${WT}/portal/symonchat.html"      "${LIVE}/portal/symonchat.html"
+    cp -a "${WT}/portal/administration.html" "${LIVE}/portal/administration.html"
+    cp -a "${WT}/portal/index.html"          "${LIVE}/portal/index.html"
+    cp -a "${WT}/portal/css/symon.css"       "${LIVE}/portal/css/symon.css"
+    cp -a "${WT}/portal/js/app.js"           "${LIVE}/portal/js/app.js"
+    cp -a "${WT}/portal/js/chat_app.js"      "${LIVE}/portal/js/chat_app.js"
+    cp -a "${WT}/portal/js/admin_app.js"     "${LIVE}/portal/js/admin_app.js"
 
-cp -a "${WT}/.gitignore" "${LIVE}/.gitignore"
+    cp -a "${WT}/.gitignore" "${LIVE}/.gitignore"
+fi
 
-# ---------- Switch run_portal.sh ----------
-echo "-- Switching portal launcher to flask_app.py --"
-cat > "${LIVE}/portal/run_portal.sh" <<'LAUNCHER'
+# ---------- Ensure .venv-aware portal launcher ----------
+echo "-- Ensuring .venv-aware portal launcher (portal/run_portal.sh) --"
+if [[ ${SAME_TREE} -eq 1 && -x "${LIVE}/portal/run_portal.sh" ]]; then
+    echo "   preserved existing ${LIVE}/portal/run_portal.sh"
+elif [[ ${SAME_TREE} -eq 0 && -f "${WT}/portal/run_portal.sh" ]]; then
+    cp -a "${WT}/portal/run_portal.sh" "${LIVE}/portal/run_portal.sh"
+    chmod +x "${LIVE}/portal/run_portal.sh"
+else
+    cat > "${LIVE}/portal/run_portal.sh" <<'LAUNCHER'
 #!/usr/bin/env bash
 # Launches the React + Flask + Waitress portal on portal/PORT (8000).
-# The vanilla server.py remains on disk as the rollback target.
+# Prefers .venv/bin/python and falls back to stdlib portal/server.py if unavailable.
 set -euo pipefail
 PORTAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+STACK_ROOT="$(cd "${PORTAL_DIR}/.." && pwd)"
 export PORTAL_PORT="$(tr -d '[:space:]' < "${PORTAL_DIR}/PORT")"
 export PORTAL_HOST="${PORTAL_HOST:-127.0.0.1}"
 export PORTAL_API_UPSTREAM="${PORTAL_API_UPSTREAM:-http://127.0.0.1:9100}"
 export PORTAL_MCP_UPSTREAM="${PORTAL_MCP_UPSTREAM:-http://127.0.0.1:9300}"
-exec python3 -u "${PORTAL_DIR}/flask_app.py"
+if [[ -x "${PORTAL_DIR}/.venv/bin/python" ]]; then
+    PY="${PORTAL_DIR}/.venv/bin/python"
+elif [[ -x "${STACK_ROOT}/.venv/bin/python" ]]; then
+    PY="${STACK_ROOT}/.venv/bin/python"
+else
+    PY="$(command -v python3)"
+fi
+if [[ "${PORTAL_LEGACY:-0}" != "1" ]] \
+   && [[ -f "${PORTAL_DIR}/web/dist/index.html" ]] \
+   && "${PY}" -c "import flask, waitress" >/dev/null 2>&1; then
+    exec "${PY}" -u "${PORTAL_DIR}/flask_app.py"
+fi
+exec "${PY}" -u "${PORTAL_DIR}/server.py"
 LAUNCHER
-chmod +x "${LIVE}/portal/run_portal.sh"
+    chmod +x "${LIVE}/portal/run_portal.sh"
+fi
 
 # ---------- Import smoke test ----------
 echo "-- Import smoke test --"
@@ -293,6 +333,20 @@ if ! curl -sS --max-time 5 http://127.0.0.1:8000/ | head -c 500 | grep -q 'id="r
     exit 23
 fi
 echo "   / serves React entry"
+
+for nav_path in /architecture/ /pricing/ /symonchat/ /administration/; do
+    nav_code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000${nav_path}")
+    if [[ "${nav_code}" != "200" ]]; then
+        echo "FATAL: ${nav_path} returned ${nav_code} (expected 200); roll back NOW."
+        exit 23
+    fi
+done
+minio_api_code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000/api/admin/minio/checkpoints")
+if [[ "${minio_api_code}" != "401" ]]; then
+    echo "FATAL: unauthenticated /api/admin/minio/checkpoints returned ${minio_api_code} (expected 401); roll back NOW."
+    exit 23
+fi
+echo "   canonical navigation routes (200) and admin MinIO API auth gate (401) verified"
 
 # Baseline-pid aliveness — a trainer that disappeared is a DEPLOY FAILURE.
 if ! check_expected_trainers_alive "${TRAIN_PIDS_PRE[@]}"; then
