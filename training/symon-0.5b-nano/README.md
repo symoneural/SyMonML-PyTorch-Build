@@ -1,6 +1,6 @@
 # Symon-0.5B-Nano (`symon-0.5b-nano`)
 
-- **Status:** `planned_recipe`
+- **Status:** `engine_ready`
 - **Engine Family:** `training/engines/transformer_torch/`
 - **Core Type:** Dense causal LM (edge chat tier)
 - **Closest Reference Tier:** [HuggingFaceTB/SmolLM2-360M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct)

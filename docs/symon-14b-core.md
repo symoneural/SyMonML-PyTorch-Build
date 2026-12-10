@@ -1,6 +1,6 @@
 # Symon-14B-Core (`symon-14b-core`) — Build, Training & Commissioning Guide
 
-> **Model Status:** `planned_recipe`  
+> **Model Status:** `engine_ready`  
 > **Engine:** `training/engines/transformer_torch/`  
 > **Live WebUI Monitor:** `/portal/models/symon-14b-core/`  
 > **Admin Activation Tab:** `/administration/models/`

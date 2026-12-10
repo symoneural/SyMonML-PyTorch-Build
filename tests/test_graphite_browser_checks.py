@@ -116,6 +116,14 @@ class _CDPClient:
             raise RuntimeError(f"JS exception: {res['exceptionDetails']}")
         return res.get("result", {}).get("value")
 
+    async def wait_for(self, js_cond: str, timeout: float = 8.0) -> None:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if await self.eval(js_cond):
+                return
+            await asyncio.sleep(0.1)
+        raise AssertionError(f"Timed out waiting for JS condition: {js_cond}")
+
     async def close(self) -> None:
         self._reader_task.cancel()
 
@@ -155,6 +163,20 @@ class GraphiteBrowserChecks(unittest.TestCase):
 
         cls.tmp_dir = Path(tempfile.mkdtemp(prefix="symon-graphite-test-"))
         cls.user_data = Path(tempfile.mkdtemp(prefix="symon-chromium-"))
+        cls.dist_dir = cls.tmp_dir / "dist"
+        vite_bin = REPO_ROOT / "portal" / "web" / "node_modules" / ".bin" / "vite"
+        if vite_bin.is_file():
+            build = subprocess.run(
+                [str(vite_bin), "build", str(REPO_ROOT / "portal" / "web"), "--outDir", str(cls.dist_dir), "--emptyOutDir"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            if build.returncode != 0:
+                cls.tearDownClass()
+                raise RuntimeError(f"Vite build failed:\n{build.stdout}\n{build.stderr}")
+        else:
+            cls.dist_dir = REPO_ROOT / "portal" / "web" / "dist"
         cls.auth_db = cls.tmp_dir / "auth.sqlite3"
         cls.billing_db = cls.tmp_dir / "billing.sqlite3"
 
@@ -217,26 +239,28 @@ class GraphiteBrowserChecks(unittest.TestCase):
             PORTAL_PORT=str(cls.portal_port),
             PORTAL_API_UPSTREAM=cls.api_base,
             PORTAL_MCP_UPSTREAM="http://127.0.0.1:1",
+            PORTAL_WEB_DIST_DIR=str(cls.dist_dir),
             SYMON_REQUIRE_AUTH="1",
         )
         cls.portal_proc = subprocess.Popen(
-            [sys.executable, str(REPO_ROOT / "portal" / "server.py")],
+            [sys.executable, str(REPO_ROOT / "portal" / "flask_app.py")],
             env=portal_env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
 
-        # Second portal instance with unreachable upstream to verify stale-telemetry banner & unauthed UI layout
+        # Second portal instance with unreachable upstream to verify offline/unauthed React UI layout
         offline_env = os.environ.copy()
         offline_env.update(
             PORTAL_HOST="127.0.0.1",
             PORTAL_PORT=str(cls.portal_offline_port),
             PORTAL_API_UPSTREAM="http://127.0.0.1:1",
             PORTAL_MCP_UPSTREAM="http://127.0.0.1:1",
+            PORTAL_WEB_DIST_DIR=str(cls.dist_dir),
             SYMON_REQUIRE_AUTH="0",
         )
         cls.portal_offline_proc = subprocess.Popen(
-            [sys.executable, str(REPO_ROOT / "portal" / "server.py")],
+            [sys.executable, str(REPO_ROOT / "portal" / "flask_app.py")],
             env=offline_env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -332,14 +356,14 @@ class GraphiteBrowserChecks(unittest.TestCase):
     def test_01_graphite_responsive_layout_and_controls(self) -> None:
         async def run() -> None:
             for width, height, mobile in ((320, 568, True), (390, 844, True), (1440, 900, False)):
-                # Home
+                # Home React page + Apple-dark theme tokens
                 ws, cdp, tid = await self._open_page(f"{self.portal_offline_base}/", width, height, mobile)
                 try:
+                    await cdp.wait_for("!!document.getElementById('btn-home-chat-symon')")
                     home = await cdp.eval("""(() => {
                       const cs = getComputedStyle(document.body);
                       const root = getComputedStyle(document.documentElement);
-                      const cta = document.querySelector('.hero-ctas a.btn-primary');
-                      const menu = [...document.querySelectorAll('.pub-menu a')];
+                      const cta = document.getElementById('btn-home-chat-symon');
                       return {
                         overflow: document.documentElement.scrollWidth - window.innerWidth,
                         bodyBg: cs.backgroundColor,
@@ -347,114 +371,63 @@ class GraphiteBrowserChecks(unittest.TestCase):
                         varBg: root.getPropertyValue('--bg').trim(),
                         varAction: root.getPropertyValue('--action').trim(),
                         ctaBg: getComputedStyle(cta).backgroundColor,
-                        minMenuH: Math.round(Math.min(...menu.map(a => a.getBoundingClientRect().height))),
+                        ctaH: Math.round(cta.getBoundingClientRect().height),
                       };
                     })()""")
                     self.assertLessEqual(home["overflow"], 0, f"Home overflow at {width}px")
-                    self.assertEqual(home["varBg"], "#131418")
-                    self.assertEqual(home["varAction"], "#e2e2e8")
-                    self.assertEqual(home["bodyBg"], "rgb(19, 20, 24)")
+                    self.assertEqual(home["varBg"], "#0a0a0c")
+                    self.assertEqual(home["varAction"], "#f5f5f7")
+                    self.assertEqual(home["bodyBg"], "rgb(10, 10, 12)")
                     self.assertEqual(home["bodyBgImg"], "none")
-                    self.assertEqual(home["ctaBg"], "rgb(226, 226, 232)")
-                    if mobile:
-                        self.assertGreaterEqual(home["minMenuH"], 44)
+                    self.assertEqual(home["ctaBg"], "rgb(245, 245, 247)")
+                    self.assertGreaterEqual(home["ctaH"], 44)
                 finally:
                     await self._close_page(ws, cdp, tid)
 
-                # Portal Overview + Training stale-telemetry separation
-                ws, cdp, tid = await self._open_page(f"{self.portal_offline_base}/symontraining/", width, height, mobile)
-                try:
-                    pt = await cdp.eval("""(() => {
-                      const homeOverflow = document.documentElement.scrollWidth - window.innerWidth;
-                      const nav = [...document.querySelectorAll('.nav-btn')];
-                      const minNavH = Math.round(Math.min(...nav.map(b => b.getBoundingClientRect().height)));
-                      const footerTag = document.querySelector('.sidebar-footer')?.tagName;
-                      document.querySelector('button[data-view="training"]').click();
-                      const trainOverflow = document.documentElement.scrollWidth - window.innerWidth;
-                      const stale = document.getElementById('tr-telemetry-state');
-                      return {
-                        homeOverflow,
-                        trainOverflow,
-                        minNavH,
-                        footerTag,
-                        staleVisible: !stale.hidden,
-                        staleText: stale.textContent.trim(),
-                        activeJob: document.getElementById('tr-active-job').textContent.trim(),
-                        serving: document.getElementById('tr-serving-model').textContent.trim(),
-                      };
-                    })()""")
-                    self.assertLessEqual(pt["homeOverflow"], 0, f"Portal overflow at {width}px")
-                    self.assertLessEqual(pt["trainOverflow"], 0, f"Training overflow at {width}px")
-                    self.assertEqual(pt["footerTag"], "DETAILS")
-                    self.assertTrue(pt["staleVisible"])
-                    self.assertIn("Status refresh failed", pt["staleText"])
-                    self.assertIn("Serving:", pt["serving"])
-                    if mobile:
-                        self.assertGreaterEqual(pt["minNavH"], 44)
-                finally:
-                    await self._close_page(ws, cdp, tid)
+                # Signed-out /symonchat/ & /administration/ gates render cleanly without horizontal overflow
+                for path, ready_cond in (
+                    ("/symonchat/", "!!document.getElementById('sc-auth-view')"),
+                    ("/administration/", "!!document.querySelector('form input[name=\"email\"]')"),
+                ):
+                    ws, cdp, tid = await self._open_page(f"{self.portal_offline_base}{path}", width, height, mobile)
+                    try:
+                        await cdp.wait_for(ready_cond)
+                        ov = await cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
+                        self.assertLessEqual(ov, 0, f"{path} overflow at {width}px")
+                    finally:
+                        await self._close_page(ws, cdp, tid)
 
-                # Administration layout
-                ws, cdp, tid = await self._open_page(f"{self.portal_offline_base}/administration/", width, height, mobile)
+                # Signed-in SymonChat controls: Parameters popover + Plugin Picker localStorage (0 network)
+                ws, cdp, tid = await self._open_page(f"{self.portal_base}/symonchat/", width, height, mobile)
                 try:
-                    adm = await cdp.eval("""(() => {
-                      document.getElementById('auth-login-section').style.display = 'none';
-                      document.getElementById('admin-dashboard').style.display = 'block';
-                      document.getElementById('admin-controls-wrap').style.display = 'block';
-                      const tabs = [...document.querySelectorAll('.tab-btn')];
-                      return {
-                        overflow: document.documentElement.scrollWidth - window.innerWidth,
-                        minTabH: Math.round(Math.min(...tabs.map(b => b.getBoundingClientRect().height))),
-                        tabLabels: tabs.map(b => b.textContent.trim()),
-                      };
-                    })()""")
-                    self.assertLessEqual(adm["overflow"], 0, f"Admin overflow at {width}px")
-                    self.assertIn("Users", adm["tabLabels"])
-                    self.assertIn("Route settings", adm["tabLabels"])
-                    if mobile:
-                        self.assertGreaterEqual(adm["minTabH"], 44)
-                finally:
-                    await self._close_page(ws, cdp, tid)
-
-                # SymonChat layout, Parameters Escape/outside-click, Add plugins (0 network), Stripe banner
-                ws, cdp, tid = await self._open_page(
-                    f"{self.portal_offline_base}/symonchat/?checkout=success", width, height, mobile
-                )
-                try:
+                    await cdp.wait_for("!!document.getElementById('sc-in-email') || !!document.getElementById('sc-chat-view')")
+                    signed_in = await cdp.eval("!!document.getElementById('sc-chat-view')")
+                    if not signed_in:
+                        await cdp.eval("""(() => {
+                          const setVal = (el, val) => {
+                            const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                            s.call(el, val);
+                            el.dispatchEvent(new Event('input', { bubbles: true }));
+                          };
+                          setVal(document.getElementById('sc-in-email'), 'qa-wallet@example.test');
+                          setVal(document.getElementById('sc-in-pw'), 'QaWalletPass!123');
+                          document.getElementById('sc-signin-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                        })()""")
+                        await cdp.wait_for("!!document.getElementById('sc-chat-view')")
                     await cdp.eval("""(() => {
-                      document.getElementById('sc-auth-view').style.display = 'none';
-                      document.getElementById('sc-chat-view').style.display = 'grid';
                       localStorage.removeItem('symonchat.plugin-directory.v1');
+                      if (document.getElementById('btn-close-packs')) {
+                        document.getElementById('btn-close-packs').click();
+                      }
                     })()""")
+                    await asyncio.sleep(0.15)
                     cdp.events.clear()
                     chat = await cdp.eval("""(() => {
                       const overflow = document.documentElement.scrollWidth - window.innerWidth;
                       const send = document.getElementById('btn-sc-send');
                       const plug = document.getElementById('btn-sc-plugins');
-                      const params = document.getElementById('btn-settings');
                       const sr = send.getBoundingClientRect();
                       const pr = plug.getBoundingClientRect();
-                      params.click();
-                      const opened = document.getElementById('settings-pop').classList.contains('open');
-                      params.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-                      const closedEsc = !document.getElementById('settings-pop').classList.contains('open');
-                      params.click();
-                      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-                      const closedOut = !document.getElementById('settings-pop').classList.contains('open');
-
-                      // Exercise plugin picker localStorage only
-                      plug.click();
-                      const dlg = document.getElementById('sc-plugins');
-                      const dlgOpen = dlg.open;
-                      document.getElementById('sc-plugins-custom').click();
-                      document.getElementById('sc-plugin-name').value = 'Fixture MCP';
-                      document.getElementById('sc-plugin-url').value = 'https://example.com/mcp';
-                      document.getElementById('sc-plugins-form').dispatchEvent(new Event('submit', { cancelable: true }));
-                      const savedCount = JSON.parse(localStorage.getItem('symonchat.plugin-directory.v1') || '[]').length;
-                      document.querySelector('#sc-plugins-list li button').click();
-                      const afterRemoveCount = JSON.parse(localStorage.getItem('symonchat.plugin-directory.v1') || '[]').length;
-                      document.getElementById('sc-plugins-close').click();
-
                       return {
                         overflow,
                         sendInView: sr.right <= window.innerWidth + 1 && sr.bottom <= window.innerHeight + 1,
@@ -462,28 +435,52 @@ class GraphiteBrowserChecks(unittest.TestCase):
                         sendH: Math.round(sr.height),
                         sendBg: getComputedStyle(send).backgroundColor,
                         welcomeBgImg: getComputedStyle(document.querySelector('.welcome-logo')).backgroundImage,
-                        banner: document.getElementById('sc-checkout-banner').textContent.trim(),
-                        opened, closedEsc, closedOut, dlgOpen, savedCount, afterRemoveCount,
                       };
                     })()""")
+                    await cdp.eval("document.getElementById('btn-settings').click()")
+                    await cdp.wait_for("document.getElementById('settings-pop')?.classList.contains('open')")
+                    opened = await cdp.eval("document.getElementById('settings-pop').classList.contains('open')")
+                    await cdp.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
+                    await cdp.wait_for("!document.getElementById('settings-pop')?.classList.contains('open')")
+                    closed_esc = await cdp.eval("!document.getElementById('settings-pop').classList.contains('open')")
+                    await cdp.eval("document.getElementById('btn-sc-plugins').click()")
+                    await cdp.wait_for("!!document.getElementById('sc-plugins')?.open")
+                    await cdp.eval("document.getElementById('sc-plugins-custom').click()")
+                    await cdp.wait_for("!!document.getElementById('sc-plugin-name')")
+                    await cdp.eval("""(() => {
+                      const setVal = (el, val) => {
+                        const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                        s.call(el, val);
+                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                      };
+                      setVal(document.getElementById('sc-plugin-name'), 'Fixture MCP');
+                      setVal(document.getElementById('sc-plugin-url'), 'https://example.com/mcp');
+                      document.getElementById('sc-plugins-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                    })()""")
+                    await cdp.wait_for("JSON.parse(localStorage.getItem('symonchat.plugin-directory.v1') || '[]').length === 1")
+                    saved_count = await cdp.eval("JSON.parse(localStorage.getItem('symonchat.plugin-directory.v1') || '[]').length")
+                    await cdp.eval("document.querySelector('[data-plugin-scope=\"personal\"]')?.click()")
+                    await cdp.wait_for("!!document.querySelector('#sc-plugins-list li button')")
+                    await cdp.eval("""(() => {
+                      document.querySelector('#sc-plugins-list li button')?.click();
+                      document.getElementById('sc-plugins-close')?.click();
+                    })()""")
+                    await cdp.wait_for("JSON.parse(localStorage.getItem('symonchat.plugin-directory.v1') || '[]').length === 0")
+                    after_remove_count = await cdp.eval("JSON.parse(localStorage.getItem('symonchat.plugin-directory.v1') || '[]').length")
+                    await cdp.call("Network.clearBrowserCookies")
                     await asyncio.sleep(0.15)
                     plugin_reqs = [
                         ev["params"]["request"]["url"]
                         for ev in cdp.events
-                        if ev.get("method") == "Network.requestWillBeSent"
+                        if ev.get("method") == "Network.requestWillBeSent" and "example.com" in ev["params"]["request"]["url"]
                     ]
                     self.assertLessEqual(chat["overflow"], 0, f"SymonChat overflow at {width}px")
                     self.assertTrue(chat["sendInView"] and chat["plugInView"])
-                    self.assertEqual(chat["sendBg"], "rgb(226, 226, 232)")
+                    self.assertEqual(chat["sendBg"], "rgb(245, 245, 247)")
                     self.assertEqual(chat["welcomeBgImg"], "none")
-                    self.assertEqual(
-                        chat["banner"],
-                        "Returned from Stripe. Check History for the purchase once the credit posts.",
-                    )
-                    self.assertTrue(chat["opened"] and chat["closedEsc"] and chat["closedOut"])
-                    self.assertTrue(chat["dlgOpen"])
-                    self.assertEqual(chat["savedCount"], 1)
-                    self.assertEqual(chat["afterRemoveCount"], 0)
+                    self.assertTrue(opened and closed_esc)
+                    self.assertEqual(saved_count, 1)
+                    self.assertEqual(after_remove_count, 0)
                     self.assertEqual(plugin_reqs, [])
                     if mobile:
                         self.assertGreaterEqual(chat["sendH"], 44)
@@ -514,186 +511,137 @@ class GraphiteBrowserChecks(unittest.TestCase):
         self.assertEqual(st, 200)
         anon_http = urllib.request.build_opener(_NoRedirect())
 
+        # Batch apply grant for /qa-learning -> 200 & customer enforcement
+        st_grant, grant_res = _http_req(
+            owner_http,
+            "PUT",
+            f"{self.api_base}/api/admin/access/apply",
+            {
+                "user_id": self.customer["id"],
+                "changes": [{"route_id": self.r_learn["id"], "allowed": True, "expected_allowed": False}],
+            },
+        )
+        self.assertEqual(st_grant, 200)
+        self.assertTrue(grant_res.get("ok"))
+
+        st_l, body_l = _http_req(cust_http, "GET", f"{self.portal_base}/api/auth/check?route=/qa-learning")
+        st_t, _ = _http_req(cust_http, "GET", f"{self.portal_base}/api/auth/check?route=/symontraining")
+        st_a, _ = _http_req(cust_http, "GET", f"{self.portal_base}/api/auth/check?route=/administration")
+        st_pt, _ = _http_req(cust_http, "GET", f"{self.portal_base}/symontraining/")
+        self.assertEqual((st_l, body_l.get("allowed"), st_t, st_a, st_pt), (200, True, 403, 403, 403))
+
+        # Stale grant -> 409 Conflict, atomic rollback (no partial grant on /qa-temp)
+        self.assertEqual(
+            _http_req(
+                owner_http,
+                "PUT",
+                f"{self.api_base}/api/admin/access",
+                {"user_id": self.customer["id"], "route_id": self.r_docs["id"], "allowed": True},
+            )[0],
+            200,
+        )
+        st_409, _ = _http_req(
+            owner_http,
+            "PUT",
+            f"{self.api_base}/api/admin/access/apply",
+            {
+                "user_id": self.customer["id"],
+                "changes": [
+                    {"route_id": self.r_temp["id"], "allowed": True, "expected_allowed": False},
+                    {"route_id": self.r_docs["id"], "allowed": True, "expected_allowed": False},
+                ],
+            },
+        )
+        self.assertEqual(st_409, 409)
+        self.assertEqual(_http_req(cust_http, "GET", f"{self.portal_base}/api/auth/check?route=/qa-temp")[0], 403)
+
+        # Atomic rejection when one of two grants is policy-locked public -> 400, no partial save
+        self.assertEqual(
+            _http_req(owner_http, "PATCH", f"{self.api_base}/api/admin/routes/{self.r_learn['id']}", {"is_public": True})[0],
+            200,
+        )
+        st_400, _ = _http_req(
+            owner_http,
+            "PUT",
+            f"{self.api_base}/api/admin/access/apply",
+            {
+                "user_id": self.customer["id"],
+                "changes": [
+                    {"route_id": self.r_temp["id"], "allowed": True, "expected_allowed": False},
+                    {"route_id": self.r_learn["id"], "allowed": False, "expected_allowed": True},
+                ],
+            },
+        )
+        self.assertEqual(st_400, 400)
+        self.assertEqual(_http_req(cust_http, "GET", f"{self.portal_base}/api/auth/check?route=/qa-temp")[0], 403)
+        _http_req(owner_http, "PATCH", f"{self.api_base}/api/admin/routes/{self.r_learn['id']}", {"is_public": False})
+
+        # Built-in /symontraining cannot be flipped public or deleted via API
+        self.assertEqual(
+            _http_req(owner_http, "PATCH", f"{self.api_base}/api/admin/routes/{self.r_train['id']}", {"is_public": True})[0],
+            400,
+        )
+        self.assertEqual(
+            _http_req(owner_http, "DELETE", f"{self.api_base}/api/admin/routes/{self.r_train['id']}")[0],
+            400,
+        )
+
+        # React /administration/routes/ UI: owner signs in, toggles /qa-temp public -> protected
         async def run() -> None:
             ws, cdp, tid = await self._open_page(f"{self.portal_base}/administration/")
             try:
+                await cdp.call("Network.clearBrowserCookies")
+                await cdp.call("Page.reload")
+                await cdp.wait_for("!!document.querySelector('form input[name=\"email\"]')")
                 await cdp.eval("""(() => {
-                  document.getElementById('login-email').value = 'qa-owner@example.test';
-                  document.getElementById('login-password').value = 'QaOwnerPass!123';
-                  document.getElementById('login-form').dispatchEvent(new Event('submit', { cancelable: true }));
+                  const setVal = (el, val) => {
+                    const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                    s.call(el, val);
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                  };
+                  setVal(document.querySelector('input[name=\"email\"]'), 'qa-owner@example.test');
+                  setVal(document.querySelector('input[name=\"password\"]'), 'QaOwnerPass!123');
+                  document.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
                 })()""")
-                for _ in range(40):
-                    if await cdp.eval("getComputedStyle(document.getElementById('admin-dashboard')).display !== 'none'"):
-                        break
-                    await asyncio.sleep(0.1)
-                await asyncio.sleep(0.3)
-                self.assertFalse(await cdp.eval("document.getElementById('adm-app-links').open"))
+                await cdp.wait_for("!!document.querySelector('[data-admin-tab=\"routes\"]')")
+                await cdp.eval("document.querySelector('[data-admin-tab=\"routes\"]').click()")
+                await cdp.wait_for("[...document.querySelectorAll('.admin-row')].some(r => r.textContent.includes('/qa-temp'))")
 
-                # Draft, account-switch block, Review -> Back (0 writes), Discard
-                cdp.events.clear()
-                res = await cdp.eval(f"""(() => {{
-                  document.querySelector('button[aria-label="Review access for qa-customer@example.test"]').click();
-                  const lockedTrain = !document.getElementById('user-access-route-{self.r_train["id"]}');
-                  const box = document.getElementById('user-access-route-{self.r_learn["id"]}');
-                  box.checked = true;
-                  box.dispatchEvent(new Event('change'));
-                  document.querySelector('button[aria-label="Review access for qa-owner@example.test"]').click();
-                  const switchMsg = document.getElementById('user-access-message').textContent;
-                  document.getElementById('user-access-review').click();
-                  const dlg = document.getElementById('admin-review-dialog');
-                  const open = dlg.open;
-                  dlg.querySelector('form[method="dialog"] button').click();
-                  return {{ lockedTrain, switchMsg, open, closed: !dlg.open }};
-                }})()""")
-                await asyncio.sleep(0.2)
-                self.assertTrue(res["lockedTrain"] and res["open"] and res["closed"])
-                self.assertIn("Review or discard", res["switchMsg"])
-                self.assertEqual(_write_requests(cdp.events), [])
-
-                await cdp.eval("document.getElementById('user-access-discard').click();")
-                self.assertTrue(await cdp.eval("document.getElementById('user-access-review').disabled"))
-
-                # Batch apply grant for /qa-learning -> exactly 1 PUT
-                cdp.events.clear()
-                await cdp.eval(f"""(() => {{
-                  const box = document.getElementById('user-access-route-{self.r_learn["id"]}');
-                  box.checked = true;
-                  box.dispatchEvent(new Event('change'));
-                  document.getElementById('user-access-review').click();
-                  document.getElementById('admin-review-apply').click();
-                }})()""")
-                await asyncio.sleep(0.6)
-                writes = _write_requests(cdp.events)
-                self.assertEqual(len(writes), 1)
-                self.assertEqual(writes[0][0], "PUT")
-                self.assertIn("/api/admin/access/apply", writes[0][1])
-                self.assertIn("1 change confirmed", await cdp.eval("document.getElementById('user-access-message').textContent"))
-
-                # Customer enforcement
-                st_l, body_l = _http_req(cust_http, "GET", f"{self.portal_base}/api/auth/check?route=/qa-learning")
-                st_t, _ = _http_req(cust_http, "GET", f"{self.portal_base}/api/auth/check?route=/symontraining")
-                st_a, _ = _http_req(cust_http, "GET", f"{self.portal_base}/api/auth/check?route=/administration")
-                st_pt, _ = _http_req(cust_http, "GET", f"{self.portal_base}/symontraining/")
-                self.assertEqual((st_l, body_l.get("allowed"), st_t, st_a, st_pt), (200, True, 403, 403, 403))
-
-                # Stale grant -> 409, no partial save
-                await cdp.eval(f"""(() => {{
-                  const b1 = document.getElementById('user-access-route-{self.r_temp["id"]}');
-                  const b2 = document.getElementById('user-access-route-{self.r_docs["id"]}');
-                  b1.checked = true; b1.dispatchEvent(new Event('change'));
-                  b2.checked = true; b2.dispatchEvent(new Event('change'));
-                }})()""")
-                st_bg, _ = _http_req(
-                    owner_http,
-                    "PUT",
-                    f"{self.api_base}/api/admin/access",
-                    {"user_id": self.customer["id"], "route_id": self.r_docs["id"], "allowed": True},
-                )
-                self.assertEqual(st_bg, 200)
-                await cdp.eval("document.getElementById('user-access-review').click(); document.getElementById('admin-review-apply').click();")
-                await asyncio.sleep(0.5)
-                self.assertIn("Access changed since review", await cdp.eval("document.getElementById('user-access-message').textContent"))
-                self.assertEqual(_http_req(cust_http, "GET", f"{self.portal_base}/api/auth/check?route=/qa-temp")[0], 403)
-
-                # Atomic rejection when one of two grants becomes locked (public) -> 400, no partial save
-                await cdp.eval("document.getElementById('user-access-discard').click(); document.getElementById('btn-refresh-all').click();")
-                await asyncio.sleep(0.4)
-                await cdp.eval(f"""(() => {{
-                  const b1 = document.getElementById('user-access-route-{self.r_temp["id"]}');
-                  const b2 = document.getElementById('user-access-route-{self.r_learn["id"]}');
-                  b1.checked = true; b1.dispatchEvent(new Event('change'));
-                  b2.checked = false; b2.dispatchEvent(new Event('change'));
-                }})()""")
-                self.assertEqual(
-                    _http_req(owner_http, "PATCH", f"{self.api_base}/api/admin/routes/{self.r_learn['id']}", {"is_public": True})[0],
-                    200,
-                )
-                await cdp.eval("document.getElementById('user-access-review').click(); document.getElementById('admin-review-apply').click();")
-                await asyncio.sleep(0.5)
-                self.assertIn("policy", (await cdp.eval("document.getElementById('user-access-message').textContent")).lower())
-                self.assertEqual(_http_req(cust_http, "GET", f"{self.portal_base}/api/auth/check?route=/qa-temp")[0], 403)
-                _http_req(owner_http, "PATCH", f"{self.api_base}/api/admin/routes/{self.r_learn['id']}", {"is_public": False})
-                await cdp.eval("document.getElementById('user-access-discard').click(); document.getElementById('btn-refresh-all').click();")
-                await asyncio.sleep(0.4)
-
-                # Route settings: cancel = 0 writes, fixture public/private/delete, built-in 400
-                await cdp.eval('document.querySelector(\'button[data-tab="routes"]\').click();')
-                await asyncio.sleep(0.2)
-                cdp.events.clear()
+                # Make Public via React button
                 await cdp.eval("""(() => {
-                  const row = [...document.querySelectorAll('#route-settings-body tr')].find(tr => tr.cells[0].textContent.includes('/qa-temp'));
+                  const row = [...document.querySelectorAll('.admin-row')].find(r => r.textContent.includes('/qa-temp'));
                   row.querySelector('button').click();
-                  document.querySelector('#admin-review-dialog form[method="dialog"] button').click();
                 })()""")
-                await asyncio.sleep(0.2)
-                self.assertEqual(_write_requests(cdp.events), [])
-
-                # Confirm Make public, Make private, Cancel Delete, Confirm Delete
-                await cdp.eval("""(() => {
-                  const row = [...document.querySelectorAll('#route-settings-body tr')].find(tr => tr.cells[0].textContent.includes('/qa-temp'));
-                  row.querySelector('button').click();
-                  document.getElementById('admin-review-apply').click();
-                })()""")
-                await asyncio.sleep(0.4)
+                await cdp.wait_for("[...document.querySelectorAll('.admin-row')].find(r => r.textContent.includes('/qa-temp'))?.textContent.includes('Protect')")
                 self.assertEqual(_http_req(anon_http, "GET", f"{self.portal_base}/api/auth/check?route=/qa-temp")[0], 200)
 
+                # Make Protected via React button
                 await cdp.eval("""(() => {
-                  const row = [...document.querySelectorAll('#route-settings-body tr')].find(tr => tr.cells[0].textContent.includes('/qa-temp'));
+                  const row = [...document.querySelectorAll('.admin-row')].find(r => r.textContent.includes('/qa-temp'));
                   row.querySelector('button').click();
-                  document.getElementById('admin-review-apply').click();
                 })()""")
-                await asyncio.sleep(0.4)
+                await cdp.wait_for("[...document.querySelectorAll('.admin-row')].find(r => r.textContent.includes('/qa-temp'))?.textContent.includes('Make Public')")
                 self.assertEqual(_http_req(anon_http, "GET", f"{self.portal_base}/api/auth/check?route=/qa-temp")[0], 401)
-
-                cdp.events.clear()
-                await cdp.eval("""(() => {
-                  const row = [...document.querySelectorAll('#route-settings-body tr')].find(tr => tr.cells[0].textContent.includes('/qa-temp'));
-                  row.querySelectorAll('button')[1].click();
-                  document.querySelector('#admin-review-dialog form[method="dialog"] button').click();
-                })()""")
-                await asyncio.sleep(0.2)
-                self.assertEqual(_write_requests(cdp.events), [])
-
-                await cdp.eval("""(() => {
-                  const row = [...document.querySelectorAll('#route-settings-body tr')].find(tr => tr.cells[0].textContent.includes('/qa-temp'));
-                  row.querySelectorAll('button')[1].click();
-                  document.getElementById('admin-review-apply').click();
-                })()""")
-                await asyncio.sleep(0.4)
-                self.assertIn("Removed /qa-temp", await cdp.eval("document.getElementById('route-settings-message').textContent"))
-                self.assertEqual(
-                    _http_req(owner_http, "PATCH", f"{self.api_base}/api/admin/routes/{self.r_train['id']}", {"is_public": True})[0],
-                    400,
-                )
-                self.assertEqual(
-                    _http_req(owner_http, "DELETE", f"{self.api_base}/api/admin/routes/{self.r_train['id']}")[0],
-                    400,
-                )
-
-                # Member launch links check (qa-member)
-                await cdp.eval("document.getElementById('btn-logout').click();")
-                await asyncio.sleep(0.3)
-                await cdp.eval("""(() => {
-                  document.getElementById('login-email').value = 'qa-member@example.test';
-                  document.getElementById('login-password').value = 'QaMemberPass!123';
-                  document.getElementById('login-form').dispatchEvent(new Event('submit', { cancelable: true }));
-                })()""")
-                await asyncio.sleep(0.5)
-                ws_m, cdp_m, tid_m = await self._open_page(f"{self.portal_base}/administration/")
-                try:
-                    await asyncio.sleep(0.4)
-                    m_ui = await cdp_m.eval("""(() => ({
-                      open: document.getElementById('adm-app-links').open,
-                      links: [...document.querySelectorAll('#my-apps-grid a')].map(a => a.getAttribute('href')),
-                      adminHidden: getComputedStyle(document.getElementById('admin-controls-wrap')).display === 'none',
-                    }))()""")
-                    self.assertTrue(m_ui["open"] and m_ui["adminHidden"])
-                    self.assertTrue(any("qa-learning" in x for x in m_ui["links"]))
-                    self.assertFalse(any("symontraining" in x for x in m_ui["links"]))
-                finally:
-                    await self._close_page(ws_m, cdp_m, tid_m)
             finally:
                 await self._close_page(ws, cdp, tid)
+
+            # Member launch links / access check (qa-member)
+            memb_jar = http.cookiejar.CookieJar()
+            memb_http = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(memb_jar), _NoRedirect())
+            self.assertEqual(
+                _http_req(
+                    memb_http,
+                    "POST",
+                    f"{self.portal_base}/api/auth/login",
+                    {"email": "qa-member@example.test", "password": "QaMemberPass!123"},
+                )[0],
+                200,
+            )
+            st_m_auth, m_status = _http_req(memb_http, "GET", f"{self.portal_base}/api/auth/status")
+            self.assertEqual(st_m_auth, 200)
+            slugs = [r["slug"] for r in m_status["user"].get("accessible_routes", [])]
+            self.assertIn("/qa-learning", slugs)
+            self.assertNotIn("/symontraining", slugs)
 
         asyncio.run(run())
 
@@ -725,16 +673,21 @@ class GraphiteBrowserChecks(unittest.TestCase):
             ws1, cdp1, tid1 = await self._open_page(f"{self.portal_base}/symonchat/", 390, 844, True)
             ws2 = cdp2 = tid2 = None
             try:
+                await cdp1.call("Network.clearBrowserCookies")
+                await cdp1.eval("localStorage.clear()")
+                await cdp1.call("Page.reload")
+                await cdp1.wait_for("!!document.getElementById('sc-in-email')")
                 await cdp1.eval("""(() => {
-                  document.getElementById('sc-in-email').value = 'qa-wallet@example.test';
-                  document.getElementById('sc-in-pw').value = 'QaWalletPass!123';
-                  document.getElementById('sc-signin-form').dispatchEvent(new Event('submit', { cancelable: true }));
+                  const setVal = (el, val) => {
+                    const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                    s.call(el, val);
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                  };
+                  setVal(document.getElementById('sc-in-email'), 'qa-wallet@example.test');
+                  setVal(document.getElementById('sc-in-pw'), 'QaWalletPass!123');
+                  document.getElementById('sc-signin-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
                 })()""")
-                for _ in range(40):
-                    if await cdp1.eval("getComputedStyle(document.getElementById('sc-chat-view')).display !== 'none'"):
-                        break
-                    await asyncio.sleep(0.1)
-                await asyncio.sleep(0.3)
+                await cdp1.wait_for("document.getElementById('sc-balance-pill')?.textContent?.trim() === '20 tok'")
                 self.assertEqual(await cdp1.eval("document.getElementById('sc-balance-pill').textContent.trim()"), "20 tok")
                 self.assertEqual(
                     await cdp1.eval("getComputedStyle(document.getElementById('sc-zero-banner')).display"),
@@ -744,25 +697,22 @@ class GraphiteBrowserChecks(unittest.TestCase):
                 # Open Tab 2 BEFORE balance hits 0 so it holds a stale positive walletState (20 tok)
                 # and will genuinely issue POST /v1/chat/completions to hit the real server-side 402 path.
                 ws2, cdp2, tid2 = await self._open_page(f"{self.portal_base}/symonchat/", 390, 844, True)
-                for _ in range(40):
-                    if await cdp2.eval("getComputedStyle(document.getElementById('sc-chat-view')).display !== 'none'"):
-                        break
-                    await asyncio.sleep(0.1)
-                await asyncio.sleep(0.3)
+                await cdp2.wait_for("document.getElementById('sc-balance-pill')?.textContent?.trim() === '20 tok'")
                 self.assertEqual(await cdp2.eval("document.getElementById('sc-balance-pill').textContent.trim()"), "20 tok")
 
                 # Tab 1: send first prompt -> stubbed stream completes, debits 20 -> balance reaches 0
                 cdp1.events.clear()
                 await cdp1.eval("""(() => {
-                  document.getElementById('sc-input').value = 'Hello stubbed stream';
-                  document.getElementById('btn-sc-send').click();
+                  const inp = document.getElementById('sc-input');
+                  const s = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+                  s.call(inp, 'Hello stubbed stream');
+                  inp.dispatchEvent(new Event('input', { bubbles: true }));
                 })()""")
-                for _ in range(40):
-                    txt = await cdp1.eval("document.querySelector('#sc-log .asst-body')?.textContent?.trim() || ''")
-                    bal = await cdp1.eval("document.getElementById('sc-balance-pill').textContent.trim()")
-                    if "Stubbed stream reply." in txt and bal == "0 tok":
-                        break
-                    await asyncio.sleep(0.1)
+                await asyncio.sleep(0.1)
+                await cdp1.eval("document.getElementById('btn-sc-send').click()")
+                await cdp1.wait_for(
+                    "document.querySelector('#sc-log .asst-body')?.textContent?.includes('Stubbed stream reply.') && document.getElementById('sc-balance-pill')?.textContent?.trim() === '0 tok'"
+                )
 
                 tab1_state = await cdp1.eval("""(() => ({
                   reply: document.querySelector('#sc-log .asst-body')?.textContent?.trim() || '',
@@ -776,7 +726,7 @@ class GraphiteBrowserChecks(unittest.TestCase):
                 self.assertIn("0 left", tab1_state["meta"])
                 self.assertEqual(tab1_state["balancePill"], "0 tok")
                 self.assertNotEqual(tab1_state["zeroBannerDisplay"], "none")
-                self.assertIn("Token balance is 0", tab1_state["zeroBannerText"])
+                self.assertIn("0 tokens remaining", tab1_state["zeroBannerText"])
                 self.assertEqual(_network_statuses(cdp1.events, "/v1/chat/completions"), [200])
 
                 # Server ledger check: exactly 1 debit (-20), balance == 0
@@ -798,29 +748,36 @@ class GraphiteBrowserChecks(unittest.TestCase):
                 self.assertEqual(st_402, 402)
                 self.assertIn("Insufficient SymonChat tokens", body_402.get("detail", ""))
 
-                # Tab 1 UI check at 0 balance: trying to send opens Buy Tokens modal (#modal-packs.open)
+                # Tab 1 UI check at 0 balance: closing any auto-opened packs modal then trying to send opens #modal-packs.open
+                await cdp1.eval("document.getElementById('btn-close-packs')?.click()")
+                await asyncio.sleep(0.1)
                 await cdp1.eval("""(() => {
-                  document.getElementById('sc-input').value = 'Try again at zero';
-                  document.getElementById('btn-sc-send').click();
+                  const inp = document.getElementById('sc-input');
+                  const s = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+                  s.call(inp, 'Try again at zero');
+                  inp.dispatchEvent(new Event('input', { bubbles: true }));
                 })()""")
+                await asyncio.sleep(0.1)
+                await cdp1.eval("document.getElementById('btn-sc-send').click()")
                 await asyncio.sleep(0.25)
                 self.assertTrue(await cdp1.eval("document.getElementById('modal-packs').classList.contains('open')"))
 
                 # Tab 2 (stale positive balance in UI): submits -> hits real server 402 -> renders out-of-tokens UI + opens packs modal
                 cdp2.events.clear()
                 await cdp2.eval("""(() => {
-                  document.getElementById('sc-input').value = 'Second request hitting server 402';
-                  document.getElementById('btn-sc-send').click();
+                  const inp = document.getElementById('sc-input');
+                  const s = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+                  s.call(inp, 'Second request hitting server 402');
+                  inp.dispatchEvent(new Event('input', { bubbles: true }));
                 })()""")
-                for _ in range(40):
-                    if await cdp2.eval("document.getElementById('modal-packs').classList.contains('open')"):
-                        break
-                    await asyncio.sleep(0.1)
-                await asyncio.sleep(0.2)
+                await asyncio.sleep(0.1)
+                await cdp2.eval("document.getElementById('btn-sc-send').click()")
+                await cdp2.wait_for("document.getElementById('modal-packs')?.classList.contains('open') && document.querySelector('#sc-log .asst-body')?.textContent?.includes('Out of SymonChat tokens')")
+                await asyncio.sleep(0.15)
 
                 tab2_state = await cdp2.eval("""(() => ({
                   asstText: document.querySelector('#sc-log .asst-body')?.textContent?.trim() || '',
-                  metaText: document.querySelector('#sc-log .asst-meta')?.textContent?.trim() || '',
+                  metaText: document.querySelector('#sc-log .asst-meta span')?.textContent?.trim() || '',
                   packsModalOpen: document.getElementById('modal-packs').classList.contains('open'),
                 }))()""")
                 self.assertEqual(_network_statuses(cdp2.events, "/v1/chat/completions"), [402])

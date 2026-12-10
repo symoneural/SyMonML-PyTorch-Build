@@ -333,8 +333,8 @@ check_source_files() {
             return 1
         fi
     done
-    if [[ ! -e "${live}/portal/server.py" ]]; then
-        echo "FATAL: ${live}/portal/server.py missing (wrong LIVE path?)"
+    if [[ ! -e "${live}/portal/flask_app.py" ]]; then
+        echo "FATAL: ${live}/portal/flask_app.py missing (wrong LIVE path?)"
         return 1
     fi
     if [[ ! -e "${live}/scripts/start_stack.sh" && ! -e "${live}/start_stack.sh" ]]; then

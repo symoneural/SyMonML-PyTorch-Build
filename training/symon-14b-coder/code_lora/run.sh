@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
-# Code & Fill-in-the-Middle LoRA — Launcher stub
+# Code & Fill-in-the-Middle LoRA — Live Engine Runner for symon-14b-coder
 set -euo pipefail
 CODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ENGINE_DIR="$(cd "${CODE_DIR}/../../engines/transformer_torch" && pwd)"
-cd "$CODE_DIR"
-source "$ENGINE_DIR/env.sh"
-ensure_env core
-echo "========================================================================"
-echo "symon-14b-coder/code_lora · Code & FIM LoRA Adaptation"
-echo "Status   : [PLANNED] — follow checklist.md to unlock"
-echo "Target   : symon-14b-coder/code_lora/checkpoints/adapter_best.pt"
-echo "========================================================================"
+STACK_ROOT="$(cd "${CODE_DIR}/../../.." && pwd)"
+exec bash "${STACK_ROOT}/scripts/symon-14b-coder/03_train.sh" "${1:-smoke}"

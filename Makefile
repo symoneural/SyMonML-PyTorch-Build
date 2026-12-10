@@ -10,7 +10,7 @@ PNPM := $(shell if command -v corepack >/dev/null 2>&1; then echo "corepack pnpm
 .PHONY: help status ports start restart stop logs gpu-status \
         build-web build-cpp install-deps \
         test test-stack test-training test-unit test-preflight \
-        sync-verify sync-push sync-pull \
+        sync-verify sync-push sync-pull sync-cloud sync-cloud-dryrun \
         train-sft-smoke train-sft-full train-overnight train-2day export-gguf \
         set-password stripe-setup
 
@@ -39,10 +39,12 @@ help:
 	@echo "   make test-unit        Run tests/ Python unit suite (unittest discover)"
 	@echo "   make test-preflight   Run scripts/test-preflight.sh (23 tests)"
 	@echo ""
-	@echo " MinIO S3 Artifacts (local/symon-model-training):"
+	@echo " MinIO S3 Artifacts (local/symon-model-training + symoncloud off-disk):"
 	@echo "   make sync-verify      SHA-256 verify all local artifacts vs MinIO"
 	@echo "   make sync-push        Push new local artifacts to MinIO (safe; FORCE=1 overwrites)"
 	@echo "   make sync-pull        Restore artifacts from MinIO"
+	@echo "   make sync-cloud-dryrun Preview off-disk rclone mirror -> symoncloud:"
+	@echo "   make sync-cloud       Mirror checkpoints/exports off-disk -> symoncloud:"
 	@echo ""
 	@echo " Training & Export:"
 	@echo "   make train-sft-smoke  100-step Chat SFT smoke test (~3 min)"
@@ -116,6 +118,12 @@ sync-push:
 
 sync-pull:
 	@bash "$(STACK_ROOT)/training/sync_artifacts.sh" pull
+
+sync-cloud-dryrun:
+	@bash "$(STACK_ROOT)/training/sync_artifacts.sh" cloud-dry-run
+
+sync-cloud:
+	@bash "$(STACK_ROOT)/training/sync_artifacts.sh" cloud
 
 train-sft-smoke:
 	@bash "$(STACK_ROOT)/training/symon-322m-instruct/sft/run.sh" smoke

@@ -1,6 +1,6 @@
 # Symon-2B-Bit (`symon-2b-bit`) — Build, Training & Commissioning Guide
 
-> **Model Status:** `planned_recipe`  
+> **Model Status:** `engine_ready`  
 > **Engine:** `training/engines/bitnet_158/`  
 > **Live WebUI Monitor:** `/portal/models/symon-2b-bit/`  
 > **Admin Activation Tab:** `/administration/models/`

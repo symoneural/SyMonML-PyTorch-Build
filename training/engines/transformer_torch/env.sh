@@ -43,6 +43,8 @@ ensure_env() {
         venv_dir="$(cd "$here/.." && pwd)/.venv"
     elif [[ ! -x "$venv_dir/bin/python" && -x "$here/../../.venv/bin/python" ]]; then
         venv_dir="$(cd "$here/../.." && pwd)/.venv"
+    elif [[ ! -x "$venv_dir/bin/python" && -x "$here/../../../.venv/bin/python" ]]; then
+        venv_dir="$(cd "$here/../../.." && pwd)/.venv"
     fi
 
     if [[ ! -x "$venv_dir/bin/python" ]]; then

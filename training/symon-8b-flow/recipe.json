@@ -2,7 +2,7 @@
   "id": "symon-8b-flow",
   "name": "Symon-8B-Flow",
   "engine": "hybrid_mamba",
-  "status": "planned_recipe",
+  "status": "engine_ready",
   "core_type": "Mamba-2 SSM + attention hybrid",
   "closest_reference": "nvidia/Nemotron-H-8B-Base-8K",
   "hf_url": "https://huggingface.co/nvidia/Nemotron-H-8B-Base-8K",

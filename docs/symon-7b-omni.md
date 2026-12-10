@@ -1,6 +1,6 @@
 # Symon-7B-Omni (`symon-7b-omni`) — Build, Training & Commissioning Guide
 
-> **Model Status:** `planned_recipe`  
+> **Model Status:** `engine_ready`  
 > **Engine:** `training/engines/multimodal_omni/`  
 > **Live WebUI Monitor:** `/portal/models/symon-7b-omni/`  
 > **Admin Activation Tab:** `/administration/models/`

@@ -1,6 +1,6 @@
 # Symon-8B-Flow (`symon-8b-flow`) — Build, Training & Commissioning Guide
 
-> **Model Status:** `planned_recipe`  
+> **Model Status:** `engine_ready`  
 > **Engine:** `training/engines/hybrid_mamba/`  
 > **Live WebUI Monitor:** `/portal/models/symon-8b-flow/`  
 > **Admin Activation Tab:** `/administration/models/`

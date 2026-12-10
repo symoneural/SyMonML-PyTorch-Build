@@ -37,10 +37,20 @@
     },
     {
       "id": "architecture_introspection",
-      "name": "MCP & API Input/Output Introspection",
+      "name": "MCP, API I/O Introspection & Live Client Probes",
       "direction": "output",
       "auth": "owner/admin",
-      "endpoints": ["GET /api/mcp/architecture", "GET /api/apis/architecture", "GET /api/chat/connectors"]
+      "endpoints": [
+        "GET /api/mcp/architecture",
+        "GET /api/apis/architecture",
+        "POST /api/inputs/{client_id}/probe",
+        "GET /api/inputs/weather/forecast",
+        "GET /api/inputs/kalshi/markets",
+        "GET /api/inputs/huggingface/model/{repo_id}",
+        "POST /api/inputs/anthropic/messages",
+        "POST /api/inputs/openai/chat",
+        "GET /api/chat/connectors"
+      ]
     },
     {
       "id": "auth_and_billing",

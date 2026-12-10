@@ -42,7 +42,7 @@ MCP clients ←→ Symon bridge (separate tool interface)
   pnpm --dir portal/web build
   ```
 
-  These commands build the UI into `portal/web/dist/`; they don’t start a server. The Flask entry point is `portal/flask_app.py`; its [Python dependencies](portal/requirements-flask.txt) are also included in root [requirements.txt](requirements.txt). The checked-in [stack launcher](scripts/start_stack.sh) calls [portal/run_portal.sh](portal/run_portal.sh), which starts `flask_app.py` when `portal/web/dist/` and Flask are present (falling back to stdlib `server.py`, or when `PORTAL_LEGACY=1`).
+  These commands build the UI into `portal/web/dist/`; they don’t start a server. The Flask entry point is `portal/flask_app.py`; its [Python dependencies](portal/requirements-flask.txt) are also included in root [requirements.txt](requirements.txt). The checked-in [stack launcher](scripts/start_stack.sh) calls [portal/run_portal.sh](portal/run_portal.sh), which starts `flask_app.py` serving the built React UI (`portal/web/dist/`).
 - **Review deploy safety:** The [deploy script](scripts/deploy-react-flask.sh) has a `--dry-run` mode that does not write or restart, and the [preflight tests](scripts/test-preflight.sh) exercise trainer isolation using disposable processes. A web restart must not take down an active training job.
 
 ## Project status

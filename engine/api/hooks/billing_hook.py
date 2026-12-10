@@ -146,7 +146,9 @@ class BillingLedgerHook:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), timeout=30.0)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA busy_timeout = 30000")
+        conn.execute("PRAGMA synchronous = NORMAL")
         return conn
 
     @contextmanager
@@ -196,6 +198,12 @@ class BillingLedgerHook:
                     event_type TEXT NOT NULL,
                     processed_utc TEXT NOT NULL
                 );
+
+                CREATE INDEX IF NOT EXISTS idx_ledger_user_id
+                    ON token_ledger(user_id, created_utc DESC);
+
+                CREATE INDEX IF NOT EXISTS idx_stripe_events_session_id
+                    ON stripe_events(session_id);
                 """
             )
             conn.commit()

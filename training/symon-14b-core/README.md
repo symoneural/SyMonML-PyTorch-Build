@@ -1,6 +1,6 @@
 # Symon-14B-Core (`symon-14b-core`)
 
-- **Status:** `planned_recipe`
+- **Status:** `engine_ready`
 - **Engine Family:** `training/engines/transformer_torch/`
 - **Core Type:** Dense generalist flagship
 - **Closest Reference Tier:** [Qwen/Qwen3-14B](https://huggingface.co/Qwen/Qwen3-14B)

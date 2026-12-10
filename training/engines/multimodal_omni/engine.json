@@ -1,8 +1,9 @@
 {
   "id": "multimodal_omni",
-  "status": "planned",
-  "runtime": "Vision (SigLIP/mmproj) + Audio/Voice Thinker-Talker",
-  "venv": "isolated (.venv-omni recommended when implemented)",
+  "status": "engine_ready",
+  "entrypoint": "omni_model.py",
+  "runtime": "Vision Patch + Mel-Audio + Discrete Talker + Modalities adapters",
+  "venv": "unified .venv",
   "models": [
     "symon-12b-vision",
     "symon-7b-omni"

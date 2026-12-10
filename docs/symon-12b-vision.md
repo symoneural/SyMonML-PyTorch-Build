@@ -1,6 +1,6 @@
 # Symon-12B-Vision (`symon-12b-vision`) — Build, Training & Commissioning Guide
 
-> **Model Status:** `planned_recipe`  
+> **Model Status:** `engine_ready`  
 > **Engine:** `training/engines/multimodal_omni/`  
 > **Live WebUI Monitor:** `/portal/models/symon-12b-vision/`  
 > **Admin Activation Tab:** `/administration/models/`

@@ -2,7 +2,7 @@
   "id": "symon-2b-bit",
   "name": "Symon-2B-Bit",
   "engine": "bitnet_158",
-  "status": "planned_recipe",
+  "status": "engine_ready",
   "core_type": "Native 1.58-bit ternary {-1, 0, +1} causal LM",
   "closest_reference": "microsoft/bitnet-b1.58-2B-4T",
   "hf_url": "https://huggingface.co/microsoft/bitnet-b1.58-2B-4T",

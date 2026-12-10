@@ -91,7 +91,7 @@ fi
 
 # ---------- Preflight ----------
 # Two checks, strictly before any disk write:
-#   1. Source files present on both sides.
+#   1. Source files present on both sides (React bundle built and fresh).
 #   2. Capture-and-validate the trainer baseline in ONE step. An empty
 #      baseline is accepted only when discovery EXPLICITLY returned no
 #      matches. A pgrep error here exits BEFORE the backup directory is
@@ -136,9 +136,6 @@ UPDATED_FILES=(
     engine/api/hooks/connector_hook.py
     engine/api/hooks/cpp_hook.py
     engine/api/hooks/model_hook.py
-    portal/landing.html portal/symonchat.html portal/administration.html portal/index.html
-    portal/css/symon.css
-    portal/js/app.js portal/js/chat_app.js portal/js/admin_app.js
     .gitignore
 )
 WEB_SUBDIRS=(index.html package.json pnpm-lock.yaml vite.config.js src dist)
@@ -147,9 +144,7 @@ if [[ ${DRY_RUN} -eq 1 ]]; then
     echo "-- Dry run plan --"
     echo "   would create backup dir : ${BACKUP}"
     echo "   would back up portal/run_portal.sh (launcher) + current portal/web/dist (React bundle)"
-    for f in portal/landing.html portal/symonchat.html portal/administration.html portal/index.html \
-             portal/css/symon.css portal/js/app.js portal/js/chat_app.js portal/js/admin_app.js \
-             portal/server.py portal/run_portal.sh \
+    for f in portal/run_portal.sh \
              "${UPDATED_FILES[@]}"; do
         if [[ -f "${LIVE}/${f}" ]]; then
             echo "   would back up: ${f}"
@@ -175,9 +170,7 @@ if [[ -n "${PRIOR_COMMIT:-}" ]]; then
     LIVE="${LIVE}" PRIOR_COMMIT="${PRIOR_COMMIT}" bash "${REPO_ROOT}/scripts/snapshot-prior-release.sh" "${BACKUP}"
 else
     mkdir -p "${BACKUP}"
-    for f in portal/landing.html portal/symonchat.html portal/administration.html portal/index.html \
-             portal/css/symon.css portal/js/app.js portal/js/chat_app.js portal/js/admin_app.js \
-             portal/server.py portal/run_portal.sh \
+    for f in portal/run_portal.sh \
              engine/api/app.py \
              engine/api/hooks/auth_hook.py engine/api/hooks/billing_hook.py engine/api/hooks/chat_guard.py engine/api/hooks/connector_hook.py engine/api/hooks/cpp_hook.py engine/api/hooks/model_hook.py \
              scripts/start_stack.sh start_stack.sh .gitignore portal/flask_app.py portal/requirements-flask.txt; do
@@ -218,8 +211,7 @@ else
         fi
     done
 
-    # Defensive: create target dirs in case a partial LIVE layout is missing one.
-    mkdir -p "${LIVE}/engine/api/hooks" "${LIVE}/portal/css" "${LIVE}/portal/js"
+    mkdir -p "${LIVE}/engine/api/hooks"
     cp -a "${WT}/engine/api/app.py"                "${LIVE}/engine/api/app.py"
     cp -a "${WT}/engine/api/hooks/auth_hook.py"    "${LIVE}/engine/api/hooks/auth_hook.py"
     cp -a "${WT}/engine/api/hooks/billing_hook.py" "${LIVE}/engine/api/hooks/billing_hook.py"
@@ -227,15 +219,6 @@ else
     [[ -f "${WT}/engine/api/hooks/connector_hook.py" ]] && cp -a "${WT}/engine/api/hooks/connector_hook.py" "${LIVE}/engine/api/hooks/connector_hook.py"
     cp -a "${WT}/engine/api/hooks/cpp_hook.py"     "${LIVE}/engine/api/hooks/cpp_hook.py"
     [[ -f "${WT}/engine/api/hooks/model_hook.py" ]] && cp -a "${WT}/engine/api/hooks/model_hook.py" "${LIVE}/engine/api/hooks/model_hook.py"
-
-    cp -a "${WT}/portal/landing.html"        "${LIVE}/portal/landing.html"
-    cp -a "${WT}/portal/symonchat.html"      "${LIVE}/portal/symonchat.html"
-    cp -a "${WT}/portal/administration.html" "${LIVE}/portal/administration.html"
-    cp -a "${WT}/portal/index.html"          "${LIVE}/portal/index.html"
-    cp -a "${WT}/portal/css/symon.css"       "${LIVE}/portal/css/symon.css"
-    cp -a "${WT}/portal/js/app.js"           "${LIVE}/portal/js/app.js"
-    cp -a "${WT}/portal/js/chat_app.js"      "${LIVE}/portal/js/chat_app.js"
-    cp -a "${WT}/portal/js/admin_app.js"     "${LIVE}/portal/js/admin_app.js"
 
     cp -a "${WT}/.gitignore" "${LIVE}/.gitignore"
 fi
@@ -251,7 +234,6 @@ else
     cat > "${LIVE}/portal/run_portal.sh" <<'LAUNCHER'
 #!/usr/bin/env bash
 # Launches the React + Flask + Waitress portal on portal/PORT (8000).
-# Prefers .venv/bin/python and falls back to stdlib portal/server.py if unavailable.
 set -euo pipefail
 PORTAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STACK_ROOT="$(cd "${PORTAL_DIR}/.." && pwd)"
@@ -266,12 +248,11 @@ elif [[ -x "${STACK_ROOT}/.venv/bin/python" ]]; then
 else
     PY="$(command -v python3)"
 fi
-if [[ "${PORTAL_LEGACY:-0}" != "1" ]] \
-   && [[ -f "${PORTAL_DIR}/web/dist/index.html" ]] \
-   && "${PY}" -c "import flask, waitress" >/dev/null 2>&1; then
-    exec "${PY}" -u "${PORTAL_DIR}/flask_app.py"
+if [[ ! -f "${PORTAL_DIR}/web/dist/index.html" ]]; then
+    echo "FATAL: ${PORTAL_DIR}/web/dist/index.html is missing — run 'make build-web' first." >&2
+    exit 1
 fi
-exec "${PY}" -u "${PORTAL_DIR}/server.py"
+exec "${PY}" -u "${PORTAL_DIR}/flask_app.py"
 LAUNCHER
     chmod +x "${LIVE}/portal/run_portal.sh"
 fi

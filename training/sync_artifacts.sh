@@ -350,13 +350,48 @@ cmd_list() {
     "${MC_BIN}" ls --recursive --summarize "${BUCKET_URI}"
 }
 
+cmd_cloud() {
+    local dry_run="${1:-0}"
+    local remote="${CLOUD_REMOTE:-symoncloud:SymonStack-MinIO-Backups}"
+    if ! command -v rclone >/dev/null 2>&1; then
+        echo "ERROR: rclone is not installed. Install rclone to mirror off-disk backups." >&2
+        exit 1
+    fi
+    local args=(
+        copy "${REPO_ROOT}" "${remote}"
+        --filter "- .git/**"
+        --filter "- .venv/**"
+        --filter "- **/.venv/**"
+    )
+    if [[ "${CLOUD_INCLUDE_RUNS:-0}" != "1" ]]; then
+        args+=(--filter "- **/runs/**")
+    fi
+    args+=(
+        --filter "+ *.pt"
+        --filter "+ *.bin"
+        --filter "+ *.safetensors"
+        --filter "+ *.gguf"
+        --filter "- *"
+        --stats-one-line
+    )
+    if [[ "${dry_run}" == "1" ]]; then
+        args+=(--dry-run)
+        echo "=== Off-disk cloud mirror DRY RUN -> ${remote} ==="
+    else
+        echo "=== Off-disk cloud mirror -> ${remote} ==="
+    fi
+    rclone "${args[@]}"
+}
+
 case "${1:-}" in
-    push)   cmd_push ;;
-    pull)   cmd_pull ;;
-    verify) cmd_verify ;;
-    list)   cmd_list ;;
+    push)          cmd_push ;;
+    pull)          cmd_pull ;;
+    verify)        cmd_verify ;;
+    list)          cmd_list ;;
+    cloud)         cmd_cloud 0 ;;
+    cloud-dry-run) cmd_cloud 1 ;;
     *)
-        echo "Usage: bash $0 {push|pull|verify|list}"
+        echo "Usage: bash $0 {push|pull|verify|list|cloud|cloud-dry-run}"
         exit 2
         ;;
 esac

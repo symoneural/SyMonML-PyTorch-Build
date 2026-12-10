@@ -6,9 +6,9 @@ Serves:
   - /               -> Compiled React (Vite) Landing app (portal/web/dist/index.html)
   - /symonchat/     -> Compiled React (Vite) SymonChat app (portal/web/dist/index.html)
   - /assets/*       -> Compiled Vite JS/CSS assets
-  - /administration/ -> Existing Administration dashboard (portal/administration.html)
-  - /symontraining/  -> Protected SymonTraining dashboard (portal/index.html)
-  - /portal/         -> Protected SyMoNeuRaL Portal (portal/index.html)
+  - /administration/ -> Compiled React Administration dashboard
+  - /symontraining/  -> Protected SymonTraining React Portal
+  - /portal/         -> Protected SyMoNeuRaL React Portal
 
 Same-origin reverse proxy (with unbuffered SSE streaming & full HTTP verb/cookie support):
   - (/<mount>)?/api/*, /v1/*, /health, /docs, /openapi.json, /redoc -> engine/api
@@ -99,30 +99,30 @@ PROTECTED_MOUNTS = (
     "/administration/routes",
     "/administration/sessions",
 )
-REACT_MOUNT_FALLBACKS = {
-    "": "landing.html",
-    "/architecture": "landing.html",
-    "/gallery": "landing.html",
-    "/pricing": "landing.html",
-    "/symonchat": "symonchat.html",
-    "/learn": "index.html",
-    "/portal": "index.html",
-    "/portal/readiness": "index.html",
-    "/portal/system": "index.html",
-    "/portal/advanced": "index.html",
-    "/portal/mcp": "index.html",
-    "/portal/models": "index.html",
-    "/symontraining": "index.html",
-    "/administration": "administration.html",
-    "/administration/settings": "administration.html",
-    "/administration/training": "administration.html",
-    "/administration/models": "administration.html",
-    "/administration/users": "administration.html",
-    "/administration/billing": "administration.html",
-    "/administration/routes": "administration.html",
-    "/administration/sessions": "administration.html",
-    "/administration/minio": "administration.html",
-}
+REACT_MOUNT_PATHS: tuple[str, ...] = (
+    "",
+    "/architecture",
+    "/gallery",
+    "/pricing",
+    "/symonchat",
+    "/learn",
+    "/portal",
+    "/portal/readiness",
+    "/portal/system",
+    "/portal/advanced",
+    "/portal/mcp",
+    "/portal/models",
+    "/symontraining",
+    "/administration",
+    "/administration/settings",
+    "/administration/training",
+    "/administration/models",
+    "/administration/users",
+    "/administration/billing",
+    "/administration/routes",
+    "/administration/sessions",
+    "/administration/minio",
+)
 API_PREFIXES = ("/api/", "/v1/", "/health", "/docs", "/openapi.json", "/redoc")
 HOP_BY_HOP = {
     "connection",
@@ -307,14 +307,22 @@ def _serve_static_file(base_dir: Path, rel_path: str, *, immutable: bool = False
     return resp
 
 
-def _serve_react_entry(fallback_file: Path, *, status: int = 200) -> Response:
+def _serve_react_entry(*, status: int = 200) -> Response:
     react_index = WEB_DIST_DIR / "index.html"
     if react_index.is_file():
         resp = _serve_static_file(WEB_DIST_DIR, "index.html", immutable=False)
-    else:
-        resp = _serve_static_file(PORTAL_DIR, fallback_file.name, immutable=False)
-    resp.status_code = status
-    return resp
+        resp.status_code = status
+        return resp
+    return Response(
+        json.dumps(
+            {
+                "error": "react_bundle_missing",
+                "detail": "SymonStack React bundle (portal/web/dist/index.html) is not built. Run: make build-web",
+            }
+        ),
+        status=503,
+        mimetype="application/json",
+    )
 
 
 def _html_error_page(status: int, title: str, heading: str, message: str) -> Response:
@@ -349,7 +357,7 @@ def _html_error_page(status: int, title: str, heading: str, message: str) -> Res
 def _serve_not_found() -> Response:
     react_index = WEB_DIST_DIR / "index.html"
     if react_index.is_file():
-        return _serve_react_entry(PORTAL_DIR / "landing.html", status=404)
+        return _serve_react_entry(status=404)
     return _html_error_page(
         404,
         "404 Not Found",
@@ -413,7 +421,7 @@ def dispatch(subpath: str) -> Response:
         return Response("Method Not Allowed", status=405)
 
     # Server-side session gate for protected routes (gates all non-asset paths under PROTECTED_MOUNTS)
-    if mount in PROTECTED_MOUNTS and not stripped.startswith(("/assets/", "/css/", "/js/")):
+    if mount in PROTECTED_MOUNTS and not stripped.startswith("/assets/"):
         if REQUIRE_AUTH_ENV or _is_remote_host():
             status = _check_upstream_auth(mount)
             if status == 401:
@@ -439,14 +447,14 @@ def dispatch(subpath: str) -> Response:
     is_model_monitor_route = mount == "/portal/models" and (
         stripped in ("/", "", "/index.html") or bool(re.fullmatch(r"[a-z0-9._-]+", sub_seg))
     )
-    if mount in REACT_MOUNT_FALLBACKS and (
+    if mount in REACT_MOUNT_PATHS and (
         stripped in ("/", "", "/index.html") or is_model_monitor_route
     ):
-        return _serve_react_entry(PORTAL_DIR / REACT_MOUNT_FALLBACKS[mount])
+        return _serve_react_entry()
 
-    # Static assets in portal/ (css/*, js/*, etc.)
-    if stripped.startswith(("/css/", "/js/")) or Path(stripped).suffix in (".js", ".css", ".png", ".svg", ".ico", ".jpg", ".webp", ".woff2", ".map"):
-        return _serve_static_file(PORTAL_DIR, stripped)
+    # Static assets bundled in portal/web/dist/ (e.g. gallery images, favicons)
+    if Path(stripped).suffix in (".png", ".svg", ".ico", ".jpg", ".webp", ".woff2", ".map"):
+        return _serve_static_file(WEB_DIST_DIR, stripped)
 
     # Unknown browser path -> honest 404 Not Found
     return _serve_not_found()
@@ -462,8 +470,18 @@ def main() -> None:
     )
     from waitress import serve
 
-    # send_bytes=1 guarantees Waitress flushes SSE token chunks immediately without buffering
-    serve(app, host=host, port=port, threads=16, send_bytes=1)
+    # send_bytes=1 guarantees Waitress flushes SSE token chunks immediately without buffering.
+    # Trust X-Forwarded-* from loopback (local Caddy reverse proxy) so remote Host detection
+    # and secure cookie headers are preserved rather than stripped by Waitress 3.x defaults.
+    serve(
+        app,
+        host=host,
+        port=port,
+        threads=16,
+        send_bytes=1,
+        trusted_proxy="127.0.0.1",
+        trusted_proxy_headers={"x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"},
+    )
 
 
 if __name__ == "__main__":

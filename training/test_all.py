@@ -370,6 +370,25 @@ def test_11_root_models_engines_and_evals() -> None:
         assert (stack_root / rel).exists(), f"Missing symon-322m-instruct path ({key}): {rel}"
 
 
+def test_12_all_four_engines_and_nine_tracks() -> None:
+    """Verify all 4 engines (bitnet_158, hybrid_mamba, multimodal_omni, transformer_torch tracks) run forward/backward."""
+    with tempfile.TemporaryDirectory() as tmp:
+        td = Path(tmp)
+        checks = [
+            [PYTHON, str(TRAINING_ROOT / "engines/bitnet_158/bitnet_model.py"), "--mode", "check", "--model-dir", str(td / "bit")],
+            [PYTHON, str(TRAINING_ROOT / "engines/hybrid_mamba/hybrid_mamba_model.py"), "--mode", "check", "--model-dir", str(td / "mamba")],
+            [PYTHON, str(TRAINING_ROOT / "engines/multimodal_omni/omni_model.py"), "--mode", "check", "--no-audio", "--model-dir", str(td / "vision")],
+            [PYTHON, str(TRAINING_ROOT / "engines/multimodal_omni/omni_model.py"), "--mode", "check", "--model-dir", str(td / "omni")],
+            [PYTHON, str(ENGINE_TORCH / "train_model_track.py"), "--track", "distill", "--mode", "check", "--model-dir", str(td / "nano")],
+            [PYTHON, str(ENGINE_TORCH / "train_model_track.py"), "--track", "lora", "--mode", "check", "--model-dir", str(td / "lora")],
+            [PYTHON, str(ENGINE_TORCH / "train_model_track.py"), "--track", "grpo", "--mode", "check", "--model-dir", str(td / "grpo")],
+            [PYTHON, str(ENGINE_TORCH / "train_model_track.py"), "--track", "sparse_moe", "--mode", "check", "--model-dir", str(td / "moe")],
+        ]
+        for cmd in checks:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            assert res.returncode == 0, f"Engine check failed ({cmd[1]}):\n{res.stdout}\n{res.stderr}"
+
+
 def main() -> None:
     tests = [
         ("1. Clean model-first layout (no learn_by_*/shared/)", test_01_model_first_layout),
@@ -383,6 +402,7 @@ def main() -> None:
         ("9. transformer_torch live OpenAI HTTP API server", test_09_serve_api_live_http),
         ("10. docs/ markdown & both illustrated PDFs", test_10_docs_and_pdfs_intact),
         ("11. 10 root models, 4 engines & evals/", test_11_root_models_engines_and_evals),
+        ("12. All 4 engines & 9 non-322M training tracks", test_12_all_four_engines_and_nine_tracks),
     ]
     print("=" * 74)
     print("SYMON TRAINING — FULL MODEL-FIRST & END-TO-END VERIFICATION SUITE")

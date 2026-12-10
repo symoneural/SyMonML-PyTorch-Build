@@ -1,6 +1,6 @@
 # Symon-0.5B-Nano (`symon-0.5b-nano`) — Build, Training & Commissioning Guide
 
-> **Model Status:** `planned_recipe`  
+> **Model Status:** `engine_ready`  
 > **Engine:** `training/engines/transformer_torch/`  
 > **Live WebUI Monitor:** `/portal/models/symon-0.5b-nano/`  
 > **Admin Activation Tab:** `/administration/models/`

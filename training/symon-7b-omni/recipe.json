@@ -2,7 +2,7 @@
   "id": "symon-7b-omni",
   "name": "Symon-7B-Omni",
   "engine": "multimodal_omni",
-  "status": "planned_recipe",
+  "status": "engine_ready",
   "core_type": "End-to-end Voice + Vision + Text Thinker-Talker Omni",
   "closest_reference": "Qwen/Qwen2.5-Omni-7B",
   "hf_url": "https://huggingface.co/Qwen/Qwen2.5-Omni-7B",

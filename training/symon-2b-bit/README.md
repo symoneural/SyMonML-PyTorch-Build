@@ -1,6 +1,6 @@
 # Symon-2B-Bit (`symon-2b-bit`)
 
-- **Status:** `planned_recipe`
+- **Status:** `engine_ready`
 - **Engine Family:** `training/engines/bitnet_158/`
 - **Core Type:** Native 1.58-bit ternary {-1, 0, +1} causal LM
 - **Closest Reference Tier:** [microsoft/bitnet-b1.58-2B-4T](https://huggingface.co/microsoft/bitnet-b1.58-2B-4T)

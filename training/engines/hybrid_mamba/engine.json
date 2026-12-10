@@ -1,8 +1,9 @@
 {
   "id": "hybrid_mamba",
-  "status": "planned",
-  "runtime": "Mamba-2 SSM + hybrid attention CUDA kernels",
-  "venv": "isolated (.venv-mamba recommended when implemented)",
+  "status": "engine_ready",
+  "entrypoint": "hybrid_mamba_model.py",
+  "runtime": "Pure-PyTorch SelectiveSSMBlock + GQA HybridAttentionBlock engine",
+  "venv": "unified .venv",
   "models": [
     "symon-8b-flow"
   ]

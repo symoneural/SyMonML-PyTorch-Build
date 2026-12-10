@@ -1,6 +1,6 @@
 # Symon-8B-Flow (`symon-8b-flow`)
 
-- **Status:** `planned_recipe`
+- **Status:** `engine_ready`
 - **Engine Family:** `training/engines/hybrid_mamba/`
 - **Core Type:** Mamba-2 SSM + attention hybrid
 - **Closest Reference Tier:** [nvidia/Nemotron-H-8B-Base-8K](https://huggingface.co/nvidia/Nemotron-H-8B-Base-8K)

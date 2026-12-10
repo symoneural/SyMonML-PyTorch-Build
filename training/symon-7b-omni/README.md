@@ -1,6 +1,6 @@
 # Symon-7B-Omni (`symon-7b-omni`)
 
-- **Status:** `planned_recipe`
+- **Status:** `engine_ready`
 - **Engine Family:** `training/engines/multimodal_omni/`
 - **Core Type:** End-to-end Voice + Vision + Text Thinker-Talker Omni
 - **Closest Reference Tier:** [Qwen/Qwen2.5-Omni-7B](https://huggingface.co/Qwen/Qwen2.5-Omni-7B)

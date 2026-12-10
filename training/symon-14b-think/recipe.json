@@ -2,7 +2,7 @@
   "id": "symon-14b-think",
   "name": "Symon-14B-Think",
   "engine": "transformer_torch",
-  "status": "planned_recipe",
+  "status": "engine_ready",
   "core_type": "Explicit <think> CoT reasoning dense LM",
   "closest_reference": "deepseek-ai/DeepSeek-R1-Distill-Qwen-14B",
   "hf_url": "https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Qwen-14B",

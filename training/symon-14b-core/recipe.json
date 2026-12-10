@@ -2,7 +2,7 @@
   "id": "symon-14b-core",
   "name": "Symon-14B-Core",
   "engine": "transformer_torch",
-  "status": "planned_recipe",
+  "status": "engine_ready",
   "core_type": "Dense generalist flagship",
   "closest_reference": "Qwen/Qwen3-14B",
   "hf_url": "https://huggingface.co/Qwen/Qwen3-14B",

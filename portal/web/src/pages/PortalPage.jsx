@@ -42,6 +42,8 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
   const [mcpHealth, setMcpHealth] = useState(null);
   const [mcpArch, setMcpArch] = useState(null);
   const [apiArch, setApiArch] = useState(null);
+  const [apiProbes, setApiProbes] = useState({});
+  const [probingClient, setProbingClient] = useState("");
   const [selectedTaskId, setSelectedTaskId] = useState("greeting_hello");
   const [simplified, setSimplified] = useState(null);
 
@@ -168,6 +170,18 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
       setNotice({ text: err.message, kind: "err" });
     } finally {
       setBusyModelPath("");
+    }
+  }
+
+  async function handleProbeApiInput(clientId) {
+    setProbingClient(clientId);
+    try {
+      const res = await reqJson(`/api/inputs/${encodeURIComponent(clientId)}/probe`, { method: "POST" });
+      setApiProbes((prev) => ({ ...prev, [clientId]: res }));
+    } catch (err) {
+      setApiProbes((prev) => ({ ...prev, [clientId]: { ok: false, error: err.message } }));
+    } finally {
+      setProbingClient("");
     }
   }
 
@@ -729,20 +743,45 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
                 <span className="badge">Env Keys Never Exposed</span>
               </div>
               <div className="admin-list" style={{ marginTop: 10 }}>
-                {(apiArch?.inputs?.clients || []).map((cl) => (
-                  <div key={cl.id} className="admin-row">
-                    <div className="admin-row-main">
-                      <div className="admin-row-title">{cl.name} <span className="mono" style={{ fontSize: 11.5 }}>({cl.id})</span></div>
-                      <div className="admin-row-meta">
-                        <span className={`badge ${cl.state === "configured" || cl.state === "ready_public" ? "up" : ""}`}>{cl.state}</span>
-                        {cl.env_var && <span className="badge mono">{cl.env_var}</span>}
-                        {cl.read_only && <span className="badge">read-only</span>}
-                        <span className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>{cl.base_url}</span>
+                {(apiArch?.inputs?.clients || []).map((cl) => {
+                  const pr = apiProbes[cl.id];
+                  return (
+                    <div key={cl.id} className="admin-row">
+                      <div className="admin-row-main">
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <div className="admin-row-title">{cl.name} <span className="mono" style={{ fontSize: 11.5 }}>({cl.id})</span></div>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={probingClient === cl.id}
+                            onClick={() => handleProbeApiInput(cl.id)}
+                          >
+                            {probingClient === cl.id ? "Testing..." : "Test Live Route"}
+                          </button>
+                        </div>
+                        <div className="admin-row-meta">
+                          <span className={`badge ${cl.state === "configured" || cl.state === "ready_public" ? "up" : ""}`}>{cl.state}</span>
+                          {cl.env_var && <span className="badge mono">{cl.env_var}</span>}
+                          {cl.read_only && <span className="badge">read-only</span>}
+                          <span className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>{cl.base_url}</span>
+                        </div>
+                        <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--fg-secondary)" }}>{cl.description}</p>
+                        {pr && (
+                          <div style={{ marginTop: 6 }}>
+                            <span className={`badge ${pr.ok ? "up" : "err"}`}>
+                              {pr.ok ? `LIVE OK (${pr.latency_ms}ms)` : `PROBE FAILED (${pr.error || "error"})`}
+                            </span>
+                            {pr.preview && (
+                              <pre className="eval-reply-pre" style={{ marginTop: 6, maxHeight: 110 }}>
+                                {JSON.stringify(pr.preview, null, 2)}
+                              </pre>
+                            )}
+                          </div>
+                        )}
                       </div>
-                      <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--fg-secondary)" }}>{cl.description}</p>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 

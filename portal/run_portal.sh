@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Serves the decoupled portal/ web app + subpath reverse proxy on portal/PORT (8000).
-# Prefers the React + Flask + Waitress server when portal/web/dist and Flask are present;
-# falls back cleanly to the zero-dependency stdlib portal/server.py (or when PORTAL_LEGACY=1).
+# Launches the React + Flask + Waitress portal on portal/PORT (8000).
 set -euo pipefail
+
 PORTAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STACK_ROOT="$(cd "${PORTAL_DIR}/.." && pwd)"
 export PORTAL_PORT="$(tr -d '[:space:]' < "${PORTAL_DIR}/PORT")"
@@ -18,10 +17,13 @@ else
     PY="$(command -v python3)"
 fi
 
-if [[ "${PORTAL_LEGACY:-0}" != "1" ]] \
-   && [[ -f "${PORTAL_DIR}/web/dist/index.html" ]] \
-   && "${PY}" -c "import flask, waitress" >/dev/null 2>&1; then
-    exec "${PY}" -u "${PORTAL_DIR}/flask_app.py"
+if [[ ! -f "${PORTAL_DIR}/web/dist/index.html" ]]; then
+    echo "FATAL: ${PORTAL_DIR}/web/dist/index.html is missing — run 'make build-web' first." >&2
+    exit 1
+fi
+if ! "${PY}" -c "import flask, waitress" >/dev/null 2>&1; then
+    echo "FATAL: flask and waitress must be installed in ${PY} — run 'make install-deps' first." >&2
+    exit 1
 fi
 
-exec "${PY}" -u "${PORTAL_DIR}/server.py"
+exec "${PY}" -u "${PORTAL_DIR}/flask_app.py"

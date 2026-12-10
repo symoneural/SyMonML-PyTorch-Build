@@ -44,16 +44,7 @@ TRACKED_FILES=(
     engine/api/hooks/model_hook.py
     portal/flask_app.py
     portal/requirements-flask.txt
-    portal/server.py
     portal/run_portal.sh
-    portal/landing.html
-    portal/symonchat.html
-    portal/administration.html
-    portal/index.html
-    portal/css/symon.css
-    portal/js/app.js
-    portal/js/chat_app.js
-    portal/js/admin_app.js
     .gitignore
 )
 

@@ -162,6 +162,8 @@ export default function SymonChatPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [maxTokens, setMaxTokens] = useState(256);
   const [temperature, setTemperature] = useState(0.7);
+  const [commissionedModels, setCommissionedModels] = useState([]);
+  const [selectedModel, setSelectedModel] = useState("");
   const [inputText, setInputText] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [checkoutBanner, setCheckoutBanner] = useState({ text: "", kind: "ok" });
@@ -276,6 +278,13 @@ export default function SymonChatPage() {
 
     // Public: get the Customer Chat switch state before anything else so the
     // composer disables immediately for signed-out previews too.
+    try {
+      const mRes = await reqJson("/v1/models");
+      setCommissionedModels(Array.isArray(mRes.commissioned_models) ? mRes.commissioned_models : []);
+    } catch {
+      // ignore if endpoint temporarily unavailable
+    }
+
     try {
       const cs = await reqJson("/api/chat/status");
       setChatStatus({
@@ -575,6 +584,7 @@ export default function SymonChatPage() {
         headers: { "Content-Type": "application/json" },
         signal: ctrl.signal,
         body: JSON.stringify({
+          ...(selectedModel ? { model: selectedModel } : {}),
           messages: nextHistory,
           max_tokens: Number(maxTokens || 256),
           temperature: Number(temperature ?? 0.7),
@@ -1171,6 +1181,24 @@ export default function SymonChatPage() {
               Done
             </button>
           </div>
+          {commissionedModels.length > 0 && (
+            <label className="field">
+              <span>Commissioned Model</span>
+              <select
+                id="sc-model-select"
+                className="select-field"
+                value={selectedModel}
+                onChange={(e) => setSelectedModel(e.target.value)}
+              >
+                <option value="">Default ({activeModelLabel})</option>
+                {commissionedModels.map((cm) => (
+                  <option key={cm.id} value={cm.id}>
+                    {cm.name} ({cm.servable ? "ready" : "weights pending"})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="field">
             <span>Max Tokens</span>
             <input

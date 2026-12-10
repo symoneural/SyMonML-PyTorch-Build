@@ -2,7 +2,7 @@
   "id": "symon-21b-a3.6b-pro",
   "name": "Symon-21B-A3.6B-Pro",
   "engine": "transformer_torch",
-  "status": "planned_recipe",
+  "status": "engine_ready",
   "core_type": "Sparse MoE + RLVR (32 experts, top-4 active, ~3.6B active)",
   "closest_reference": "openai/gpt-oss-20b",
   "hf_url": "https://huggingface.co/openai/gpt-oss-20b",

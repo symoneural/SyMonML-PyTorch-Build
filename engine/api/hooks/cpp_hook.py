@@ -29,6 +29,14 @@ from hooks.chat_guard import (
 )
 
 
+def _urlopen(req_or_url: urllib.request.Request | str, *, timeout: float):
+    url = req_or_url.full_url if isinstance(req_or_url, urllib.request.Request) else req_or_url
+    has_proxy = any(os.environ.get(k) for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"))
+    if has_proxy and url.startswith(("http://127.0.0.1", "http://localhost", "http://[::1]")):
+        return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req_or_url, timeout=timeout)
+    return urllib.request.urlopen(req_or_url, timeout=timeout)
+
+
 def _default_cpp_url() -> str:
     if os.environ.get("CPP_BASE_URL"):
         return os.environ["CPP_BASE_URL"].rstrip("/")
@@ -40,7 +48,7 @@ def _default_cpp_url() -> str:
 def cpp_health() -> dict:
     base = _default_cpp_url()
     try:
-        with urllib.request.urlopen(f"{base}/health", timeout=0.6) as resp:
+        with _urlopen(f"{base}/health", timeout=0.6) as resp:
             body = resp.read().decode("utf-8", errors="replace")
             return {"up": resp.status == 200, "url": base, "status_code": resp.status, "body": body[:200]}
     except Exception as exc:
@@ -50,7 +58,7 @@ def cpp_health() -> dict:
 def cpp_models() -> dict:
     base = _default_cpp_url()
     try:
-        with urllib.request.urlopen(f"{base}/v1/models", timeout=1.0) as resp:
+        with _urlopen(f"{base}/v1/models", timeout=1.0) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except Exception:
         return {"data": []}
@@ -97,7 +105,7 @@ def cpp_chat_completion(payload: dict) -> dict:
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=180) as resp:
+    with _urlopen(req, timeout=180) as resp:
         raw = json.loads(resp.read().decode("utf-8"))
 
     raw_choice = (raw.get("choices") or [{}])[0]
@@ -136,7 +144,7 @@ def cpp_chat_completion_stream(payload: dict):
         headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
         method="POST",
     )
-    resp = urllib.request.urlopen(req, timeout=180)
+    resp = _urlopen(req, timeout=180)
 
     def _gen():
         guard = StreamingStopGuard(stops, strip_leading_space=True)

@@ -2,7 +2,7 @@
   "id": "symon-14b-coder",
   "name": "Symon-14B-Coder",
   "engine": "transformer_torch",
-  "status": "planned_recipe",
+  "status": "engine_ready",
   "core_type": "Code completion (FIM) & repo debugging agent",
   "closest_reference": "Qwen/Qwen2.5-Coder-14B-Instruct",
   "hf_url": "https://huggingface.co/Qwen/Qwen2.5-Coder-14B-Instruct",

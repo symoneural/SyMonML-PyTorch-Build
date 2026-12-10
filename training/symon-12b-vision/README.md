@@ -1,6 +1,6 @@
 # Symon-12B-Vision (`symon-12b-vision`)
 
-- **Status:** `planned_recipe`
+- **Status:** `engine_ready`
 - **Engine Family:** `training/engines/multimodal_omni/`
 - **Core Type:** Dense Vision-Language multimodal (text + image)
 - **Closest Reference Tier:** [google/gemma-3-12b-it](https://huggingface.co/google/gemma-3-12b-it)

@@ -218,12 +218,12 @@ echo
 echo "-- T7: rollback restores files in SKIP_RESTART=1 mode --"
 FAKE_LIVE="${TMP}/fake_live_t7"
 FAKE_BACKUP="${TMP}/fake_backup_t7"
-mkdir -p "${FAKE_LIVE}/portal/js" "${FAKE_BACKUP}/portal/js"
+mkdir -p "${FAKE_LIVE}/portal" "${FAKE_BACKUP}/portal" "${FAKE_LIVE}/engine/api" "${FAKE_BACKUP}/engine/api"
 echo "DEPLOYED_FLASK_CONTENT" > "${FAKE_LIVE}/portal/flask_app.py"
-echo "DEPLOYED_CHAT_JS" > "${FAKE_LIVE}/portal/js/chat_app.js"
-echo "ORIGINAL_SERVER_PY" > "${FAKE_BACKUP}/portal/server.py"
+echo "DEPLOYED_APP_PY" > "${FAKE_LIVE}/engine/api/app.py"
+echo "ORIGINAL_FLASK_CONTENT" > "${FAKE_BACKUP}/portal/flask_app.py"
 echo "ORIGINAL_RUN_PORTAL_SH" > "${FAKE_BACKUP}/portal/run_portal.sh"
-echo "ORIGINAL_CHAT_JS" > "${FAKE_BACKUP}/portal/js/chat_app.js"
+echo "ORIGINAL_APP_PY" > "${FAKE_BACKUP}/engine/api/app.py"
 
 BACKUP="${FAKE_BACKUP}" LIVE="${FAKE_LIVE}" WEB_SERVICE="${WEB_UNIT}" \
     TRAIN_PATTERN="__preflight_test_absent_pattern_${RANDOM}__" SKIP_RESTART=1 \
@@ -232,13 +232,13 @@ rc=$?
 cat "${TMP}/t7.out" | sed 's/^/   /'
 _t T7a-rollback-rc 0 "${rc}"
 
-if grep -q ORIGINAL_SERVER_PY "${FAKE_LIVE}/portal/server.py" 2>/dev/null \
+if grep -q ORIGINAL_FLASK_CONTENT "${FAKE_LIVE}/portal/flask_app.py" 2>/dev/null \
    && grep -q ORIGINAL_RUN_PORTAL_SH "${FAKE_LIVE}/portal/run_portal.sh" 2>/dev/null \
-   && grep -q ORIGINAL_CHAT_JS "${FAKE_LIVE}/portal/js/chat_app.js" 2>/dev/null; then
+   && grep -q ORIGINAL_APP_PY "${FAKE_LIVE}/engine/api/app.py" 2>/dev/null; then
     _t T7b-rollback-restored-files 0 0
 else
     echo "   state after rollback:"
-    for f in portal/server.py portal/run_portal.sh portal/js/chat_app.js portal/flask_app.py; do
+    for f in portal/flask_app.py portal/run_portal.sh engine/api/app.py; do
         if [[ -f "${FAKE_LIVE}/${f}" ]]; then
             echo "     ${f}: $(cat "${FAKE_LIVE}/${f}")"
         else
@@ -340,8 +340,7 @@ echo
 echo "-- T11: React→React rollback restores PREVIOUS bundle hash --"
 FAKE_LIVE_T11="${TMP}/fake_live_t11"
 FAKE_BACKUP_T11="${TMP}/fake_backup_t11"
-mkdir -p "${FAKE_LIVE_T11}/portal/web/dist/assets" "${FAKE_LIVE_T11}/portal/js" \
-         "${FAKE_BACKUP_T11}/portal/js"
+mkdir -p "${FAKE_LIVE_T11}/portal/web/dist/assets" "${FAKE_BACKUP_T11}/portal"
 
 # "Previous" deployed React bundle — put in LIVE, record hash
 echo "PREV_BUNDLE_BYTES_v1_2025" > "${FAKE_LIVE_T11}/portal/web/dist/assets/index-prev.js"
@@ -355,14 +354,14 @@ echo "   previous bundle sha256: ${prev_sha}"
 mkdir -p "${FAKE_BACKUP_T11}/portal/web"
 cp -a "${FAKE_LIVE_T11}/portal/web/dist" "${FAKE_BACKUP_T11}/portal/web/dist"
 # Also simulate a regular-file backup entry so rollback restores both kinds
-echo "ORIGINAL_CHAT_JS_v1" > "${FAKE_BACKUP_T11}/portal/js/chat_app.js"
+echo "ORIGINAL_FLASK_APP_v1" > "${FAKE_BACKUP_T11}/portal/flask_app.py"
 
 # "New" deploy: a different bundle lands in LIVE
 rm -rf "${FAKE_LIVE_T11}/portal/web/dist"
 mkdir -p "${FAKE_LIVE_T11}/portal/web/dist/assets"
 echo "NEW_BUNDLE_BYTES_v2_2026" > "${FAKE_LIVE_T11}/portal/web/dist/assets/index-NEW.js"
 echo "<html id='root'><script src='index-NEW.js'></script></html>" > "${FAKE_LIVE_T11}/portal/web/dist/index.html"
-echo "DEPLOYED_CHAT_JS_v2" > "${FAKE_LIVE_T11}/portal/js/chat_app.js"
+echo "DEPLOYED_FLASK_APP_v2" > "${FAKE_LIVE_T11}/portal/flask_app.py"
 new_sha=$(sha256sum "${FAKE_LIVE_T11}/portal/web/dist/assets/index-NEW.js" | awk '{print $1}')
 echo "   deployed (new) bundle sha256: ${new_sha}"
 
@@ -389,12 +388,12 @@ new_still_there=0
 echo "   after-rollback prev-bundle sha256: ${after_prev_sha}"
 echo "   after-rollback prev-index.html   : ${after_html_sha}"
 echo "   NEW bundle still present?        : ${new_still_there} (expect 0)"
-echo "   backed-up regular-file restored? : $(grep -q ORIGINAL_CHAT_JS_v1 "${FAKE_LIVE_T11}/portal/js/chat_app.js" 2>/dev/null && echo yes || echo no)"
+echo "   backed-up regular-file restored? : $(grep -q ORIGINAL_FLASK_APP_v1 "${FAKE_LIVE_T11}/portal/flask_app.py" 2>/dev/null && echo yes || echo no)"
 
 if [[ "${after_prev_sha}" == "${prev_sha}" \
       && "${after_html_sha}" == "${prev_html_sha}" \
       && ${new_still_there} -eq 0 \
-      && $(grep -c ORIGINAL_CHAT_JS_v1 "${FAKE_LIVE_T11}/portal/js/chat_app.js" 2>/dev/null) -eq 1 ]]; then
+      && $(grep -c ORIGINAL_FLASK_APP_v1 "${FAKE_LIVE_T11}/portal/flask_app.py" 2>/dev/null) -eq 1 ]]; then
     _t T11b-bundle-hash-restored 0 0
 else
     _t T11b-bundle-hash-restored 0 1
@@ -405,10 +404,10 @@ echo
 echo "-- T12: --dry-run genuinely writes NOTHING --"
 FAKE_LIVE_T12="${TMP}/fake_live_t12"
 FAKE_BACKUP_T12="${TMP}/fake_backup_t12"
-mkdir -p "${FAKE_LIVE_T12}/portal/web/dist/assets" "${FAKE_LIVE_T12}/portal/js"
-echo "LIVE_UNCHANGED" > "${FAKE_LIVE_T12}/portal/js/chat_app.js"
-mkdir -p "${FAKE_BACKUP_T12}/portal/js"
-echo "BACKUP_CONTENT" > "${FAKE_BACKUP_T12}/portal/js/chat_app.js"
+mkdir -p "${FAKE_LIVE_T12}/portal/web/dist/assets"
+echo "LIVE_UNCHANGED" > "${FAKE_LIVE_T12}/portal/flask_app.py"
+mkdir -p "${FAKE_BACKUP_T12}/portal"
+echo "BACKUP_CONTENT" > "${FAKE_BACKUP_T12}/portal/flask_app.py"
 
 # Rollback dry-run must not overwrite the live file
 BACKUP="${FAKE_BACKUP_T12}" LIVE="${FAKE_LIVE_T12}" WEB_SERVICE="${WEB_UNIT}" \
@@ -416,10 +415,10 @@ BACKUP="${FAKE_BACKUP_T12}" LIVE="${FAKE_LIVE_T12}" WEB_SERVICE="${WEB_UNIT}" \
     bash "${REPO_ROOT}/scripts/rollback-react-flask.sh" --dry-run >"${TMP}/t12.out" 2>&1
 rc=$?
 cat "${TMP}/t12.out" | sed 's/^/   /'
-if grep -q LIVE_UNCHANGED "${FAKE_LIVE_T12}/portal/js/chat_app.js"; then
+if grep -q LIVE_UNCHANGED "${FAKE_LIVE_T12}/portal/flask_app.py"; then
     _t T12-dry-run-writes-nothing 0 0
 else
-    echo "   live file content after dry-run: $(cat "${FAKE_LIVE_T12}/portal/js/chat_app.js")"
+    echo "   live file content after dry-run: $(cat "${FAKE_LIVE_T12}/portal/flask_app.py")"
     _t T12-dry-run-writes-nothing 0 1
 fi
 
@@ -559,7 +558,7 @@ mkdir -p "${FAKE_WT_T16}/portal/web/dist" "${FAKE_WT_T16}/portal"
 echo "<html>fake</html>" > "${FAKE_WT_T16}/portal/web/dist/index.html"
 echo "fake-flask" > "${FAKE_WT_T16}/portal/flask_app.py"
 mkdir -p "${FAKE_LIVE_T16}/portal"
-echo "ORIGINAL_SERVER_PY_T16" > "${FAKE_LIVE_T16}/portal/server.py"
+echo "ORIGINAL_FLASK_APP_T16" > "${FAKE_LIVE_T16}/portal/flask_app.py"
 echo "ORIGINAL_START_STACK_T16" > "${FAKE_LIVE_T16}/start_stack.sh"
 chmod +x "${FAKE_LIVE_T16}/start_stack.sh"
 
@@ -615,8 +614,7 @@ FAKE_WT_T17="${TMP}/fake_wt_t17"
 FAKE_LIVE_T17="${TMP}/fake_live_t17"
 FAKE_BACKUP_T17="${TMP}/fake_backup_t17"
 mkdir -p "${FAKE_WT_T17}/portal/web/dist" "${FAKE_WT_T17}/portal" \
-         "${FAKE_WT_T17}/engine/api/hooks" "${FAKE_WT_T17}/portal/css" \
-         "${FAKE_WT_T17}/portal/js"
+         "${FAKE_WT_T17}/engine/api/hooks"
 # dist/index.html for the deploy's dist-freshness preflight
 echo "<html>fake</html>" > "${FAKE_WT_T17}/portal/web/dist/index.html"
 echo "fake-flask-v2" > "${FAKE_WT_T17}/portal/flask_app.py"
@@ -625,17 +623,10 @@ echo "fake-app-py"   > "${FAKE_WT_T17}/engine/api/app.py"
 echo "fake-auth"     > "${FAKE_WT_T17}/engine/api/hooks/auth_hook.py"
 echo "fake-billing"  > "${FAKE_WT_T17}/engine/api/hooks/billing_hook.py"
 echo "fake-cpp"      > "${FAKE_WT_T17}/engine/api/hooks/cpp_hook.py"
-for f in landing.html symonchat.html administration.html index.html; do
-    echo "fake-${f}" > "${FAKE_WT_T17}/portal/${f}"
-done
-echo "fake-css" > "${FAKE_WT_T17}/portal/css/symon.css"
-for f in app.js chat_app.js admin_app.js; do
-    echo "fake-${f}" > "${FAKE_WT_T17}/portal/js/${f}"
-done
 echo "fake-gitignore" > "${FAKE_WT_T17}/.gitignore"
 
 mkdir -p "${FAKE_LIVE_T17}/portal" "${FAKE_LIVE_T17}/.venv/bin"
-echo "ORIGINAL_SERVER_PY_T17" > "${FAKE_LIVE_T17}/portal/server.py"
+echo "ORIGINAL_FLASK_APP_T17" > "${FAKE_LIVE_T17}/portal/flask_app.py"
 echo "ORIGINAL_START_STACK_T17" > "${FAKE_LIVE_T17}/start_stack.sh"
 # Minimal .venv/bin/python shim so the "import flask_app" step succeeds.
 cat >"${FAKE_LIVE_T17}/.venv/bin/python" <<'EOS'
@@ -686,7 +677,6 @@ echo "-- T18: same-tree in-place deploy (WT == LIVE) skips self-copy/rm-rf and p
 FAKE_INPLACE_T18="${TMP}/fake_inplace_t18"
 FAKE_BACKUP_T18="${TMP}/fake_backup_t18"
 mkdir -p "${FAKE_INPLACE_T18}/portal/web/src/nav" "${FAKE_INPLACE_T18}/portal/web/dist/assets" \
-         "${FAKE_INPLACE_T18}/portal/css" "${FAKE_INPLACE_T18}/portal/js" \
          "${FAKE_INPLACE_T18}/engine/api/hooks" "${FAKE_INPLACE_T18}/scripts" \
          "${FAKE_INPLACE_T18}/.venv/bin"
 echo "export const NAV = true;" > "${FAKE_INPLACE_T18}/portal/web/src/nav/destinations.js"
@@ -695,13 +685,9 @@ echo "<html id='root'></html>" > "${FAKE_INPLACE_T18}/portal/web/dist/index.html
 echo "bundle-v2" > "${FAKE_INPLACE_T18}/portal/web/dist/assets/index-v2.js"
 echo "flask-v2" > "${FAKE_INPLACE_T18}/portal/flask_app.py"
 echo "req" > "${FAKE_INPLACE_T18}/portal/requirements-flask.txt"
-echo "server-py" > "${FAKE_INPLACE_T18}/portal/server.py"
 echo "start-stack" > "${FAKE_INPLACE_T18}/scripts/start_stack.sh"
 echo "app-v2" > "${FAKE_INPLACE_T18}/engine/api/app.py"
 echo "auth-v2" > "${FAKE_INPLACE_T18}/engine/api/hooks/auth_hook.py"
-echo "index-v2" > "${FAKE_INPLACE_T18}/portal/index.html"
-echo "css-v2" > "${FAKE_INPLACE_T18}/portal/css/symon.css"
-echo "js-v2" > "${FAKE_INPLACE_T18}/portal/js/app.js"
 cat > "${FAKE_INPLACE_T18}/portal/run_portal.sh" <<'EOS'
 #!/usr/bin/env bash
 # SENTINEL_VENV_LAUNCHER
@@ -723,7 +709,7 @@ grep -q 'in-place (WT == LIVE; self-copy skipped)' "${TMP}/t18.out" || t18_ok=0
 [[ -f "${FAKE_INPLACE_T18}/portal/web/src/nav/destinations.js" ]] || t18_ok=0
 [[ -f "${FAKE_INPLACE_T18}/portal/web/dist/assets/index-v2.js" ]] || t18_ok=0
 grep -q 'SENTINEL_VENV_LAUNCHER' "${FAKE_INPLACE_T18}/portal/run_portal.sh" || t18_ok=0
-[[ -f "${FAKE_BACKUP_T18}/portal/index.html" ]] || t18_ok=0
+[[ -f "${FAKE_BACKUP_T18}/portal/flask_app.py" ]] || t18_ok=0
 [[ -f "${FAKE_BACKUP_T18}/engine/api/app.py" ]] || t18_ok=0
 [[ -f "${FAKE_BACKUP_T18}/engine/api/hooks/auth_hook.py" ]] || t18_ok=0
 [[ -f "${FAKE_BACKUP_T18}/portal/web/dist/assets/index-v2.js" ]] || t18_ok=0
@@ -740,10 +726,8 @@ FAKE_WT_T19="${TMP}/fake_wt_t19"
 FAKE_LIVE_T19="${TMP}/fake_live_t19"
 FAKE_BACKUP_T19="${TMP}/fake_backup_t19"
 mkdir -p "${FAKE_WT_T19}/portal/web/src/nav" "${FAKE_WT_T19}/portal/web/dist/assets" \
-         "${FAKE_WT_T19}/portal/css" "${FAKE_WT_T19}/portal/js" \
          "${FAKE_WT_T19}/engine/api/hooks"
 mkdir -p "${FAKE_LIVE_T19}/portal/web/src/pages" "${FAKE_LIVE_T19}/portal/web/dist/assets" \
-         "${FAKE_LIVE_T19}/portal/css" "${FAKE_LIVE_T19}/portal/js" \
          "${FAKE_LIVE_T19}/engine/api/hooks" "${FAKE_LIVE_T19}/scripts" "${FAKE_LIVE_T19}/.venv/bin"
 
 # Populate v1 live files
@@ -752,10 +736,7 @@ echo "AUTH_V1" > "${FAKE_LIVE_T19}/engine/api/hooks/auth_hook.py"
 echo "BILL_V1" > "${FAKE_LIVE_T19}/engine/api/hooks/billing_hook.py"
 echo "CPP_V1" > "${FAKE_LIVE_T19}/engine/api/hooks/cpp_hook.py"
 echo "FLASK_V1" > "${FAKE_LIVE_T19}/portal/flask_app.py"
-echo "INDEX_V1" > "${FAKE_LIVE_T19}/portal/index.html"
-echo "CSS_V1" > "${FAKE_LIVE_T19}/portal/css/symon.css"
-echo "JS_V1" > "${FAKE_LIVE_T19}/portal/js/app.js"
-echo "SERVER_V1" > "${FAKE_LIVE_T19}/portal/server.py"
+echo "REQ_V1" > "${FAKE_LIVE_T19}/portal/requirements-flask.txt"
 echo "RUN_PORTAL_V1" > "${FAKE_LIVE_T19}/portal/run_portal.sh"
 echo "START_STACK_V1" > "${FAKE_LIVE_T19}/scripts/start_stack.sh"
 echo "LANDING_SRC_V1" > "${FAKE_LIVE_T19}/portal/web/src/pages/LandingPage.jsx"
@@ -770,13 +751,6 @@ echo "BILL_V2" > "${FAKE_WT_T19}/engine/api/hooks/billing_hook.py"
 echo "CPP_V2" > "${FAKE_WT_T19}/engine/api/hooks/cpp_hook.py"
 echo "FLASK_V2" > "${FAKE_WT_T19}/portal/flask_app.py"
 echo "REQ_V2" > "${FAKE_WT_T19}/portal/requirements-flask.txt"
-for f in landing.html symonchat.html administration.html index.html; do
-    echo "V2_${f}" > "${FAKE_WT_T19}/portal/${f}"
-done
-echo "CSS_V2" > "${FAKE_WT_T19}/portal/css/symon.css"
-for f in app.js chat_app.js admin_app.js; do
-    echo "V2_${f}" > "${FAKE_WT_T19}/portal/js/${f}"
-done
 echo "GITIGNORE_V2" > "${FAKE_WT_T19}/.gitignore"
 echo "RUN_PORTAL_V2_VENV" > "${FAKE_WT_T19}/portal/run_portal.sh"
 echo "DEST_SRC_V2" > "${FAKE_WT_T19}/portal/web/src/nav/destinations.js"
@@ -794,9 +768,7 @@ t19_ok=1
 [[ "${rc_d}" == "0" ]] || t19_ok=0
 grep -q '^APP_V2$' "${FAKE_LIVE_T19}/engine/api/app.py" || t19_ok=0
 grep -q '^AUTH_V2$' "${FAKE_LIVE_T19}/engine/api/hooks/auth_hook.py" || t19_ok=0
-grep -q '^V2_index.html$' "${FAKE_LIVE_T19}/portal/index.html" || t19_ok=0
-grep -q '^CSS_V2$' "${FAKE_LIVE_T19}/portal/css/symon.css" || t19_ok=0
-grep -q '^V2_app.js$' "${FAKE_LIVE_T19}/portal/js/app.js" || t19_ok=0
+grep -q '^REQ_V2$' "${FAKE_LIVE_T19}/portal/requirements-flask.txt" || t19_ok=0
 grep -q '^RUN_PORTAL_V2_VENV$' "${FAKE_LIVE_T19}/portal/run_portal.sh" || t19_ok=0
 [[ -f "${FAKE_LIVE_T19}/portal/web/src/nav/destinations.js" ]] || t19_ok=0
 [[ -f "${FAKE_LIVE_T19}/portal/web/dist/assets/index-v2.js" ]] || t19_ok=0
@@ -810,9 +782,7 @@ rc_r=$?
 grep -q '^APP_V1$' "${FAKE_LIVE_T19}/engine/api/app.py" || t19_ok=0
 grep -q '^AUTH_V1$' "${FAKE_LIVE_T19}/engine/api/hooks/auth_hook.py" || t19_ok=0
 grep -q '^FLASK_V1$' "${FAKE_LIVE_T19}/portal/flask_app.py" || t19_ok=0
-grep -q '^INDEX_V1$' "${FAKE_LIVE_T19}/portal/index.html" || t19_ok=0
-grep -q '^CSS_V1$' "${FAKE_LIVE_T19}/portal/css/symon.css" || t19_ok=0
-grep -q '^JS_V1$' "${FAKE_LIVE_T19}/portal/js/app.js" || t19_ok=0
+grep -q '^REQ_V1$' "${FAKE_LIVE_T19}/portal/requirements-flask.txt" || t19_ok=0
 grep -q '^RUN_PORTAL_V1$' "${FAKE_LIVE_T19}/portal/run_portal.sh" || t19_ok=0
 grep -q '^LANDING_SRC_V1$' "${FAKE_LIVE_T19}/portal/web/src/pages/LandingPage.jsx" || t19_ok=0
 [[ ! -e "${FAKE_LIVE_T19}/portal/web/src/nav/destinations.js" ]] || t19_ok=0
@@ -830,7 +800,7 @@ echo
 echo "-- T20: snapshot-prior-release + rollback restores active prior commit & live dist on same-checkout repo --"
 FAKE_GIT_T20="${TMP}/fake_git_t20"
 FAKE_SNAP_T20="${TMP}/fake_snap_t20"
-mkdir -p "${FAKE_GIT_T20}/engine/api/hooks" "${FAKE_GIT_T20}/portal/css" "${FAKE_GIT_T20}/portal/js" \
+mkdir -p "${FAKE_GIT_T20}/engine/api/hooks" \
          "${FAKE_GIT_T20}/portal/web/src/pages" "${FAKE_GIT_T20}/portal/web/dist/assets" \
          "${FAKE_GIT_T20}/scripts" "${FAKE_GIT_T20}/.venv/bin"
 git -C "${FAKE_GIT_T20}" init -q
@@ -840,9 +810,8 @@ echo "APP_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/engine/api/app.py"
 echo "AUTH_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/engine/api/hooks/auth_hook.py"
 echo "CPP_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/engine/api/hooks/cpp_hook.py"
 echo "FLASK_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/portal/flask_app.py"
-echo "INDEX_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/portal/index.html"
+echo "REQ_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/portal/requirements-flask.txt"
 echo "RUN_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/portal/run_portal.sh"
-echo "SERVER_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/portal/server.py"
 echo "PREVIEW_SRC_PRIOR" > "${FAKE_GIT_T20}/portal/web/src/pages/DesignPreviewPage.jsx"
 echo "START_PRIOR" > "${FAKE_GIT_T20}/scripts/start_stack.sh"
 git -C "${FAKE_GIT_T20}" add -A
@@ -855,7 +824,7 @@ echo "DIST_PRIOR_JS" > "${FAKE_GIT_T20}/portal/web/dist/assets/index-prior.js"
 echo "APP_CANDIDATE_V2" > "${FAKE_GIT_T20}/engine/api/app.py"
 echo "CHAT_GUARD_NEW_V2" > "${FAKE_GIT_T20}/engine/api/hooks/chat_guard.py"
 echo "FLASK_CANDIDATE_V2" > "${FAKE_GIT_T20}/portal/flask_app.py"
-echo "INDEX_CANDIDATE_V2" > "${FAKE_GIT_T20}/portal/index.html"
+echo "REQ_CANDIDATE_V2" > "${FAKE_GIT_T20}/portal/requirements-flask.txt"
 rm -f "${FAKE_GIT_T20}/portal/web/src/pages/DesignPreviewPage.jsx"
 echo "PORTAL_NEW_V2" > "${FAKE_GIT_T20}/portal/web/src/pages/PortalPage.jsx"
 git -C "${FAKE_GIT_T20}" add -A
@@ -896,7 +865,7 @@ t20_ok=1
 [[ "${rc_s}" == "0" && "${t20_dry_ok}" == "1" && "${rc_rb}" == "0" ]] || t20_ok=0
 grep -q '^APP_PRIOR_ACTIVE$' "${FAKE_GIT_T20}/engine/api/app.py" || t20_ok=0
 grep -q '^FLASK_PRIOR_ACTIVE$' "${FAKE_GIT_T20}/portal/flask_app.py" || t20_ok=0
-grep -q '^INDEX_PRIOR_ACTIVE$' "${FAKE_GIT_T20}/portal/index.html" || t20_ok=0
+grep -q '^REQ_PRIOR_ACTIVE$' "${FAKE_GIT_T20}/portal/requirements-flask.txt" || t20_ok=0
 grep -q '^RUN_PRIOR_ACTIVE$' "${FAKE_GIT_T20}/portal/run_portal.sh" || t20_ok=0
 [[ ! -e "${FAKE_GIT_T20}/engine/api/hooks/chat_guard.py" ]] || t20_ok=0
 [[ -f "${FAKE_GIT_T20}/portal/web/src/pages/DesignPreviewPage.jsx" ]] || t20_ok=0

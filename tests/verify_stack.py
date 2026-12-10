@@ -9,7 +9,7 @@ Proves every component works natively outside any IDE:
   4. Live engine/api FastAPI server on GPU (health, models, SSE streaming, teach/memory, telemetry)
   5. Live bridges/mcp-outputs/symon-mcp over silent stdio (JSON-RPC 2.0 initialize, tools/list, tools/call)
   6. Live bridges/mcp-outputs/symon-mcp over HTTP/SSE (JSON-RPC 2.0 -> live GPU generation via API)
-  7. Live decoupled portal/ static web app (index.html, symon.css, ES modules)
+  7. Live decoupled portal/ React + Flask web app (portal/web/dist, /assets/*, SPA routes)
 """
 
 from __future__ import annotations
@@ -305,7 +305,7 @@ def test_4_5_6_live_api_and_mcp() -> None:
         portal_env["PORTAL_API_UPSTREAM"] = f"http://127.0.0.1:{api_port}"
         portal_env["PORTAL_MCP_UPSTREAM"] = f"http://127.0.0.1:{mcp_port}"
         portal_proc = subprocess.Popen(
-            [sys.executable, "-u", str(STACK_ROOT / "portal/server.py")],
+            [sys.executable, "-u", str(STACK_ROOT / "portal/flask_app.py")],
             env=portal_env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -317,14 +317,19 @@ def test_4_5_6_live_api_and_mcp() -> None:
             assert pt["ok"] is True and len(pt["catalog"]) >= 10
             pm = http_json(f"http://127.0.0.1:{portal_port}/symontraining/mcp/health")
             assert pm["status"] == "ok"
-            for asset in ("/", "/administration/", "/symonchat/", "/symontraining/", "/portal/", "/symontraining/css/symon.css", "/symontraining/js/app.js", "/js/admin_app.js", "/js/chat_app.js"):
-                with urllib.request.urlopen(f"http://127.0.0.1:{portal_port}{asset}", timeout=5) as resp:
+            for route in ("/", "/architecture/", "/gallery/", "/pricing/", "/symonchat/", "/administration/", "/symontraining/", "/portal/"):
+                with urllib.request.urlopen(f"http://127.0.0.1:{portal_port}{route}", timeout=5) as resp:
                     body = resp.read().decode("utf-8", errors="replace")
-                    assert resp.status == 200, f"Portal route {asset} returned {resp.status}"
-                    if asset == "/":
-                        assert "UNDER CONSTRUCTION" in body and "/administration/" in body
-                    if asset == "/administration/":
-                        assert "Administrator Sign In" in body
+                    assert resp.status == 200, f"Portal route {route} returned {resp.status}"
+                    assert 'id="root"' in body, f"Portal route {route} did not serve React root"
+            with urllib.request.urlopen(f"http://127.0.0.1:{portal_port}/", timeout=5) as resp:
+                home_html = resp.read().decode("utf-8", errors="replace")
+            import re as _re
+            assets = _re.findall(r'(?:src|href)="(/assets/[^"]+)"', home_html)
+            assert assets, f"No built /assets/* references found in React index.html: {home_html[:300]}"
+            for asset in assets:
+                with urllib.request.urlopen(f"http://127.0.0.1:{portal_port}{asset}", timeout=5) as resp:
+                    assert resp.status == 200, f"Portal asset {asset} returned {resp.status}"
 
             # 6c. Auth & /administration security checks (refuse unauthenticated, verify allowlist, invite, login & route grant)
             for unauth_url in (
@@ -548,15 +553,24 @@ def test_4_5_6_live_api_and_mcp() -> None:
 
 
 def test_7_portal_static() -> None:
+    dist_dir = STACK_ROOT / "portal" / "web" / "dist"
+    assert (dist_dir / "index.html").is_file(), f"React bundle missing at {dist_dir / 'index.html'}"
     port = free_port()
     proc = subprocess.Popen(
-        [sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1", "--directory", str(STACK_ROOT / "portal")],
+        [sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1", "--directory", str(dist_dir)],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
     try:
         time.sleep(0.4)
-        for path in ("/", "/css/symon.css", "/js/app.js", "/js/hooks/api_hook.js", "/js/hooks/mcp_hook.js"):
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=3) as resp:
+            assert resp.status == 200, f"React index returned {resp.status}"
+            html = resp.read().decode("utf-8", errors="replace")
+            assert 'id="root"' in html, "Built dist/index.html missing React root mount"
+        import re as _re
+        assets = _re.findall(r'(?:src|href)="(/assets/[^"]+)"', html)
+        assert assets, "Built dist/index.html references no /assets/* bundles"
+        for path in assets:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=3) as resp:
                 assert resp.status == 200, f"Portal {path} returned {resp.status}"
     finally:

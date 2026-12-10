@@ -8,6 +8,24 @@ set -euo pipefail
 STACK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PIDS=()
 
+# Ensure host-only internal Bearer token exists so local/remote SYMON_REQUIRE_AUTH=1
+# keeps bridges/mcp-outputs/symon-mcp authenticated to engine/api without user prompts.
+INTERNAL_ENV="${HOME}/.config/symon/internal.env"
+if [[ ! -f "${INTERNAL_ENV}" ]] || ! grep -q '^SYMON_ADMIN_TOKEN=' "${INTERNAL_ENV}" 2>/dev/null; then
+    mkdir -p "${HOME}/.config/symon"
+    umask 077
+    TOK="$(python3 -c 'import secrets; print("symon_int_" + secrets.token_urlsafe(32))')"
+    printf '# Internal host-only SymonStack service token\nSYMON_ADMIN_TOKEN=%s\n' "${TOK}" > "${INTERNAL_ENV}"
+    chmod 600 "${INTERNAL_ENV}"
+fi
+if [[ -z "${SYMON_ADMIN_TOKEN:-}" ]] && [[ -r "${INTERNAL_ENV}" ]]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "${INTERNAL_ENV}"
+    set +a
+fi
+export SYMON_REQUIRE_AUTH="${SYMON_REQUIRE_AUTH:-1}"
+
 cleanup() {
     echo ""
     echo "Stopping SyMoNeuRaL stack..."

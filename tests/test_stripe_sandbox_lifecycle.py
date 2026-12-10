@@ -274,10 +274,12 @@ class StripeSandboxLifecycleTests(unittest.TestCase):
         not credit tokens or create a stripe_events / token_ledger row.
         """
         client = TestClient(api_module.app)
+        self.addCleanup(client.close)
         # Pre-condition: zero wallets, zero events.
-        baseline_events_q = self.billing._connect().cursor().execute(
-            "SELECT COUNT(*) FROM stripe_events"
-        ).fetchone()
+        with self.billing._tx() as db:
+            baseline_events_q = db.execute(
+                "SELECT COUNT(*) FROM stripe_events"
+            ).fetchone()
         baseline_events = baseline_events_q[0] if baseline_events_q else 0
 
         payload = json.dumps({
@@ -299,15 +301,17 @@ class StripeSandboxLifecycleTests(unittest.TestCase):
         )
         self.assertEqual(r.status_code, 401, f"expected 401 on bad signature, got {r.status_code}: {r.text}")
         # Zero rows added.
-        now_events_q = self.billing._connect().cursor().execute(
-            "SELECT COUNT(*) FROM stripe_events"
-        ).fetchone()
+        with self.billing._tx() as db:
+            now_events_q = db.execute(
+                "SELECT COUNT(*) FROM stripe_events"
+            ).fetchone()
         self.assertEqual(now_events_q[0] if now_events_q else 0, baseline_events,
                          "forged webhook must not create a stripe_events row")
 
     def test_webhook_missing_signature_returns_401(self) -> None:
         """Webhook POST with NO Stripe-Signature header must also be 401."""
         client = TestClient(api_module.app)
+        self.addCleanup(client.close)
         payload = json.dumps({"id": "evt_nosig_1", "type": "checkout.session.completed"}).encode("utf-8")
         r = client.post("/api/billing/webhook", content=payload, headers={"Content-Type": "application/json"})
         self.assertEqual(r.status_code, 401, f"expected 401 on missing signature, got {r.status_code}: {r.text}")

@@ -1,6 +1,6 @@
 # Symon-21B-A3.6B-Pro (`symon-21b-a3.6b-pro`)
 
-- **Status:** `planned_recipe`
+- **Status:** `engine_ready`
 - **Engine Family:** `training/engines/transformer_torch/`
 - **Core Type:** Sparse MoE + RLVR (32 experts, top-4 active, ~3.6B active)
 - **Closest Reference Tier:** [openai/gpt-oss-20b](https://huggingface.co/openai/gpt-oss-20b)

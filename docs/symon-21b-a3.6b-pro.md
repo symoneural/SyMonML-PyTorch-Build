@@ -1,6 +1,6 @@
 # Symon-21B-A3.6B-Pro (`symon-21b-a3.6b-pro`) — Build, Training & Commissioning Guide
 
-> **Model Status:** `planned_recipe`  
+> **Model Status:** `engine_ready`  
 > **Engine:** `training/engines/transformer_torch/`  
 > **Live WebUI Monitor:** `/portal/models/symon-21b-a3.6b-pro/`  
 > **Admin Activation Tab:** `/administration/models/`

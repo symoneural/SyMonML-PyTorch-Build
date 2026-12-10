@@ -1,8 +1,9 @@
 {
   "id": "bitnet_158",
-  "status": "planned",
-  "runtime": "BitLinear W1.58A8 kernels + bitnet.cpp",
-  "venv": "isolated (.venv-bitnet recommended when implemented)",
+  "status": "engine_ready",
+  "entrypoint": "bitnet_model.py",
+  "runtime": "Pure-PyTorch BitLinear W1.58A8 STE engine (+ optional bitnet.cpp C++ inference)",
+  "venv": "unified .venv",
   "models": [
     "symon-2b-bit"
   ]

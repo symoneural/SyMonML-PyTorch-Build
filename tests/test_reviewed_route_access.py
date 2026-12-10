@@ -38,7 +38,7 @@ class ReviewedRouteAccessTests(unittest.TestCase):
         self.assertNotIn(self.lab["id"], self.hook.get_user_access(self.user["id"])["route_ids"])
 
     def test_legacy_locked_grant_does_not_appear_as_effective(self):
-        with self.hook._connect() as db:
+        with self.hook._tx() as db:
             db.execute("INSERT INTO user_route_access (user_id, route_id) VALUES (?, ?)",
                        (self.user["id"], self.training["id"]))
         user = self.hook.get_user_access(self.user["id"])

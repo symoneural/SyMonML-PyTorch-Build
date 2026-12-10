@@ -1,6 +1,6 @@
 # Symon-14B-Coder (`symon-14b-coder`)
 
-- **Status:** `planned_recipe`
+- **Status:** `engine_ready`
 - **Engine Family:** `training/engines/transformer_torch/`
 - **Core Type:** Code completion (FIM) & repo debugging agent
 - **Closest Reference Tier:** [Qwen/Qwen2.5-Coder-14B-Instruct](https://huggingface.co/Qwen/Qwen2.5-Coder-14B-Instruct)

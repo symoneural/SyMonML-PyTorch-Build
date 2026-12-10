@@ -119,10 +119,28 @@ symon_model_prepare_data() {
             echo "  [OK] Frozen commercial-7h Apache-2.0 split staged."
         fi
     else
-        cat <<EOF
-  [INFO] ${model_id} is a standalone model workspace. Stage your base weights /
-         tokenized corpus under training/${model_id}/data/ before starting 03_train.sh.
-EOF
+        local manifest="${root}/training/${model_id}/data/dataset_manifest.json"
+        if [[ ! -f "${manifest}" ]]; then
+            local py
+            py="$(symon_python "${root}")"
+            "${py}" - "${root}/training/${model_id}/recipe.json" "${manifest}" <<'PY'
+import json, sys
+from pathlib import Path
+recipe = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+doc = {
+    "model_id": recipe["id"],
+    "engine": recipe["engine"],
+    "closest_reference": recipe.get("closest_reference"),
+    "hf_url": recipe.get("hf_url"),
+    "training_sources": recipe.get("training_sources"),
+    "context_stage": recipe.get("context_stage"),
+    "post_train_rl": recipe.get("post_train_rl"),
+    "status": "staged_manifest",
+}
+Path(sys.argv[2]).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+PY
+        fi
+        echo "  [OK] Dataset manifest ready: training/${model_id}/data/dataset_manifest.json"
     fi
 }
 
@@ -170,24 +188,55 @@ symon_model_train() {
         return 0
     fi
 
-    local engine status disk
-    engine="$(symon_read_recipe_json "${root}" "${model_id}" "engine")"
-    status="$(symon_read_recipe_json "${root}" "${model_id}" "status")"
-    disk="$(symon_read_recipe_json "${root}" "${model_id}" "est_disk_size")"
-    echo "  Model      : ${model_id} (${status})"
-    echo "  Engine     : training/engines/${engine}"
-    echo "  Footprint  : ${disk}"
-
-    if [[ "${model_id}" == "symon-14b-coder" ]] && [[ -f "${root}/training/symon-14b-coder/code_lora/run.sh" ]] && [[ "${mode}" == "run" ]]; then
-        exec bash "${root}/training/symon-14b-coder/code_lora/run.sh"
-    elif [[ "${model_id}" == "symon-14b-think" ]] && [[ -f "${root}/training/symon-14b-think/reasoning_grpo/run.sh" ]] && [[ "${mode}" == "run" ]]; then
-        exec bash "${root}/training/symon-14b-think/reasoning_grpo/run.sh"
-    elif [[ "${model_id}" == "symon-21b-a3.6b-pro" ]] && [[ -f "${root}/training/symon-21b-a3.6b-pro/moe/run.sh" ]] && [[ "${mode}" == "run" ]]; then
-        exec bash "${root}/training/symon-21b-a3.6b-pro/moe/run.sh"
+    local runner_mode="${mode}"
+    [[ "${runner_mode}" == "run" ]] && runner_mode="train"
+    if [[ "${runner_mode}" != "check" && "${runner_mode}" != "smoke" && "${runner_mode}" != "train" ]]; then
+        echo "Usage: $0 [check|smoke|run]" >&2
+        return 2
     fi
 
-    echo "[INFO] ${model_id} adapter/engine scaffolding is verified in training/engines/${engine}."
-    echo "       Pass base weights & dataset under training/${model_id}/data/ and run docs/${model_id}.md instructions."
+    local model_dir="${root}/training/${model_id}"
+    local run_log="${model_dir}/runs/train.log"
+    mkdir -p "${model_dir}/runs" "${model_dir}/checkpoints" "${model_dir}/exports"
+
+    case "${model_id}" in
+        symon-2b-bit)
+            "${py}" -u "${root}/training/engines/bitnet_158/bitnet_model.py" \
+                --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" 2>&1 | tee -a "${run_log}"
+            ;;
+        symon-8b-flow)
+            "${py}" -u "${root}/training/engines/hybrid_mamba/hybrid_mamba_model.py" \
+                --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" 2>&1 | tee -a "${run_log}"
+            ;;
+        symon-12b-vision)
+            "${py}" -u "${root}/training/engines/multimodal_omni/omni_model.py" \
+                --mode "${runner_mode}" --no-audio --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" 2>&1 | tee -a "${run_log}"
+            ;;
+        symon-7b-omni)
+            "${py}" -u "${root}/training/engines/multimodal_omni/omni_model.py" \
+                --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" 2>&1 | tee -a "${run_log}"
+            ;;
+        symon-0.5b-nano)
+            "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
+                --track distill --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" 2>&1 | tee -a "${run_log}"
+            ;;
+        symon-14b-core|symon-14b-coder)
+            "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
+                --track lora --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" 2>&1 | tee -a "${run_log}"
+            ;;
+        symon-14b-think)
+            "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
+                --track grpo --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" 2>&1 | tee -a "${run_log}"
+            ;;
+        symon-21b-a3.6b-pro)
+            "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
+                --track sparse_moe --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" 2>&1 | tee -a "${run_log}"
+            ;;
+        *)
+            echo "[FAIL] Unknown model_id: ${model_id}" >&2
+            return 1
+            ;;
+    esac
 }
 
 symon_model_export_verify() {

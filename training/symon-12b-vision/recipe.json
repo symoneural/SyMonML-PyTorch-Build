@@ -2,7 +2,7 @@
   "id": "symon-12b-vision",
   "name": "Symon-12B-Vision",
   "engine": "multimodal_omni",
-  "status": "planned_recipe",
+  "status": "engine_ready",
   "core_type": "Dense Vision-Language multimodal (text + image)",
   "closest_reference": "google/gemma-3-12b-it",
   "hf_url": "https://huggingface.co/google/gemma-3-12b-it",

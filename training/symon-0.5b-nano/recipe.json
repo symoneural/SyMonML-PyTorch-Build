@@ -2,7 +2,7 @@
   "id": "symon-0.5b-nano",
   "name": "Symon-0.5B-Nano",
   "engine": "transformer_torch",
-  "status": "planned_recipe",
+  "status": "engine_ready",
   "core_type": "Dense causal LM (edge chat tier)",
   "closest_reference": "HuggingFaceTB/SmolLM2-360M-Instruct",
   "hf_url": "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct",

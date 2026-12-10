@@ -15,9 +15,9 @@
 #
 # Rationale for each key:
 #   SYMON_CHAT_DEFAULT_BACKEND=cpp
-#     Route /v1/chat/completions and /api/chat/guest to the CPU-only
-#     llama-server (:9200) serving the quantized Symon checkpoint, rather
-#     than the PyTorch model_hook that competes with the trainer for CUDA.
+#     Route /v1/chat/completions to the CPU-only llama-server (:9200)
+#     serving the quantized Symon checkpoint, rather than the PyTorch
+#     model_hook that competes with the trainer for CUDA.
 #
 #   SYMON_AUTOLOAD=0
 #     Engine does NOT auto-load the PyTorch checkpoint onto CUDA on startup.
@@ -25,8 +25,8 @@
 #
 #   SYMON_CHAT_MODEL_LABEL / SYMON_CHAT_BUILD_NOTE
 #     Honest labels for the model that actually serves chat, surfaced in
-#     /api/chat/guest-status and the client UI. Edit to match the running
-#     quantized checkpoint on :9200.
+#     /v1/models and the client UI. Edit to match the running quantized
+#     checkpoint on :9200.
 #
 # Not set here (intentionally): STRIPE_API_KEY, STRIPE_WEBHOOK_SECRET,
 # STRIPE_PRICE_*, SYMON_AUTH_DB, SYMON_BILLING_DB, SYMON_STRIPE_ENV — all
@@ -35,5 +35,5 @@
 [Service]
 Environment=SYMON_CHAT_DEFAULT_BACKEND=cpp
 Environment=SYMON_AUTOLOAD=0
-Environment=SYMON_CHAT_MODEL_LABEL=fineweb_322m (Symon · Q8_0 CPU)
-Environment=SYMON_CHAT_BUILD_NOTE=SyMoNeuRaL fineweb_322m (Q8_0 CPU) · Stripe Sandbox
+Environment=SYMON_CHAT_MODEL_LABEL=sft_chat_322m (Symon SFT Step-3040 · Q8_0 CPU)
+Environment=SYMON_CHAT_BUILD_NOTE=SyMoNeuRaL SFT Chat 322M Step-3040 (Q8_0 CPU) · Stripe Sandbox

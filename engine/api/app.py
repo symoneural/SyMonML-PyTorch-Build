@@ -21,9 +21,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import threading
 import time
+import urllib.error
 import uuid
 from pathlib import Path
 from typing import Any
@@ -324,7 +326,13 @@ def health() -> dict[str, Any]:
 
 @app.get("/v1/models")
 def list_models() -> dict[str, Any]:
-    local_ckpts = model_hook.discover_local_checkpoints()
+    merged = _merged_models_with_activations()
+    enabled_map = {m["id"]: bool(m.get("enabled", False)) for m in merged}
+    local_ckpts = [
+        c
+        for c in model_hook.discover_local_checkpoints()
+        if enabled_map.get(_infer_catalog_model_id(c.get("rel_path") or c.get("id")), True)
+    ]
     data = [
         {
             "id": c["id"],
@@ -333,13 +341,29 @@ def list_models() -> dict[str, Any]:
             "rel_path": c["rel_path"],
             "size_mb": c["size_mb"],
             "active": c["active"],
+            "model_id": _infer_catalog_model_id(c.get("rel_path") or c.get("id")),
+            "enabled": True,
         }
         for c in local_ckpts
+    ]
+    commissioned = [
+        {
+            "id": m["id"],
+            "name": m.get("name", m["id"]),
+            "enabled": bool(m.get("enabled")),
+            "status": m.get("status", "planned_recipe"),
+            "servable": _has_servable_runtime(m["id"]),
+        }
+        for m in merged
+        if m.get("enabled")
     ]
     return {
         "object": "list",
         "active_model": model_hook.model_id,
         "data": data,
+        "commissioned_models": commissioned,
+        "enabled_models": [m["id"] for m in commissioned],
+        "disabled_models": [m["id"] for m in merged if not m.get("enabled")],
     }
 
 
@@ -902,6 +926,52 @@ class AdminModelActivationRequest(BaseModel):
     note: str = ""
 
 
+def _infer_catalog_model_id(raw: str | None) -> str:
+    txt = str(raw or "").strip().lower()
+    if not txt or txt in ("default", "symon", "symon-322m", "symon322m", "cpp") or any(
+        tok in txt for tok in ("fineweb_322m", "sft_chat_322m", "tiny_shakespeare", "tinystories", "pretrain/", "sft/", "align/")
+    ):
+        return "symon-322m-instruct"
+    for m in training_hook.discover_models():
+        mid = str(m["id"]).lower()
+        if txt == mid or mid in txt:
+            return m["id"]
+    return "symon-322m-instruct"
+
+
+def _has_servable_runtime(model_id: str) -> bool:
+    if model_id == "symon-322m-instruct":
+        return True
+    stack_root = Path(os.environ.get("SYMON_TRAINING_ROOT", str(Path(__file__).resolve().parents[2] / "training")))
+    exp_dir = stack_root / model_id / "exports"
+    if exp_dir.is_dir() and any(exp_dir.rglob("*")):
+        return True
+    ckpt_dir = stack_root / model_id / "checkpoints"
+    if ckpt_dir.is_dir() and any(ckpt_dir.rglob("*.pt")):
+        return True
+    return False
+
+
+def _enforce_model_activation(requested: str | None, *, require_servable: bool = False) -> str:
+    merged = {m["id"]: m for m in _merged_models_with_activations()}
+    target_mid = _infer_catalog_model_id(requested)
+    info = merged.get(target_mid)
+    if info is not None and not bool(info.get("enabled")):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Model '{target_mid}' is disabled in Administration -> Models.",
+        )
+    if require_servable and info is not None and not _has_servable_runtime(target_mid):
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"Model '{target_mid}' is enabled in Administration, but has no exported/loaded serving weights yet. "
+                f"Complete docs/{target_mid}.md commissioning before routing inference to it."
+            ),
+        )
+    return target_mid
+
+
 def _merged_models_with_activations() -> list[dict[str, Any]]:
     """Return every Symon model enriched with persisted commissioning enable/disable status."""
     activations = auth_hook.get_model_activations()
@@ -1025,6 +1095,7 @@ def admin_billing_grant(
 
 @app.post("/api/models/load", dependencies=[Depends(require_admin_auth)])
 def load_model(req: LoadModelRequest) -> dict[str, Any]:
+    _enforce_model_activation(req.checkpoint, require_servable=False)
     try:
         status = model_hook.load_checkpoint(req.checkpoint)
         return {"ok": True, "model": status}
@@ -1259,6 +1330,12 @@ def chat_completions(
     def _release_lock() -> None:
         if user_lock is not None and user_lock.locked():
             user_lock.release()
+
+    try:
+        _enforce_model_activation(req.model, require_servable=True)
+    except HTTPException:
+        _release_lock()
+        raise
 
     # Upstream server-side connector state & allowlisted read-only tool routing:
     # Connector visibility, status, and tool execution ALWAYS come from server session
@@ -1750,6 +1827,101 @@ def apis_architecture() -> dict[str, Any]:
         },
         "outputs": api_output_registry.summary(),
     }
+
+
+class ApiInputPromptRequest(BaseModel):
+    messages: list[ChatMessage]
+    model: str | None = None
+    max_tokens: int = Field(default=256, ge=1, le=2048)
+
+
+_HF_REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+
+
+@app.post("/api/inputs/{client_id}/probe", dependencies=[Depends(require_admin_auth)])
+def probe_api_input(client_id: str) -> dict[str, Any]:
+    """Run a live connectivity/readiness probe against an external API Input adapter."""
+    try:
+        return api_input_registry.probe(client_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/inputs/weather/forecast", dependencies=[Depends(require_admin_auth)])
+def api_input_weather_forecast(
+    latitude: float = Query(default=40.7128, ge=-90.0, le=90.0),
+    longitude: float = Query(default=-74.0060, ge=-180.0, le=180.0),
+) -> dict[str, Any]:
+    """Live Open-Meteo Weather API Input route."""
+    try:
+        client = api_input_registry.get("weather_api")
+        data = client.get_forecast(latitude=latitude, longitude=longitude)  # type: ignore[attr-defined]
+        return {"ok": True, "client_id": "weather_api", "forecast": data}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Weather API error: {exc}") from exc
+
+
+@app.get("/api/inputs/kalshi/markets", dependencies=[Depends(require_admin_auth)])
+def api_input_kalshi_markets(
+    limit: int = Query(default=10, ge=1, le=50),
+    status: str = Query(default="open"),
+) -> dict[str, Any]:
+    """Live read-only Kalshi market feed route (never orders or trades)."""
+    try:
+        client = api_input_registry.get("kalshi_api")
+        ex_status = client.get_exchange_status()  # type: ignore[attr-defined]
+        markets = client.list_markets(limit=limit, status=status)  # type: ignore[attr-defined]
+        return {"ok": True, "client_id": "kalshi_api", "read_only": True, "exchange": ex_status, "markets": markets}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Kalshi API error: {exc}") from exc
+
+
+@app.get("/api/inputs/huggingface/model/{repo_id:path}", dependencies=[Depends(require_admin_auth)])
+def api_input_hf_model(repo_id: str) -> dict[str, Any]:
+    """Live read-only HuggingFace Hub model card lookup for commissioning."""
+    clean = repo_id.strip("/")
+    if not _HF_REPO_RE.match(clean):
+        raise HTTPException(status_code=400, detail="repo_id must be '<owner>/<model>'")
+    try:
+        client = api_input_registry.get("huggingface_api")
+        info = client.get_model_info(clean)  # type: ignore[attr-defined]
+        return {"ok": True, "client_id": "huggingface_api", "model": info}
+    except urllib.error.HTTPError as exc:
+        raise HTTPException(status_code=exc.code if exc.code in (400, 404) else 502, detail=f"HuggingFace HTTP {exc.code}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"HuggingFace API error: {exc}") from exc
+
+
+@app.post("/api/inputs/anthropic/messages", dependencies=[Depends(require_admin_auth)])
+def api_input_anthropic_messages(req: ApiInputPromptRequest) -> dict[str, Any]:
+    """Admin-only gateway to external Anthropic Messages API (requires ANTHROPIC_API_KEY env)."""
+    client = api_input_registry.get("anthropic_api")
+    if not client.key_present():
+        raise HTTPException(status_code=503, detail="ANTHROPIC_API_KEY is not configured in service environment.")
+    try:
+        msgs = [{"role": m.role, "content": m.content} for m in req.messages]
+        res = client.create_message(msgs, model=req.model or "claude-3-7-sonnet-latest", max_tokens=req.max_tokens)  # type: ignore[attr-defined]
+        return {"ok": True, "client_id": "anthropic_api", "response": res}
+    except urllib.error.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Anthropic HTTP {exc.code}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Anthropic API error: {exc}") from exc
+
+
+@app.post("/api/inputs/openai/chat", dependencies=[Depends(require_admin_auth)])
+def api_input_openai_chat(req: ApiInputPromptRequest) -> dict[str, Any]:
+    """Admin-only gateway to external OpenAI Chat Completions API (requires OPENAI_API_KEY env)."""
+    client = api_input_registry.get("openai_api")
+    if not client.key_present():
+        raise HTTPException(status_code=503, detail="OPENAI_API_KEY is not configured in service environment.")
+    try:
+        msgs = [{"role": m.role, "content": m.content} for m in req.messages]
+        res = client.chat_completion(msgs, model=req.model or "gpt-4.1-mini", max_tokens=req.max_tokens)  # type: ignore[attr-defined]
+        return {"ok": True, "client_id": "openai_api", "response": res}
+    except urllib.error.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"OpenAI HTTP {exc.code}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OpenAI API error: {exc}") from exc
 
 
 @app.get("/api/training/simplified", dependencies=[Depends(require_admin_auth)])

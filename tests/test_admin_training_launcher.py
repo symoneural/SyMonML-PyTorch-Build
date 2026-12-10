@@ -476,6 +476,114 @@ class AdminTrainingLauncherTests(unittest.TestCase):
         self.assertTrue({"anthropic_api", "openai_api", "kalshi_api", "weather_api", "huggingface_api"}.issubset(input_ids))
         self.assertEqual(api_a["outputs"]["port"], 9100)
 
+    # --- 9. Enforced model activations & live API input routes ---
+    def test_enforced_model_activations_and_live_input_routes(self) -> None:
+        anon = TestClient(self.api_module.app)
+        self.addCleanup(anon.close)
+        cust_tok = self._register_customer("qa-inputcust@example.test")
+        cust = self._logged_in(cust_tok)
+        own_tok = self._create_owner("qa-inputown@example.test")
+        c = self._logged_in(own_tok)
+
+        # RBAC on live API input routes
+        self.assertIn(anon.post("/api/inputs/openai_api/probe").status_code, (401, 403))
+        self.assertEqual(cust.post("/api/inputs/openai_api/probe").status_code, 403)
+        self.assertEqual(cust.post("/api/inputs/openai/chat", json={"messages": [{"role": "user", "content": "hi"}]}).status_code, 403)
+
+        # Unknown client -> 404; invalid HF repo -> 400; missing external keys -> 503
+        self.assertEqual(c.post("/api/inputs/unknown_api/probe").status_code, 404)
+        self.assertEqual(c.get("/api/inputs/huggingface/model/not-two-segments").status_code, 400)
+        self.assertEqual(
+            c.post("/api/inputs/anthropic/messages", json={"messages": [{"role": "user", "content": "hi"}]}).status_code,
+            503,
+        )
+        self.assertEqual(
+            c.post("/api/inputs/openai/chat", json={"messages": [{"role": "user", "content": "hi"}]}).status_code,
+            503,
+        )
+
+        # Live Weather / HF routes using mocked client object (deterministic offline)
+        orig_hf = self.api_module.api_input_registry.get("huggingface_api")
+        orig_wx = self.api_module.api_input_registry.get("weather_api")
+        orig_clients = dict(self.api_module.api_input_registry._clients)
+        self.addCleanup(lambda: setattr(self.api_module.api_input_registry, "_clients", orig_clients))
+        class _StubHF:
+            id = "huggingface_api"
+            name = "HuggingFace"
+            env_var = "HF_TOKEN"
+            requires_key = False
+            base_url = "https://huggingface.co/api"
+            docs = ""
+            def key_present(self):
+                return False
+            def state(self):
+                return "public_ready"
+            def get_model_info(self, repo_id: str):
+                return {"id": repo_id, "downloads": 42}
+            def probe(self):
+                return {"ok": True, "ready": True, "detail": "stubbed hf"}
+        class _StubWX:
+            id = "weather_api"
+            name = "Open-Meteo Weather"
+            env_var = ""
+            requires_key = False
+            base_url = "https://api.open-meteo.com/v1"
+            docs = ""
+            def key_present(self):
+                return False
+            def state(self):
+                return "public_ready"
+            def get_forecast(self, latitude: float, longitude: float):
+                return {"latitude": latitude, "longitude": longitude, "current_weather": {"temperature": 71.0}}
+        self.api_module.api_input_registry._clients["huggingface_api"] = _StubHF()
+        self.api_module.api_input_registry._clients["weather_api"] = _StubWX()
+        r_hf = c.get("/api/inputs/huggingface/model/symoneural/symon-322m")
+        self.assertEqual(r_hf.status_code, 200, r_hf.text)
+        self.assertEqual(r_hf.json()["model"]["id"], "symoneural/symon-322m")
+        r_wx = c.get("/api/inputs/weather/forecast?latitude=38.4&longitude=-82.4")
+        self.assertEqual(r_wx.status_code, 200, r_wx.text)
+        self.assertEqual(r_wx.json()["client_id"], "weather_api")
+        r_pr = c.post("/api/inputs/huggingface_api/probe")
+        self.assertEqual(r_pr.status_code, 200)
+        self.assertTrue(r_pr.json()["ok"])
+
+        # Enforced model activations: GET /v1/models, POST /api/models/load, POST /v1/chat/completions
+        r_v1 = c.get("/v1/models")
+        self.assertEqual(r_v1.status_code, 200, r_v1.text)
+        self.assertIn("symon-322m-instruct", r_v1.json().get("enabled_models", []))
+        self.assertNotIn("symon-14b-coder", r_v1.json().get("enabled_models", []))
+
+        # Disabled model rejected with 403 on chat completions
+        r_dis = c.post(
+            "/v1/chat/completions",
+            json={"model": "symon-14b-coder", "messages": [{"role": "user", "content": "hi"}], "stream": False},
+        )
+        self.assertEqual(r_dis.status_code, 403, r_dis.text)
+        self.assertIn("disabled", r_dis.json()["detail"].lower())
+
+        # Enabling non-322M without exported weights exposes it in /v1/models and gives honest 503 on chat
+        self.assertEqual(c.put("/api/admin/models/symon-14b-coder", json={"enabled": True}).status_code, 200)
+        r_v1_after = c.get("/v1/models")
+        self.assertIn("symon-14b-coder", r_v1_after.json().get("enabled_models", []))
+        r_503 = c.post(
+            "/v1/chat/completions",
+            json={"model": "symon-14b-coder", "messages": [{"role": "user", "content": "hi"}], "stream": False},
+        )
+        self.assertEqual(r_503.status_code, 503, r_503.text)
+
+        # Disabling symon-322m-instruct enforces 403 on /api/models/load & /v1/chat/completions
+        self.assertEqual(c.put("/api/admin/models/symon-322m-instruct", json={"enabled": False}).status_code, 200)
+        self.assertEqual(c.post("/api/models/load", json={"checkpoint": "sft_chat_322m"}).status_code, 403)
+        self.assertEqual(
+            c.post(
+                "/v1/chat/completions",
+                json={"model": "sft_chat_322m", "messages": [{"role": "user", "content": "hi"}], "stream": False},
+            ).status_code,
+            403,
+        )
+        # Re-enable default reference model
+        self.assertEqual(c.put("/api/admin/models/symon-322m-instruct", json={"enabled": True}).status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
