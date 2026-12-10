@@ -56,17 +56,17 @@ if [[ "$MODE" == "run" ]]; then
         --init-from "${INIT_CKPT}" \
         --checkpoint-dir "${CKPT_DIR}" \
         --cache-path "${SFT_DIR}/data/sft_coder_4k_cache.pt" \
-        --datasets "opencodeinstruct,smoltalk,frozen_commercial" \
-        --max-examples 60000 \
-        --max-steps 4000 \
-        --micro-batch 2 \
-        --grad-accum 16 \
+        --datasets "opencodeinstruct,smoltalk,oasst2,frozen_commercial" \
+        --max-examples 90000 \
+        --max-steps 6500 \
+        --micro-batch 1 \
+        --grad-accum 32 \
         --max-lr 5e-5 \
         --min-lr 5e-6 \
-        --warmup-steps 120 \
-        --eval-every 200 \
-        --save-every 200 \
-        --patience-evals 6 \
+        --warmup-steps 150 \
+        --eval-every 250 \
+        --save-every 250 \
+        --patience-evals 0 \
         --grad-ckpt \
         "${RESUME_ARGS[@]}" \
         "$@"

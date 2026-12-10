@@ -659,6 +659,7 @@ class TrainingControlHook:
             "transformer_322m.py",
             "symon_watchdog.py",
             "run_coder_sft.sh",
+            "run_instruct_4k.sh",
             "labs/long_context/run.sh",
             "align/dpo/run.sh",
             "run_2day_pipeline.sh",

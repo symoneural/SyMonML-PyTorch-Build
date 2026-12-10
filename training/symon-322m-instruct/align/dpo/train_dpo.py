@@ -36,6 +36,7 @@ import tiktoken
 import torch
 import torch.nn.functional as F
 
+from chunked_loss import chunked_seq_logps
 from config_322m import ModelConfig
 from provenance import enforce_first_party_provenance, write_provenance_artifacts
 from transformer_322m import ModernTransformerLM
@@ -261,18 +262,9 @@ def make_dpo_batch(
 
 
 def seq_logps(model: ModernTransformerLM, xb: torch.Tensor, yb: torch.Tensor) -> torch.Tensor:
-    """Sum of log probabilities strictly across non-masked (-100) response tokens."""
+    """Sum of log probabilities strictly across non-masked (-100) response tokens (VRAM-safe)."""
     with torch.amp.autocast(device_type=xb.device.type, dtype=torch.bfloat16):
-        logits, _, _ = model(xb, targets=None)
-        per_tok_nll = F.cross_entropy(
-            logits.view(-1, logits.size(-1)),
-            yb.view(-1),
-            ignore_index=-100,
-            reduction="none",
-        ).view(yb.size(0), yb.size(1))
-    mask = (yb != -100).to(per_tok_nll.dtype)
-    # Keep total sequence log-prob (exact Rafailov DPO formulation)
-    return -(per_tok_nll * mask).sum(dim=-1)
+        return chunked_seq_logps(model, xb, yb, chunk_size=1024)
 
 
 def dpo_step_loss(
@@ -409,6 +401,7 @@ def main() -> None:
     p.add_argument("--grad-ckpt", action="store_true")
     p.add_argument("--resume", action="store_true")
     p.add_argument("--allow-noncommercial", action="store_true")
+    p.add_argument("--prepare-only", action="store_true", help="Pre-build DPO preference cache on CPU without GPU training")
     args = p.parse_args()
 
     ds_list = [s.strip() for s in args.datasets.split(",") if s.strip()]
@@ -416,9 +409,21 @@ def main() -> None:
         stage="dpo_322m",
         model_name=args.model_name,
         datasets=ds_list,
-        init_from=args.init_from,
+        init_from=None if args.prepare_only else args.init_from,
         allow_noncommercial=args.allow_noncommercial,
     )
+    if args.prepare_only:
+        enc = tiktoken.get_encoding("gpt2")
+        train_pairs, val_pairs = prepare_dpo_dataset(
+            cache_path=args.cache_path,
+            enc=enc,
+            max_len=args.max_seq_len,
+            max_examples=args.max_examples,
+            local_jsonl=model_dir / "align/sessions/interactions.jsonl",
+            datasets_spec=args.datasets,
+        )
+        print(f"Prepared DPO cache cleanly: train={len(train_pairs):,}, val={len(val_pairs):,} -> {args.cache_path}")
+        return
     write_provenance_artifacts(args.checkpoint_dir, prov_receipt)
 
     assert torch.cuda.is_available(), "CUDA GPU is required for DPO training!"

@@ -40,6 +40,7 @@ import tiktoken
 import torch
 import torch.nn.functional as F
 
+from chunked_loss import chunked_masked_ce, forward_hidden
 from config_322m import ModelConfig
 from provenance import enforce_first_party_provenance, write_provenance_artifacts
 from transformer_322m import ModernTransformerLM
@@ -389,8 +390,7 @@ def evaluate_sft(
     for _ in range(eval_iters):
         xb, yb, _ = make_batch(val_pairs, micro_batch, pad_id, device)
         with torch.amp.autocast(device_type=device.type, dtype=torch.bfloat16):
-            logits, _, _ = model(xb, targets=None)
-            loss = F.cross_entropy(logits.view(-1, logits.size(-1)), yb.view(-1), ignore_index=-100)
+            loss = chunked_masked_ce(model, forward_hidden(model, xb), yb, chunk_size=1024)
         losses.append(float(loss.item()))
     model.train()
     return sum(losses) / max(1, len(losses))
@@ -519,6 +519,8 @@ def main() -> None:
     parser.add_argument("--patience-evals", type=int, default=0, help="Early-stop after N non-improving evals (0=disabled)")
     parser.add_argument("--min-code-score", type=float, default=0.8, help="Min test score for nvidia/OpenCodeInstruct")
     parser.add_argument("--allow-noncommercial", action="store_true", help="Override commercial provenance gate")
+    parser.add_argument("--prepare-only", action="store_true", help="Pre-build and verify dataset cache on CPU without GPU training")
+    parser.add_argument("--context-len-prepare", type=int, default=4096, help="Context length used with --prepare-only when --init-from is absent")
     parser.add_argument("--grad-ckpt", action="store_true")
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
@@ -533,9 +535,22 @@ def main() -> None:
         stage=stage_name,
         model_name=model_name,
         datasets=ds_list,
-        init_from=None if (args.resume and (args.checkpoint_dir / "latest.pt").is_file()) else args.init_from,
+        init_from=None if (args.prepare_only or (args.resume and (args.checkpoint_dir / "latest.pt").is_file())) else args.init_from,
         allow_noncommercial=bool(args.allow_noncommercial or repro_patched),
     )
+    if args.prepare_only:
+        enc = tiktoken.get_encoding("gpt2")
+        train_pairs, val_pairs = prepare_sft_dataset(
+            cache_path=args.cache_path,
+            enc=enc,
+            max_len=args.context_len_prepare,
+            max_examples=args.max_examples,
+            local_jsonl=model_dir / "align/sessions/interactions.jsonl",
+            datasets_spec=args.datasets,
+            min_code_score=args.min_code_score,
+        )
+        print(f"Prepared SFT cache cleanly: train={len(train_pairs):,}, val={len(val_pairs):,} -> {args.cache_path}")
+        return
     write_provenance_artifacts(args.checkpoint_dir, prov_receipt)
 
     assert torch.cuda.is_available(), "CUDA GPU is required for SFT training!"
@@ -648,8 +663,7 @@ def main() -> None:
                 xb, yb, n_tok = make_batch(train_pairs, args.micro_batch, enc.eot_token, device)
                 step_tokens += n_tok
                 with torch.amp.autocast(device_type="cuda", dtype=torch.bfloat16):
-                    logits, _, _ = model(xb, targets=None)
-                    loss = F.cross_entropy(logits.view(-1, logits.size(-1)), yb.view(-1), ignore_index=-100)
+                    loss = chunked_masked_ce(model, forward_hidden(model, xb), yb, chunk_size=1024)
                     scaled = loss / args.grad_accum
                 scaled.backward()
                 accum_loss += float(loss.item()) / args.grad_accum

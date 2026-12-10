@@ -134,7 +134,13 @@ def _kill_process_group(proc: subprocess.Popen, sig: int = signal.SIGINT, wait_s
             pass
 
 
-def build_pipeline_stages(long_ctx_steps: int, coder_steps: int, dpo_steps: int) -> list[dict[str, Any]]:
+def build_pipeline_stages(
+    long_ctx_steps: int,
+    coder_steps: int,
+    dpo_steps: int,
+    instruct_steps: int = 0,
+    instruct_dpo_steps: int = 0,
+) -> list[dict[str, Any]]:
     model_dir = TRAINING_ROOT / "symon-322m-instruct"
     llama_cpp = REPO_ROOT / "engine/cpp/src/llama.cpp"
     llama_args = ["--llama-cpp-dir", str(llama_cpp)] if llama_cpp.is_dir() else []
@@ -149,6 +155,8 @@ def build_pipeline_stages(long_ctx_steps: int, coder_steps: int, dpo_steps: int)
                 "run",
                 "--max-steps",
                 str(long_ctx_steps),
+                "--decay-steps",
+                str(max(200, long_ctx_steps // 5)),
             ],
             "log_file": str(model_dir / "labs/long_context/runs/long_context_4k.log"),
             "checkpoint_dir": str(model_dir / "labs/long_context/checkpoints"),
@@ -196,22 +204,33 @@ def build_pipeline_stages(long_ctx_steps: int, coder_steps: int, dpo_steps: int)
     ]
 
     if dpo_steps > 0:
+        coder_dpo_run = model_dir / "align/dpo/runs/coder-dpo"
+        coder_dpo_ckpt = coder_dpo_run / "checkpoints"
         stages.extend(
             [
                 {
-                    "name": "dpo_322m_align",
+                    "name": "dpo_coder_align",
                     "kind": "train",
                     "cmd": [
                         "bash",
                         str(model_dir / "align/dpo/run.sh"),
                         "run",
+                        "--checkpoint-dir",
+                        str(coder_dpo_ckpt),
+                        "--init-from",
+                        str(model_dir / "sft/runs/symon-322m-coder/checkpoints/best.pt"),
                         "--max-steps",
                         str(dpo_steps),
                         "--model-name",
                         "Symon-322M-Coder-DPO",
                     ],
-                    "log_file": str(model_dir / "align/dpo/runs/dpo_322m.log"),
-                    "checkpoint_dir": str(model_dir / "align/dpo/checkpoints"),
+                    "env": {
+                        "SYMON_DPO_CKPT_DIR": str(coder_dpo_ckpt),
+                        "SYMON_DPO_RUN_DIR": str(coder_dpo_run),
+                        "SYMON_DPO_INIT": str(model_dir / "sft/runs/symon-322m-coder/checkpoints/best.pt"),
+                    },
+                    "log_file": str(coder_dpo_run / "dpo_322m.log"),
+                    "checkpoint_dir": str(coder_dpo_ckpt),
                     "resume_ok": True,
                     "sync_minio": True,
                 },
@@ -222,7 +241,7 @@ def build_pipeline_stages(long_ctx_steps: int, coder_steps: int, dpo_steps: int)
                         "bash",
                         str(model_dir / "deploy/run_export.sh"),
                         "--checkpoint",
-                        str(model_dir / "align/dpo/checkpoints/best.pt"),
+                        str(coder_dpo_ckpt / "best.pt"),
                         "--out-dir",
                         str(model_dir / "deploy/exports/symon_322m_coder_dpo_hf"),
                         "--model-name",
@@ -233,8 +252,111 @@ def build_pipeline_stages(long_ctx_steps: int, coder_steps: int, dpo_steps: int)
                         "SymonSaysLLC",
                         *llama_args,
                     ],
-                    "log_file": str(model_dir / "align/dpo/runs/export.log"),
-                    "checkpoint_dir": str(model_dir / "align/dpo/checkpoints"),
+                    "log_file": str(coder_dpo_run / "export.log"),
+                    "checkpoint_dir": str(coder_dpo_ckpt),
+                    "resume_ok": False,
+                    "sync_minio": True,
+                },
+            ]
+        )
+
+    if instruct_steps > 0:
+        instruct_run = model_dir / "sft/runs/symon-322m-instruct-4k"
+        instruct_ckpt = instruct_run / "checkpoints"
+        stages.extend(
+            [
+                {
+                    "name": "symon_322m_instruct_sft",
+                    "kind": "train",
+                    "cmd": [
+                        "bash",
+                        str(model_dir / "sft/run_instruct_4k.sh"),
+                        "run",
+                        "--max-steps",
+                        str(instruct_steps),
+                    ],
+                    "log_file": str(instruct_run / "training.log"),
+                    "checkpoint_dir": str(instruct_ckpt),
+                    "resume_ok": True,
+                    "sync_minio": True,
+                },
+                {
+                    "name": "export_instruct_4k",
+                    "kind": "export",
+                    "cmd": [
+                        "bash",
+                        str(model_dir / "deploy/run_export.sh"),
+                        "--checkpoint",
+                        str(instruct_ckpt / "best.pt"),
+                        "--out-dir",
+                        str(model_dir / "deploy/exports/symon_322m_instruct_4k_hf"),
+                        "--model-name",
+                        "Symon-322M-Instruct-4K",
+                        "--author",
+                        "Garrett McDonald (SyMoNeuRaL)",
+                        "--organization",
+                        "SymonSaysLLC",
+                        *llama_args,
+                    ],
+                    "log_file": str(instruct_run / "export.log"),
+                    "checkpoint_dir": str(instruct_ckpt),
+                    "resume_ok": False,
+                    "sync_minio": True,
+                },
+            ]
+        )
+
+    if instruct_dpo_steps > 0 and instruct_steps > 0:
+        inst_dpo_run = model_dir / "align/dpo/runs/instruct-4k-dpo"
+        inst_dpo_ckpt = inst_dpo_run / "checkpoints"
+        stages.extend(
+            [
+                {
+                    "name": "dpo_instruct_align",
+                    "kind": "train",
+                    "cmd": [
+                        "bash",
+                        str(model_dir / "align/dpo/run.sh"),
+                        "run",
+                        "--checkpoint-dir",
+                        str(inst_dpo_ckpt),
+                        "--init-from",
+                        str(model_dir / "sft/runs/symon-322m-instruct-4k/checkpoints/best.pt"),
+                        "--max-steps",
+                        str(instruct_dpo_steps),
+                        "--model-name",
+                        "Symon-322M-Instruct-4K-DPO",
+                    ],
+                    "env": {
+                        "SYMON_DPO_CKPT_DIR": str(inst_dpo_ckpt),
+                        "SYMON_DPO_RUN_DIR": str(inst_dpo_run),
+                        "SYMON_DPO_INIT": str(model_dir / "sft/runs/symon-322m-instruct-4k/checkpoints/best.pt"),
+                    },
+                    "log_file": str(inst_dpo_run / "dpo_322m.log"),
+                    "checkpoint_dir": str(inst_dpo_ckpt),
+                    "resume_ok": True,
+                    "sync_minio": True,
+                },
+                {
+                    "name": "export_instruct_dpo",
+                    "kind": "export",
+                    "cmd": [
+                        "bash",
+                        str(model_dir / "deploy/run_export.sh"),
+                        "--checkpoint",
+                        str(inst_dpo_ckpt / "best.pt"),
+                        "--out-dir",
+                        str(model_dir / "deploy/exports/symon_322m_instruct_4k_dpo_hf"),
+                        "--model-name",
+                        "Symon-322M-Instruct-4K-DPO",
+                        "--author",
+                        "Garrett McDonald (SyMoNeuRaL)",
+                        "--organization",
+                        "SymonSaysLLC",
+                        *llama_args,
+                    ],
+                    "log_file": str(inst_dpo_run / "export.log"),
+                    "checkpoint_dir": str(inst_dpo_ckpt),
                     "resume_ok": False,
                     "sync_minio": True,
                 },
@@ -265,10 +387,16 @@ def _sync_minio(log_fh) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Symon Detached Training Watchdog")
-    parser.add_argument("--pipeline", choices=["first_party_coder_v1"], default="first_party_coder_v1")
-    parser.add_argument("--long-ctx-steps", type=int, default=2000)
+    parser.add_argument(
+        "--pipeline",
+        choices=["first_party_coder_v1", "first_party_overnight_v2"],
+        default="first_party_overnight_v2",
+    )
+    parser.add_argument("--long-ctx-steps", type=int, default=3000)
     parser.add_argument("--coder-steps", type=int, default=4000)
-    parser.add_argument("--dpo-steps", type=int, default=400)
+    parser.add_argument("--dpo-steps", type=int, default=500)
+    parser.add_argument("--instruct-steps", type=int, default=4000)
+    parser.add_argument("--instruct-dpo-steps", type=int, default=500)
     parser.add_argument("--max-restarts", type=int, default=3)
     parser.add_argument("--poll-sec", type=int, default=15)
     parser.add_argument("--thermal-pause-c", type=int, default=86)
@@ -294,7 +422,16 @@ def main() -> int:
             }
         ]
     else:
-        stages = build_pipeline_stages(args.long_ctx_steps, args.coder_steps, args.dpo_steps)
+        if args.pipeline == "first_party_coder_v1":
+            stages = build_pipeline_stages(args.long_ctx_steps, args.coder_steps, args.dpo_steps, 0, 0)
+        else:
+            stages = build_pipeline_stages(
+                args.long_ctx_steps,
+                args.coder_steps,
+                args.dpo_steps,
+                args.instruct_steps,
+                args.instruct_dpo_steps,
+            )
 
     stop_requested = False
     active_proc: subprocess.Popen | None = None
@@ -375,9 +512,12 @@ def main() -> int:
                     stage_fh = stage_log_path.open("a", encoding="utf-8")
                     stdout_target = stage_fh
 
+                proc_env = os.environ.copy()
+                proc_env.update(stage.get("env") or {})
                 active_proc = subprocess.Popen(
                     stage["cmd"],
                     cwd=str(REPO_ROOT),
+                    env=proc_env,
                     stdout=stdout_target,
                     stderr=subprocess.STDOUT,
                     start_new_session=True,

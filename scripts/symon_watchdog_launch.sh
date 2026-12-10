@@ -24,14 +24,19 @@ for arg in "$@"; do
     EXTRA_ARGS+=" $(printf '%q' "${arg}")"
 done
 
+INHIBIT_PREFIX=""
+if command -v systemd-inhibit >/dev/null 2>&1; then
+    INHIBIT_PREFIX="systemd-inhibit --what=sleep:idle --who=SymonWatchdog --why=SymonOvernightTraining "
+fi
+
 UNIT_NAME="symon-watchdog-$(date -u +%Y%m%d-%H%M%S)"
 if command -v systemd-run >/dev/null 2>&1 && systemctl --user is-active default.target >/dev/null 2>&1; then
     setsid -f systemd-run --user --scope --unit "${UNIT_NAME}" --description "Symon Training Watchdog" \
-        bash -c "echo \$\$ > '${LOCK_FILE}' && exec '${PY_BIN}' -u '${WATCHDOG_PY}'${EXTRA_ARGS}" \
+        bash -c "echo \$\$ > '${LOCK_FILE}' && exec ${INHIBIT_PREFIX}'${PY_BIN}' -u '${WATCHDOG_PY}'${EXTRA_ARGS}" \
         >"${OUT_LOG}" 2>&1 < /dev/null
     sleep 1
 else
-    nohup setsid bash -c "echo \$\$ > '${LOCK_FILE}' && exec '${PY_BIN}' -u '${WATCHDOG_PY}'${EXTRA_ARGS}" \
+    nohup setsid bash -c "echo \$\$ > '${LOCK_FILE}' && exec ${INHIBIT_PREFIX}'${PY_BIN}' -u '${WATCHDOG_PY}'${EXTRA_ARGS}" \
         >"${OUT_LOG}" 2>&1 < /dev/null &
     sleep 1
 fi

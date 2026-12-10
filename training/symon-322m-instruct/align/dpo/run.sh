@@ -25,6 +25,9 @@ if [[ -f "$CODER_BEST" ]]; then
 elif [[ -f "$CHAT_BEST" ]]; then
     INIT_CKPT="$CHAT_BEST"
 fi
+if [[ -n "${SYMON_DPO_INIT:-}" ]]; then
+    INIT_CKPT="${SYMON_DPO_INIT}"
+fi
 
 if [[ "$MODE" == "check" ]]; then
     echo "========================================================================"
@@ -64,8 +67,8 @@ if [[ "$MODE" == "smoke" ]]; then
 fi
 
 if [[ "$MODE" == "run" ]]; then
-    CKPT_DIR="${DPO_DIR}/checkpoints"
-    RUN_DIR="${DPO_DIR}/runs"
+    CKPT_DIR="${SYMON_DPO_CKPT_DIR:-${DPO_DIR}/checkpoints}"
+    RUN_DIR="${SYMON_DPO_RUN_DIR:-${DPO_DIR}/runs}"
     mkdir -p "${CKPT_DIR}" "${RUN_DIR}"
     RESUME_FLAG=()
     if [[ -f "${CKPT_DIR}/latest.pt" ]]; then
