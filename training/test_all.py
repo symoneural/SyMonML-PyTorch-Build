@@ -325,13 +325,13 @@ def test_09_serve_api_live_http() -> None:
 
 
 def test_10_docs_and_pdfs_intact() -> None:
-    """Confirm all core docs, HANDOFF.md, and both %PDF- guides exist and are non-empty."""
+    """Confirm all core docs, HANDOFF.md, and all %PDF- guides exist and are non-empty."""
     docs_dir = TRAINING_ROOT / "docs"
     for md in ("HANDOFF.md", "theory.md", "evidence.md", "ROADMAP_CHECKLIST.md", "CHECKPOINTS_PT_GUIDE.md", "PROJECT_ASSESSMENT.md"):
         p = docs_dir / md
         assert p.is_file() and p.stat().st_size > 500, f"Missing or empty doc: docs/{md}"
 
-    for pdf in ("Transformer_Visual_Reference_Guide.pdf", "LLM_Roadmap_Guide.pdf"):
+    for pdf in ("Transformer_Visual_Reference_Guide.pdf", "LLM_Roadmap_Guide.pdf", "Symon_Model_Roadmap_and_Repo_Plan.pdf"):
         p = docs_dir / pdf
         assert p.is_file() and p.stat().st_size > 20_000, f"Missing or tiny PDF: docs/{pdf}"
         assert p.read_bytes()[:5] == b"%PDF-", f"Invalid PDF header in docs/{pdf}"

@@ -1,6 +1,6 @@
 # SymonStack — Per-Category File Inventory
 
-Generated from physical files on disk under `/home/google/SymonStack` (422 files total, excluding `.git/`, `.venv/`, `node_modules/`, `portal/web/dist/`, `.deploy-backup/`, `engine/cpp/{src,build}/`, `engine/api/data/` runtime DBs/private logs, `engine/storage/minio-data/` live MinIO store, and `.agents/`).
+Generated from physical files on disk under `/home/google/SymonStack` (424 files total, excluding `.git/`, `.venv/`, `node_modules/`, `portal/web/dist/`, `.deploy-backup/`, `engine/cpp/{src,build}/`, `engine/api/data/` runtime DBs/private logs, `engine/storage/minio-data/` live MinIO store, and `.agents/`).
 Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 
 ## 1. Project Root Entry Points & Docs (7 files)
@@ -32,7 +32,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [docs/symon-7b-omni.md](../../docs/symon-7b-omni.md) | 3.5 KiB |  |
 | [docs/symon-8b-flow.md](../../docs/symon-8b-flow.md) | 3.5 KiB |  |
 
-## 3. Training Core, Docs, Evals & Receipts (`training/`) (35 files)
+## 3. Training Core, Docs, Evals & Receipts (`training/`) (37 files)
 
 | Path (relative to repo root) | Size | Notes |
 | :--- | ---: | :--- |
@@ -40,13 +40,15 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [training/Makefile](../../training/Makefile) | 3.1 KiB |  |
 | [training/README.md](../../training/README.md) | 1.9 KiB |  |
 | [training/docs/CHECKPOINTS_PT_GUIDE.md](../../training/docs/CHECKPOINTS_PT_GUIDE.md) | 8.6 KiB |  |
-| [training/docs/FILE-INVENTORY.md](../../training/docs/FILE-INVENTORY.md) | 39.6 KiB |  |
+| [training/docs/FILE-INVENTORY.md](../../training/docs/FILE-INVENTORY.md) | 54.8 KiB |  |
 | [training/docs/HANDOFF.md](../../training/docs/HANDOFF.md) | 17.1 KiB |  |
 | [training/docs/LLM_Roadmap_Guide.pdf](../../training/docs/LLM_Roadmap_Guide.pdf) | 124.8 KiB |  |
 | [training/docs/PROJECT_ASSESSMENT.md](../../training/docs/PROJECT_ASSESSMENT.md) | 5.7 KiB |  |
 | [training/docs/ROADMAP_CHECKLIST.md](../../training/docs/ROADMAP_CHECKLIST.md) | 11.7 KiB |  |
+| [training/docs/Symon_Model_Roadmap_and_Repo_Plan.pdf](../../training/docs/Symon_Model_Roadmap_and_Repo_Plan.pdf) | 230.7 KiB | Updated A2 Landscape single-page brief PDF |
 | [training/docs/Transformer_Visual_Reference_Guide.md](../../training/docs/Transformer_Visual_Reference_Guide.md) | 18.2 KiB |  |
 | [training/docs/Transformer_Visual_Reference_Guide.pdf](../../training/docs/Transformer_Visual_Reference_Guide.pdf) | 184.3 KiB |  |
+| [training/docs/build_brief_pdf.py](../../training/docs/build_brief_pdf.py) | 28.9 KiB | Generator script for Symon_Model_Roadmap_and_Repo_Plan.pdf |
 | [training/docs/build_roadmap_pdf.py](../../training/docs/build_roadmap_pdf.py) | 33.5 KiB |  |
 | [training/docs/build_visual_guide_pdf.py](../../training/docs/build_visual_guide_pdf.py) | 89.6 KiB |  |
 | [training/docs/create.md](../../training/docs/create.md) | 8.2 KiB |  |
@@ -70,7 +72,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [training/registry.json](../../training/registry.json) | 8.5 KiB |  |
 | [training/requirements.txt](../../training/requirements.txt) | 167 B |  |
 | [training/sync_artifacts.sh](../../training/sync_artifacts.sh) | 14.7 KiB | MinIO S3 + rclone symoncloud sync/verify CLI |
-| [training/test_all.py](../../training/test_all.py) | 19.5 KiB |  |
+| [training/test_all.py](../../training/test_all.py) | 19.6 KiB |  |
 
 ## 4. Training Engines (`training/engines/`) (29 files)
 
@@ -298,7 +300,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [engine/api/hooks/billing_hook.py](../../engine/api/hooks/billing_hook.py) | 26.1 KiB |  |
 | [engine/api/hooks/chat_guard.py](../../engine/api/hooks/chat_guard.py) | 10.4 KiB |  |
 | [engine/api/hooks/connector_hook.py](../../engine/api/hooks/connector_hook.py) | 25.8 KiB |  |
-| [engine/api/hooks/cpp_hook.py](../../engine/api/hooks/cpp_hook.py) | 12.1 KiB |  |
+| [engine/api/hooks/cpp_hook.py](../../engine/api/hooks/cpp_hook.py) | 12.3 KiB |  |
 | [engine/api/hooks/minio_hook.py](../../engine/api/hooks/minio_hook.py) | 2.9 KiB |  |
 | [engine/api/hooks/model_hook.py](../../engine/api/hooks/model_hook.py) | 12.7 KiB |  |
 | [engine/api/hooks/teach_hook.py](../../engine/api/hooks/teach_hook.py) | 5.4 KiB |  |
@@ -355,7 +357,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | :--- | ---: | :--- |
 | [portal/PORT](../../portal/PORT) | 5 B |  |
 | [portal/caddy_symontraining.caddy](../../portal/caddy_symontraining.caddy) | 2.5 KiB |  |
-| [portal/flask_app.py](../../portal/flask_app.py) | 17.9 KiB |  |
+| [portal/flask_app.py](../../portal/flask_app.py) | 18.2 KiB |  |
 | [portal/requirements-flask.txt](../../portal/requirements-flask.txt) | 35 B |  |
 | [portal/run_portal.sh](../../portal/run_portal.sh) | 1.1 KiB |  |
 | [portal/web/index.html](../../portal/web/index.html) | 365 B |  |
@@ -390,7 +392,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 
 | Path (relative to repo root) | Size | Notes |
 | :--- | ---: | :--- |
-| [scripts/deploy-react-flask.sh](../../scripts/deploy-react-flask.sh) | 16.2 KiB |  |
+| [scripts/deploy-react-flask.sh](../../scripts/deploy-react-flask.sh) | 16.0 KiB |  |
 | [scripts/gpu_compute_mode.sh](../../scripts/gpu_compute_mode.sh) | 16.0 KiB |  |
 | [scripts/lib/model_ops.sh](../../scripts/lib/model_ops.sh) | 12.0 KiB |  |
 | [scripts/lib/preflight.sh](../../scripts/lib/preflight.sh) | 13.6 KiB |  |
@@ -466,7 +468,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [tests/test_checkpoint_recovery.py](../../tests/test_checkpoint_recovery.py) | 17.2 KiB |  |
 | [tests/test_connector_grounding_and_chat_guard.py](../../tests/test_connector_grounding_and_chat_guard.py) | 21.3 KiB |  |
 | [tests/test_customer_chat_switch.py](../../tests/test_customer_chat_switch.py) | 16.3 KiB |  |
-| [tests/test_graphite_browser_checks.py](../../tests/test_graphite_browser_checks.py) | 39.4 KiB |  |
+| [tests/test_graphite_browser_checks.py](../../tests/test_graphite_browser_checks.py) | 40.1 KiB |  |
 | [tests/test_guest_trial_limit.py](../../tests/test_guest_trial_limit.py) | 6.2 KiB |  |
 | [tests/test_mcp_authorization.py](../../tests/test_mcp_authorization.py) | 9.6 KiB |  |
 | [tests/test_pipeline_wrapper_interrupt_isolation.py](../../tests/test_pipeline_wrapper_interrupt_isolation.py) | 7.9 KiB |  |
@@ -475,7 +477,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [tests/test_signin_parity.py](../../tests/test_signin_parity.py) | 11.2 KiB |  |
 | [tests/test_site_navigation_and_minio.py](../../tests/test_site_navigation_and_minio.py) | 62.0 KiB |  |
 | [tests/test_stream_progressive.py](../../tests/test_stream_progressive.py) | 6.8 KiB |  |
-| [tests/test_stripe_sandbox_lifecycle.py](../../tests/test_stripe_sandbox_lifecycle.py) | 12.7 KiB |  |
+| [tests/test_stripe_sandbox_lifecycle.py](../../tests/test_stripe_sandbox_lifecycle.py) | 12.8 KiB |  |
 | [tests/test_sync_artifacts_content_verify.py](../../tests/test_sync_artifacts_content_verify.py) | 12.6 KiB |  |
 | [tests/test_train_bin_sigint.py](../../tests/test_train_bin_sigint.py) | 13.1 KiB |  |
 | [tests/verify_stack.py](../../tests/verify_stack.py) | 28.4 KiB |  |
