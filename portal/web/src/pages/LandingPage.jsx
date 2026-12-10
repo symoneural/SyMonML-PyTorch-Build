@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
-import SiteDrawerNav, { PublicBottomBar } from "../components/SiteDrawerNav.jsx";
-import { handleLinkClick, isAdminUser } from "../nav/destinations.js";
+import SiteDrawerNav, { PublicBottomBar, PublicTopRight } from "../components/SiteDrawerNav.jsx";
+import { handleLinkClick } from "../nav/destinations.js";
 
 const TIERS = [
   {
@@ -90,7 +90,6 @@ export default function LandingPage({ view = "home" }) {
     setDrawerOpen(false);
   }
 
-  const isAdmin = isAdminUser(user);
   const activeId = ACTIVE_IDS[view] || "overview";
 
   const sidebarBody = (
@@ -98,24 +97,6 @@ export default function LandingPage({ view = "home" }) {
   );
 
   const sidebarFooter = <DrawerSessionFooter user={user} onLogout={handleLogout} />;
-
-  const topRight = user ? (
-    <a
-      className="btn btn-primary btn-sm"
-      href={isAdmin ? "/portal/" : "/symonchat/"}
-      onClick={(e) => handleLinkClick(e, isAdmin ? "/portal/" : "/symonchat/", true)}
-    >
-      {isAdmin ? "Portal" : "SymonChat"}
-    </a>
-  ) : (
-    <a
-      className="btn btn-primary btn-sm"
-      href="/symonchat/?auth=signin"
-      onClick={(e) => handleLinkClick(e, "/symonchat/?auth=signin", true)}
-    >
-      Sign in
-    </a>
-  );
 
   return (
     <AppShell
@@ -126,7 +107,7 @@ export default function LandingPage({ view = "home" }) {
       onCloseDrawer={() => setDrawerOpen(false)}
       sidebarBody={sidebarBody}
       sidebarFooter={sidebarFooter}
-      topRight={topRight}
+      topRight={<PublicTopRight user={user} />}
       bottomBar={<PublicBottomBar activeId={activeId} onSelect={() => setDrawerOpen(false)} />}
     >
       {view === "home" && (

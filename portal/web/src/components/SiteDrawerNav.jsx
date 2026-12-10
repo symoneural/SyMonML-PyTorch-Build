@@ -18,7 +18,7 @@ import {
   IconUsers,
 } from "./Icons.jsx";
 import { BottomTabBar } from "./AppShell.jsx";
-import { DESTINATIONS, getVisibleGroups, handleLinkClick } from "../nav/destinations.js";
+import { DESTINATIONS, getVisibleGroups, handleLinkClick, isAdminUser } from "../nav/destinations.js";
 
 const ICON_MAP = {
   home: <IconHome />,
@@ -43,21 +43,48 @@ export function NavIcon({ name }) {
   return ICON_MAP[name] || <IconRoute />;
 }
 
-const PUBLIC_BAR_IDS = new Set(["overview", "architecture", "gallery", "pricing", "symonchat"]);
+const PUBLIC_BAR_ORDER = ["overview", "symonchat", "pricing", "architecture", "gallery"];
 
 /**
  * Shared mobile-only BottomTabBar for public/normal-site routes.
  * Hidden on desktop (>820px) where the persistent left rail already shows these links.
  */
 export function PublicBottomBar({ activeId = "", onSelect }) {
-  const tabs = DESTINATIONS.filter((d) => PUBLIC_BAR_IDS.has(d.id)).map((d) => ({
-    id: d.id,
-    label: d.shortLabel || d.label,
-    href: d.href,
-    icon: <NavIcon name={d.icon} />,
-    spa: d.spa !== false,
-  }));
+  const byId = new Map(DESTINATIONS.map((d) => [d.id, d]));
+  const tabs = PUBLIC_BAR_ORDER.map((id) => byId.get(id))
+    .filter(Boolean)
+    .map((d) => ({
+      id: d.id,
+      label: d.shortLabel || d.label,
+      href: d.href,
+      icon: <NavIcon name={d.icon} />,
+      spa: d.spa !== false,
+    }));
   return <BottomTabBar tabs={tabs} activeId={activeId} onSelect={onSelect} />;
+}
+
+/**
+ * Shared top-right action button across public landing & gallery routes.
+ */
+export function PublicTopRight({ user = null }) {
+  if (user) {
+    const isAdmin = isAdminUser(user);
+    const href = isAdmin ? "/portal/" : "/symonchat/";
+    return (
+      <a className="btn btn-primary btn-sm" href={href} onClick={(e) => handleLinkClick(e, href, true)}>
+        {isAdmin ? "Portal" : "SymonChat"}
+      </a>
+    );
+  }
+  return (
+    <a
+      className="btn btn-primary btn-sm"
+      href="/symonchat/?auth=signin"
+      onClick={(e) => handleLinkClick(e, "/symonchat/?auth=signin", true)}
+    >
+      Sign in / Sign up
+    </a>
+  );
 }
 
 /**

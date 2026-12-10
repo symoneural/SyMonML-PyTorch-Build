@@ -91,7 +91,7 @@ export const DESTINATIONS = [
     id: "pricing",
     group: "explore",
     label: "Pricing",
-    shortLabel: "Pricing",
+    shortLabel: "Billing",
     href: "/pricing/",
     icon: "card",
     roles: "public",

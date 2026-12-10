@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
-import SiteDrawerNav, { PublicBottomBar } from "../components/SiteDrawerNav.jsx";
-import { handleLinkClick, isAdminUser } from "../nav/destinations.js";
+import SiteDrawerNav, { PublicBottomBar, PublicTopRight } from "../components/SiteDrawerNav.jsx";
 
 /**
  * Approved gallery entries live here once product visuals are cleared and bundled under
@@ -59,26 +58,6 @@ export default function GalleryPage() {
     setDrawerOpen(false);
   }
 
-  const isAdmin = isAdminUser(user);
-
-  const topRight = user ? (
-    <a
-      className="btn btn-primary btn-sm"
-      href={isAdmin ? "/portal/" : "/symonchat/"}
-      onClick={(e) => handleLinkClick(e, isAdmin ? "/portal/" : "/symonchat/", true)}
-    >
-      {isAdmin ? "Portal" : "SymonChat"}
-    </a>
-  ) : (
-    <a
-      className="btn btn-primary btn-sm"
-      href="/symonchat/?auth=signin"
-      onClick={(e) => handleLinkClick(e, "/symonchat/?auth=signin", true)}
-    >
-      Sign in
-    </a>
-  );
-
   return (
     <AppShell
       title="Gallery"
@@ -88,7 +67,7 @@ export default function GalleryPage() {
       onCloseDrawer={() => setDrawerOpen(false)}
       sidebarBody={<SiteDrawerNav user={user} activeId="gallery" onNavigate={() => setDrawerOpen(false)} />}
       sidebarFooter={<DrawerSessionFooter user={user} onLogout={handleLogout} />}
-      topRight={topRight}
+      topRight={<PublicTopRight user={user} />}
       bottomBar={<PublicBottomBar activeId="gallery" onSelect={() => setDrawerOpen(false)} />}
     >
       <div className="screen-pane screen-pane-top" data-page-state="gallery">
