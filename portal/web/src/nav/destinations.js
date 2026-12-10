@@ -11,7 +11,7 @@
 export const NAV_EVENT = "symon:navigate";
 
 export const ADMIN_ROLES = new Set(["owner", "admin"]);
-export const ADMIN_ONLY_PREFIXES = ["/administration", "/symontraining", "/portal", "/learn", "/minio"];
+export const ADMIN_ONLY_PREFIXES = ["/administration", "/symontraining", "/portal", "/learn", "/minio", "/s3"];
 
 export function isAdminUser(user) {
   return Boolean(user && ADMIN_ROLES.has(user.role));
@@ -164,7 +164,8 @@ export const DESTINATIONS = [
 
 export const ADMIN_TABS = [
   { id: "settings", label: "Settings", href: "/administration/settings/", icon: "sliders" },
-  { id: "training", label: "Training", href: "/administration/training/", icon: "cpu" },
+  { id: "training", label: "Monitoring", href: "/administration/training/", icon: "cpu" },
+  { id: "models", label: "Models", href: "/administration/models/", icon: "layers" },
   { id: "users", label: "Users", href: "/administration/users/", icon: "users" },
   { id: "billing", label: "Billing", href: "/administration/billing/", icon: "card" },
   { id: "routes", label: "Routes", href: "/administration/routes/", icon: "route" },
@@ -262,6 +263,15 @@ export function parseRoute(rawPathname) {
   if (norm === "/portal/mcp") {
     return { page: "portal", tab: "mcp", activeId: "portal" };
   }
+  if (norm === "/portal/models") {
+    return { page: "portal", tab: "model", modelId: "symon-322m-instruct", activeId: "portal" };
+  }
+  if (norm.startsWith("/portal/models/")) {
+    const seg = norm.slice("/portal/models/".length).split("/")[0];
+    if (seg) {
+      return { page: "portal", tab: "model", modelId: seg, activeId: "portal" };
+    }
+  }
   if (norm === "/symontraining") {
     return { page: "portal", tab: "readiness", activeId: "training", isTrainingEntry: true };
   }
@@ -273,6 +283,9 @@ export function parseRoute(rawPathname) {
   }
   if (norm === "/administration/training") {
     return { page: "administration", tab: "training", activeId: "administration" };
+  }
+  if (norm === "/administration/models") {
+    return { page: "administration", tab: "models", activeId: "administration" };
   }
   if (norm === "/administration/users") {
     return { page: "administration", tab: "users", activeId: "administration" };

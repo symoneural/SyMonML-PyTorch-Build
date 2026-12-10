@@ -23,7 +23,7 @@
 #
 # Safe-path invariant for the deploy: every file the deploy writes lives
 # under one of: portal/, engine/api/, start_stack.sh, .gitignore.
-# SymonTraining/ is not in that list, so training files are untouched by
+# training/ is not in that list, so training files are untouched by
 # construction.
 
 set -u

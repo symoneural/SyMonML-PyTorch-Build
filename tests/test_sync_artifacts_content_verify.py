@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Disposable integration tests for SymonTraining/sync_artifacts.sh content
+"""Disposable integration tests for training/sync_artifacts.sh content
 verification. Uses a fake `mc` binary and a tmpdir — no real MinIO, no
 network. Proves:
 
@@ -23,7 +23,7 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SYNC_SCRIPT = REPO_ROOT / "SymonTraining" / "sync_artifacts.sh"
+SYNC_SCRIPT = REPO_ROOT / "training" / "sync_artifacts.sh"
 
 
 def _mk_fake_mc(fake_dir: Path, remote_state: dict) -> Path:
@@ -257,6 +257,29 @@ class SyncArtifactsContentVerifyTests(unittest.TestCase):
         r_unv = self._run("push", state2, {"FORCE": "1"})
         self.assertNotEqual(r_unv.returncode, 0, f"FORCE=1 should NOT override UNVERIFIABLE\n{r_unv.stdout}\n{r_unv.stderr}")
         self.assertIn("UNVERIFIABLE", r_unv.stdout + r_unv.stderr)
+
+    # ---- T6 ------------------------------------------------------------
+    def test_6_verify_catches_sha256_metadata_mismatch(self) -> None:
+        local_bytes = b"A" * 512 + b"local-bytes"
+        remote_bytes = b"A" * 512 + b"remot-bytes"  # exact same size, different content
+        self.assertEqual(len(local_bytes), len(remote_bytes))
+        self.local_file.write_bytes(local_bytes)
+        state = {
+            "learn_by_bin/test_run/checkpoints/latest.pt": {
+                "size": len(remote_bytes),
+                "sha256_b64": _sha256_b64(remote_bytes),
+                "bytes_b64": base64.b64encode(remote_bytes).decode("ascii"),
+            }
+        }
+        r = self._run("verify", state)
+        self.assertNotEqual(r.returncode, 0, f"expected CORRUPT failure on verify\n{r.stdout}\n{r.stderr}")
+        self.assertIn("CORRUPT", r.stdout)
+
+        # Matching SHA-256 metadata should succeed with [OK:SHA]
+        self.local_file.write_bytes(remote_bytes)
+        r_ok = self._run("verify", state)
+        self.assertEqual(r_ok.returncode, 0, f"\n{r_ok.stdout}\n{r_ok.stderr}")
+        self.assertIn("[OK:SHA]", r_ok.stdout)
 
 
 if __name__ == "__main__":

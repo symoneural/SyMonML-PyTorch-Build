@@ -226,11 +226,23 @@ class AdminTrainingLauncherTests(unittest.TestCase):
 
     # --- 2. blocked preflight refuses launch 409 -----------------------
     def test_start_rejected_409_when_preflight_blocked(self) -> None:
-        """On the real repo today the preflight is blocked. POST must 409."""
+        """Whenever preflight is Blocked, POST must reject 409 and spawn 0 procs."""
         own_tok = self._create_owner("qa-blocked-own@example.test")
         c = self._logged_in(own_tok)
+        blocked_verdict = {
+            "ready": False,
+            "status": "blocked",
+            "checks": [{"id": "base_ckpt_sha", "status": "fail", "detail": "synthetic block"}],
+            "reasons": ["Synthetic blocker: base checkpoint check failed."],
+            "blockers": ["base_ckpt_sha_mismatch"],
+            "details": {},
+            "planned": {},
+        }
+        self._training_hook.preflight_sft_chat_7h = lambda: blocked_verdict
+        self.addCleanup(lambda: setattr(self._training_hook, "preflight_sft_chat_7h", self._orig_preflight))
+
         pre = c.get("/api/training/preflight/sft_chat_7h").json()
-        self.assertFalse(pre["ready"], f"expected real preflight blocked but got: {pre}")
+        self.assertFalse(pre["ready"], f"expected stubbed preflight blocked but got: {pre}")
 
         # Patch Popen defensively so even if the gate were bypassed, no real
         # subprocess would start.
@@ -376,10 +388,93 @@ class AdminTrainingLauncherTests(unittest.TestCase):
             self.assertIn(key, p, f"planned missing {key!r} — Admin card would not render it")
             self.assertTrue(p[key], f"planned[{key!r}] is empty — render would show a blank")
         # Base checkpoint should be the agreed 36k best.pt.
-        self.assertIn("fineweb_322m/checkpoints/best.pt", p["init_from"])
+        self.assertIn("pretrain/checkpoints/best.pt", p["init_from"])
         # Output dirs must be project-local and gitignored (string check — the
         # gitignore enforcement happens in the real preflight run).
-        self.assertIn("runs/repro-36k", p["runs_root"])
+        self.assertIn("runs/commercial-7h", p["runs_root"])
+
+    # --- 7. model-first registry + stage catalog -------------------------
+    def test_models_and_overview_expose_model_first_catalog(self) -> None:
+        own_tok = self._create_owner("qa-models-own@example.test")
+        c = self._logged_in(own_tok)
+
+        m_res = c.get("/api/training/models")
+        self.assertEqual(m_res.status_code, 200, m_res.text)
+        models = m_res.json().get("models") or []
+        self.assertEqual(len(models), 10)
+        ids = {m["id"]: m for m in models}
+        self.assertEqual(ids["symon-322m-instruct"]["status"], "active_local")
+        self.assertTrue(ids["symon-322m-instruct"]["runnable"])
+        self.assertFalse(ids["symon-14b-core"]["runnable"])
+
+        ov = c.get("/api/training/overview").json()
+        for item in ov.get("catalog") or []:
+            self.assertEqual(item.get("model_id"), "symon-322m-instruct")
+            self.assertIn(item.get("stage"), ("verify", "pretrain", "sft", "export", "storage", "labs"))
+
+    # --- 8. admin model activation toggle + audit + per-model monitor + MCP split ---
+    def test_admin_model_toggle_monitor_and_mcp_architecture(self) -> None:
+        anon = TestClient(self.api_module.app)
+        self.addCleanup(anon.close)
+        self.assertIn(anon.get("/api/admin/models").status_code, (401, 403))
+        self.assertIn(anon.get("/api/training/models/symon-14b-coder/monitor").status_code, (401, 403))
+        self.assertIn(anon.get("/api/mcp/architecture").status_code, (401, 403))
+
+        cust_tok = self._register_customer("qa-modcust@example.test")
+        cust = self._logged_in(cust_tok)
+        self.assertEqual(cust.get("/api/admin/models").status_code, 403)
+        self.assertEqual(
+            cust.put("/api/admin/models/symon-14b-coder", json={"enabled": True}).status_code,
+            403,
+        )
+
+        own_tok = self._create_owner("qa-modown@example.test")
+        c = self._logged_in(own_tok)
+
+        # List models: 322m seeded enabled, 14b-coder seeded disabled
+        r_list = c.get("/api/admin/models")
+        self.assertEqual(r_list.status_code, 200, r_list.text)
+        by_id = {m["id"]: m for m in r_list.json()["models"]}
+        self.assertTrue(by_id["symon-322m-instruct"]["enabled"])
+        self.assertFalse(by_id["symon-14b-coder"]["enabled"])
+
+        # Unknown model -> 404
+        r_unk = c.put("/api/admin/models/does-not-exist", json={"enabled": True})
+        self.assertEqual(r_unk.status_code, 404)
+
+        # Enable symon-14b-coder with note, verify audit & monitor reflect enabled
+        r_en = c.put(
+            "/api/admin/models/symon-14b-coder",
+            json={"enabled": True, "note": "Commissioned unit test"},
+        )
+        self.assertEqual(r_en.status_code, 200, r_en.text)
+        self.assertTrue(r_en.json()["change"]["enabled"])
+        self.assertTrue(any(a["model_id"] == "symon-14b-coder" for a in r_en.json()["audit"]))
+
+        r_mon = c.get("/api/training/models/symon-14b-coder/monitor")
+        self.assertEqual(r_mon.status_code, 200, r_mon.text)
+        mon = r_mon.json()
+        self.assertTrue(mon["model"]["enabled"])
+        self.assertEqual(mon["model"]["doc_path"], "docs/symon-14b-coder.md")
+        self.assertEqual(len(mon["model"]["scripts"]), 5)
+        self.assertIn("gpu", mon)
+        self.assertIn("host", mon)
+
+        # Separated MCP inputs vs outputs endpoint
+        r_mcp = c.get("/api/mcp/architecture")
+        self.assertEqual(r_mcp.status_code, 200, r_mcp.text)
+        mcp = r_mcp.json()
+        self.assertEqual(mcp["inputs"]["directory"], "bridges/mcp-inputs/")
+        self.assertIn("bridges/mcp-outputs/", mcp["outputs"]["directory"])
+        self.assertGreaterEqual(len(mcp["inputs"]["catalog"]), 2)
+
+        # Separated API inputs (Anthropic, OpenAI, Kalshi, Weather, HF) vs outputs endpoint
+        r_api = c.get("/api/apis/architecture")
+        self.assertEqual(r_api.status_code, 200, r_api.text)
+        api_a = r_api.json()
+        input_ids = {x["id"] for x in api_a["inputs"]["clients"]}
+        self.assertTrue({"anthropic_api", "openai_api", "kalshi_api", "weather_api", "huggingface_api"}.issubset(input_ids))
+        self.assertEqual(api_a["outputs"]["port"], 9100)
 
 
 if __name__ == "__main__":

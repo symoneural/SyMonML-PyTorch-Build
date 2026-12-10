@@ -1,0 +1,16 @@
+{
+  "id": "symon-14b-think",
+  "name": "Symon-14B-Think",
+  "engine": "transformer_torch",
+  "status": "planned_recipe",
+  "core_type": "Explicit <think> CoT reasoning dense LM",
+  "closest_reference": "deepseek-ai/DeepSeek-R1-Distill-Qwen-14B",
+  "hf_url": "https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Qwen-14B",
+  "training_sources": "14B base + verified <think> math/code CoT trajectories + R1 distillation",
+  "context_stage": "32k-128k",
+  "post_train_rl": "GRPO on math/code verifiers",
+  "serve_fit_5070ti": "~9-11 GB VRAM (Q4_K_M)",
+  "trainability_5070ti": "LoRA / QLoRA + local GRPO",
+  "est_train_time_commercial": "~days on 8-64x H100 from 14B base (~1+ month cluster from scratch)",
+  "est_disk_size": "~28-30 GB BF16 / ~8.5-9.0 GB Q4_K_M"
+}

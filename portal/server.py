@@ -10,7 +10,7 @@ Serves the entire SyMoNeuRaL web surface from one clean stdlib Python server (:8
 
 Same-origin reverse proxy (with unbuffered SSE streaming & full HTTP verb/cookie support):
   - (/<mount>)?/api/*, /v1/*, /health, /docs, /openapi.json -> engine/api (:9100)
-  - (/<mount>)?/mcp, /mcp/health, /mcp/*                    -> bridges/symon-mcp (:9300)
+  - (/<mount>)?/mcp, /mcp/health, /mcp/*                    -> bridges/mcp-outputs/symon-mcp (:9300)
 
 Pure Python stdlib (zero Node/npm, zero cross-zone Python imports).
 """

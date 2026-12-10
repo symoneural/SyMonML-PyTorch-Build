@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Isolate-and-exercise the actual multi-stage pipeline wrapper
-(SymonTraining/learn_by_interaction/sft_chat_322m/run_2day_pipeline.sh)
+(training/symon-322m-instruct/sft/run_2day_pipeline.sh)
 with SFT and export replaced by stubs.
 
 Garrett's invariant: an interrupted trainer MUST NOT advance the pipeline
@@ -23,7 +23,7 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-REAL_WRAPPER = REPO_ROOT / "SymonTraining/learn_by_interaction/sft_chat_322m/run_2day_pipeline.sh"
+REAL_WRAPPER = REPO_ROOT / "training/symon-322m-instruct/sft/run_2day_pipeline.sh"
 
 
 def _write_stub(path: Path, marker: Path, exit_env_var: str | None, default_exit: int) -> None:
@@ -54,10 +54,11 @@ class PipelineWrapperInterruptIsolationTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory(prefix="pipe-wrap-")
         self.tmp = Path(self._tmp.name)
         stack_root = self.tmp / "SymonStack"
-        self.training_root = stack_root / "SymonTraining"
-        self.sft_dir = self.training_root / "learn_by_interaction" / "sft_chat_322m"
-        self.trainer_dir = self.training_root / "learn_by_bin" / "fineweb_322m"
-        self.deploy_dir = self.training_root / "deploy"
+        self.training_root = stack_root / "training"
+        model_dir = self.training_root / "symon-322m-instruct"
+        self.sft_dir = model_dir / "sft"
+        self.trainer_dir = model_dir / "pretrain"
+        self.deploy_dir = model_dir / "deploy"
 
         # Copy the REAL pipeline wrapper byte-for-byte into the fake layout so
         # the test exercises the actual script, not a local re-implementation.

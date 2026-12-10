@@ -20,6 +20,7 @@ import re
 import secrets
 import sqlite3
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -83,7 +84,7 @@ INITIAL_ROUTES = (
     ),
 )
 
-ADMIN_ONLY_SLUGS = ("/administration", "/symontraining", "/portal", "/learn", "/minio")
+ADMIN_ONLY_SLUGS = ("/administration", "/symontraining", "/portal", "/learn", "/minio", "/s3")
 
 
 def is_admin_only_route(slug: str) -> bool:
@@ -154,9 +155,18 @@ class AuthAccessHook:
         conn.execute("PRAGMA foreign_keys = ON")
         return conn
 
+    @contextmanager
+    def _tx(self):
+        conn = self._connect()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
     def _init_db(self) -> None:
         now = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
+        with self._tx() as conn:
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS users (
@@ -236,7 +246,37 @@ class AuthAccessHook:
                 );
                 CREATE INDEX IF NOT EXISTS idx_settings_audit_key_time
                     ON settings_audit(key, changed_utc DESC);
+
+                CREATE TABLE IF NOT EXISTS model_activations (
+                    model_id TEXT PRIMARY KEY,
+                    enabled INTEGER NOT NULL DEFAULT 0,
+                    updated_utc TEXT NOT NULL,
+                    updated_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                    updated_by_email TEXT,
+                    note TEXT NOT NULL DEFAULT ''
+                );
+
+                CREATE TABLE IF NOT EXISTS model_activation_audit (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    model_id TEXT NOT NULL,
+                    old_enabled INTEGER,
+                    new_enabled INTEGER NOT NULL,
+                    changed_utc TEXT NOT NULL,
+                    changed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                    changed_by_email TEXT,
+                    note TEXT NOT NULL DEFAULT ''
+                );
+                CREATE INDEX IF NOT EXISTS idx_model_activation_audit_id_time
+                    ON model_activation_audit(model_id, changed_utc DESC);
                 """
+            )
+
+            # Seed only the local reference model as enabled on a fresh DB;
+            # never overwrite an operator's existing toggle across restarts.
+            conn.execute(
+                "INSERT OR IGNORE INTO model_activations (model_id, enabled, updated_utc, updated_by_user_id, updated_by_email, note) "
+                "VALUES ('symon-322m-instruct', 1, ?, NULL, 'seed:default', 'Active local model seeded enabled')",
+                (now,),
             )
 
             # Seed defaults ONLY for missing keys: never overwrite an operator's
@@ -286,7 +326,7 @@ class AuthAccessHook:
         norm = normalize_email(email)
         pw_hash = hash_password(password)
         now = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
+        with self._tx() as conn:
             row = conn.execute("SELECT id, email, role, active FROM users WHERE email = ?", (norm,)).fetchone()
             if not row:
                 raise KeyError(f"User not found in allowlist: {norm}")
@@ -302,7 +342,7 @@ class AuthAccessHook:
         expires_at = time.time() + max(60, int(ttl_seconds))
         raw_token = secrets.token_urlsafe(24)
         tok_hash = _sha256_hex(raw_token)
-        with self._connect() as conn:
+        with self._tx() as conn:
             if isinstance(user_id_or_email, int):
                 row = conn.execute("SELECT id, email, role FROM users WHERE id = ?", (user_id_or_email,)).fetchone()
             else:
@@ -335,7 +375,7 @@ class AuthAccessHook:
         tok_hash = _sha256_hex(raw_token.strip())
         now = time.time()
         now_iso = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
+        with self._tx() as conn:
             row = conn.execute(
                 """
                 SELECT it.id AS invite_id, it.user_id, it.expires_at, it.used_utc, u.email, u.role, u.active
@@ -375,7 +415,7 @@ class AuthAccessHook:
         ip_addr: str = "",
     ) -> tuple[str, dict[str, Any]]:
         norm = normalize_email(email)
-        with self._connect() as conn:
+        with self._tx() as conn:
             row = conn.execute("SELECT * FROM users WHERE email = ?", (norm,)).fetchone()
             if not row or not row["active"]:
                 raise PermissionError("Invalid email or password.")
@@ -406,7 +446,7 @@ class AuthAccessHook:
             return None
         tok_hash = _sha256_hex(raw_token.strip())
         now = time.time()
-        with self._connect() as conn:
+        with self._tx() as conn:
             row = conn.execute(
                 """
                 SELECT s.id AS session_id, s.expires_at, u.*
@@ -430,18 +470,18 @@ class AuthAccessHook:
         if not raw_token:
             return
         tok_hash = _sha256_hex(raw_token.strip())
-        with self._connect() as conn:
+        with self._tx() as conn:
             conn.execute("DELETE FROM sessions WHERE token_hash = ?", (tok_hash,))
             conn.commit()
 
     def revoke_session_by_id(self, session_id: int) -> bool:
-        with self._connect() as conn:
+        with self._tx() as conn:
             cur = conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
             conn.commit()
             return cur.rowcount > 0
 
     def change_own_password(self, user_id: int, current_password: str, new_password: str) -> None:
-        with self._connect() as conn:
+        with self._tx() as conn:
             row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user_id,)).fetchone()
             if not row or not verify_password(current_password, row["password_hash"]):
                 raise PermissionError("Current password is incorrect.")
@@ -466,7 +506,7 @@ class AuthAccessHook:
         norm = normalize_email(email)
         pw_hash = hash_password(password)
         now = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
+        with self._tx() as conn:
             try:
                 cur = conn.execute(
                     """
@@ -507,7 +547,7 @@ class AuthAccessHook:
         prefix = raw[:16]
         tok_hash = _sha256_hex(raw)
         now = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
+        with self._tx() as conn:
             u = conn.execute("SELECT id, email, role, active FROM users WHERE id = ?", (user_id,)).fetchone()
             if not u:
                 raise KeyError(f"User not found: {user_id}")
@@ -537,7 +577,7 @@ class AuthAccessHook:
             return None
         tok_hash = _sha256_hex(raw_token.strip())
         now = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
+        with self._tx() as conn:
             row = conn.execute(
                 """
                 SELECT t.id AS token_id, t.label, t.scope, t.revoked_utc, u.*
@@ -561,7 +601,7 @@ class AuthAccessHook:
             return user
 
     def list_api_tokens(self) -> list[dict[str, Any]]:
-        with self._connect() as conn:
+        with self._tx() as conn:
             rows = conn.execute(
                 """
                 SELECT t.id, t.user_id, u.email, u.role, t.label, t.scope,
@@ -575,7 +615,7 @@ class AuthAccessHook:
 
     def revoke_api_token(self, token_id: int) -> bool:
         now = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
+        with self._tx() as conn:
             cur = conn.execute(
                 "UPDATE api_tokens SET revoked_utc = ? WHERE id = ? AND revoked_utc IS NULL",
                 (now, token_id),
@@ -595,7 +635,7 @@ class AuthAccessHook:
             return {"allowed": True, "reason": "admin_role", "route": slug}
 
         # Match exact route or longest matching prefix in the routes table
-        with self._connect() as conn:
+        with self._tx() as conn:
             routes = conn.execute("SELECT * FROM routes ORDER BY LENGTH(slug) DESC").fetchall()
             matched = None
             for r in routes:
@@ -658,7 +698,7 @@ class AuthAccessHook:
         }
 
     def list_users(self) -> list[dict[str, Any]]:
-        with self._connect() as conn:
+        with self._tx() as conn:
             rows = conn.execute("SELECT * FROM users ORDER BY id ASC").fetchall()
             return [self._format_user(conn, r) for r in rows]
 
@@ -668,7 +708,7 @@ class AuthAccessHook:
             raise ValueError("Role must be one of: owner, admin, member, customer.")
         pw_hash = hash_password(password) if password else None
         now = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
+        with self._tx() as conn:
             try:
                 cur = conn.execute(
                     """
@@ -691,7 +731,7 @@ class AuthAccessHook:
             return self._format_user(conn, row)
 
     def update_user(self, user_id: int, *, role: str | None = None, active: bool | None = None) -> dict[str, Any]:
-        with self._connect() as conn:
+        with self._tx() as conn:
             row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
             if not row:
                 raise KeyError(f"User not found: {user_id}")
@@ -707,7 +747,7 @@ class AuthAccessHook:
             return self._format_user(conn, updated)
 
     def list_routes(self) -> list[dict[str, Any]]:
-        with self._connect() as conn:
+        with self._tx() as conn:
             rows = conn.execute("SELECT * FROM routes ORDER BY id ASC").fetchall()
             out = []
             for r in rows:
@@ -730,7 +770,7 @@ class AuthAccessHook:
         if is_public and is_admin_only_route(norm):
             raise ValueError("Administrator-only routes cannot be made public.")
         now = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
+        with self._tx() as conn:
             try:
                 cur = conn.execute(
                     """
@@ -763,7 +803,7 @@ class AuthAccessHook:
         is_public: bool | None = None,
         description: str | None = None,
     ) -> dict[str, Any]:
-        with self._connect() as conn:
+        with self._tx() as conn:
             row = conn.execute("SELECT * FROM routes WHERE id = ?", (route_id,)).fetchone()
             if not row:
                 raise KeyError(f"Route not found: {route_id}")
@@ -790,7 +830,7 @@ class AuthAccessHook:
             return d
 
     def delete_route(self, route_id: int) -> bool:
-        with self._connect() as conn:
+        with self._tx() as conn:
             row = conn.execute("SELECT slug FROM routes WHERE id = ?", (route_id,)).fetchone()
             if not row:
                 raise KeyError(f"Route not found: {route_id}")
@@ -801,7 +841,7 @@ class AuthAccessHook:
             return cur.rowcount > 0
 
     def get_user_access(self, user_id: int) -> dict[str, Any]:
-        with self._connect() as conn:
+        with self._tx() as conn:
             row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
             if row is None:
                 raise KeyError(f"User not found: {user_id}")
@@ -811,7 +851,7 @@ class AuthAccessHook:
         route_ids = [change["route_id"] for change in changes]
         if not route_ids or len(set(route_ids)) != len(route_ids) or len(route_ids) > 100:
             raise ValueError("Provide 1–100 distinct route changes.")
-        with self._connect() as conn:
+        with self._tx() as conn:
             conn.execute("BEGIN IMMEDIATE")
             user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
             if user is None:
@@ -857,7 +897,7 @@ class AuthAccessHook:
 
     def list_sessions(self) -> list[dict[str, Any]]:
         now = time.time()
-        with self._connect() as conn:
+        with self._tx() as conn:
             conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
             conn.commit()
             rows = conn.execute(
@@ -900,7 +940,7 @@ class AuthAccessHook:
 
     def get_setting(self, key: str, default: str | None = None) -> str | None:
         """Return the raw string value for `key`, or `default` if unset."""
-        with self._connect() as conn:
+        with self._tx() as conn:
             row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
             if row is None:
                 if default is not None:
@@ -917,7 +957,7 @@ class AuthAccessHook:
 
     def list_settings(self) -> dict[str, dict[str, Any]]:
         """Return every known setting as a dict: `{key: {value, updated_utc, updated_by_email}}`."""
-        with self._connect() as conn:
+        with self._tx() as conn:
             rows = conn.execute(
                 "SELECT key, value, updated_utc, updated_by_email FROM settings ORDER BY key ASC"
             ).fetchall()
@@ -955,7 +995,7 @@ class AuthAccessHook:
             raise KeyError(f"Unknown setting key: {key!r}")
         new_value = self._coerce_bool_str(value) if key in {SETTING_CUSTOMER_CHAT_ENABLED} else str(value)
         now = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
+        with self._tx() as conn:
             row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
             old_value = row["value"] if row is not None else None
             changed = old_value != new_value
@@ -987,7 +1027,7 @@ class AuthAccessHook:
     def list_settings_audit(self, key: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
         """Return recent audit rows, most-recent-first, optionally filtered by key."""
         limit = max(1, min(int(limit), 200))
-        with self._connect() as conn:
+        with self._tx() as conn:
             if key is None:
                 rows = conn.execute(
                     "SELECT id, key, old_value, new_value, changed_utc, changed_by_email, note "
@@ -1001,3 +1041,93 @@ class AuthAccessHook:
                     (key, limit),
                 ).fetchall()
             return [dict(r) for r in rows]
+
+    # ---------- Model commissioning activation toggles ----------
+    def get_model_activations(self) -> dict[str, dict[str, Any]]:
+        """Return persisted per-model activation flags `{model_id: {enabled, updated_utc, updated_by_email, note}}`."""
+        with self._tx() as conn:
+            rows = conn.execute(
+                "SELECT model_id, enabled, updated_utc, updated_by_email, note FROM model_activations ORDER BY model_id ASC"
+            ).fetchall()
+            return {
+                r["model_id"]: {
+                    "enabled": bool(r["enabled"]),
+                    "updated_utc": r["updated_utc"],
+                    "updated_by_email": r["updated_by_email"] or "",
+                    "note": r["note"] or "",
+                }
+                for r in rows
+            }
+
+    def set_model_activation(
+        self,
+        model_id: str,
+        enabled: bool,
+        *,
+        actor_user_id: int | None,
+        actor_email: str | None = None,
+        note: str = "",
+    ) -> dict[str, Any]:
+        """Persist commissioning enable/disable toggle for `model_id` and record audit row."""
+        mid = str(model_id or "").strip()
+        if not mid:
+            raise ValueError("model_id is required")
+        new_int = 1 if enabled else 0
+        now = datetime.now(timezone.utc).isoformat()
+        clean_note = (note or "").strip()[:280]
+        with self._tx() as conn:
+            row = conn.execute("SELECT enabled FROM model_activations WHERE model_id = ?", (mid,)).fetchone()
+            old_bool = bool(row["enabled"]) if row is not None else False
+            old_int = int(row["enabled"]) if row is not None else None
+            changed = old_int != new_int
+            conn.execute(
+                "INSERT INTO model_activations (model_id, enabled, updated_utc, updated_by_user_id, updated_by_email, note) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(model_id) DO UPDATE SET "
+                "enabled = excluded.enabled, updated_utc = excluded.updated_utc, "
+                "updated_by_user_id = excluded.updated_by_user_id, "
+                "updated_by_email = excluded.updated_by_email, "
+                "note = excluded.note",
+                (mid, new_int, now, actor_user_id, actor_email or "", clean_note),
+            )
+            if changed:
+                conn.execute(
+                    "INSERT INTO model_activation_audit (model_id, old_enabled, new_enabled, changed_utc, "
+                    "changed_by_user_id, changed_by_email, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (mid, old_int, new_int, now, actor_user_id, actor_email or "", clean_note),
+                )
+            conn.commit()
+        return {
+            "model_id": mid,
+            "old_enabled": old_bool,
+            "enabled": bool(new_int),
+            "updated_utc": now,
+            "updated_by_email": actor_email or "",
+            "note": clean_note,
+            "changed": changed,
+        }
+
+    def list_model_activation_audit(self, model_id: str | None = None, limit: int = 30) -> list[dict[str, Any]]:
+        """Return recent model activation audit rows, newest first."""
+        limit = max(1, min(int(limit), 200))
+        with self._tx() as conn:
+            if model_id is None:
+                rows = conn.execute(
+                    "SELECT id, model_id, old_enabled, new_enabled, changed_utc, changed_by_email, note "
+                    "FROM model_activation_audit ORDER BY id DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, model_id, old_enabled, new_enabled, changed_utc, changed_by_email, note "
+                    "FROM model_activation_audit WHERE model_id = ? ORDER BY id DESC LIMIT ?",
+                    (model_id, limit),
+                ).fetchall()
+            return [
+                {
+                    **dict(r),
+                    "old_enabled": bool(r["old_enabled"]) if r["old_enabled"] is not None else None,
+                    "new_enabled": bool(r["new_enabled"]),
+                }
+                for r in rows
+            ]

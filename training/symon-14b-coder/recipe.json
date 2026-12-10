@@ -1,0 +1,16 @@
+{
+  "id": "symon-14b-coder",
+  "name": "Symon-14B-Coder",
+  "engine": "transformer_torch",
+  "status": "planned_recipe",
+  "core_type": "Code completion (FIM) & repo debugging agent",
+  "closest_reference": "Qwen/Qwen2.5-Coder-14B-Instruct",
+  "hf_url": "https://huggingface.co/Qwen/Qwen2.5-Coder-14B-Instruct",
+  "training_sources": "OSS repos (FIM spans) + git commits + stack traces + docs + unit tests",
+  "context_stage": "32k-128k",
+  "post_train_rl": "Unit-test pass/fail RL",
+  "serve_fit_5070ti": "~9-11 GB VRAM (Q4_K_M)",
+  "trainability_5070ti": "LoRA / QLoRA on repository tasks",
+  "est_train_time_commercial": "~2-4 weeks on 512-1024x H100 from scratch (hrs-2 days QLoRA on 5070 Ti)",
+  "est_disk_size": "~28-30 GB BF16 / ~8.5-9.0 GB Q4_K_M"
+}

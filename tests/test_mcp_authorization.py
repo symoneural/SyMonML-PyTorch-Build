@@ -20,7 +20,7 @@ from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PORTAL_DIR = REPO_ROOT / "portal"
-MCP_DIR = REPO_ROOT / "bridges" / "symon-mcp"
+MCP_DIR = REPO_ROOT / "bridges" / "mcp-outputs" / "symon-mcp"
 
 for p in (str(PORTAL_DIR), str(MCP_DIR)):
     if p not in sys.path:

@@ -1,0 +1,22 @@
+{
+  "id": "symon-322m-instruct",
+  "name": "Symon-322M-Instruct",
+  "engine": "transformer_torch",
+  "status": "active_local",
+  "core_type": "Compact dense causal LM (RoPE + GQA + SwiGLU + QK-Norm)",
+  "closest_reference": "First-party 322M (local)",
+  "hf_url": null,
+  "training_sources": "FineWeb-Edu (4.70B tok, 36k base) + oasst2 & aya Apache-2.0 split (24,384 train / 1,277 val)",
+  "context_stage": "1k (4k planned in symon-322m-instruct/labs/long_context)",
+  "post_train_rl": "Planned (symon-322m-instruct/align/dpo)",
+  "serve_fit_5070ti": "258 MiB VRAM / CPU (llama-server Q8_0/Q4_K_M)",
+  "trainability_5070ti": "Full pretrain + Chat SFT from scratch on 1x RTX 5070 Ti",
+  "est_train_time_commercial": "~2 days on 1x 5070 Ti (~36-45h base pretrain + ~2h SFT)",
+  "est_disk_size": "713 MB BF16 best.pt / ~200-329 MB GGUF (3.7 GB w/ optimizer latest.pt)",
+  "local_paths": {
+    "base_checkpoint": "training/symon-322m-instruct/pretrain/checkpoints/best.pt",
+    "sft_manifest": "training/symon-322m-instruct/sft/data/commercial-7h/frozen/MANIFEST.json",
+    "latest_sft_run": "training/symon-322m-instruct/sft/runs/commercial-7h/continue-3040-20261209-232515",
+    "exporter": "training/engines/transformer_torch/export_hf_and_gguf.py"
+  }
+}

@@ -14,7 +14,7 @@ from pathlib import Path
 STACK_ROOT = Path(__file__).resolve().parents[3]
 MINIO_ALIAS = os.environ.get("MINIO_ALIAS", "local")
 MINIO_BUCKET = os.environ.get("MINIO_BUCKET", "symon-model-training")
-TRAINING_ROOT = Path(os.environ.get("SYMON_TRAINING_ROOT", str(STACK_ROOT / "SymonTraining")))
+TRAINING_ROOT = Path(os.environ.get("SYMON_TRAINING_ROOT", str(STACK_ROOT / "training")))
 
 
 def find_mc() -> str | None:

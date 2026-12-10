@@ -26,12 +26,12 @@ PIDS+=($!)
 # Default CPP_GPU_LAYERS=0 inside start_stack.sh so llama-server uses 0 MiB VRAM
 # and never competes with full-VRAM 16 GB PyTorch training runs (override with CPP_GPU_LAYERS=999).
 if [[ -x "${STACK_ROOT}/engine/cpp/build/bin/llama-server" ]] && \
-   compgen -G "${STACK_ROOT}/SymonTraining/deploy/quant_serve_322m/exports/gguf/*.gguf" >/dev/null 2>&1; then
+   compgen -G "${STACK_ROOT}/training/symon-322m-instruct/deploy/exports/gguf/*.gguf" >/dev/null 2>&1; then
     CPP_GPU_LAYERS="${CPP_GPU_LAYERS:-0}" bash "${STACK_ROOT}/engine/cpp/run_llama_server.sh" &
     PIDS+=($!)
 fi
 
-bash "${STACK_ROOT}/bridges/symon-mcp/run_mcp_http.sh" &
+bash "${STACK_ROOT}/bridges/mcp-outputs/symon-mcp/run_mcp_http.sh" &
 PIDS+=($!)
 
 bash "${STACK_ROOT}/portal/run_portal.sh" &
@@ -45,7 +45,7 @@ echo "--------------------------------------------------------------------------
 echo "  Portal (Web UI) : http://127.0.0.1:$(tr -d '[:space:]' < "${STACK_ROOT}/portal/PORT")"
 echo "  Engine API      : http://127.0.0.1:$(tr -d '[:space:]' < "${STACK_ROOT}/engine/api/PORT")/docs"
 echo "  Engine C++      : http://127.0.0.1:$(tr -d '[:space:]' < "${STACK_ROOT}/engine/cpp/PORT")/health"
-echo "  MCP Bridge HTTP : http://127.0.0.1:$(tr -d '[:space:]' < "${STACK_ROOT}/bridges/symon-mcp/PORT")/mcp"
+echo "  MCP Bridge HTTP : http://127.0.0.1:$(tr -d '[:space:]' < "${STACK_ROOT}/bridges/mcp-outputs/symon-mcp/PORT")/mcp"
 echo "  MinIO Console   : http://127.0.0.1:9001"
 echo "=========================================================================="
 echo ""

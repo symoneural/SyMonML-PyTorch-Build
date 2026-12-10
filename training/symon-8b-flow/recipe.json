@@ -1,0 +1,16 @@
+{
+  "id": "symon-8b-flow",
+  "name": "Symon-8B-Flow",
+  "engine": "hybrid_mamba",
+  "status": "planned_recipe",
+  "core_type": "Mamba-2 SSM + attention hybrid",
+  "closest_reference": "nvidia/Nemotron-H-8B-Base-8K",
+  "hf_url": "https://huggingface.co/nvidia/Nemotron-H-8B-Base-8K",
+  "training_sources": "Web/book/code long-document streams (128k+) + tool/instruction sets",
+  "context_stage": "128k+ (near-flat KV memory)",
+  "post_train_rl": "ProRL / preference tuning",
+  "serve_fit_5070ti": "~5-8 GB VRAM (Q4/FP8)",
+  "trainability_5070ti": "LoRA / small Mamba prototypes",
+  "est_train_time_commercial": "~1-3 weeks on 256-512x H100 from scratch (hrs-1 day QLoRA on 5070 Ti)",
+  "est_disk_size": "~16 GB BF16 / ~4.8-5.5 GB Q4_K_M"
+}

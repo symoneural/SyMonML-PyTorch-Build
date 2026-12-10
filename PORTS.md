@@ -22,6 +22,5 @@ Run `bash ~/SymonStack/scripts/ports.sh` (or `make ports`) at any time to see ev
 | `engine/storage/` | SERVER (MinIO S3) | `9000` | `http://127.0.0.1:9000` | S3 HTTP (`9001` WebUI) |
 | `engine/api/` | SERVER (FastAPI) | `9100` | `http://127.0.0.1:9100` | REST + SSE |
 | `engine/cpp/` | SERVER (C++ GGUF) | `9200` | `http://127.0.0.1:9200` | OpenAI HTTP |
-| `bridges/symon-mcp/` | BRIDGE (MCP) | `9300` | `http://127.0.0.1:9300/mcp` | `stdio` + HTTP/SSE |
-| `bridges/kalshi/` *(slot)* | BRIDGE (MCP) | `9301` | `http://127.0.0.1:9301/mcp` | `stdio` + HTTP/SSE |
-| `bridges/weather/` *(slot)* | BRIDGE (MCP) | `9302` | `http://127.0.0.1:9302/mcp` | `stdio` + HTTP/SSE |
+| `bridges/mcp-outputs/symon-mcp/` | MCP OUTPUT (Server) | `9300` | `http://127.0.0.1:9300/mcp` | `stdio` + HTTP/SSE |
+| `bridges/mcp-inputs/` *(clients)* | MCP INPUT (Client) | `9301–9302` | External connectors (`kalshi_mcp`, `web_search`) | HTTP / Streamable |

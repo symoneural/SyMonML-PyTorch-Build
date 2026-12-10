@@ -1,0 +1,117 @@
+"""Registry & adapters for Symon's external API Inputs (client integrations)."""
+
+from __future__ import annotations
+
+import json
+import urllib.parse
+from pathlib import Path
+from typing import Any
+
+from inputs.base import BaseApiInput
+
+CLIENTS_JSON = Path(__file__).resolve().parent / "clients.json"
+
+
+class AnthropicApiInput(BaseApiInput):
+    """Client adapter for Anthropic Messages API (https://api.anthropic.com/v1)."""
+
+    ANTHROPIC_VERSION = "2023-06-01"
+
+    def create_message(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        model: str = "claude-3-7-sonnet-latest",
+        max_tokens: int = 512,
+    ) -> dict[str, Any]:
+        return self.request_json(
+            "POST",
+            "/messages",
+            {"model": model, "max_tokens": max_tokens, "messages": messages},
+            extra_headers={"anthropic-version": self.ANTHROPIC_VERSION},
+        )
+
+
+class OpenAiApiInput(BaseApiInput):
+    """Client adapter for OpenAI Platform API (https://api.openai.com/v1)."""
+
+    def chat_completion(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        model: str = "gpt-4.1-mini",
+        max_tokens: int = 512,
+    ) -> dict[str, Any]:
+        return self.request_json(
+            "POST",
+            "/chat/completions",
+            {"model": model, "max_tokens": max_tokens, "messages": messages},
+        )
+
+
+class KalshiApiInput(BaseApiInput):
+    """Read-only public market adapter for Kalshi API v2 (never trades/orders)."""
+
+    def get_exchange_status(self) -> dict[str, Any]:
+        return self.request_json("GET", "/exchange/status", timeout=8.0)
+
+    def list_markets(self, *, limit: int = 10, status: str = "open") -> dict[str, Any]:
+        qs = urllib.parse.urlencode({"limit": max(1, min(int(limit), 100)), "status": status})
+        return self.request_json("GET", f"/markets?{qs}", timeout=8.0)
+
+
+class WeatherApiInput(BaseApiInput):
+    """Read-only public forecast adapter backed by Open-Meteo."""
+
+    def get_forecast(self, *, latitude: float, longitude: float) -> dict[str, Any]:
+        qs = urllib.parse.urlencode(
+            {
+                "latitude": latitude,
+                "longitude": longitude,
+                "current": "temperature_2m,wind_speed_10m,weather_code",
+            }
+        )
+        return self.request_json("GET", f"/forecast?{qs}", timeout=8.0)
+
+
+class HuggingFaceApiInput(BaseApiInput):
+    """Read-only Hub repository & dataset metadata adapter for commissioning."""
+
+    def get_model_info(self, repo_id: str) -> dict[str, Any]:
+        clean = repo_id.strip("/")
+        return self.request_json("GET", f"/models/{clean}", timeout=8.0)
+
+
+_CLASS_MAP: dict[str, type[BaseApiInput]] = {
+    "anthropic_api": AnthropicApiInput,
+    "openai_api": OpenAiApiInput,
+    "kalshi_api": KalshiApiInput,
+    "weather_api": WeatherApiInput,
+    "huggingface_api": HuggingFaceApiInput,
+}
+
+
+class ApiInputRegistry:
+    """Thread-safe directory and client factory for external API Inputs."""
+
+    def __init__(self, catalog_path: Path | None = None) -> None:
+        self.catalog_path = catalog_path or CLIENTS_JSON
+        self._clients: dict[str, BaseApiInput] = {}
+        self.reload()
+
+    def reload(self) -> None:
+        raw = json.loads(self.catalog_path.read_text(encoding="utf-8"))
+        clients: dict[str, BaseApiInput] = {}
+        for spec in raw.get("inputs") or []:
+            cid = str(spec["id"])
+            cls = _CLASS_MAP.get(cid, BaseApiInput)
+            clients[cid] = cls(spec)
+        self._clients = clients
+
+    def list_inputs(self) -> list[dict[str, Any]]:
+        return [c.status_dict() for c in self._clients.values()]
+
+    def get(self, client_id: str) -> BaseApiInput:
+        if client_id not in self._clients:
+            raise KeyError(f"Unknown API input client: {client_id}")
+        return self._clients[client_id]

@@ -3,27 +3,7 @@ import AppShell from "../components/AppShell.jsx";
 import SiteDrawerNav from "../components/SiteDrawerNav.jsx";
 import { IconBook, IconLogOut, IconRefresh, IconSearch } from "../components/Icons.jsx";
 import { handleLinkClick, isAdminUser, navigateTo } from "../nav/destinations.js";
-
-async function reqJson(path, opts = {}) {
-  const res = await fetch(path, {
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
-    ...opts,
-  });
-  const text = await res.text();
-  let data = {};
-  try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    data = { raw: text };
-  }
-  if (!res.ok) {
-    const err = new Error(data.detail || data.error || `HTTP ${res.status}`);
-    err.status = res.status;
-    throw err;
-  }
-  return data;
-}
+import { reqJson } from "../utils/api.js";
 
 /**
  * LearnPage (/learn/) — Owner/Admin Live Teaching Studio.

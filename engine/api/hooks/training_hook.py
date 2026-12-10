@@ -106,7 +106,7 @@ def parse_training_metrics(log_text: str) -> dict[str, Any]:
 STACK_ROOT = Path(__file__).resolve().parents[3]
 API_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 LOGS_DIR = Path(os.environ.get("SYMON_TRAINING_LOGS_DIR", str(API_DATA_DIR / "training_logs")))
-TRAINING_ROOT = Path(os.environ.get("SYMON_TRAINING_ROOT", str(STACK_ROOT / "SymonTraining")))
+TRAINING_ROOT = Path(os.environ.get("SYMON_TRAINING_ROOT", str(STACK_ROOT / "training")))
 
 
 def _resolve_python() -> str:
@@ -126,65 +126,83 @@ def _build_job_catalog() -> list[dict[str, Any]]:
         {
             "id": "test_sanity",
             "name": "CUDA Sanity Suite (6 Tests)",
+            "model_id": "symon-322m-instruct",
+            "stage": "verify",
+            "stage_label": "Verification & Preflight",
             "category": "verify",
             "uses_gpu": True,
             "long_run": False,
             "est_time": "~10s",
             "description": "Verifies tied weights, KV-cache parity, compile+AdamW resume, uint16 shards, best.pt load, and --init-from + RNG reproducibility.",
-            "cmd": [py, "-u", str(TRAINING_ROOT / "learn_by_bin/test_sanity.py")],
-            "cwd": str(TRAINING_ROOT / "learn_by_bin"),
+            "cmd": [py, "-u", str(TRAINING_ROOT / "engines/transformer_torch/test_sanity.py")],
+            "cwd": str(TRAINING_ROOT / "engines/transformer_torch"),
         },
         {
             "id": "test_all",
-            "name": "Full SymonTraining Test Suite (10/10)",
+            "name": "Full Training Test Suite (11/11)",
+            "model_id": "symon-322m-instruct",
+            "stage": "verify",
+            "stage_label": "Verification & Preflight",
             "category": "verify",
             "uses_gpu": True,
             "long_run": False,
-            "est_time": "~18s",
-            "description": "Runs all 10 standalone scope isolation, CUDA, interaction, Qwen3 export, and PDF verification tests.",
+            "est_time": "~20s",
+            "description": "Runs all 11 standalone model-layout, CUDA, interaction, Qwen3 export, and PDF verification tests.",
             "cmd": [py, "-u", str(TRAINING_ROOT / "test_all.py")],
             "cwd": str(TRAINING_ROOT),
         },
         {
             "id": "preflight_mb9",
             "name": "RTX 5070 Ti VRAM Preflight (mb=9)",
+            "model_id": "symon-322m-instruct",
+            "stage": "verify",
+            "stage_label": "Verification & Preflight",
             "category": "verify",
             "uses_gpu": True,
             "long_run": False,
             "est_time": "~25s",
             "description": "3-step compiled BF16 dry-run measuring exact peak VRAM and BPE tok/s before long training.",
-            "cmd": [py, "-u", str(TRAINING_ROOT / "learn_by_bin/transformer_322m.py"), "--micro-batch", "9", "--no-ckpt", "--compile"],
-            "cwd": str(TRAINING_ROOT / "learn_by_bin"),
+            "cmd": [py, "-u", str(TRAINING_ROOT / "engines/transformer_torch/transformer_322m.py"), "--micro-batch", "9", "--no-ckpt", "--compile"],
+            "cwd": str(TRAINING_ROOT / "engines/transformer_torch"),
         },
         {
             "id": "export_hf",
             "name": "Export best.pt → HuggingFace Qwen3",
+            "model_id": "symon-322m-instruct",
+            "stage": "export",
+            "stage_label": "Deploy & Export",
             "category": "export",
             "uses_gpu": False,
             "long_run": False,
             "est_time": "~15s",
-            "description": "Maps fineweb_322m/checkpoints/best.pt to Qwen3ForCausalLM weights + offline GPT-2 vocab.json & merges.txt.",
+            "description": "Maps symon-322m-instruct/pretrain/checkpoints/best.pt to Qwen3ForCausalLM weights + offline GPT-2 vocab.json & merges.txt.",
             "cmd": [
-                py, "-u", str(TRAINING_ROOT / "deploy/export_hf_and_gguf.py"),
-                "--checkpoint", str(TRAINING_ROOT / "learn_by_bin/fineweb_322m/checkpoints/best.pt"),
-                "--out-dir", str(TRAINING_ROOT / "deploy/quant_serve_322m/exports/fineweb_322m_hf"),
+                py, "-u", str(TRAINING_ROOT / "engines/transformer_torch/export_hf_and_gguf.py"),
+                "--checkpoint", str(TRAINING_ROOT / "symon-322m-instruct/pretrain/checkpoints/best.pt"),
+                "--out-dir", str(TRAINING_ROOT / "symon-322m-instruct/deploy/exports/fineweb_322m_hf"),
             ],
             "cwd": str(TRAINING_ROOT),
         },
         {
             "id": "build_pdfs",
             "name": "Rebuild Illustrated PDF Guides",
+            "model_id": "symon-322m-instruct",
+            "stage": "export",
+            "stage_label": "Deploy & Export",
             "category": "export",
             "uses_gpu": False,
             "long_run": False,
             "est_time": "~4s",
-            "description": "Rebuilds Transformer_Visual_Reference_Guide.pdf and LLM_Roadmap_Guide.pdf in SymonTraining/docs/.",
+            "description": "Rebuilds Transformer_Visual_Reference_Guide.pdf and LLM_Roadmap_Guide.pdf in training/docs/.",
             "cmd": ["bash", "-lc", f'"{py}" docs/build_visual_guide_pdf.py && "{py}" docs/build_roadmap_pdf.py'],
             "cwd": str(TRAINING_ROOT),
         },
         {
             "id": "sync_verify",
             "name": "MinIO S3 Byte Verify",
+            "model_id": "symon-322m-instruct",
+            "stage": "storage",
+            "stage_label": "MinIO Object Storage",
             "category": "storage",
             "uses_gpu": False,
             "long_run": False,
@@ -196,6 +214,9 @@ def _build_job_catalog() -> list[dict[str, Any]]:
         {
             "id": "sync_push",
             "name": "MinIO S3 Push Local → Bucket",
+            "model_id": "symon-322m-instruct",
+            "stage": "storage",
+            "stage_label": "MinIO Object Storage",
             "category": "storage",
             "uses_gpu": False,
             "long_run": False,
@@ -208,68 +229,86 @@ def _build_job_catalog() -> list[dict[str, Any]]:
         {
             "id": "sft_chat_smoke",
             "name": "Chat SFT Short Smoke Test (100 steps)",
+            "model_id": "symon-322m-instruct",
+            "stage": "sft",
+            "stage_label": "Chat SFT & Pipelines",
             "category": "train_short",
             "uses_gpu": True,
             "long_run": False,
             "est_time": "~4 min",
             "description": "Quick assistant-masked Chat SFT test on 2,000 dialogues with live chat responses every 25 steps.",
-            "cmd": ["bash", str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/run_smoke.sh")],
+            "cmd": ["bash", str(TRAINING_ROOT / "symon-322m-instruct/sft/run_smoke.sh")],
             "cwd": str(TRAINING_ROOT),
         },
         {
             "id": "train_tiny_shakespeare",
             "name": "Train TinyShakespeare (10.75M)",
+            "model_id": "symon-322m-instruct",
+            "stage": "labs",
+            "stage_label": "Labs & Foundations",
             "category": "train_short",
             "uses_gpu": True,
             "long_run": False,
             "est_time": "~30s",
-            "description": "Trains the standalone 10.75M char-level Transformer in learn_by_docs/tiny_shakespeare/.",
-            "cmd": ["bash", str(TRAINING_ROOT / "learn_by_docs/tiny_shakespeare/train.sh")],
+            "description": "Trains the standalone 10.75M char-level Transformer in symon-322m-instruct/labs/tiny_shakespeare/.",
+            "cmd": ["bash", str(TRAINING_ROOT / "symon-322m-instruct/labs/tiny_shakespeare/train.sh")],
             "cwd": str(TRAINING_ROOT),
         },
         {
             "id": "train_tinystories_smoke",
             "name": "TinyStories 322M Smoke (100 steps)",
+            "model_id": "symon-322m-instruct",
+            "stage": "labs",
+            "stage_label": "Labs & Foundations",
             "category": "train_short",
             "uses_gpu": True,
             "long_run": False,
             "est_time": "~5 min",
             "description": "Runs the 100-step TinyStories 322M smoke preset (run_smoke.sh).",
-            "cmd": ["bash", str(TRAINING_ROOT / "learn_by_bin/tinystories_322m/run_smoke.sh")],
+            "cmd": ["bash", str(TRAINING_ROOT / "symon-322m-instruct/labs/tinystories/run_smoke.sh")],
             "cwd": str(TRAINING_ROOT),
         },
         # --- Long Multi-Hour Training Runs (require explicit confirmation) ---
         {
             "id": "pipeline_2day_pro",
             "name": "2-Day Full Pipeline (FineWeb 17k→36k + Chat SFT + GGUF)",
+            "model_id": "symon-322m-instruct",
+            "stage": "sft",
+            "stage_label": "Chat SFT & Pipelines",
             "category": "train_long",
             "uses_gpu": True,
             "long_run": True,
             "est_time": "~28-36 hr",
             "description": "Recommended 2-day away run (AMD headless mode): finishes 17k→18k cooldown, extends pretraining to 36k (~4.6B tok), runs 4,000-step Chat SFT, and auto-exports HF + GGUF.",
-            "cmd": ["bash", str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/run_2day_pipeline.sh")],
+            "cmd": ["bash", str(TRAINING_ROOT / "symon-322m-instruct/sft/run_2day_pipeline.sh")],
             "cwd": str(TRAINING_ROOT),
         },
         {
             "id": "pipeline_overnight_chat",
             "name": "Overnight Chat Pipeline (FineWeb 17k→18k + Chat SFT + GGUF)",
+            "model_id": "symon-322m-instruct",
+            "stage": "sft",
+            "stage_label": "Chat SFT & Pipelines",
             "category": "train_long",
             "uses_gpu": True,
             "long_run": True,
             "est_time": "~5-6 hr",
             "description": "Finishes FineWeb 17k→18k cooldown (~1.1 hr), runs 3,000-step Chat SFT (~4 hr), and exports HF + GGUF.",
-            "cmd": ["bash", str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/run_overnight_chat.sh")],
+            "cmd": ["bash", str(TRAINING_ROOT / "symon-322m-instruct/sft/run_overnight_chat.sh")],
             "cwd": str(TRAINING_ROOT),
         },
         {
             "id": "sft_chat_full",
             "name": "Full Chat Instruction SFT Only (3,000 steps)",
+            "model_id": "symon-322m-instruct",
+            "stage": "sft",
+            "stage_label": "Chat SFT & Pipelines",
             "category": "train_long",
             "uses_gpu": True,
             "long_run": True,
             "est_time": "~3.5 hr",
             "description": "Trains assistant-masked conversational Chat SFT on 60k smoltalk+ultrachat+alpaca dialogues.",
-            "cmd": ["bash", str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/run_sft_full.sh")],
+            "cmd": ["bash", str(TRAINING_ROOT / "symon-322m-instruct/sft/run_sft_full.sh")],
             "cwd": str(TRAINING_ROOT),
         },
         # The simplified training dashboard surfaces this entry as "Train Symon
@@ -286,6 +325,9 @@ def _build_job_catalog() -> list[dict[str, Any]]:
         {
             "id": "sft_chat_7h_from_36k",
             "name": "Train Symon Chat (7-hour SFT budget from 36k base)",
+            "model_id": "symon-322m-instruct",
+            "stage": "sft",
+            "stage_label": "Chat SFT & Pipelines",
             "category": "train_long",
             "uses_gpu": True,
             "long_run": True,
@@ -293,7 +335,7 @@ def _build_job_catalog() -> list[dict[str, Any]]:
             "description": (
                 "Commercial-readiness Chat SFT candidate. Wall-clock budget: 7 hours including evals "
                 "and checkpoint saves (actual wall-clock typically shorter at the 3-epoch cap the "
-                "manifest records). Initialized from SymonTraining/learn_by_bin/fineweb_322m/"
+                "manifest records). Initialized from training/symon-322m-instruct/pretrain/"
                 "checkpoints/best.pt (pinned 36k, SHA aa7df6d5...). Dataset: frozen split of "
                 "OpenAssistant/oasst2 (Apache-2.0) + CohereLabs/aya_dataset English/original "
                 "(Apache-2.0) at the pinned HuggingFace revisions recorded in MANIFEST.json. "
@@ -304,14 +346,14 @@ def _build_job_catalog() -> list[dict[str, Any]]:
             "cmd": [
                 _resolve_python(),
                 "-u",
-                str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/repro_sft.py"),
+                str(TRAINING_ROOT / "symon-322m-instruct/sft/repro_sft.py"),
                 "run",
                 # Points at the COMMERCIAL-7H frozen split. preflight_sft_chat_7h
                 # re-computes this file's SHA-256 and compares it to
                 # MANIFEST.split.split_sha256 before the Run button turns Ready.
-                str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/data/commercial-7h/frozen/sft_chat.json"),
+                str(TRAINING_ROOT / "symon-322m-instruct/sft/data/commercial-7h/frozen/sft_chat.json"),
                 "__FROZEN_SPLIT_DIGEST__",   # replaced at launch from the on-disk .sha256 (which must match MANIFEST.split.split_sha256)
-                str(TRAINING_ROOT / "learn_by_bin/fineweb_322m/checkpoints/best.pt"),
+                str(TRAINING_ROOT / "symon-322m-instruct/pretrain/checkpoints/best.pt"),
                 "__SFT_RUN_OUT_DIR__",       # replaced at launch with a fresh timestamped path
                 "--max-steps",
                 "__MAX_STEPS_FROM_MANIFEST__",  # replaced at launch from MANIFEST.run_scope.max_steps_cap
@@ -321,45 +363,57 @@ def _build_job_catalog() -> list[dict[str, Any]]:
         {
             "id": "train_tinystories_2k",
             "name": "TinyStories 322M Resume (2,000 steps)",
+            "model_id": "symon-322m-instruct",
+            "stage": "labs",
+            "stage_label": "Labs & Foundations",
             "category": "train_long",
             "uses_gpu": True,
             "long_run": True,
             "est_time": "~2.4 hr",
             "description": "Resumes TinyStories 322M to 2,000 steps (~262M BPE tokens).",
-            "cmd": ["bash", str(TRAINING_ROOT / "learn_by_bin/tinystories_322m/run_2k.sh")],
+            "cmd": ["bash", str(TRAINING_ROOT / "symon-322m-instruct/labs/tinystories/run_2k.sh")],
             "cwd": str(TRAINING_ROOT),
         },
         {
             "id": "train_fineweb_15k",
             "name": "FineWeb-Edu 322M Max Speed (mb=9 · 15.3 GiB)",
+            "model_id": "symon-322m-instruct",
+            "stage": "pretrain",
+            "stage_label": "Pretrain (FineWeb-Edu 322M)",
             "category": "train_long",
             "uses_gpu": True,
             "long_run": True,
             "est_time": "~1 hr (17k→18k)",
             "description": "Resumes FineWeb-Edu 322M final WSD cooldown (requires headless GPU mode & unloaded inference model).",
-            "cmd": ["bash", str(TRAINING_ROOT / "learn_by_bin/fineweb_322m/run_15k.sh")],
+            "cmd": ["bash", str(TRAINING_ROOT / "symon-322m-instruct/pretrain/run_15k.sh")],
             "cwd": str(TRAINING_ROOT),
         },
         {
             "id": "train_fineweb_10k",
             "name": "FineWeb-Edu 322M Dual-Monitor (mb=4 · 9.8 GiB)",
+            "model_id": "symon-322m-instruct",
+            "stage": "pretrain",
+            "stage_label": "Pretrain (FineWeb-Edu 322M)",
             "category": "train_long",
             "uses_gpu": True,
             "long_run": True,
             "est_time": "~1.2 hr",
             "description": "Desktop-safe FineWeb-Edu 322M preset (~27.7k tok/s, fits alongside desktop display).",
-            "cmd": ["bash", str(TRAINING_ROOT / "learn_by_bin/fineweb_322m/run_10k.sh")],
+            "cmd": ["bash", str(TRAINING_ROOT / "symon-322m-instruct/pretrain/run_10k.sh")],
             "cwd": str(TRAINING_ROOT),
         },
         {
             "id": "train_fineweb_8k",
             "name": "FineWeb-Edu 322M Low-VRAM (--grad-ckpt · 8.0 GiB)",
+            "model_id": "symon-322m-instruct",
+            "stage": "pretrain",
+            "stage_label": "Pretrain (FineWeb-Edu 322M)",
             "category": "train_long",
             "uses_gpu": True,
             "long_run": True,
             "est_time": "~1.4 hr",
             "description": "Lowest-VRAM FineWeb-Edu 322M preset with activation checkpointing (~24.4k tok/s).",
-            "cmd": ["bash", str(TRAINING_ROOT / "learn_by_bin/fineweb_322m/run_8k.sh")],
+            "cmd": ["bash", str(TRAINING_ROOT / "symon-322m-instruct/pretrain/run_8k.sh")],
             "cwd": str(TRAINING_ROOT),
         },
     ]
@@ -408,7 +462,7 @@ class TrainingControlHook:
             val_bin = ds_dir / "val.bin"
             datasets.append(
                 {
-                    "name": ds_dir.parent.name,
+                    "name": str(ds_dir.parent.relative_to(TRAINING_ROOT)),
                     "path": str(ds_dir.relative_to(TRAINING_ROOT)),
                     "train_tokens": meta.get("train_tokens"),
                     "val_tokens": meta.get("val_tokens"),
@@ -420,7 +474,7 @@ class TrainingControlHook:
         return datasets
 
     def discover_runs(self) -> list[dict[str, Any]]:
-        """Inspect training scopes for checkpoints and run_summary.json metrics."""
+        """Inspect training scopes for checkpoints and run_summary.json / result.json metrics."""
         runs: list[dict[str, Any]] = []
         if not TRAINING_ROOT.is_dir():
             return runs
@@ -428,6 +482,9 @@ class TrainingControlHook:
             if not ckpt_dir.is_dir() or ".venv" in ckpt_dir.parts or ".git" in ckpt_dir.parts:
                 continue
             scope_dir = ckpt_dir.parent
+            rel_dir = str(scope_dir.relative_to(TRAINING_ROOT))
+            rel_parts = rel_dir.split("/")
+            model_id = rel_parts[0] if rel_parts[0].startswith("symon-") else "symon-322m-instruct"
             files = []
             for pt in sorted(ckpt_dir.glob("*.pt")):
                 st = pt.stat()
@@ -454,15 +511,316 @@ class TrainingControlHook:
                     }
                 except Exception:
                     summary = None
+            elif (scope_dir / "result.json").is_file():
+                try:
+                    raw = json.loads((scope_dir / "result.json").read_text(encoding="utf-8"))
+                    summary = {
+                        "status": raw.get("status"),
+                        "final_step": raw.get("last_step"),
+                        "best_val_loss": raw.get("best_val_loss"),
+                        "stop_reason": raw.get("stop_reason"),
+                        "elapsed_sec": raw.get("elapsed_sec"),
+                    }
+                except Exception:
+                    summary = None
             runs.append(
                 {
-                    "track": scope_dir.name,
-                    "rel_dir": str(scope_dir.relative_to(TRAINING_ROOT)),
+                    "track": rel_dir,
+                    "model_id": model_id,
+                    "stage": "/".join(rel_parts[1:]) if len(rel_parts) > 1 else rel_dir,
+                    "rel_dir": rel_dir,
                     "checkpoints": files,
                     "summary": summary,
                 }
             )
         return runs
+
+    def discover_engines(self) -> list[dict[str, Any]]:
+        """List shared training engines under training/engines/."""
+        engines_dir = TRAINING_ROOT / "engines"
+        if not engines_dir.is_dir():
+            return []
+        out: list[dict[str, Any]] = []
+        for sub in sorted(engines_dir.iterdir()):
+            if not sub.is_dir() or sub.name.startswith("."):
+                continue
+            scripts = sorted(p.name for p in sub.iterdir() if p.is_file() and p.suffix in (".py", ".sh", ".md"))
+            out.append(
+                {
+                    "id": sub.name,
+                    "rel_dir": f"training/engines/{sub.name}",
+                    "has_readme": (sub / "README.md").is_file(),
+                    "files": scripts,
+                }
+            )
+        return out
+
+    def discover_models(self) -> list[dict[str, Any]]:
+        """Read training/registry.json and enrich each Symon model tier with live disk state."""
+        reg_path = TRAINING_ROOT / "registry.json"
+        if not reg_path.is_file():
+            return []
+        try:
+            reg = json.loads(reg_path.read_text(encoding="utf-8"))
+            raw_models = list(reg.get("models") or [])
+        except Exception:
+            return []
+
+        runs = self.discover_runs()
+        catalog = self.catalog()
+        out: list[dict[str, Any]] = []
+        for entry in raw_models:
+            mid = str(entry.get("id") or "")
+            if not mid:
+                continue
+            mdir = TRAINING_ROOT / mid
+            subdirs = sorted(
+                d.name for d in mdir.iterdir() if d.is_dir() and not d.name.startswith(".")
+            ) if mdir.is_dir() else []
+            model_runs = [r for r in runs if r.get("model_id") == mid]
+            ckpt_count = sum(len(r.get("checkpoints") or []) for r in model_runs)
+            job_ids = [j["id"] for j in catalog if j.get("model_id") == mid]
+            stages = sorted({j["stage"] for j in catalog if j.get("model_id") == mid and j.get("stage")})
+            latest_sft = None
+            if mid == "symon-322m-instruct":
+                runs_dir = TRAINING_ROOT / self.RUNS_ROOT_REL
+                if runs_dir.is_dir():
+                    r_candidates = [
+                        d for d in runs_dir.iterdir()
+                        if d.is_dir() and (d / "result.json").is_file()
+                    ]
+                    if r_candidates:
+                        r_candidates.sort(key=lambda d: d.stat().st_mtime, reverse=True)
+                        top = r_candidates[0]
+                        try:
+                            rj = json.loads((top / "result.json").read_text(encoding="utf-8"))
+                            latest_sft = {
+                                "run_name": top.name,
+                                "rel_dir": str(top.relative_to(TRAINING_ROOT)),
+                                "status": rj.get("status"),
+                                "last_step": rj.get("last_step"),
+                                "best_val_loss": rj.get("best_val_loss"),
+                                "best_eval_step": rj.get("best_eval_step"),
+                                "stop_reason": rj.get("stop_reason"),
+                            }
+                        except Exception:
+                            latest_sft = None
+            out.append(
+                {
+                    **entry,
+                    "rel_dir": f"training/{mid}",
+                    "exists_on_disk": mdir.is_dir(),
+                    "has_readme": (mdir / "README.md").is_file(),
+                    "has_recipe": (mdir / "recipe.json").is_file(),
+                    "scripts_dir": f"scripts/{mid}",
+                    "scripts": sorted(
+                        p.name for p in (STACK_ROOT / "scripts" / mid).glob("*.sh")
+                    ) if (STACK_ROOT / "scripts" / mid).is_dir() else [],
+                    "doc_path": f"docs/{mid}.md",
+                    "has_doc": (STACK_ROOT / "docs" / f"{mid}.md").is_file(),
+                    "subdirs": subdirs,
+                    "checkpoint_count": ckpt_count,
+                    "runnable": len(job_ids) > 0,
+                    "job_ids": job_ids,
+                    "stages": stages,
+                    "latest_sft": latest_sft,
+                }
+            )
+        return out
+
+    def discover_live_os_trainers(self) -> list[dict[str, Any]]:
+        """Detect live terminal/systemd/background training processes on the host via `ps`."""
+        try:
+            proc = subprocess.run(
+                ["ps", "-eo", "pid,ppid,etimes,pcpu,pmem,stat,args"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+            if proc.returncode != 0:
+                return []
+        except Exception:
+            return []
+
+        known_ids = []
+        reg_path = TRAINING_ROOT / "registry.json"
+        if reg_path.is_file():
+            try:
+                known_ids = [str(m.get("id")) for m in (json.loads(reg_path.read_text(encoding="utf-8")).get("models") or []) if m.get("id")]
+            except Exception:
+                known_ids = []
+
+        markers = (
+            "repro_sft.py",
+            "train_sft.py",
+            "train_bin.py",
+            "transformer_322m.py",
+            "run_2day_pipeline.sh",
+            "run_overnight_chat.sh",
+            "run_sft_full.sh",
+            "run_15k.sh",
+            "run_10k.sh",
+            "run_8k.sh",
+            "03_train.sh",
+            "tiny_shakespeare/train.py",
+            "tinystories/",
+        )
+        ignored = ("grep ", "ps -eo", "unittest", "pytest", "flask_app.py", "uvicorn ", "llama-server")
+        active: list[dict[str, Any]] = []
+        for ln in (proc.stdout or "").splitlines()[1:]:
+            line = ln.strip()
+            if not line:
+                continue
+            parts = line.split(None, 6)
+            if len(parts) < 7 or not parts[0].isdigit():
+                continue
+            pid_s, ppid_s, elap_s, cpu_s, mem_s, stat, cmd = parts
+            if any(bad in cmd for bad in ignored):
+                continue
+            if not any(mk in cmd for mk in markers):
+                continue
+            model_id = "symon-322m-instruct"
+            for mid in known_ids:
+                if f"/{mid}/" in cmd or f"scripts/{mid}/" in cmd or cmd.endswith(mid):
+                    model_id = mid
+                    break
+            active.append(
+                {
+                    "pid": int(pid_s),
+                    "ppid": int(ppid_s) if ppid_s.isdigit() else None,
+                    "elapsed_sec": int(elap_s) if elap_s.isdigit() else 0,
+                    "cpu_pct": float(cpu_s) if cpu_s.replace(".", "", 1).isdigit() else 0.0,
+                    "mem_pct": float(mem_s) if mem_s.replace(".", "", 1).isdigit() else 0.0,
+                    "stat": stat,
+                    "model_id": model_id,
+                    "cmd": cmd,
+                }
+            )
+        return active
+
+    def _find_latest_model_run_and_log(self, model_id: str) -> tuple[Path | None, dict[str, Any] | None]:
+        """Locate the newest active/completed run log & metadata for `model_id` across disk + jobs."""
+        # 1. Active in-memory job matching model_id
+        for j in self.list_jobs(limit=20):
+            spec_mid = "symon-322m-instruct"
+            try:
+                spec_mid = self._find_spec(j["job_id"]).get("model_id", "symon-322m-instruct")
+            except KeyError:
+                pass
+            if spec_mid == model_id and j["status"] in ("running", "stopping"):
+                lp = Path(j["log_file"])
+                if lp.is_file():
+                    return lp, {"source": "server_job", **j}
+
+        # 2. Disk run logs under training/<model_id>/**/runs/ or *.log
+        mdir = TRAINING_ROOT / model_id
+        cand_logs: list[tuple[float, Path]] = []
+        if mdir.is_dir():
+            for pat in ("**/training.log", "**/runs/*.log", "**/runs/**/*.log"):
+                for p in mdir.glob(pat):
+                    if p.is_file():
+                        try:
+                            cand_logs.append((p.stat().st_mtime, p))
+                        except OSError:
+                            pass
+
+        # 3. Also inspect LOGS_DIR/*.log for jobs referencing training/<model_id>/
+        if LOGS_DIR.is_dir():
+            for p in LOGS_DIR.glob("*.log"):
+                if not p.is_file():
+                    continue
+                try:
+                    head = p.read_text(encoding="utf-8", errors="ignore")[:500]
+                    if f"/{model_id}/" in head or (model_id == "symon-322m-instruct" and "sft_chat_" in p.name):
+                        cand_logs.append((p.stat().st_mtime, p))
+                except OSError:
+                    pass
+
+        if not cand_logs:
+            return None, None
+        cand_logs.sort(key=lambda t: t[0], reverse=True)
+        newest_log = cand_logs[0][1]
+        run_info: dict[str, Any] = {
+            "source": "disk_log",
+            "log_file": str(newest_log),
+            "updated_utc": datetime.fromtimestamp(cand_logs[0][0], tz=timezone.utc).isoformat(),
+        }
+        parent = newest_log.parent
+        if (parent / "result.json").is_file():
+            try:
+                run_info["result"] = json.loads((parent / "result.json").read_text(encoding="utf-8"))
+            except Exception:
+                pass
+        if (parent / "manifest.json").is_file():
+            try:
+                m = json.loads((parent / "manifest.json").read_text(encoding="utf-8"))
+                run_info["manifest_summary"] = {
+                    "max_steps": m.get("max_steps") or (m.get("cli_args") or {}).get("max_steps"),
+                    "init_from": m.get("init_from") or (m.get("cli_args") or {}).get("init_from"),
+                }
+            except Exception:
+                pass
+        return newest_log, run_info
+
+    def model_monitor(self, model_id: str, tail: int = 200) -> dict[str, Any]:
+        """Return comprehensive read-only monitoring bundle for a single Symon model."""
+        models = {m["id"]: m for m in self.discover_models()}
+        if model_id not in models:
+            raise KeyError(f"Unknown model_id: {model_id}")
+        model = models[model_id]
+        os_trainers = [p for p in self.discover_live_os_trainers() if p.get("model_id") == model_id]
+        server_jobs = []
+        for j in self.list_jobs(limit=20):
+            spec_mid = "symon-322m-instruct"
+            try:
+                spec_mid = self._find_spec(j["job_id"]).get("model_id", "symon-322m-instruct")
+            except KeyError:
+                pass
+            if spec_mid == model_id:
+                server_jobs.append(j)
+        active_server_jobs = [j for j in server_jobs if j.get("status") in ("running", "stopping")]
+
+        log_path, run_info = self._find_latest_model_run_and_log(model_id)
+        raw_log = ""
+        log_tail = ""
+        total_lines = 0
+        if log_path is not None and log_path.is_file():
+            raw_log = log_path.read_text(encoding="utf-8", errors="replace")
+            lines = raw_log.splitlines()
+            total_lines = len(lines)
+            log_tail = "\n".join(lines[-max(1, min(int(tail), 2000)):])
+
+        parsed_metrics = parse_training_metrics(raw_log) if raw_log else parse_training_metrics("")
+        datasets = [d for d in self.discover_datasets() if str(d.get("path", "")).startswith(f"{model_id}/")]
+        checkpoints = [t for t in self.discover_runs() if t.get("model_id") == model_id]
+        cli_recipes = [
+            {
+                "id": c["id"],
+                "name": c["name"],
+                "stage": c.get("stage"),
+                "stage_label": c.get("stage_label"),
+                "est_time": c.get("est_time"),
+                "description": c.get("description"),
+            }
+            for c in self.catalog()
+            if c.get("model_id") == model_id
+        ]
+
+        return {
+            "model": model,
+            "is_training": bool(os_trainers or active_server_jobs),
+            "live_processes": os_trainers,
+            "server_jobs": server_jobs,
+            "run_info": run_info,
+            "metrics": parsed_metrics,
+            "log_file": str(log_path) if log_path else None,
+            "log_total_lines": total_lines,
+            "log_text": log_tail,
+            "datasets": datasets,
+            "checkpoints": checkpoints,
+            "cli_recipes": cli_recipes,
+        }
 
     def gpu_compute_mode_status(self) -> dict[str, Any]:
         script = STACK_ROOT / "scripts/gpu_compute_mode.sh"
@@ -487,10 +845,18 @@ class TrainingControlHook:
             return {"available": True, "ok": False, "summary": str(exc)}
 
     def overview(self) -> dict[str, Any]:
+        os_trainers = self.discover_live_os_trainers()
+        active_by_model = {p.get("model_id") for p in os_trainers}
+        models = []
+        for m in self.discover_models():
+            models.append({**m, "is_training": m["id"] in active_by_model})
         return {
             "training_root": str(TRAINING_ROOT),
             "python": _resolve_python(),
             "gpu_compute_mode": self.gpu_compute_mode_status(),
+            "models": models,
+            "live_os_trainers": os_trainers,
+            "engines": self.discover_engines(),
             "datasets": self.discover_datasets(),
             "tracks": self.discover_runs(),
             "catalog": self.catalog(),
@@ -513,8 +879,8 @@ class TrainingControlHook:
         3. ``larger_symon_base`` — a future step, never a runnable job.
         """
         # --- 1. FineWeb 36k Base (completed) ---
-        base_ckpt = TRAINING_ROOT / "learn_by_bin/fineweb_322m/checkpoints/best.pt"
-        base_summary = TRAINING_ROOT / "learn_by_bin/fineweb_322m/checkpoints/run_summary.json"
+        base_ckpt = TRAINING_ROOT / "symon-322m-instruct/pretrain/checkpoints/best.pt"
+        base_summary = TRAINING_ROOT / "symon-322m-instruct/pretrain/checkpoints/run_summary.json"
         base_receipt = TRAINING_ROOT / "docs/receipts/2026-12-09-sft-baseline-receipt.md"
         base_item = {
             "id": "fineweb_36k_base",
@@ -690,14 +1056,14 @@ class TrainingControlHook:
     # first-party Chat SFT. The base checkpoint, dataset shape, and token
     # budget are pinned so any drift is visible as a preflight failure, not
     # silently shipped as a different run.
-    BASE_CKPT_REL = "learn_by_bin/fineweb_322m/checkpoints/best.pt"
+    BASE_CKPT_REL = "symon-322m-instruct/pretrain/checkpoints/best.pt"
     BASE_CKPT_SHA256 = "aa7df6d570f62400d4fcb1529fa6d301840e4bcc291d964bdd835b7a3857187a"
     # Commercial-readiness 7-hour SFT inputs. The frozen split, its digest,
     # the source MANIFEST, and the MANIFEST digest are evidence-pinned: every
     # SHA is recorded in MANIFEST.json, and the preflight re-computes each
     # one against disk. The preflight and the launcher read the SAME
     # MANIFEST.json so start_job cannot drift from what the UI showed.
-    DATA_DIR_REL = "learn_by_interaction/sft_chat_322m/data/commercial-7h"
+    DATA_DIR_REL = "symon-322m-instruct/sft/data/commercial-7h"
     FROZEN_SPLIT_REL = f"{DATA_DIR_REL}/frozen/sft_chat.json"
     FROZEN_SPLIT_DIGEST_REL = f"{DATA_DIR_REL}/frozen/sft_chat.sha256"
     MANIFEST_REL = f"{DATA_DIR_REL}/frozen/MANIFEST.json"
@@ -707,8 +1073,8 @@ class TrainingControlHook:
     # path; no UltraChat artifact is overwritten. Preflight reads it via
     # MANIFEST.holdout.path_relative_to_this_manifest when present, else
     # falls back to this.
-    HELDOUT_FRESH_REL = "learn_by_interaction/sft_chat_322m/data/repro-36k/held_out_fresh.json"
-    RUNS_ROOT_REL = "learn_by_interaction/sft_chat_322m/runs/commercial-7h"
+    HELDOUT_FRESH_REL = "symon-322m-instruct/sft/data/repro-36k/held_out_fresh.json"
+    RUNS_ROOT_REL = "symon-322m-instruct/sft/runs/commercial-7h"
     # The run is now bounded by a 7-hour wall-clock budget, not a fixed
     # step count. train_sft.py's --max-steps caps the trainer in case the
     # watchdog fails to fire; the watchdog (see start_job) sends SIGINT at
@@ -1116,16 +1482,30 @@ class TrainingControlHook:
         else:
             checks.append({"id": "no_competing_trainer", "status": "pass", "detail": "GPU lock free"})
 
+        run_hours = float(run_scope.get("time_budget_hours", self.TARGET_RUN_HOURS))
+        safe_margin = int(run_scope.get("safe_stop_margin_seconds", self.SAFE_STOP_MARGIN_SEC))
+        micro_b = int(run_scope.get("micro_batch") or self.MICRO_BATCH)
+        grad_a = int(run_scope.get("grad_accum") or self.GRAD_ACCUM)
         planned = {
+            "job_id": "sft_chat_7h_from_36k",
             "base_checkpoint": str(base_ckpt),
+            "init_from": str(base_ckpt),
             "base_checkpoint_sha256": self.BASE_CKPT_SHA256,
-            "time_budget_hours": run_scope.get("time_budget_hours", self.TARGET_RUN_HOURS),
-            "safe_stop_margin_sec": run_scope.get("safe_stop_margin_seconds", self.SAFE_STOP_MARGIN_SEC),
+            "time_budget_hours": run_hours,
+            "run_budget_hours": run_hours,
+            "run_budget_seconds": int(round(run_hours * 3600)),
+            "safe_stop_margin_sec": safe_margin,
+            "safe_stop_margin_seconds": safe_margin,
             "max_steps_cap": max_steps,
+            "max_steps_hard_cap": max_steps,
+            "micro_batch": micro_b,
+            "grad_accum": grad_a,
             "effective_batch_items_per_step": batch,
             "frozen_split": str(frozen),
             "frozen_split_sha256_expected": measured_split_sha,
+            "frozen_split_digest_expected": measured_split_sha,
             "manifest_path": str(manifest_path),
+            "shards_manifest": str(manifest_path),
             "manifest_sha256": manifest_bytes_sha,
             "runs_root": str(runs_root),
             "log_destination": f"{LOGS_DIR}/<run_id>.log",
@@ -1171,9 +1551,9 @@ class TrainingControlHook:
     # refactored to accept --outputs-root and splits the export into its own
     # approved job, or both of those conditions are waived explicitly (which
     # this preflight refuses to recognise on its own).
-    SCRIPT_2DAY_REL = "learn_by_interaction/sft_chat_322m/run_2day_pipeline.sh"
-    PRETRAIN_CKPT_DIR_REL = "learn_by_bin/fineweb_322m/checkpoints"
-    PIPELINE_2DAY_EXPORT_OUT_REL = "deploy/quant_serve_322m/exports/sft_chat_322m_hf"
+    SCRIPT_2DAY_REL = "symon-322m-instruct/sft/run_2day_pipeline.sh"
+    PRETRAIN_CKPT_DIR_REL = "symon-322m-instruct/pretrain/checkpoints"
+    PIPELINE_2DAY_EXPORT_OUT_REL = "symon-322m-instruct/deploy/exports/sft_chat_322m_hf"
 
     def preflight_pipeline_2day(self) -> dict[str, Any]:
         """Server-authoritative preflight for the 2-Day Full Pipeline Run button.
@@ -1289,7 +1669,7 @@ class TrainingControlHook:
             checks.append({"id": "no_competing_trainer", "status": "pass", "detail": "GPU lock free"})
 
         # (5) Project-local output root is gitignored — same check as 7h.
-        runs_root_stage3 = TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/checkpoints"
+        runs_root_stage3 = TRAINING_ROOT / "symon-322m-instruct/sft/checkpoints"
         try:
             import subprocess as _sp
             res = _sp.run(
@@ -1300,10 +1680,10 @@ class TrainingControlHook:
             )
             if res.returncode == 0:
                 checks.append({"id": "sft_ckpt_dir_gitignored", "status": "pass",
-                               "detail": "sft_chat_322m/checkpoints/ gitignored"})
+                               "detail": "symon-322m-instruct/sft/checkpoints/ gitignored"})
             else:
                 checks.append({"id": "sft_ckpt_dir_gitignored", "status": "fail",
-                               "detail": "sft_chat_322m/checkpoints/ NOT gitignored"})
+                               "detail": "symon-322m-instruct/sft/checkpoints/ NOT gitignored"})
                 reasons.append("SFT checkpoint dir would commit weights into Git.")
                 blockers.append("sft_ckpt_dir_tracked")
         except Exception as exc:
@@ -1318,8 +1698,8 @@ class TrainingControlHook:
              "writes_to": str(TRAINING_ROOT / self.PRETRAIN_CKPT_DIR_REL),
              "exports": False, "warning": "WOULD OVERWRITE pinned 36k base"},
             {"id": 3, "name": "Chat SFT (4,000 steps on smoltalk+ultrachat+alpaca)", "duration": "~4.5 hr",
-             "runs": "run_sft_full.sh --init-from fineweb_322m/checkpoints/best.pt",
-             "writes_to": str(TRAINING_ROOT / "learn_by_interaction/sft_chat_322m/checkpoints"),
+             "runs": "run_sft_full.sh --init-from symon-322m-instruct/pretrain/checkpoints/best.pt",
+             "writes_to": str(TRAINING_ROOT / "symon-322m-instruct/sft/checkpoints"),
              "exports": False, "warning": None},
             {"id": 4, "name": "Auto-export best.pt → HuggingFace Qwen3 + Q8_0/Q4_K_M GGUFs", "duration": "~1 min",
              "runs": "deploy/run_export.sh",
@@ -1714,12 +2094,44 @@ class TrainingControlHook:
 
     def active_or_latest_metrics(self) -> dict[str, Any] | None:
         jobs = self.list_jobs(limit=5)
-        if not jobs:
-            return None
-        target = next((j for j in jobs if j["status"] in ("running", "stopping")), jobs[0])
-        log_path = Path(target["log_file"])
-        raw = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
-        return {"job": target, "metrics": parse_training_metrics(raw)}
+        if jobs:
+            target = next((j for j in jobs if j["status"] in ("running", "stopping")), jobs[0])
+            log_path = Path(target["log_file"])
+            raw = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
+            return {"job": target, "metrics": parse_training_metrics(raw)}
+        # Fall back to newest live/disk training log (e.g. terminal/systemd runs)
+        os_trainers = self.discover_live_os_trainers()
+        if os_trainers:
+            mid = os_trainers[0].get("model_id") or "symon-322m-instruct"
+            lp, rinfo = self._find_latest_model_run_and_log(mid)
+            raw = lp.read_text(encoding="utf-8", errors="replace") if lp and lp.is_file() else ""
+            return {
+                "job": {
+                    "run_id": f"os_pid_{os_trainers[0]['pid']}",
+                    "job_id": mid,
+                    "name": f"Terminal Run ({mid})",
+                    "status": "running",
+                    "log_file": str(lp) if lp else None,
+                    "elapsed_sec": os_trainers[0].get("elapsed_sec", 0),
+                },
+                "metrics": parse_training_metrics(raw),
+                "run_info": rinfo,
+            }
+        lp, rinfo = self._find_latest_model_run_and_log("symon-322m-instruct")
+        if lp and lp.is_file():
+            raw = lp.read_text(encoding="utf-8", errors="replace")
+            return {
+                "job": {
+                    "run_id": lp.parent.name,
+                    "job_id": "symon-322m-instruct",
+                    "name": f"Latest Disk Log ({lp.parent.name})",
+                    "status": "completed",
+                    "log_file": str(lp),
+                },
+                "metrics": parse_training_metrics(raw),
+                "run_info": rinfo,
+            }
+        return None
 
     def stream_logs(self, run_id: str) -> Iterator[str]:
         """Yield SSE log + parsed metrics frames until the process finishes and reaches EOF."""

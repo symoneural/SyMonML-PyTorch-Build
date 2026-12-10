@@ -8,14 +8,15 @@ import json
 import os
 import shutil
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 STACK_ROOT = Path(__file__).resolve().parents[3]
 API_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 DB_PATH = Path(os.environ.get("SYMON_MEMORY_DB", str(API_DATA_DIR / "symon_memory.sqlite3")))
-TRAINING_ROOT = Path(os.environ.get("SYMON_TRAINING_ROOT", str(STACK_ROOT / "SymonTraining")))
-INTERACTIONS_JSONL = TRAINING_ROOT / "learn_by_interaction/sessions/interactions.jsonl"
+TRAINING_ROOT = Path(os.environ.get("SYMON_TRAINING_ROOT", str(STACK_ROOT / "training")))
+INTERACTIONS_JSONL = TRAINING_ROOT / "symon-322m-instruct/align/sessions/interactions.jsonl"
 
 
 class TeachMemoryHook:
@@ -29,8 +30,17 @@ class TeachMemoryHook:
         conn.row_factory = sqlite3.Row
         return conn
 
+    @contextmanager
+    def _tx(self):
+        conn = self._connect()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
     def _init_db(self) -> None:
-        with self._connect() as conn:
+        with self._tx() as conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS interactions (
@@ -62,7 +72,7 @@ class TeachMemoryHook:
         loss_after: float | None = None,
     ) -> dict:
         ts = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
+        with self._tx() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO interactions
@@ -101,7 +111,7 @@ class TeachMemoryHook:
 
     def search(self, query: str = "", limit: int = 25) -> list[dict]:
         limit = max(1, min(int(limit), 200))
-        with self._connect() as conn:
+        with self._tx() as conn:
             if query.strip():
                 like = f"%{query.strip()}%"
                 rows = conn.execute(
@@ -119,7 +129,7 @@ class TeachMemoryHook:
         return [dict(r) for r in rows]
 
     def count(self) -> int:
-        with self._connect() as conn:
+        with self._tx() as conn:
             return int(conn.execute("SELECT COUNT(*) FROM interactions").fetchone()[0])
 
     @staticmethod

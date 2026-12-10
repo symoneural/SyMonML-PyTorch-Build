@@ -10,7 +10,7 @@
 #      sudo systemctl reload caddy
 
 symoneural.com, www.symoneural.com {
-    # Existing routes (keep if still in use)
+    # Existing symon-links routes (keep if still in use)
     handle /docs* {
         reverse_proxy 127.0.0.1:65080
     }
@@ -21,8 +21,14 @@ symoneural.com, www.symoneural.com {
         reverse_proxy 127.0.0.1:65080
     }
 
-    # SyMoNeuRaL Administration (/administration), SymonTraining (/symontraining),
-    # Portal (/portal) & Public Under-Construction Landing Page (/)
+    # Stripe webhook -> FastAPI :9100 directly
+    handle /api/billing/webhook {
+        reverse_proxy 127.0.0.1:9100
+    }
+
+    # SyMoNeuRaL Administration (/administration, /administration/minio),
+    # SymonTraining (/symontraining), Portal (/portal), Learn (/learn),
+    # SymonChat (/symonchat), API (/api, /v1), MCP (/mcp) & Fallback
     handle /administration* {
         reverse_proxy 127.0.0.1:8000 {
             flush_interval -1
@@ -41,11 +47,31 @@ symoneural.com, www.symoneural.com {
         }
     }
 
-    handle /api/billing/webhook {
-        reverse_proxy 127.0.0.1:9100
+    handle /portal* {
+        reverse_proxy 127.0.0.1:8000 {
+            flush_interval -1
+        }
     }
 
-    handle /portal* {
+    handle /learn* {
+        reverse_proxy 127.0.0.1:8000 {
+            flush_interval -1
+        }
+    }
+
+    handle /api* {
+        reverse_proxy 127.0.0.1:8000 {
+            flush_interval -1
+        }
+    }
+
+    handle /v1* {
+        reverse_proxy 127.0.0.1:8000 {
+            flush_interval -1
+        }
+    }
+
+    handle /mcp* {
         reverse_proxy 127.0.0.1:8000 {
             flush_interval -1
         }
@@ -59,8 +85,10 @@ symoneural.com, www.symoneural.com {
     #     reverse_proxy 127.0.0.1:9301
     # }
 
-    # Public Under-Construction Landing Page (/) with Login -> /administration/
+    # Public Landing Page (/) & Legacy Redirects (/minio, /s3, /checkpoints)
     handle {
-        reverse_proxy 127.0.0.1:8000
+        reverse_proxy 127.0.0.1:8000 {
+            flush_interval -1
+        }
     }
 }

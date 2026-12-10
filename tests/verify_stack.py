@@ -7,8 +7,8 @@ Proves every component works natively outside any IDE:
   2. Bash syntax validation across all .sh scripts
   3. Self-hosted MinIO S3 (:9000) artifact inventory check
   4. Live engine/api FastAPI server on GPU (health, models, SSE streaming, teach/memory, telemetry)
-  5. Live bridges/symon-mcp over silent stdio (JSON-RPC 2.0 initialize, tools/list, tools/call)
-  6. Live bridges/symon-mcp over HTTP/SSE (JSON-RPC 2.0 -> live GPU generation via API)
+  5. Live bridges/mcp-outputs/symon-mcp over silent stdio (JSON-RPC 2.0 initialize, tools/list, tools/call)
+  6. Live bridges/mcp-outputs/symon-mcp over HTTP/SSE (JSON-RPC 2.0 -> live GPU generation via API)
   7. Live decoupled portal/ static web app (index.html, symon.css, ES modules)
 """
 
@@ -63,7 +63,7 @@ def test_1_layout_and_isolation() -> None:
         "engine/storage/PORT": 9000,
         "engine/api/PORT": 9100,
         "engine/cpp/PORT": 9200,
-        "bridges/symon-mcp/PORT": 9300,
+        "bridges/mcp-outputs/symon-mcp/PORT": 9300,
     }
     for rel, expected in expected_ports.items():
         p = STACK_ROOT / rel
@@ -71,7 +71,7 @@ def test_1_layout_and_isolation() -> None:
         val = int(p.read_text(encoding="utf-8").strip())
         assert val == expected, f"{rel} has {val}, expected {expected}"
 
-    assert (STACK_ROOT / "SymonTraining").is_dir(), "Missing SymonTraining/ directory inside SymonStack/"
+    assert (STACK_ROOT / "training").is_dir(), "Missing training/ directory inside SymonStack/"
 
     # Verify zero cross-zone Python imports between engine/ and bridges/
     for zone in ("engine", "bridges", "portal"):
@@ -97,7 +97,7 @@ def test_2_bash_syntax() -> None:
     scripts = [
         sh for sh in sorted(STACK_ROOT.rglob("*.sh"))
         if ".venv" not in sh.parts
-        and "SymonTraining" not in sh.parts
+        and "training" not in sh.parts
         and "src" not in sh.parts
         and "build" not in sh.parts
     ]
@@ -108,12 +108,26 @@ def test_2_bash_syntax() -> None:
 
 
 def test_3_minio_artifacts() -> None:
-    sys.path.insert(0, str(STACK_ROOT / "bridges/symon-mcp"))
-    from hooks.minio_hook import list_minio_artifacts
+    mcp_dir = str(STACK_ROOT / "bridges/mcp-outputs/symon-mcp")
+    before_path = list(sys.path)
+    shadowed = sys.modules.pop("hooks", None)
+    shadowed_subs = {k: sys.modules.pop(k) for k in list(sys.modules) if k.startswith("hooks.")}
+    try:
+        sys.path.insert(0, mcp_dir)
+        from hooks.minio_hook import list_minio_artifacts
 
-    res = list_minio_artifacts()
-    assert res.get("ok") is True, f"MinIO check failed: {res}"
-    assert res.get("count", 0) >= 1, f"Expected artifacts in MinIO bucket, got: {res}"
+        res = list_minio_artifacts()
+        assert res.get("ok") is True, f"MinIO check failed: {res}"
+        assert res.get("count", 0) >= 1, f"Expected artifacts in MinIO bucket, got: {res}"
+    finally:
+        sys.path[:] = before_path
+        sys.modules.pop("hooks", None)
+        for k in list(sys.modules):
+            if k.startswith("hooks."):
+                sys.modules.pop(k, None)
+        if shadowed is not None:
+            sys.modules["hooks"] = shadowed
+        sys.modules.update(shadowed_subs)
 
 
 def test_4_5_6_live_api_and_mcp() -> None:
@@ -228,8 +242,10 @@ def test_4_5_6_live_api_and_mcp() -> None:
             assert err.code == 400, f"Expected HTTP 400 for unconfirmed long run, got {err.code}"
 
         # 5. Native MCP over silent stdio
+        mcp_tok = _stack_auth.create_api_token(1, "verify-stack-mcp", "symontraining")["token"]
         mcp_env = os.environ.copy()
         mcp_env["SYMON_API_URL"] = f"http://127.0.0.1:{api_port}"
+        mcp_env["SYMON_ADMIN_TOKEN"] = mcp_tok
         stdio_msgs = "\n".join(
             [
                 json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
@@ -245,7 +261,7 @@ def test_4_5_6_live_api_and_mcp() -> None:
             ]
         ) + "\n"
         stdio_res = subprocess.run(
-            [sys.executable, "-u", str(STACK_ROOT / "bridges/symon-mcp/stdio_server.py")],
+            [sys.executable, "-u", str(STACK_ROOT / "bridges/mcp-outputs/symon-mcp/stdio_server.py")],
             input=stdio_msgs,
             capture_output=True,
             text=True,
@@ -262,7 +278,7 @@ def test_4_5_6_live_api_and_mcp() -> None:
         # 6. Native MCP over HTTP/SSE -> live GPU generation
         mcp_env["MCP_PORT"] = str(mcp_port)
         mcp_proc = subprocess.Popen(
-            [sys.executable, "-u", str(STACK_ROOT / "bridges/symon-mcp/http_server.py")],
+            [sys.executable, "-u", str(STACK_ROOT / "bridges/mcp-outputs/symon-mcp/http_server.py")],
             env=mcp_env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -375,7 +391,11 @@ def test_4_5_6_live_api_and_mcp() -> None:
             with opener.open(f"http://127.0.0.1:{portal_port}/administration/api/admin/users", timeout=5) as resp:
                 users_data = json.loads(resp.read().decode("utf-8"))
                 emails = [u["email"] for u in users_data["users"]]
-                assert emails == ["gmcdonald@symoneural.com", "symonsayadmin@symoneural.com"], f"Unexpected seeded users: {emails}"
+                assert emails == [
+                    "gmcdonald@symoneural.com",
+                    "symonsayadmin@symoneural.com",
+                    "verify-stack-owner@example.test",
+                ], f"Unexpected seeded users: {emails}"
 
             route_req = urllib.request.Request(
                 f"http://127.0.0.1:{portal_port}/administration/api/admin/routes",

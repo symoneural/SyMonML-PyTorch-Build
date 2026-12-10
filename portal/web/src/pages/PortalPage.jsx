@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import AppShell, { BottomTabBar } from "../components/AppShell.jsx";
 import SiteDrawerNav, { NavIcon } from "../components/SiteDrawerNav.jsx";
+import TrainingStudio from "../components/TrainingStudio.jsx";
+import ModelMonitorView from "../components/ModelMonitorView.jsx";
 import { Toolbar } from "../components/TopBar.jsx";
 import { IconLogOut, IconRefresh } from "../components/Icons.jsx";
 import {
@@ -9,33 +11,14 @@ import {
   isAdminUser,
   navigateTo,
 } from "../nav/destinations.js";
-
-async function reqJson(path, opts = {}) {
-  const res = await fetch(path, {
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
-    ...opts,
-  });
-  const text = await res.text();
-  let data = {};
-  try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    data = { raw: text };
-  }
-  if (!res.ok) {
-    const err = new Error(data.detail || data.error || `HTTP ${res.status}`);
-    err.status = res.status;
-    throw err;
-  }
-  return data;
-}
+import { reqJson } from "../utils/api.js";
 
 const TAB_TITLES = {
   readiness: "Commercial Readiness",
   system: "System & Models",
-  advanced: "Advanced Training",
-  mcp: "MCP Bridge",
+  advanced: "Training Monitor",
+  model: "Model Monitor",
+  mcp: "MCP Architecture",
 };
 
 const GATE_TONES = {
@@ -45,15 +28,7 @@ const GATE_TONES = {
   pending: { cls: "warn", label: "PENDING" },
 };
 
-const JOB_GROUP_LABELS = {
-  verify: "Verification & Preflight",
-  export: "Exports & Docs",
-  storage: "MinIO Sync",
-  train_short: "Short Smoke Runs",
-  train_long: "Long GPU Pipelines (Explicit Confirmation)",
-};
-
-export default function PortalPage({ activeTab = "readiness", isTrainingEntry = false }) {
+export default function PortalPage({ activeTab = "readiness", modelId = "", isTrainingEntry = false }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -65,41 +40,43 @@ export default function PortalPage({ activeTab = "readiness", isTrainingEntry = 
   const [metrics, setMetrics] = useState(null);
   const [models, setModels] = useState([]);
   const [mcpHealth, setMcpHealth] = useState(null);
+  const [mcpArch, setMcpArch] = useState(null);
+  const [apiArch, setApiArch] = useState(null);
   const [selectedTaskId, setSelectedTaskId] = useState("greeting_hello");
-  // Simplified 3-item training dashboard (FineWeb 36k Base · Train Symon Chat · Larger Symon Base).
-  // Tiny Shakespeare / TinyStories / long-context / sparse MoE are moved to a
-  // collapsed "Runbook — all jobs" expand below this list, not deleted.
   const [simplified, setSimplified] = useState(null);
 
-  // Advanced job runner state (admin-only)
+  // Read-only active run selector state
   const [activeRunId, setActiveRunId] = useState("");
   const [runLog, setRunLog] = useState("");
-  const [confirmJob, setConfirmJob] = useState(null);
-  const [busyJobId, setBusyJobId] = useState("");
   const [busyModelPath, setBusyModelPath] = useState("");
-  const logRef = useRef(null);
 
   const tab = TAB_TITLES[activeTab] ? activeTab : "readiness";
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [rRes, oRes, mRes, modRes, sRes] = await Promise.all([
+      const [rRes, oRes, mRes, modRes, sRes, archRes, apiRes] = await Promise.all([
         reqJson("/api/admin/readiness"),
         reqJson("/api/training/overview").catch(() => null),
         reqJson("/api/training/metrics").catch(() => null),
         reqJson("/v1/models").catch(() => ({ data: [] })),
         reqJson("/api/training/simplified").catch(() => null),
+        reqJson("/api/mcp/architecture").catch(() => null),
+        reqJson("/api/apis/architecture").catch(() => null),
       ]);
       setReadiness(rRes);
       if (oRes) {
         setOverview(oRes);
-        const running = (oRes.jobs || []).find((j) => j.status === "running");
-        if (running) setActiveRunId(running.run_id);
+        const jobs = oRes.jobs || [];
+        const running = jobs.find((j) => j.status === "running" || j.status === "stopping");
+        const target = running || jobs[0];
+        if (target) setActiveRunId((prev) => prev || target.run_id);
       }
       if (mRes) setMetrics(mRes);
       setModels(modRes?.data || []);
       if (sRes) setSimplified(sRes);
+      if (archRes) setMcpArch(archRes);
+      if (apiRes) setApiArch(apiRes);
       const mcp = await reqJson("/mcp/health").catch((err) => ({ ok: false, error: err.message }));
       setMcpHealth(mcp);
     } catch (err) {
@@ -135,33 +112,31 @@ export default function PortalPage({ activeTab = "readiness", isTrainingEntry = 
     };
   }, [loadAll]);
 
-  // Poll live metrics & logs only when an Advanced run is active
+  // Poll live metrics & logs on Advanced/System tabs
   useEffect(() => {
-    if (!activeRunId || !isAdminUser(user)) return undefined;
+    if (!isAdminUser(user) || (tab !== "advanced" && tab !== "system")) return undefined;
     let alive = true;
     const tick = async () => {
       try {
-        const [mRes, lRes] = await Promise.all([
-          reqJson("/api/training/metrics"),
-          reqJson(`/api/training/jobs/${encodeURIComponent(activeRunId)}/logs?tail=160`),
-        ]);
+        const reqs = [reqJson("/api/training/metrics")];
+        if (activeRunId) {
+          reqs.push(reqJson(`/api/training/jobs/${encodeURIComponent(activeRunId)}/logs?tail=160`));
+        }
+        const [mRes, lRes] = await Promise.all(reqs);
         if (!alive) return;
         setMetrics(mRes);
-        setRunLog(lRes.log || "");
-        if (logRef.current) {
-          logRef.current.scrollTop = logRef.current.scrollHeight;
-        }
+        if (lRes) setRunLog(lRes.text || "");
       } catch {
         // transient poll error
       }
     };
     tick();
-    const timer = setInterval(tick, 3000);
+    const timer = setInterval(tick, activeRunId ? 2500 : 5000);
     return () => {
       alive = false;
       clearInterval(timer);
     };
-  }, [activeRunId, user]);
+  }, [activeRunId, tab, user]);
 
   async function handleLogout() {
     await reqJson("/api/auth/logout", { method: "POST" }).catch(() => {});
@@ -196,59 +171,11 @@ export default function PortalPage({ activeTab = "readiness", isTrainingEntry = 
     }
   }
 
-  async function handleStartJob(job, confirmed = false) {
-    if (job.long_run && !confirmed) {
-      setConfirmJob(job);
-      return;
-    }
-    setConfirmJob(null);
-    setBusyJobId(job.id);
-    setNotice({ text: "", kind: "" });
-    try {
-      const res = await reqJson("/api/training/jobs", {
-        method: "POST",
-        body: JSON.stringify({
-          job_id: job.id,
-          unload_serving_model: Boolean(job.uses_gpu),
-          confirm_long_run: Boolean(confirmed),
-        }),
-      });
-      setActiveRunId(res.job.run_id);
-      setNotice({ text: `Started job ${job.name} (${res.job.run_id}).`, kind: "ok" });
-      await loadAll();
-    } catch (err) {
-      setNotice({ text: err.message, kind: "err" });
-    } finally {
-      setBusyJobId("");
-    }
-  }
-
-  async function handleStopJob(runId) {
-    setNotice({ text: "", kind: "" });
-    try {
-      await reqJson(`/api/training/jobs/${encodeURIComponent(runId)}/stop`, { method: "POST" });
-      setNotice({ text: `Sent graceful SIGINT to ${runId}.`, kind: "ok" });
-      await loadAll();
-    } catch (err) {
-      setNotice({ text: err.message, kind: "err" });
-    }
-  }
-
   const candidates = readiness?.evaluation?.candidates || [];
   const tasks = useMemo(() => {
     const first = candidates[0]?.results || [];
     return first.map((r) => ({ id: r.task_id, label: r.label, prompt: r.prompt_summary, category: r.category }));
   }, [candidates]);
-
-  const groupedCatalog = useMemo(() => {
-    const groups = {};
-    for (const item of overview?.catalog || []) {
-      const cat = item.category || "verify";
-      if (!groups[cat]) groups[cat] = [];
-      groups[cat].push(item);
-    }
-    return groups;
-  }, [overview]);
 
   const activeNavId = isTrainingEntry ? "training" : "portal";
 
@@ -405,10 +332,26 @@ export default function PortalPage({ activeTab = "readiness", isTrainingEntry = 
                 <span className="badge">Shortest Evidence-Based Path</span>
               </div>
               <h2>Commercial Readiness</h2>
-              <p style={{ marginBottom: 0 }}>
+              <p style={{ marginBottom: 10 }}>
                 Evaluate existing candidates first, surface blocking release gates openly, and review
                 one bounded next action before scheduling any new GPU run.
               </p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <a
+                  href="/portal/advanced/"
+                  className="btn btn-primary btn-sm"
+                  onClick={(e) => handleLinkClick(e, "/portal/advanced/", true)}
+                >
+                  Open Model-First Training Studio →
+                </a>
+                <a
+                  href="/administration/training/"
+                  className="btn btn-sm"
+                  onClick={(e) => handleLinkClick(e, "/administration/training/", true)}
+                >
+                  Launch Preflight &amp; Controls →
+                </a>
+              </div>
             </div>
 
             {/* Step 1: Evaluated Existing Candidates */}
@@ -568,16 +511,16 @@ export default function PortalPage({ activeTab = "readiness", isTrainingEntry = 
             <div className="compact-grid-4">
               <div className="compact-card">
                 <div className="kicker">GPU</div>
-                <h3>{gpu.name || "Checking…"}</h3>
+                <h3>{gpu.gpu_name || "Checking…"}</h3>
                 <p className="mono" style={{ marginBottom: 0, fontSize: 12 }}>
-                  VRAM: {gpu.memory_used_mb ?? "—"} / {gpu.memory_total_mb ?? "—"} MiB · Util: {gpu.utilization_pct ?? "—"}%
+                  VRAM: {gpu.vram_used_mb ?? "—"} / {gpu.vram_total_mb ?? "—"} MiB · Util: {gpu.gpu_util_pct ?? "—"}% · {gpu.temp_c ?? "—"}°C
                 </p>
               </div>
               <div className="compact-card">
                 <div className="kicker">Host</div>
                 <h3>CPU &amp; Memory</h3>
                 <p className="mono" style={{ marginBottom: 0, fontSize: 12 }}>
-                  CPU: {host.cpu_pct ?? "—"}% · RAM: {host.ram_used_gb ?? "—"} / {host.ram_total_gb ?? "—"} GB
+                  CPU: {host.cpu_load_pct ?? "—"}% · RAM: {host.ram_used_gb ?? "—"} / {host.ram_total_gb ?? "—"} GB · Disk Free: {host.disk_free_gb ?? "—"} GB
                 </p>
               </div>
               <div className="compact-card">
@@ -645,284 +588,191 @@ export default function PortalPage({ activeTab = "readiness", isTrainingEntry = 
           </div>
         )}
 
-        {/* ==================== TAB 3: ADVANCED (ADMIN-ONLY TRAINING DASHBOARD) ==================== */}
+        {/* ==================== TAB 3: ADVANCED (MONITORING-ONLY TRAINING STUDIO) ==================== */}
         {tab === "advanced" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <div className="section-head section-head-stack">
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
-                <span className="badge">Training Dashboard</span>
-                <span className="badge">Single-GPU Guard Active</span>
+                <span className="badge">Monitoring Only</span>
+                <span className="badge up">10 Models · 4 Engines</span>
               </div>
-              <h2>Training</h2>
+              <h2>Training Monitor</h2>
               <p style={{ marginBottom: 0 }}>
-                A short, focused view of the current training path: the completed base,
-                the one recommended next run, and the next step after that. Tiny Shakespeare
-                and TinyStories remain as completed foundations; long-context and sparse-MoE
-                research tracks stay in the runbook below, not in this main list.
+                Read-only monitoring organized around <span className="mono">training/registry.json</span> and <span className="mono">training/symon-*/</span>.
+                Click any model to open its dedicated live hardware &amp; training monitor; start jobs from terminal using <span className="mono">scripts/&lt;model&gt;/</span>.
               </p>
             </div>
 
-            {/* Simplified 3-item Training Dashboard */}
-            <div id="simplified-training-list" className="compact-card" data-training-dashboard="1">
-              <div className="kicker">Training · Current Path</div>
-              {!simplified && (
-                <p style={{ fontSize: 13, color: "var(--fg-secondary)", margin: "8px 0 0" }}>
-                  Loading training state…
-                </p>
-              )}
-              {simplified && (
-                <div className="admin-list" style={{ marginTop: 10 }}>
-                  {simplified.items.map((it) => {
-                    const stateLabel = {
-                      complete: "COMPLETE",
-                      not_started: "NOT STARTED",
-                      running: "RUNNING",
-                      blocked: "BLOCKED",
-                      future: "FUTURE STEP",
-                      missing: "MISSING ON DISK",
-                    }[it.state] || it.state.toUpperCase();
-                    const stateCls =
-                      it.state === "complete"
-                        ? "up"
-                        : it.state === "running"
-                        ? "up"
-                        : it.state === "blocked" || it.state === "missing"
-                        ? "err"
-                        : "";
-                    return (
-                      <div
-                        key={it.id}
-                        className="admin-row"
-                        data-training-item={it.id}
-                        data-training-state={it.state}
-                      >
-                        <div className="admin-row-main">
-                          <div className="admin-row-title">{it.name}</div>
-                          <div className="admin-row-meta">
-                            <span className={`badge ${stateCls}`}>{stateLabel}</span>
-                            {it.subtitle && <span className="badge">{it.subtitle}</span>}
-                            {it.id === "train_symon_chat" && it.run_budget_hours && (
-                              <span className="badge">{it.run_budget_hours}-hour budget</span>
-                            )}
-                          </div>
-                          <p style={{ margin: "6px 0 0", fontSize: 12.5, color: "var(--fg-secondary)" }}>
-                            {it.summary}
-                          </p>
-                          {it.id === "fineweb_36k_base" && it.artifacts && (
-                            <div className="admin-row-meta" style={{ marginTop: 6 }}>
-                              {it.artifacts.checkpoint && (
-                                <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)" }}>
-                                  checkpoint: {it.artifacts.checkpoint.split("/").slice(-4).join("/")}
-                                </span>
-                              )}
-                              {it.artifacts.receipt && (
-                                <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)" }}>
-                                  · receipt: {it.artifacts.receipt.split("/").pop()}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                          {it.id === "train_symon_chat" && it.blocked_reason && (
-                            <p style={{ margin: "6px 0 0", fontSize: 12.5, color: "var(--fg-tertiary)" }}>
-                              {it.blocked_reason}
-                            </p>
-                          )}
-                          {it.id === "train_symon_chat" && it.latest_run && it.state === "complete" && (
-                            <div className="admin-row-meta" style={{ marginTop: 6 }}>
-                              <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)" }}>
-                                last full run: {String(it.latest_run.run_dir).split("/").slice(-2).join("/")}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                        <div className="admin-row-actions">
-                          {it.runnable && it.job && it.state !== "running" && it.state !== "blocked" && (
-                            <button
-                              type="button"
-                              className="btn btn-sm"
-                              disabled={busyJobId === it.job.id}
-                              onClick={() => handleStartJob(it.job, false)}
-                              data-training-action="start"
-                            >
-                              {busyJobId === it.job.id ? "Starting…" : it.state === "complete" ? "Run again" : "Start 7-hour run"}
-                            </button>
-                          )}
-                          {it.state === "running" && (
-                            <span className="badge up">In progress</span>
-                          )}
-                          {!it.runnable && (
-                            <span className="badge">not runnable from here</span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-              {simplified && (
-                <p style={{ margin: "10px 0 0", fontSize: 12, color: "var(--fg-tertiary)" }}>
-                  {simplified.runbook_note}
-                </p>
-              )}
-            </div>
+            <TrainingStudio
+              overview={overview}
+              metrics={metrics}
+              simplified={simplified}
+              plannedTracks={readiness?.planned_tracks || []}
+              jobs={overview?.jobs || []}
+              activeRunId={activeRunId}
+              onSelectRunId={setActiveRunId}
+              runLog={runLog}
+              showSimplified
+            />
+          </div>
+        )}
 
-            {/* Live Active Run Monitor (when a job is running or selected) */}
-            {(activeRunId || liveM.step) && (
-              <div className="compact-card">
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
-                  <div>
-                    <div className="kicker">Active / Latest Run Telemetry</div>
-                    <h3 style={{ margin: 0 }}>
-                      {liveM.step ? `Step ${liveM.step}/${liveM.max_steps} (${liveM.progress_pct}%)` : activeRunId}
-                    </h3>
-                  </div>
-                  {activeRunId && (
-                    <button type="button" className="btn btn-sm btn-danger" onClick={() => handleStopJob(activeRunId)}>
-                      Stop (SIGINT)
-                    </button>
-                  )}
-                </div>
-                {liveM.loss !== null && liveM.loss !== undefined && (
-                  <div className="admin-row-meta" style={{ marginBottom: 8 }}>
-                    <span className="badge">loss {liveM.loss}</span>
-                    <span className="badge">lr {liveM.lr}</span>
-                    <span className="badge">{liveM.tok_per_sec} tok/s</span>
-                    <span className="badge">VRAM {liveM.vram_peak_gb}/{liveM.vram_reserved_gb} GB</span>
-                    {liveM.eta && <span className="badge">ETA {liveM.eta}</span>}
-                  </div>
-                )}
-                {runLog && <pre ref={logRef} className="eval-reply-pre" style={{ maxHeight: 240 }}>{runLog}</pre>}
+        {/* ==================== DEDICATED PER-MODEL MONITOR PAGE ==================== */}
+        {tab === "model" && (
+          <ModelMonitorView
+            modelId={modelId || "symon-322m-instruct"}
+            allModels={overview?.models || []}
+          />
+        )}
+
+        {/* ==================== TAB 4: MCP ARCHITECTURE (INPUTS VS OUTPUTS) ==================== */}
+        {tab === "mcp" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div className="section-head section-head-stack">
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+                <span className="badge">MCP Inputs (Client)</span>
+                <span className="badge up">MCP Outputs (Server)</span>
               </div>
-            )}
-
-            {/* Runbook — every job in the catalog. Collapsed by default so the
-                 main list stays focused on the current training path; these are
-                 the same scripts on disk, kept here for lookup and ad-hoc runs. */}
-            <details className="compact-card" data-runbook-catalog="1">
-              <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 14 }}>
-                Runbook — every job in the catalog
-              </summary>
-              <p style={{ margin: "8px 0 4px", fontSize: 12, color: "var(--fg-tertiary)" }}>
-                Tiny Shakespeare, TinyStories, smoke runs, long-context and sparse-MoE research
-                tracks live here. Launchers, code, checkpoints and receipts remain on disk unchanged.
+              <h2>MCP Architecture (Inputs vs. Outputs)</h2>
+              <p style={{ marginBottom: 0 }}>
+                Inbound upstream MCP connectors consumed by Symon (<span className="mono">bridges/mcp-inputs/</span>) are kept strictly separated from Symon&apos;s own exported MCP server (<span className="mono">bridges/mcp-outputs/</span> on port <span className="mono">9300</span>).
               </p>
+            </div>
 
-            {/* Runnable Curated Jobs Grouped Cleanly */}
-            {Object.entries(JOB_GROUP_LABELS).map(([catKey, label]) => {
-              const items = groupedCatalog[catKey] || [];
-              if (!items.length) return null;
-              return (
-                <details key={catKey} className="compact-card" open={catKey === "verify"}>
-                  <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 14 }}>
-                    {label} ({items.length})
-                  </summary>
-                  <div className="admin-list" style={{ marginTop: 12 }}>
-                    {items.map((job) => (
-                      <div key={job.id} className="admin-row">
-                        <div className="admin-row-main">
-                          <div className="admin-row-title">{job.name}</div>
-                          <div className="admin-row-meta">
-                            <span className="badge">{job.est_time}</span>
-                            {job.uses_gpu && <span className="badge">GPU</span>}
-                            {job.long_run && <span className="badge">Requires Confirm</span>}
-                          </div>
-                          <p style={{ margin: 0, fontSize: 12.5, color: "var(--fg-secondary)" }}>{job.description}</p>
-                        </div>
-                        <div className="admin-row-actions">
-                          <button
-                            type="button"
-                            className={`btn btn-sm ${job.long_run ? "" : "btn-primary"}`}
-                            disabled={busyJobId === job.id}
-                            onClick={() => handleStartJob(job, false)}
-                          >
-                            {busyJobId === job.id ? "Starting…" : "Run"}
-                          </button>
-                        </div>
+            <div className="compact-card" data-mcp-inputs="1">
+              <div className="ts-card-head">
+                <div>
+                  <div className="kicker">MCP Inputs · {mcpArch?.inputs?.directory || "bridges/mcp-inputs/"}</div>
+                  <h3 style={{ margin: 0 }}>Symon as MCP Client (Upstream Tools Consumed)</h3>
+                </div>
+                <span className="badge">Read-Only Grounded</span>
+              </div>
+              <div className="admin-list" style={{ marginTop: 10 }}>
+                {(mcpArch?.inputs?.connectors || []).map((c) => (
+                  <div key={c.id} className="admin-row">
+                    <div className="admin-row-main">
+                      <div className="admin-row-title">{c.label || c.id}</div>
+                      <div className="admin-row-meta">
+                        <span className={`badge ${c.state === "connected" ? "up" : ""}`}>{c.state}</span>
+                        {c.reference_endpoint && (
+                          <span className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>{c.reference_endpoint}</span>
+                        )}
                       </div>
-                    ))}
+                      <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--fg-secondary)" }}>{c.detail}</p>
+                    </div>
                   </div>
-                </details>
-              );
-            })}
+                ))}
+                {(mcpArch?.inputs?.catalog || []).map((cl) => (
+                  <div key={`cat-${cl.id}`} className="admin-row" style={{ padding: "8px 10px" }}>
+                    <div className="admin-row-main">
+                      <div className="admin-row-title">{cl.name} <span className="mono" style={{ fontSize: 11.5 }}>({cl.id})</span></div>
+                      <div className="admin-row-meta">
+                        <span className="badge">{cl.transport}</span>
+                        <span className="badge">reserved port {cl.reserved_bridge_port}</span>
+                        {cl.read_only && <span className="badge">read-only</span>}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
 
-              {/* Planned / Unfinished Tracks — Explicitly NOT Runnable */}
-              <details className="compact-card">
-                <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 14 }}>
-                  Planned Roadmap Tracks — Not Runnable ({(readiness?.planned_tracks || []).length})
-                </summary>
-                <div className="admin-list" style={{ marginTop: 12 }}>
-                  {(readiness?.planned_tracks || []).map((tr) => (
-                    <div key={tr.id} className="admin-row" data-planned-track={tr.id}>
+            <div className="compact-card" data-mcp-outputs="1">
+              <div className="ts-card-head">
+                <div>
+                  <div className="kicker">MCP Outputs · {mcpArch?.outputs?.directory || "bridges/mcp-outputs/"}</div>
+                  <h3 style={{ margin: 0 }}>Symon as MCP Server (Exported Tools on :{mcpArch?.outputs?.port || 9300})</h3>
+                </div>
+                <span className={`badge ${mcpHealth?.status === "ok" ? "up" : "err"}`}>
+                  {(mcpHealth?.status || "unknown").toUpperCase()}
+                </span>
+              </div>
+              {(mcpArch?.outputs?.tools || []).length > 0 && (
+                <div className="admin-list" style={{ marginTop: 10 }}>
+                  {mcpArch.outputs.tools.map((t) => (
+                    <div key={t.name} className="admin-row" style={{ padding: "8px 10px" }}>
                       <div className="admin-row-main">
-                        <div className="admin-row-title">{tr.name}</div>
-                        <div className="admin-row-meta">
-                          <span className="badge">PLANNED · NOT RUNNABLE</span>
-                        </div>
+                        <div className="admin-row-title mono" style={{ fontSize: 13 }}>{t.name}</div>
+                        <p style={{ margin: "2px 0 0", fontSize: 12.5, color: "var(--fg-secondary)" }}>{t.description}</p>
                       </div>
                     </div>
                   ))}
                 </div>
+              )}
+              <details style={{ marginTop: 10 }}>
+                <summary style={{ cursor: "pointer", fontSize: 12.5, color: "var(--fg-secondary)" }}>
+                  Raw Bridge Health (/mcp/health)
+                </summary>
+                <pre className="eval-reply-pre" style={{ marginTop: 8 }}>
+                  {JSON.stringify(mcpHealth || { status: "checking" }, null, 2)}
+                </pre>
               </details>
-            </details>
-          </div>
-        )}
+            </div>
 
-        {/* ==================== TAB 4: MCP BRIDGE ==================== */}
-        {tab === "mcp" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <div className="section-head section-head-stack">
-              <h2>MCP Bridge</h2>
+            <div className="section-head section-head-stack" style={{ marginTop: 8 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+                <span className="badge">API Inputs (Client)</span>
+                <span className="badge up">API Outputs (Server)</span>
+              </div>
+              <h2>HTTP API Architecture (Inputs vs. Outputs)</h2>
               <p style={{ marginBottom: 0 }}>
-                Admin-gated Model Context Protocol server status behind same-origin <span className="mono">/mcp</span>.
+                External HTTP APIs Symon consumes as a client (<span className="mono">engine/api/inputs/</span>) vs. Symon&apos;s own served REST endpoints (<span className="mono">engine/api/outputs/</span> on port <span className="mono">9100</span>).
               </p>
             </div>
-            <div className="compact-card">
-              <div className="kicker">Bridge Health</div>
-              <h3>{mcpHealth && mcpHealth.status === "ok" ? "Online" : "Status"}</h3>
-              <pre className="eval-reply-pre">
-                {JSON.stringify(mcpHealth || { status: "checking" }, null, 2)}
-              </pre>
+
+            <div className="compact-card" data-api-inputs="1">
+              <div className="ts-card-head">
+                <div>
+                  <div className="kicker">API Inputs · {apiArch?.inputs?.directory || "engine/api/inputs/"}</div>
+                  <h3 style={{ margin: 0 }}>Symon as HTTP API Client (Upstream APIs)</h3>
+                </div>
+                <span className="badge">Env Keys Never Exposed</span>
+              </div>
+              <div className="admin-list" style={{ marginTop: 10 }}>
+                {(apiArch?.inputs?.clients || []).map((cl) => (
+                  <div key={cl.id} className="admin-row">
+                    <div className="admin-row-main">
+                      <div className="admin-row-title">{cl.name} <span className="mono" style={{ fontSize: 11.5 }}>({cl.id})</span></div>
+                      <div className="admin-row-meta">
+                        <span className={`badge ${cl.state === "configured" || cl.state === "ready_public" ? "up" : ""}`}>{cl.state}</span>
+                        {cl.env_var && <span className="badge mono">{cl.env_var}</span>}
+                        {cl.read_only && <span className="badge">read-only</span>}
+                        <span className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>{cl.base_url}</span>
+                      </div>
+                      <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--fg-secondary)" }}>{cl.description}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="compact-card" data-api-outputs="1">
+              <div className="ts-card-head">
+                <div>
+                  <div className="kicker">API Outputs · {apiArch?.outputs?.directory || "engine/api/outputs/"}</div>
+                  <h3 style={{ margin: 0 }}>Symon as HTTP API Server (Port {apiArch?.outputs?.port || 9100})</h3>
+                </div>
+                <span className="badge up">ONLINE</span>
+              </div>
+              <div className="admin-list" style={{ marginTop: 10 }}>
+                {(apiArch?.outputs?.groups || []).map((grp) => (
+                  <div key={grp.id} className="admin-row" style={{ padding: "8px 10px" }}>
+                    <div className="admin-row-main">
+                      <div className="admin-row-title">{grp.name}</div>
+                      <div className="admin-row-meta">
+                        <span className="badge">{grp.auth}</span>
+                        <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-secondary)" }}>
+                          {(grp.endpoints || []).join(" · ")}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}
       </div>
-
-      {/* Long-run explicit confirmation modal */}
-      {confirmJob && (
-        <div
-          className="modal-backdrop open"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setConfirmJob(null);
-          }}
-        >
-          <div className="modal-card" style={{ maxWidth: 420 }} role="dialog" aria-label="Confirm long training job">
-            <div className="modal-head">
-              <div>
-                <h2>Confirm Long GPU Run</h2>
-                <span className="modal-sub">{confirmJob.name} ({confirmJob.est_time})</span>
-              </div>
-              <button type="button" className="btn btn-sm" onClick={() => setConfirmJob(null)}>
-                Cancel
-              </button>
-            </div>
-            <p style={{ fontSize: 13, color: "var(--fg-secondary)", margin: "0 0 14px" }}>
-              {confirmJob.description} Launching will unload any loaded PyTorch checkpoint from GPU VRAM first.
-            </p>
-            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <button type="button" className="btn btn-sm" onClick={() => setConfirmJob(null)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => handleStartJob(confirmJob, true)}
-              >
-                Confirm &amp; Start
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </AppShell>
   );
 }

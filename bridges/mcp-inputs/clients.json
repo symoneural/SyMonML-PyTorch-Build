@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "role": "mcp_input_client",
+  "clients": [
+    {
+      "id": "kalshi_mcp",
+      "name": "Kalshi Read-Only Market MCP",
+      "direction": "input",
+      "transport": "streamable_http",
+      "reference_endpoint": "https://api.elections.kalshi.com/mcp",
+      "reserved_bridge_port": 9301,
+      "read_only": true,
+      "default_state": "not_configured",
+      "allowlisted_tools": ["get_exchange_status", "get_markets"]
+    },
+    {
+      "id": "web_search",
+      "name": "External Web Search Connector",
+      "direction": "input",
+      "transport": "external_connector",
+      "reference_endpoint": null,
+      "reserved_bridge_port": 9302,
+      "read_only": true,
+      "default_state": "not_configured",
+      "allowlisted_tools": []
+    }
+  ]
+}

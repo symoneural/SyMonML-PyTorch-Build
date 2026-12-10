@@ -1,0 +1,10 @@
+{
+  "id": "multimodal_omni",
+  "status": "planned",
+  "runtime": "Vision (SigLIP/mmproj) + Audio/Voice Thinker-Talker",
+  "venv": "isolated (.venv-omni recommended when implemented)",
+  "models": [
+    "symon-12b-vision",
+    "symon-7b-omni"
+  ]
+}

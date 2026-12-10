@@ -53,6 +53,8 @@ from hooks.model_hook import ModelRuntimeHook
 from hooks.teach_hook import TeachMemoryHook
 from hooks.telemetry_hook import gpu_telemetry, host_compute_telemetry, read_advisories, scan_stack_ports
 from hooks.training_hook import TrainingControlHook
+from inputs.registry import ApiInputRegistry
+from outputs.registry import ApiOutputRegistry
 
 
 def _read_port() -> int:
@@ -107,6 +109,8 @@ training_hook = TrainingControlHook()
 auth_hook = AuthAccessHook()
 billing_hook = BillingLedgerHook()
 connector_hook = ConnectorRegistry()
+api_input_registry = ApiInputRegistry()
+api_output_registry = ApiOutputRegistry()
 
 
 def _is_remote_host(request: Request) -> bool:
@@ -767,11 +771,11 @@ def _classify_minio_artifact(key: str) -> tuple[str, str, str]:
     else:
         category = "artifact"
 
-    if len(parts) >= 5 and parts[0] == "learn_by_interaction" and parts[1] == "sft_chat_322m" and parts[2] == "runs":
+    if len(parts) >= 5 and parts[0] == "symon-322m-instruct" and parts[1] == "sft" and parts[2] == "runs":
         run_group = "/".join(parts[3:5]) if len(parts) >= 6 else parts[3]
-        track = f"sft_chat_322m · {run_group}"
-    elif len(parts) >= 2 and parts[0] == "learn_by_interaction" and parts[1] == "checkpoints":
-        track = "learn_by_interaction · live-teach"
+        track = f"symon-322m-instruct/sft · {run_group}"
+    elif len(parts) >= 3 and parts[0] == "symon-322m-instruct" and parts[1] == "align":
+        track = "symon-322m-instruct · align/live-teach"
     elif len(parts) >= 2:
         track = f"{parts[0]}/{parts[1]}"
     else:
@@ -893,6 +897,71 @@ class AdminCustomerChatSwitchRequest(BaseModel):
     note: str = ""
 
 
+class AdminModelActivationRequest(BaseModel):
+    enabled: bool
+    note: str = ""
+
+
+def _merged_models_with_activations() -> list[dict[str, Any]]:
+    """Return every Symon model enriched with persisted commissioning enable/disable status."""
+    activations = auth_hook.get_model_activations()
+    os_active = {p.get("model_id") for p in training_hook.discover_live_os_trainers()}
+    out: list[dict[str, Any]] = []
+    for m in training_hook.discover_models():
+        mid = m["id"]
+        act = activations.get(mid)
+        enabled = bool(act["enabled"]) if act is not None else (m.get("status") == "active_local")
+        out.append(
+            {
+                **m,
+                "enabled": enabled,
+                "is_training": mid in os_active,
+                "activation": act or {
+                    "enabled": enabled,
+                    "updated_utc": "",
+                    "updated_by_email": "seed:default",
+                    "note": "",
+                },
+            }
+        )
+    return out
+
+
+@app.get("/api/admin/models")
+def admin_list_models(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
+    """List every Symon model with commissioning enable/disable status and activation audit history."""
+    return {
+        "ok": True,
+        "models": _merged_models_with_activations(),
+        "audit": auth_hook.list_model_activation_audit(limit=30),
+    }
+
+
+@app.put("/api/admin/models/{model_id}")
+def admin_set_model_activation(
+    model_id: str,
+    req: AdminModelActivationRequest,
+    admin: dict[str, Any] = Depends(require_logged_in_admin),
+) -> dict[str, Any]:
+    """Admin/Owner-only commissioning switch for activating or disabling a Symon model."""
+    known = {m["id"] for m in training_hook.discover_models()}
+    if model_id not in known:
+        raise HTTPException(status_code=404, detail=f"Unknown model_id: {model_id}")
+    change = auth_hook.set_model_activation(
+        model_id,
+        req.enabled,
+        actor_user_id=int(admin["id"]),
+        actor_email=str(admin.get("email") or ""),
+        note=req.note or (f"Commissioned & activated {model_id}" if req.enabled else f"Disabled {model_id}"),
+    )
+    return {
+        "ok": True,
+        "change": change,
+        "models": _merged_models_with_activations(),
+        "audit": auth_hook.list_model_activation_audit(limit=30),
+    }
+
+
 @app.get("/api/admin/settings")
 def admin_list_settings(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
     """Returns every known site-wide setting plus recent audit history."""
@@ -975,7 +1044,7 @@ def admin_commercial_readiness(_: dict[str, Any] = Depends(require_logged_in_adm
     """Read-only Commercial Readiness report: evaluated existing candidates, one bounded next
     action, explicit release gates with provenance/commercial-use flags, and planned tracks."""
     stack_root = Path(__file__).resolve().parents[2]
-    eval_path = stack_root / "SymonTraining/docs/receipts/2026-12-09-commercial-readiness-eval.json"
+    eval_path = stack_root / "training/docs/receipts/2026-12-09-commercial-readiness-eval.json"
     eval_data: dict[str, Any] = {}
     if eval_path.is_file():
         try:
@@ -1010,7 +1079,7 @@ def admin_commercial_readiness(_: dict[str, Any] = Depends(require_logged_in_adm
             "title": "Dataset, Tokenizer & Model Commercial-Use Clearance",
             "status": "review_required",
             "blocking": True,
-            "summary": "Chat-SFT training inputs switched to Apache-2.0 sources: OpenAssistant/oasst2@179dd21fc5 (ready English conversation trees) + CohereLabs/aya_dataset@f9ea0458 (default/train eng, original-annotations only). Pretrain: FineWeb-Edu (ODC-By 1.0, attribution required). Tokenizer: GPT-2 tiktoken (MIT). Serving: llama.cpp (MIT), MinIO (AGPL-3.0 external HTTP S3 only). Per-source revision and per-file SHA-256 are recorded in SymonTraining/.../commercial-7h/frozen/MANIFEST.json and re-verified by the 7h preflight before Run. REVIEW REQUIRED before commercial public serving: legal confirmation that Apache-2.0 on the dataset repos covers the full distribution and derivative-model terms the intended commercial use needs; UltraChat 200k artifacts remain on disk but are NOT used by this training run.",
+            "summary": "Chat-SFT training inputs switched to Apache-2.0 sources: OpenAssistant/oasst2@179dd21fc5 (ready English conversation trees) + CohereLabs/aya_dataset@f9ea0458 (default/train eng, original-annotations only). Pretrain: FineWeb-Edu (ODC-By 1.0, attribution required). Tokenizer: GPT-2 tiktoken (MIT). Serving: llama.cpp (MIT), MinIO (AGPL-3.0 external HTTP S3 only). Per-source revision and per-file SHA-256 are recorded in training/.../commercial-7h/frozen/MANIFEST.json and re-verified by the 7h preflight before Run. REVIEW REQUIRED before commercial public serving: legal confirmation that Apache-2.0 on the dataset repos covers the full distribution and derivative-model terms the intended commercial use needs; UltraChat 200k artifacts remain on disk but are NOT used by this training run.",
         },
         {
             "id": "reproducible_checkpoints",
@@ -1037,15 +1106,15 @@ def admin_commercial_readiness(_: dict[str, Any] = Depends(require_logged_in_adm
             "recall but was too short (100 steps / 1,889 rows) for factual and coding accuracy."
         ),
         "spec": {
-            "base_checkpoint": "SymonTraining/learn_by_bin/fineweb_322m/checkpoints/best.pt",
+            "base_checkpoint": "training/symon-322m-instruct/pretrain/checkpoints/best.pt",
             "base_sha256": "aa7df6d570f62400d4fcb1529fa6d301840e4bcc291d964bdd835b7a3857187a",
-            "dataset_manifest": "SymonTraining/learn_by_interaction/sft_chat_322m/data/commercial-7h/frozen/MANIFEST.json",
+            "dataset_manifest": "training/symon-322m-instruct/sft/data/commercial-7h/frozen/MANIFEST.json",
             "dataset_sources": "OpenAssistant/oasst2@179dd21fc5 (Apache-2.0) + CohereLabs/aya_dataset@f9ea0458 eng/original (Apache-2.0)",
             "proposed_rows": 25661,
             "proposed_steps": 2280,
             "batching": "micro=4 x accum=8 (32 dialogues/step), grad_ckpt=True, SEED=42",
             "lr_schedule": "5e-5 -> 5e-6 cosine with 100 warmup steps",
-            "output_dir": "SymonTraining/learn_by_interaction/sft_chat_322m/runs/commercial-7h/sft-chat-7h-<ts> (gitignored, persistent ext4)",
+            "output_dir": "training/symon-322m-instruct/sft/runs/commercial-7h/sft-chat-7h-<ts> (gitignored, persistent ext4)",
         },
         "acceptance_criteria": [
             "Clean stop (finish_reason=stop, 0 control tags) on 'Hello' and multi-turn recall.",
@@ -1151,6 +1220,9 @@ def chat_completions(
         else:
             raise HTTPException(status_code=401, detail="Invalid or revoked Bearer token.")
 
+    if user is None and not bearer_admin:
+        raise HTTPException(status_code=401, detail="Please sign in at /symonchat/ to chat with Symon.")
+
     # --- Customer Chat Switch (server-authoritative, before any work) ---
     # When the Administration-controlled Customer Chat switch is OFF, reject
     # every new customer-facing chat generation server-side BEFORE touching
@@ -1164,9 +1236,7 @@ def chat_completions(
 
     meter_user: dict[str, Any] | None = None
     user_lock: threading.Lock | None = None
-    if user is None and not bearer_admin:
-        raise HTTPException(status_code=401, detail="Please sign in at /symonchat/ to chat with Symon.")
-    elif user is not None and user["role"] not in ("owner", "admin"):
+    if user is not None and user["role"] not in ("owner", "admin"):
         user_lock = _get_user_chat_lock(int(user["id"]))
         user_lock.acquire()
         try:
@@ -1557,17 +1627,128 @@ def post_artifacts_sync(req: SyncRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-# --- SymonTraining Remote Web Control Endpoints ---
+# --- SymonTraining Remote Monitoring & Control Endpoints ---
 @app.get("/api/training/overview", dependencies=[Depends(require_admin_auth)])
 def training_overview() -> dict[str, Any]:
+    ov = training_hook.overview()
+    ov["models"] = _merged_models_with_activations()
     return {
         "ok": True,
         "auth_required": bool(ADMIN_TOKEN),
         "model": model_hook.status(),
         "gpu": gpu_telemetry(),
         "host": host_compute_telemetry(),
+        "cpp": cpp_health(),
         "live_metrics": training_hook.active_or_latest_metrics(),
-        **training_hook.overview(),
+        **ov,
+    }
+
+
+@app.get("/api/training/models", dependencies=[Depends(require_admin_auth)])
+def training_models() -> dict[str, Any]:
+    """Return the model-first Symon catalog merged with persisted commissioning flags."""
+    return {
+        "ok": True,
+        "models": _merged_models_with_activations(),
+        "engines": training_hook.discover_engines(),
+    }
+
+
+@app.get("/api/training/models/{model_id}/monitor", dependencies=[Depends(require_admin_auth)])
+def training_model_monitor(model_id: str, tail: int = Query(default=200, ge=20, le=2000)) -> dict[str, Any]:
+    """Per-model live monitoring telemetry, OS process detection, logs, GPU feedback & hardware specs."""
+    try:
+        mon = training_hook.model_monitor(model_id, tail=tail)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    activations = auth_hook.get_model_activations()
+    act = activations.get(model_id)
+    mon["model"]["enabled"] = bool(act["enabled"]) if act is not None else (mon["model"].get("status") == "active_local")
+    mon["model"]["activation"] = act
+    return {
+        "ok": True,
+        "gpu": gpu_telemetry(),
+        "host": host_compute_telemetry(),
+        "cpp": cpp_health(),
+        "pytorch_runtime": model_hook.status(),
+        "gpu_compute_mode": training_hook.gpu_compute_mode_status(),
+        **mon,
+    }
+
+
+@app.get("/api/mcp/architecture", dependencies=[Depends(require_admin_auth)])
+def mcp_architecture(
+    request: Request,
+    symon_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """Return clearly separated MCP Inputs (Symon as Client) vs MCP Outputs (Symon as Server)."""
+    import urllib.request as _urlreq
+
+    stack_root = Path(__file__).resolve().parents[2]
+    user = _extract_session_user(request, symon_session)
+
+    # 1. MCP Inputs (Symon as Client -> external upstream MCP servers/connectors)
+    connectors_list = connector_hook.list_session_connectors(user=user, authenticated=True)
+    clients_meta_path = stack_root / "bridges/mcp-inputs/clients.json"
+    clients_meta = {}
+    if clients_meta_path.is_file():
+        try:
+            clients_meta = json.loads(clients_meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            clients_meta = {}
+
+    # 2. MCP Outputs (Symon as Server -> tools exported over HTTP/SSE/stdio on :9300)
+    outputs_meta_path = stack_root / "bridges/mcp-outputs/servers.json"
+    outputs_meta = {}
+    if outputs_meta_path.is_file():
+        try:
+            outputs_meta = json.loads(outputs_meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            outputs_meta = {}
+
+    mcp_port_file = stack_root / "bridges/mcp-outputs/symon-mcp/PORT"
+    mcp_port = mcp_port_file.read_text(encoding="utf-8").strip() if mcp_port_file.is_file() else "9300"
+    mcp_base = os.environ.get("MCP_BASE_URL", f"http://127.0.0.1:{mcp_port}").rstrip("/")
+    bridge_health: dict[str, Any] = {"status": "offline", "url": mcp_base}
+    output_tools: list[dict[str, Any]] = []
+    try:
+        with _urlreq.urlopen(f"{mcp_base}/health", timeout=0.8) as resp:
+            bridge_health = json.loads(resp.read().decode("utf-8"))
+        with _urlreq.urlopen(f"{mcp_base}/mcp/tools", timeout=0.8) as resp:
+            output_tools = (json.loads(resp.read().decode("utf-8")).get("tools") or [])
+    except Exception as exc:
+        bridge_health["detail"] = str(exc)
+
+    return {
+        "ok": True,
+        "inputs": {
+            "role": "Symon as MCP Client (consumes external tools)",
+            "directory": "bridges/mcp-inputs/",
+            "connectors": connectors_list,
+            "catalog": clients_meta.get("clients") or [],
+        },
+        "outputs": {
+            "role": "Symon as MCP Server (exposes Symon tools to clients/IDEs)",
+            "directory": "bridges/mcp-outputs/symon-mcp/",
+            "port": int(mcp_port) if mcp_port.isdigit() else 9300,
+            "health": bridge_health,
+            "tools": output_tools,
+            "servers": outputs_meta.get("servers") or [],
+        },
+    }
+
+
+@app.get("/api/apis/architecture", dependencies=[Depends(require_admin_auth)])
+def apis_architecture() -> dict[str, Any]:
+    """Return clearly separated API Inputs (upstream REST APIs) vs API Outputs (served by Symon)."""
+    return {
+        "ok": True,
+        "inputs": {
+            "role": "Symon as HTTP API Client (consumes external REST APIs; secrets from env only)",
+            "directory": "engine/api/inputs/",
+            "clients": api_input_registry.list_inputs(),
+        },
+        "outputs": api_output_registry.summary(),
     }
 
 

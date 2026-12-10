@@ -11,8 +11,8 @@ if [[ -x "${API_DIR}/.venv/bin/python" ]]; then
     PY="${API_DIR}/.venv/bin/python"
 elif [[ -x "${STACK_ROOT}/.venv/bin/python" ]]; then
     PY="${STACK_ROOT}/.venv/bin/python"
-elif [[ -x "${STACK_ROOT}/SymonTraining/.venv/bin/python" ]]; then
-    PY="${STACK_ROOT}/SymonTraining/.venv/bin/python"
+elif [[ -x "${STACK_ROOT}/training/.venv/bin/python" ]]; then
+    PY="${STACK_ROOT}/training/.venv/bin/python"
 else
     PY="$(command -v python3)"
 fi

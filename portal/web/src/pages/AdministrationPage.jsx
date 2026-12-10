@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppShell, { BottomTabBar } from "../components/AppShell.jsx";
 import SiteDrawerNav from "../components/SiteDrawerNav.jsx";
+import TrainingStudio from "../components/TrainingStudio.jsx";
 import { Toolbar, TopBar } from "../components/TopBar.jsx";
 import {
   IconCard,
   IconClock,
   IconCpu,
   IconDatabase,
+  IconLayers,
   IconLogOut,
   IconRefresh,
   IconRoute,
@@ -23,31 +25,12 @@ import {
   navigateTo,
   sanitizeNextPath,
 } from "../nav/destinations.js";
-
-async function reqJson(path, opts = {}) {
-  const res = await fetch(path, {
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
-    ...opts,
-  });
-  const text = await res.text();
-  let data = {};
-  try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    data = { raw: text };
-  }
-  if (!res.ok) {
-    const err = new Error(data.detail || data.error || `HTTP ${res.status}`);
-    err.status = res.status;
-    throw err;
-  }
-  return data;
-}
+import { reqJson } from "../utils/api.js";
 
 const TAB_TITLES = {
   settings: "Settings",
-  training: "Training",
+  training: "Monitoring",
+  models: "Models",
   users: "Users",
   billing: "Billing & Tokens",
   routes: "Routes",
@@ -58,6 +41,7 @@ const TAB_TITLES = {
 const TAB_HREFS = {
   settings: "/administration/settings/",
   training: "/administration/training/",
+  models: "/administration/models/",
   users: "/administration/users/",
   billing: "/administration/billing/",
   routes: "/administration/routes/",
@@ -145,28 +129,29 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [confirmSwitch, setConfirmSwitch] = useState(null); // { target: bool }
 
-  // --- Training: both the 7-hour Chat SFT and the 2-Day Full Pipeline, same
-  // launcher the Portal → Advanced Long GPU Pipelines group uses. The Training
-  // tab calls the same server-side endpoints as Portal:
-  //   GET  /api/training/simplified                        (3-item dashboard)
-  //   GET  /api/training/preflight/sft_chat_7h            (7h Ready/Blocked)
-  //   GET  /api/training/preflight/pipeline_2day          (2-day Ready/Blocked)
-  //   POST /api/training/jobs  { job_id, confirm_long_run, unload_serving_model }
-  // The server re-runs the matching preflight inside POST /api/training/jobs
-  // for the requested job id, so a stale UI cannot push a run past a check
-  // that has since failed. The single-GPU lock in TrainingControlHook.start_job
-  // additionally prevents either job from starting while the other is running
-  // — both are uses_gpu=True so the cross-job rejection is automatic.
+  // --- Training Monitoring (Read-Only) + Model Commissioning State ---
   const [training, setTraining] = useState({
     loaded: false,
     simplified: null,
+    overview: null,
+    metrics: null,
     preflight7h: null,
     preflight2day: null,
     error: "",
   });
   const [trainingBusy, setTrainingBusy] = useState(false);
-  const [confirmStartTraining, setConfirmStartTraining] = useState(null); // { kind: '7h'|'2day', job, planned }
-  const [trainingPostResult, setTrainingPostResult] = useState(null);     // { kind, message, preflight? }
+  const [adminActiveRunId, setAdminActiveRunId] = useState("");
+  const [adminRunLog, setAdminRunLog] = useState("");
+
+  const [adminModels, setAdminModels] = useState({
+    loaded: false,
+    models: [],
+    audit: [],
+    error: "",
+  });
+  const [modelToggleBusy, setModelToggleBusy] = useState(false);
+  const [confirmModelToggle, setConfirmModelToggle] = useState(null); // { model, targetEnabled }
+  const [modelToggleNote, setModelToggleNote] = useState("");
 
   const tab = TAB_TITLES[activeTab] ? activeTab : "users";
 
@@ -252,101 +237,111 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
   );
 
   const loadTraining = useCallback(async () => {
+    setTrainingBusy(true);
     try {
-      const [sRes, p7, p2] = await Promise.all([
+      const [sRes, p7, p2, oRes, mRes] = await Promise.all([
         reqJson("/api/training/simplified"),
         reqJson("/api/training/preflight/sft_chat_7h"),
         reqJson("/api/training/preflight/pipeline_2day"),
+        reqJson("/api/training/overview").catch(() => null),
+        reqJson("/api/training/metrics").catch(() => null),
       ]);
+      if (oRes?.jobs?.length) {
+        const running = oRes.jobs.find((j) => j.status === "running" || j.status === "stopping");
+        const target = running || oRes.jobs[0];
+        if (target) setAdminActiveRunId((prev) => prev || target.run_id);
+      }
       setTraining({
         loaded: true,
         simplified: sRes,
+        overview: oRes,
+        metrics: mRes,
         preflight7h: p7,
         preflight2day: p2,
         error: "",
       });
     } catch (err) {
       setTraining((prev) => ({ ...prev, loaded: true, error: err.message || String(err) }));
+    } finally {
+      setTrainingBusy(false);
     }
   }, []);
 
-  const openConfirmStartTraining = useCallback((kind) => {
-    // kind is '7h' or '2day'. The server-side launcher accepts the same
-    // POST /api/training/jobs call for both; only the job_id and the
-    // confirmation copy differ.
-    if (kind === "7h") {
-      const items = training?.simplified?.items || [];
-      const chat = items.find((i) => i.id === "train_symon_chat");
-      const planned = training?.preflight7h?.planned || null;
-      if (!chat?.job || !planned) {
-        setStatusMsg({ text: "7-hour launcher not ready — refresh first.", kind: "err" });
-        return;
-      }
-      setTrainingPostResult(null);
-      setConfirmStartTraining({ kind: "7h", job: chat.job, planned });
-    } else if (kind === "2day") {
-      const planned = training?.preflight2day?.planned || null;
-      if (!planned) {
-        setStatusMsg({ text: "2-day launcher not ready — refresh first.", kind: "err" });
-        return;
-      }
-      // We assemble the job envelope the way handleStartJob expects.
-      const job = {
-        id: planned.job_id,
-        name: "2-Day Full Pipeline",
-        est_time: "~28-36 hr",
-        uses_gpu: true,
-        long_run: true,
-        description: "4-stage pipeline (cooldown → extend pretrain → Chat SFT → export).",
-      };
-      setTrainingPostResult(null);
-      setConfirmStartTraining({ kind: "2day", job, planned });
-    }
-  }, [training]);
-
-  const applyStartTraining = useCallback(async () => {
-    if (!confirmStartTraining?.job) return;
-    setTrainingBusy(true);
-    setTrainingPostResult(null);
+  const loadAdminModels = useCallback(async () => {
     try {
-      const res = await reqJson("/api/training/jobs", {
-        method: "POST",
+      const res = await reqJson("/api/admin/models");
+      setAdminModels({
+        loaded: true,
+        models: res.models || [],
+        audit: res.audit || [],
+        error: "",
+      });
+    } catch (err) {
+      setAdminModels((prev) => ({
+        ...prev,
+        loaded: true,
+        error: err.message || String(err),
+      }));
+    }
+  }, []);
+
+  const applyModelToggle = useCallback(async () => {
+    if (!confirmModelToggle?.model) return;
+    const { model, targetEnabled } = confirmModelToggle;
+    setModelToggleBusy(true);
+    setStatusMsg({ text: "", kind: "" });
+    try {
+      const res = await reqJson(`/api/admin/models/${encodeURIComponent(model.id)}`, {
+        method: "PUT",
         body: JSON.stringify({
-          job_id: confirmStartTraining.job.id,
-          unload_serving_model: Boolean(confirmStartTraining.job.uses_gpu),
-          confirm_long_run: true,
+          enabled: Boolean(targetEnabled),
+          note: modelToggleNote.trim(),
         }),
       });
-      setTrainingPostResult({
+      setAdminModels({
+        loaded: true,
+        models: res.models || [],
+        audit: res.audit || [],
+        error: "",
+      });
+      setStatusMsg({
+        text: `${model.name} is now ${targetEnabled ? "ENABLED (active)" : "DISABLED"}.`,
         kind: "ok",
-        message: `Started ${res.job.job_id} (run_id=${res.job.run_id}). Live log at ${res.job.log_file || "server training_logs/"}.`,
-        runId: res.job.run_id,
       });
       await loadTraining();
     } catch (err) {
-      // 409 from server with structured preflight: show the authoritative reasons.
-      const data = err?.data || {};
-      const detail = data.detail;
-      if (detail && typeof detail === "object" && detail.error === "preflight_blocked") {
-        setTrainingPostResult({
-          kind: "blocked",
-          message: detail.message || "Server rejected the launch — preflight blocked.",
-          preflight: detail.preflight || null,
-        });
-        // Refresh the matching banner from the server verdict.
-        if (confirmStartTraining?.kind === "7h") {
-          setTraining((prev) => ({ ...prev, preflight7h: { ok: true, ...(detail.preflight || {}) } }));
-        } else if (confirmStartTraining?.kind === "2day") {
-          setTraining((prev) => ({ ...prev, preflight2day: { ok: true, ...(detail.preflight || {}) } }));
-        }
-      } else {
-        setTrainingPostResult({ kind: "err", message: err.message || String(err) });
-      }
+      setStatusMsg({ text: err.message || String(err), kind: "err" });
     } finally {
-      setTrainingBusy(false);
-      setConfirmStartTraining(null);
+      setModelToggleBusy(false);
+      setConfirmModelToggle(null);
+      setModelToggleNote("");
     }
-  }, [confirmStartTraining, loadTraining]);
+  }, [confirmModelToggle, loadTraining, modelToggleNote]);
+
+  useEffect(() => {
+    if (!authReady || !isAdminUser(sessionUser) || tab !== "training") return undefined;
+    let alive = true;
+    const tick = async () => {
+      try {
+        const reqs = [reqJson("/api/training/metrics")];
+        if (adminActiveRunId) {
+          reqs.push(reqJson(`/api/training/jobs/${encodeURIComponent(adminActiveRunId)}/logs?tail=160`));
+        }
+        const [mRes, lRes] = await Promise.all(reqs);
+        if (!alive) return;
+        setTraining((prev) => ({ ...prev, metrics: mRes }));
+        if (lRes) setAdminRunLog(lRes.text || "");
+      } catch {
+        // transient poll error
+      }
+    };
+    tick();
+    const timer = setInterval(tick, adminActiveRunId ? 2500 : 5000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [adminActiveRunId, authReady, sessionUser, tab]);
 
   const loadAdminData = useCallback(async () => {
     setLoading(true);
@@ -363,13 +358,13 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
       setTokens(tRes.tokens || []);
       setBilling(bRes);
       setSessions(sRes.sessions || []);
-      await Promise.all([loadMinio(), loadSettings(), loadTraining()]);
+      await Promise.all([loadMinio(), loadSettings(), loadTraining(), loadAdminModels()]);
     } catch (err) {
       setStatusMsg({ text: err.message, kind: "err" });
     } finally {
       setLoading(false);
     }
-  }, [loadMinio, loadSettings, loadTraining]);
+  }, [loadAdminModels, loadMinio, loadSettings, loadTraining]);
 
   const tryRedirectToNext = useCallback(async (loggedInUser) => {
     if (!nextPath || !loggedInUser) return false;
@@ -789,6 +784,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
     database: <IconDatabase />,
     sliders: <IconSliders />,
     cpu: <IconCpu />,
+    layers: <IconLayers />,
   };
 
   const bottomTabs = ADMIN_TABS.map((t) => ({
@@ -818,7 +814,16 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
         onClick={(e) => handleLinkClick(e, "/administration/training/", true, () => setDrawerOpen(false))}
       >
         <span className="drawer-item-icon"><IconCpu /></span>
-        <span>Training</span>
+        <span>Monitoring</span>
+      </a>
+      <a
+        href="/administration/models/"
+        className={`drawer-item ${tab === "models" ? "active" : ""}`}
+        aria-current={tab === "models" ? "page" : undefined}
+        onClick={(e) => handleLinkClick(e, "/administration/models/", true, () => setDrawerOpen(false))}
+      >
+        <span className="drawer-item-icon"><IconLayers /></span>
+        <span>Models ({adminModels.models.length || 10})</span>
       </a>
       <a
         href="/administration/users/"
@@ -1039,31 +1044,140 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
             </section>
           )}
 
+          {tab === "models" && (
+            <section id="admin-models" aria-label="Model Commissioning Activation" data-admin-models="1">
+              <div className="compact-card" style={{ marginBottom: 12 }}>
+                <div className="ts-card-head">
+                  <div>
+                    <div className="kicker">Commissioning Control · Persistent Activation</div>
+                    <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>Model Enable / Disable Registry</h2>
+                    <p style={{ margin: 0, fontSize: 13.5, color: "var(--fg-secondary)" }}>
+                      Activate each Symon model here once you finish setting up, training, and verifying it using{" "}
+                      <span className="mono">docs/&lt;model&gt;.md</span> and <span className="mono">scripts/&lt;model&gt;/</span>.
+                      Every change is saved server-side with an audit trail.
+                    </p>
+                  </div>
+                  <button type="button" className="btn btn-sm" onClick={loadAdminModels} disabled={modelToggleBusy}>
+                    Refresh
+                  </button>
+                </div>
+              </div>
+
+              {adminModels.error && <div className="notice err" style={{ marginBottom: 12 }}>{adminModels.error}</div>}
+              {!adminModels.loaded && <div className="compact-card">Loading models…</div>}
+
+              {adminModels.loaded && (
+                <div className="admin-list" style={{ marginBottom: 16 }}>
+                  {adminModels.models.map((m) => (
+                    <div className="admin-row" key={m.id} data-admin-model-id={m.id} data-model-enabled={m.enabled ? "1" : "0"}>
+                      <div className="admin-row-main">
+                        <div className="admin-row-title">
+                          {m.name}{" "}
+                          <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)" }}>
+                            ({m.id})
+                          </span>
+                        </div>
+                        <div className="admin-row-meta">
+                          <span className={`badge ${m.enabled ? "up" : ""}`}>
+                            {m.enabled ? "ENABLED · ACTIVE" : "DISABLED"}
+                          </span>
+                          {m.is_training && <span className="badge up">TRAINING LIVE</span>}
+                          <span className="badge">engine: {m.engine}</span>
+                          {m.checkpoint_count > 0 && <span className="badge">{m.checkpoint_count} ckpts</span>}
+                        </div>
+                        <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)", marginTop: 4 }}>
+                          Guide: {m.doc_path} · Scripts: {m.scripts_dir}/ ({(m.scripts || []).length})
+                        </div>
+                      </div>
+                      <div className="admin-row-actions">
+                        <a
+                          href={`/portal/models/${m.id}/`}
+                          className="btn btn-sm"
+                          onClick={(e) => handleLinkClick(e, `/portal/models/${m.id}/`, true)}
+                        >
+                          Monitor →
+                        </a>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${m.enabled ? "" : "btn-primary"}`}
+                          disabled={modelToggleBusy || m.enabled}
+                          onClick={() => setConfirmModelToggle({ model: m, targetEnabled: true })}
+                          data-model-action="enable"
+                        >
+                          Enable
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${!m.enabled ? "" : "btn-danger"}`}
+                          disabled={modelToggleBusy || !m.enabled}
+                          onClick={() => setConfirmModelToggle({ model: m, targetEnabled: false })}
+                          data-model-action="disable"
+                        >
+                          Disable
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="compact-card">
+                <div className="kicker">Model Activation Audit History</div>
+                <div className="admin-list" style={{ gap: 6, marginTop: 8 }}>
+                  {adminModels.audit.length === 0 ? (
+                    <div className="notice" style={{ marginTop: 0 }}>No activation changes logged yet.</div>
+                  ) : (
+                    adminModels.audit.map((row) => (
+                      <div className="admin-row" key={row.id} style={{ padding: "8px 10px" }}>
+                        <div className="admin-row-main">
+                          <div className="admin-row-title mono" style={{ fontSize: 12.5 }}>
+                            {row.model_id}: {row.old_enabled === null ? "(unset)" : row.old_enabled ? "enabled" : "disabled"} → {row.new_enabled ? "enabled" : "disabled"}
+                          </div>
+                          <div className="admin-row-meta">
+                            <span className="mono" style={{ fontSize: 11, color: "var(--fg-secondary)" }}>{row.changed_utc}</span>
+                            <span className="mono" style={{ fontSize: 11, color: "var(--fg-secondary)" }}>by {row.changed_by_email || "admin"}</span>
+                            {row.note && <span className="badge">{row.note}</span>}
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </section>
+          )}
+
           {tab === "training" && (
-            <section id="admin-training" aria-label="Administration Training" data-admin-training="1">
+            <section id="admin-training" aria-label="Administration Training Monitor" data-admin-training="1">
               <div className="compact-card" style={{ marginBottom: 12 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
                   <div style={{ flex: "1 1 320px" }}>
-                    <div className="kicker">Training · Long GPU Pipelines</div>
-                    <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>Train Symon Chat</h2>
+                    <div className="kicker">Read-Only Monitoring · Preflight &amp; Hardware Specs</div>
+                    <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>Training Monitor</h2>
                     <p style={{ margin: 0, fontSize: 13.5, color: "var(--fg-secondary)" }}>
-                      Two long-running jobs — the 7-hour Chat SFT and the 2-Day Full Pipeline — wired to the same
-                      server-side launcher that Portal → Advanced → Long GPU Pipelines uses
-                      (<span className="mono">POST /api/training/jobs</span>). No second launch path. The server
-                      re-runs each job's preflight at Start and acquires the shared single-GPU lock inside the POST,
-                      so a stale page cannot push past a check that has since failed, and the two jobs cannot overlap
-                      each other.
+                      Training launches are CLI-only via <span className="mono">scripts/&lt;model&gt;/</span> and{" "}
+                      <span className="mono">docs/&lt;model&gt;.md</span>. This view monitors preflight verification,
+                      active terminal/OS runs, GPU thermals/VRAM/clocks, and per-model diagnostics.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={loadTraining}
-                    disabled={trainingBusy}
-                    data-training-action="refresh"
-                  >
-                    Refresh
-                  </button>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <a
+                      href="/administration/models/"
+                      className="btn btn-sm"
+                      onClick={(e) => handleLinkClick(e, "/administration/models/", true)}
+                    >
+                      Model Activation →
+                    </a>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={loadTraining}
+                      disabled={trainingBusy}
+                      data-training-action="refresh"
+                    >
+                      Refresh
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1153,16 +1267,16 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
 
                   {training.preflight7h.planned && (
                     <div className="compact-card" style={{ marginBottom: 12 }} data-training-planned="1">
-                      <div className="kicker">Exact run config</div>
+                      <div className="kicker">Exact run config (CLI Reference)</div>
                       <div className="admin-list" style={{ gap: 4, marginTop: 8 }}>
                         <div className="admin-row" style={{ padding: "7px 10px" }}>
                           <div className="admin-row-main">
                             <div className="admin-row-title">Base checkpoint (SHA-256 verified)</div>
                             <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)", overflowWrap: "anywhere" }}>
-                              {training.preflight7h.planned.init_from}
+                              {training.preflight7h.planned.base_checkpoint || training.preflight7h.planned.init_from}
                             </div>
                             <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)" }}>
-                              sha256 = {training.preflight7h.details?.base_checkpoint_sha256 || "(unknown)"}
+                              sha256 = {training.preflight7h.details?.base_checkpoint_sha256 || training.preflight7h.planned.base_checkpoint_sha256 || "(unknown)"}
                             </div>
                           </div>
                         </div>
@@ -1170,9 +1284,9 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                           <div className="admin-row-main">
                             <div className="admin-row-title">Run budget · batch</div>
                             <div style={{ fontSize: 12.5, color: "var(--fg-secondary)" }}>
-                              <strong>{training.preflight7h.planned.run_budget_hours}-hour wall-clock budget</strong>
-                              {" "}(worst-case ≤ {training.preflight7h.planned.max_steps_hard_cap?.toLocaleString?.() || "?"} steps)
-                              {" · "}micro={training.preflight7h.planned.micro_batch} × accum={training.preflight7h.planned.grad_accum} = {training.preflight7h.planned.effective_batch_items_per_step} items/step
+                              <strong>{training.preflight7h.planned.time_budget_hours ?? training.preflight7h.planned.run_budget_hours}-hour wall-clock budget</strong>
+                              {" "}(worst-case ≤ {(training.preflight7h.planned.max_steps_cap ?? training.preflight7h.planned.max_steps_hard_cap)?.toLocaleString?.() || "?"} steps)
+                              {" · "}micro={training.preflight7h.planned.micro_batch ?? 4} × accum={training.preflight7h.planned.grad_accum ?? 8} = {training.preflight7h.planned.effective_batch_items_per_step} items/step
                             </div>
                             <div style={{ fontSize: 12, color: "var(--fg-tertiary)", marginTop: 4 }}>
                               {training.preflight7h.planned.stop_policy}
@@ -1196,7 +1310,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                           <div className="admin-row-main">
                             <div className="admin-row-title">Source MANIFEST</div>
                             <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)", overflowWrap: "anywhere" }}>
-                              {training.preflight7h.planned.manifest_path}
+                              {training.preflight7h.planned.manifest_path || training.preflight7h.planned.shards_manifest}
                             </div>
                             {training.preflight7h.planned.manifest_sha256 && (
                               <div className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>
@@ -1207,56 +1321,15 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                         </div>
                         <div className="admin-row" style={{ padding: "7px 10px" }}>
                           <div className="admin-row-main">
-                            <div className="admin-row-title">Log destination</div>
+                            <div className="admin-row-title">Log &amp; Checkpoint destinations</div>
                             <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)", overflowWrap: "anywhere" }}>
-                              {training.preflight7h.planned.log_destination}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="admin-row" style={{ padding: "7px 10px" }}>
-                          <div className="admin-row-main">
-                            <div className="admin-row-title">Checkpoint destination (project-local, gitignored)</div>
-                            <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)", overflowWrap: "anywhere" }}>
-                              {training.preflight7h.planned.checkpoint_destination}
+                              {training.preflight7h.planned.log_destination} · {training.preflight7h.planned.checkpoint_destination}
                             </div>
                           </div>
                         </div>
                       </div>
                     </div>
                   )}
-
-                  {trainingPostResult && (
-                    <div
-                      className={`notice ${trainingPostResult.kind === "ok" ? "ok" : "err"}`}
-                      style={{ marginBottom: 12 }}
-                      role="status"
-                      data-training-post-result={trainingPostResult.kind}
-                    >
-                      {trainingPostResult.message}
-                    </div>
-                  )}
-
-                  <div className="compact-card">
-                    <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                      <button
-                        id="btn-admin-start-training"
-                        type="button"
-                        className={`btn btn-primary`}
-                        disabled={!training.preflight7h?.ready || trainingBusy}
-                        onClick={() => openConfirmStartTraining("7h")}
-                        data-training-action="start"
-                        data-training-kind="7h"
-                        aria-disabled={!training.preflight7h?.ready || trainingBusy ? "true" : "false"}
-                      >
-                        {trainingBusy ? "Starting…" : "Start 7-hour run"}
-                      </button>
-                      <span style={{ fontSize: 12.5, color: "var(--fg-tertiary)" }}>
-                        {training.preflight7h?.ready
-                          ? "Admin/owner only · single-GPU lock acquired server-side"
-                          : "Button stays disabled until every preflight blocker clears"}
-                      </span>
-                    </div>
-                  </div>
                 </>
               )}
 
@@ -1333,7 +1406,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
 
                   {training.preflight2day.planned && (
                     <div className="compact-card" style={{ marginBottom: 12 }} data-training-planned-2day="1">
-                      <div className="kicker">Stages this Run would execute</div>
+                      <div className="kicker">Stages in pipeline_2day_pro (CLI Reference)</div>
                       <div className="admin-list" style={{ gap: 4, marginTop: 8 }}>
                         {(training.preflight2day.planned.stages || []).map((s) => (
                           <div key={s.id} className="admin-row" style={{ padding: "7px 10px" }}
@@ -1359,43 +1432,20 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                       )}
                     </div>
                   )}
-
-                  <div className="compact-card">
-                    <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                      <button
-                        id="btn-admin-start-2day"
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={!training.preflight2day?.ready || trainingBusy}
-                        onClick={() => openConfirmStartTraining("2day")}
-                        data-training-action="start"
-                        data-training-kind="2day"
-                        aria-disabled={!training.preflight2day?.ready || trainingBusy ? "true" : "false"}
-                      >
-                        {trainingBusy ? "Starting…" : "Start 2-Day Full Pipeline"}
-                      </button>
-                      <span style={{ fontSize: 12.5, color: "var(--fg-tertiary)" }}>
-                        {training.preflight2day?.ready
-                          ? "Admin/owner only · shared single-GPU lock with the 7-hour job"
-                          : "Button stays disabled until every preflight blocker clears"}
-                      </span>
-                    </div>
-                  </div>
                 </>
               )}
 
-              {training.loaded && training.simplified?.items && (
-                <details className="compact-card" style={{ marginTop: 12 }}>
-                  <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 13 }}>
-                    Smoke run status (kept separate from both long runs)
-                  </summary>
-                  <p style={{ margin: "8px 0 0", fontSize: 12.5, color: "var(--fg-tertiary)" }}>
-                    Baseline A / B (100-step smoke replays) remain on disk but never promote
-                    the Train Symon Chat row above to "complete" — only a run with recorded
-                    max_steps ≥ 4,000 qualifies. See Portal → Advanced → Runbook for the full
-                    catalog.
-                  </p>
-                </details>
+              {training.loaded && training.overview && (
+                <TrainingStudio
+                  overview={training.overview}
+                  metrics={training.metrics}
+                  simplified={training.simplified}
+                  jobs={training.overview?.jobs || []}
+                  activeRunId={adminActiveRunId}
+                  onSelectRunId={setAdminActiveRunId}
+                  runLog={adminRunLog}
+                  showSimplified={false}
+                />
               )}
             </section>
           )}
@@ -1646,94 +1696,55 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
         </div>
       </AppShell>
 
-      {/* Training: Start Train Symon Chat confirmation */}
-      <div
-        className={`modal-backdrop ${confirmStartTraining ? "open" : ""}`}
-        onClick={(e) => {
-          if (e.target === e.currentTarget && !trainingBusy) setConfirmStartTraining(null);
-        }}
-      >
+      {/* Model Commissioning Activation Confirmation Modal */}
+      {confirmModelToggle && (
         <div
-          className="modal-card"
-          style={{ maxWidth: 520 }}
-          role="dialog"
-          aria-labelledby="training-start-confirm-title"
-          aria-describedby="training-start-confirm-body"
-          data-training-confirm="1"
+          className="modal-backdrop open"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !modelToggleBusy) setConfirmModelToggle(null);
+          }}
         >
-          <div className="modal-head">
-            <h2 id="training-start-confirm-title">
-              {confirmStartTraining?.kind === "2day" ? "Start 2-Day Full Pipeline?" : "Start 7-Hour Chat SFT?"}
-            </h2>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={trainingBusy}
-              onClick={() => setConfirmStartTraining(null)}
-            >
-              Cancel
-            </button>
-          </div>
-          <div id="training-start-confirm-body" style={{ padding: "0 4px", fontSize: 13.5, lineHeight: 1.45 }}>
-            <p style={{ margin: "0 0 10px" }}>
-              This launches one long-running GPU job through the same server-side launcher Portal → Advanced uses.
-              The server revalidates preflight at this click and acquires the shared single-GPU lock inside the
-              POST — a double-click or the OTHER long-run job already holding the lock is rejected server-side.
+          <div className="modal-card" style={{ maxWidth: 460 }} role="dialog" aria-label="Confirm model activation change">
+            <div className="modal-head">
+              <div>
+                <h2>{confirmModelToggle.targetEnabled ? `Enable ${confirmModelToggle.model.name}?` : `Disable ${confirmModelToggle.model.name}?`}</h2>
+                <span className="modal-sub mono">{confirmModelToggle.model.id}</span>
+              </div>
+              <button type="button" className="btn btn-sm" disabled={modelToggleBusy} onClick={() => setConfirmModelToggle(null)}>
+                Cancel
+              </button>
+            </div>
+            <p style={{ fontSize: 13, color: "var(--fg-secondary)", margin: "0 0 10px" }}>
+              {confirmModelToggle.targetEnabled
+                ? "Activating marks this model as commissioned and enabled in the site-wide registry."
+                : "Disabling marks this model inactive in the site-wide registry without deleting weights or logs on disk."}
             </p>
-            {confirmStartTraining?.kind === "7h" && confirmStartTraining?.planned && (
-              <ul style={{ margin: "0 0 10px 18px", padding: 0, fontSize: 13 }}>
-                <li>Base: <span className="mono">{confirmStartTraining.planned.base_checkpoint?.split("/").slice(-4).join("/")}</span></li>
-                <li>Budget: <strong>{confirmStartTraining.planned.time_budget_hours}-hour wall-clock</strong> including evals and checkpoint saves (worst-case ≤ {confirmStartTraining.planned.max_steps_cap?.toLocaleString?.() || "?"} steps)</li>
-                <li>Batch: micro={confirmStartTraining.planned.micro_batch} × accum={confirmStartTraining.planned.grad_accum} ({confirmStartTraining.planned.effective_batch_items_per_step} items/step)</li>
-                <li>Safe stop: SIGINT at T−{Math.round((confirmStartTraining.planned.safe_stop_margin_sec || 300) / 60)}min so the trainer finishes the in-flight step and flushes a checkpoint; SIGTERM at T; SIGKILL at T+30s.</li>
-                <li>Checkpoints: <span className="mono">runs/commercial-7h/sft-chat-7h-&lt;ts&gt;/checkpoints/</span> (gitignored, resumable)</li>
-                <li>No export, no live model swap, no network downloads.</li>
-              </ul>
-            )}
-            {confirmStartTraining?.kind === "2day" && confirmStartTraining?.planned && (
-              <>
-                <p style={{ margin: "0 0 6px", fontWeight: 600 }}>Stages this Run would execute:</p>
-                <ul style={{ margin: "0 0 10px 18px", padding: 0, fontSize: 13 }}>
-                  {(confirmStartTraining.planned.stages || []).map((s) => (
-                    <li key={s.id}>
-                      Stage {s.id}: {s.name} ({s.duration})
-                      {s.warning && <span style={{ color: "var(--err)" }}> — ⚠ {s.warning}</span>}
-                    </li>
-                  ))}
-                </ul>
-                <p style={{ margin: "0 0 10px", fontSize: 12.5 }}>
-                  <strong>Promotion disclosure:</strong> {confirmStartTraining.planned.download_or_promotion_disclosure}
-                </p>
-              </>
-            )}
-            <p style={{ margin: 0, fontSize: 12.5, color: "var(--fg-tertiary)" }}>
-              Admin/owner only. No deploy or restart is triggered by this click. If the live WebUI is
-              running an older bundle that does not include this page, the button here will not appear
-              on the live site until the next approved deploy.
-            </p>
-          </div>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={trainingBusy}
-              onClick={() => setConfirmStartTraining(null)}
-            >
-              Cancel
-            </button>
-            <button
-              id="btn-admin-training-confirm"
-              type="button"
-              className="btn btn-primary"
-              disabled={trainingBusy}
-              onClick={applyStartTraining}
-              data-training-confirm-start="1"
-            >
-              {trainingBusy ? "Launching…" : "Confirm: Start"}
-            </button>
+            <label className="field" style={{ marginBottom: 14 }}>
+              <span>Commissioning note (optional, recorded in audit log)</span>
+              <input
+                type="text"
+                value={modelToggleNote}
+                onChange={(e) => setModelToggleNote(e.target.value)}
+                placeholder="e.g. Verified holdout + Q4_K_M export"
+              />
+            </label>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button type="button" className="btn btn-sm" disabled={modelToggleBusy} onClick={() => setConfirmModelToggle(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                id="btn-confirm-model-toggle"
+                className={`btn btn-sm ${confirmModelToggle.targetEnabled ? "btn-primary" : "btn-danger"}`}
+                disabled={modelToggleBusy}
+                onClick={applyModelToggle}
+              >
+                {modelToggleBusy ? "Saving…" : confirmModelToggle.targetEnabled ? "Confirm: Enable" : "Confirm: Disable"}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Customer Chat switch confirmation */}
       <div

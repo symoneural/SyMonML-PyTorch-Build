@@ -12,7 +12,7 @@ STACK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 printf "====================================================================================\n"
 printf " SYMONSTACK LIVE PORT MAP  (%s)\n" "${STACK_ROOT}"
 printf "====================================================================================\n"
-printf " %-24s %-10s %-7s %-8s %s\n" "APPLICATION" "ROLE" "PORT" "STATUS" "URL"
+printf " %-32s %-10s %-7s %-8s %s\n" "APPLICATION" "ROLE" "PORT" "STATUS" "URL"
 printf " ----------------------------------------------------------------------------------\n"
 
 while IFS= read -r port_file; do
@@ -35,11 +35,11 @@ while IFS= read -r port_file; do
     fi
 
     url="http://127.0.0.1:${port}"
-    [[ "${rel_dir}" == "bridges/symon-mcp" ]] && url="http://127.0.0.1:${port}/mcp (+ stdio)"
+    [[ "${rel_dir}" == "bridges/mcp-outputs/symon-mcp" ]] && url="http://127.0.0.1:${port}/mcp (+ stdio)"
     [[ "${rel_dir}" == "engine/storage" ]] && url="http://127.0.0.1:${port} (UI :9001)"
 
-    printf " %-24s %-10s %-7s %-8s %s\n" "${rel_dir}" "${role}" "${port}" "${status}" "${url}"
-done < <(find "${STACK_ROOT}" -maxdepth 3 \( -name .venv -o -name SymonTraining \) -prune -o -name 'PORT' -type f -print | sort)
+    printf " %-32s %-10s %-7s %-8s %s\n" "${rel_dir}" "${role}" "${port}" "${status}" "${url}"
+done < <(find "${STACK_ROOT}" -maxdepth 4 \( -name .venv -o -name training -o -name node_modules \) -prune -o -name 'PORT' -type f -print | sort)
 
 printf "====================================================================================\n"
 printf " Blocks: 80xx=Portal/UI (8080 IPTV) | 90xx=Storage | 91xx=FastAPI | 92xx=C++ | 93xx=MCP Bridges\n"

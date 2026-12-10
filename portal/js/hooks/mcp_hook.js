@@ -1,5 +1,5 @@
 /**
- * portal/js/hooks/mcp_hook.js — Pure HTTP JSON-RPC 2.0 Hook to bridges/symon-mcp (:9300).
+ * portal/js/hooks/mcp_hook.js — Pure HTTP JSON-RPC 2.0 Hook to bridges/mcp-outputs/symon-mcp (:9300).
  * Automatically uses same-origin reverse proxy at /symontraining or / when hosted via portal/server.py.
  */
 

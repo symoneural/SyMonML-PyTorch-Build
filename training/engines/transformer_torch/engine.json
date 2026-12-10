@@ -1,0 +1,21 @@
+{
+  "id": "transformer_torch",
+  "status": "active",
+  "runtime": "PyTorch CUDA + GGUF / llama-server",
+  "venv": ".venv",
+  "tracks": [
+    "learn_by_docs",
+    "learn_by_bin",
+    "learn_by_code",
+    "learn_by_interaction",
+    "deploy"
+  ],
+  "models": [
+    "symon-322m-instruct",
+    "symon-0.5b-nano",
+    "symon-14b-core",
+    "symon-14b-think",
+    "symon-14b-coder",
+    "symon-21b-a3.6b-pro"
+  ]
+}

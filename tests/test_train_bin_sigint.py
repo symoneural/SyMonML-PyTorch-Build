@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real-entry-point SIGINT test for SymonTraining/learn_by_bin/train_bin.py.
+"""Real-entry-point SIGINT test for training/engines/transformer_torch/train_bin.py.
 
 Spawns train_bin.py as a subprocess against a disposable tmpdir — isolated
 train.bin/val.bin, isolated checkpoint dir with pre-seeded latest.pt +
@@ -36,7 +36,7 @@ import numpy as np
 import torch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-TRAIN_DIR = REPO_ROOT / "SymonTraining" / "learn_by_bin"
+TRAIN_DIR = REPO_ROOT / "training" / "engines" / "transformer_torch"
 TRAIN_SCRIPT = TRAIN_DIR / "train_bin.py"
 
 if str(TRAIN_DIR) not in sys.path:
@@ -107,9 +107,21 @@ class TrainBinSigintTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def _seed_checkpoints(self) -> None:
-        import train_bin  # type: ignore
-        from transformer_322m import ModernTransformerLM  # type: ignore
-        from config_322m import ModelConfig, TrainConfig  # type: ignore
+        saved_path = list(sys.path)
+        saved_mods = {
+            k: sys.modules.pop(k)
+            for k in ("config_322m", "transformer_322m", "train_bin")
+            if k in sys.modules
+        }
+        sys.path.insert(0, str(TRAIN_DIR))
+        try:
+            import train_bin  # type: ignore
+            from transformer_322m import ModernTransformerLM  # type: ignore
+            from config_322m import ModelConfig, TrainConfig  # type: ignore
+        finally:
+            sys.path[:] = saved_path
+            for k, v in saved_mods.items():
+                sys.modules[k] = v
 
         mcfg_dict = _tiny_model_config()
         mcfg = ModelConfig.from_dict(mcfg_dict)

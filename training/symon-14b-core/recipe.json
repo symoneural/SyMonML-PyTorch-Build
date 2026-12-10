@@ -1,0 +1,16 @@
+{
+  "id": "symon-14b-core",
+  "name": "Symon-14B-Core",
+  "engine": "transformer_torch",
+  "status": "planned_recipe",
+  "core_type": "Dense generalist flagship",
+  "closest_reference": "Qwen/Qwen3-14B",
+  "hf_url": "https://huggingface.co/Qwen/Qwen3-14B",
+  "training_sources": "Web crawl + STEM textbooks + multilingual + synthetic SFT/DPO",
+  "context_stage": "32k-128k YaRN",
+  "post_train_rl": "DPO + rubric RL",
+  "serve_fit_5070ti": "~9-11 GB VRAM (Q4_K_M)",
+  "trainability_5070ti": "LoRA / QLoRA only",
+  "est_train_time_commercial": "~1-2+ months on 512-2048x H100 from scratch (hrs-2 days QLoRA on 5070 Ti)",
+  "est_disk_size": "~28-30 GB BF16 / ~8.5-9.0 GB Q4_K_M"
+}

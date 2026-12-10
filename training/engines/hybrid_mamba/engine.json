@@ -1,0 +1,9 @@
+{
+  "id": "hybrid_mamba",
+  "status": "planned",
+  "runtime": "Mamba-2 SSM + hybrid attention CUDA kernels",
+  "venv": "isolated (.venv-mamba recommended when implemented)",
+  "models": [
+    "symon-8b-flow"
+  ]
+}

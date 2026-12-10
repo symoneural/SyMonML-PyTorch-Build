@@ -27,11 +27,11 @@ from transformer_322m import ModernTransformerLM
 
 
 STACK_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_TRAINING_ROOT = Path(os.environ.get("SYMON_TRAINING_ROOT", str(STACK_ROOT / "SymonTraining")))
+DEFAULT_TRAINING_ROOT = Path(os.environ.get("SYMON_TRAINING_ROOT", str(STACK_ROOT / "training")))
 DEFAULT_CHECKPOINT = Path(
     os.environ.get(
         "SYMON_CHECKPOINT",
-        str(DEFAULT_TRAINING_ROOT / "learn_by_bin/fineweb_322m/checkpoints/best.pt"),
+        str(DEFAULT_TRAINING_ROOT / "symon-322m-instruct/pretrain/checkpoints/best.pt"),
     )
 )
 

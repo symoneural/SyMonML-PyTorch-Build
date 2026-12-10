@@ -21,7 +21,7 @@ fi
 
 # Auto-discover best local exported GGUF if none was explicitly provided
 if [[ -z "${MODEL_GGUF}" ]]; then
-    GGUF_DIR="${STACK_ROOT}/SymonTraining/deploy/quant_serve_322m/exports/gguf"
+    GGUF_DIR="${STACK_ROOT}/training/symon-322m-instruct/deploy/exports/gguf"
     for cand in \
         "${GGUF_DIR}/sft_chat_322m_hf_q8_0.gguf" \
         "${GGUF_DIR}/fineweb_322m_hf_q8_0.gguf" \

@@ -1,0 +1,16 @@
+{
+  "id": "symon-21b-a3.6b-pro",
+  "name": "Symon-21B-A3.6B-Pro",
+  "engine": "transformer_torch",
+  "status": "planned_recipe",
+  "core_type": "Sparse MoE + RLVR (32 experts, top-4 active, ~3.6B active)",
+  "closest_reference": "openai/gpt-oss-20b",
+  "hf_url": "https://huggingface.co/openai/gpt-oss-20b",
+  "training_sources": "Filtered STEM/web docs + multi-channel analysis/final traces + tool/sandbox traces",
+  "context_stage": "128k Context Parallel",
+  "post_train_rl": "Heavy GRPO/RLVR + configurable reasoning effort",
+  "serve_fit_5070ti": "~15-16 GB VRAM (MXFP4)",
+  "trainability_5070ti": "QLoRA + local GRPO (Unsloth-style) only",
+  "est_train_time_commercial": "~weeks on 512-2048x H100/H200 (~1-3 days QLoRA+GRPO adapt on 5070 Ti)",
+  "est_disk_size": "~42 GB BF16 / ~11.3-13.8 GB MXFP4/Q4"
+}

@@ -155,6 +155,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
         cls.billing = BillingLedgerHook(cls.billing_db)
 
         cls.owner = cls.auth.create_user("nav-owner@example.test", role="owner", password="NavOwnerPass!123")
+        cls.admin_user = cls.auth.create_user("nav-admin@example.test", role="admin", password="NavAdminPass!123")
         cls.customer = cls.auth.create_user("nav-customer@example.test", role="customer", password="NavCustomerPass!123")
         cls.billing.credit_tokens(
             user_id=cls.customer["id"],
@@ -321,6 +322,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
         cust = self._opener("nav-customer@example.test", "NavCustomerPass!123")
         memb = self._opener("nav-member@example.test", "NavMemberPass!123")
         owner = self._opener("nav-owner@example.test", "NavOwnerPass!123")
+        admin = self._opener("nav-admin@example.test", "NavAdminPass!123")
 
         # Public canonical routes return 200 (Gallery added; Design Preview retired -> 301 /)
         for pub in ("/", "/architecture/", "/gallery/", "/pricing/", "/symonchat/", "/administration/"):
@@ -339,6 +341,8 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
             "/training": "/symontraining/",
             "/admin": "/administration/",
             "/minio": "/administration/minio/",
+            "/s3": "/administration/minio/",
+            "/s3/": "/administration/minio/",
             "/checkpoints": "/administration/minio/",
             "/architecture": "/architecture/",
             "/gallery": "/gallery/",
@@ -388,13 +392,17 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
             st_u, _, _ = _http(anon, "GET", f"{self.site_base}{api_p}")
             self.assertEqual(st_u, 401)
 
-        # Owner allowed 200 on every protected destination & sanitized MinIO checkpoint API
-        for p in protected:
-            st, _, _ = _http(owner, "GET", f"{self.site_base}{p}")
-            self.assertEqual(st, 200, f"Owner on {p} expected 200, got {st}")
+        # Both owner and admin accounts get identical access to protected destinations & MinIO storage
+        for label, cli in (("owner", owner), ("admin", admin)):
+            for p in protected:
+                st, _, _ = _http(cli, "GET", f"{self.site_base}{p}")
+                self.assertEqual(st, 200, f"{label} on {p} expected 200, got {st}")
 
         st_m, _, raw_m = _http(owner, "GET", f"{self.site_base}/api/admin/minio/checkpoints")
         self.assertEqual(st_m, 200, raw_m)
+        st_m_adm, _, raw_m_adm = _http(admin, "GET", f"{self.site_base}/api/admin/minio/checkpoints")
+        self.assertEqual(st_m_adm, 200, raw_m_adm)
+        self.assertEqual(json.loads(raw_m), json.loads(raw_m_adm))
         payload = json.loads(raw_m)
         self.assertTrue(payload.get("read_only"))
         self.assertEqual(payload.get("bucket"), "symon-model-training")
@@ -661,7 +669,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                     active: tabs.find(t => t.getAttribute('aria-selected') === 'true')?.dataset.adminTab,
                   };
                 })()""")
-                self.assertEqual(admin_tab_check["ids"], ["users", "billing", "routes", "sessions", "minio"])
+                self.assertEqual(admin_tab_check["ids"], ["settings", "training", "models", "users", "billing", "routes", "sessions", "minio"])
                 self.assertEqual(admin_tab_check["active"], "minio")
 
                 # Walk back to front door (/) and verify exact Apps order: MinIO nested immediately under Administration

@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "role": "api_output_server",
+  "port": 9100,
+  "outputs": [
+    {
+      "id": "openai_compat",
+      "name": "OpenAI-Compatible Inference Output",
+      "direction": "output",
+      "auth": "authenticated user / admin bearer (no anonymous)",
+      "endpoints": ["GET /v1/models", "POST /v1/chat/completions"]
+    },
+    {
+      "id": "model_monitoring",
+      "name": "Per-Model Read-Only Monitoring Telemetry",
+      "direction": "output",
+      "auth": "owner/admin",
+      "endpoints": [
+        "GET /api/training/overview",
+        "GET /api/training/models",
+        "GET /api/training/models/{model_id}/monitor",
+        "GET /api/training/metrics"
+      ]
+    },
+    {
+      "id": "admin_commissioning",
+      "name": "Admin Control, Settings & Model Activation",
+      "direction": "output",
+      "auth": "logged-in owner/admin",
+      "endpoints": [
+        "GET /api/admin/models",
+        "PUT /api/admin/models/{model_id}",
+        "GET /api/admin/readiness",
+        "GET /api/admin/settings",
+        "PUT /api/admin/settings/customer_chat_enabled"
+      ]
+    },
+    {
+      "id": "architecture_introspection",
+      "name": "MCP & API Input/Output Introspection",
+      "direction": "output",
+      "auth": "owner/admin",
+      "endpoints": ["GET /api/mcp/architecture", "GET /api/apis/architecture", "GET /api/chat/connectors"]
+    },
+    {
+      "id": "auth_and_billing",
+      "name": "Session Auth & Stripe Wallet Metering",
+      "direction": "output",
+      "auth": "session + Stripe signed webhook",
+      "endpoints": ["POST /api/auth/login", "GET /api/auth/me", "POST /api/billing/checkout", "POST /api/billing/webhook"]
+    }
+  ]
+}

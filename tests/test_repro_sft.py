@@ -25,7 +25,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SFT_DIR = REPO_ROOT / "SymonTraining" / "learn_by_interaction" / "sft_chat_322m"
+SFT_DIR = REPO_ROOT / "training" / "symon-322m-instruct" / "sft"
 RUNNER = SFT_DIR / "repro_sft.py"
 
 if str(SFT_DIR) not in sys.path:

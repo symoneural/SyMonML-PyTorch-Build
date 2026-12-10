@@ -1,13 +1,14 @@
-# bridges/ — Client↔Server Crossovers & MCP Servers (Ports 9300–9399)
+# bridges/ — Separated MCP Inputs (Client) vs MCP Outputs (Server)
 
-Whenever an application acts as a **client** to an upstream service (local API, Kalshi, Weather, MinIO, IPTV, etc.) AND a **server** exposing clean tools/endpoints (`MCP stdio`, `MCP HTTP/SSE`, or REST) to your models or portal, it lives here.
+SymonStack cleanly separates **inbound tool consumption** from **outbound MCP tool hosting**:
 
-## Convention for every bridge folder
-1. Put a single-line **`PORT`** file in the bridge root (e.g., `9300`, `9301`, `9302`...) so `bash ~/SymonStack/scripts/ports.sh` automatically discovers and monitors it.
-2. Keep upstream connectors in `hooks/` (zero cross-folder Python imports!).
-3. Provide both `stdio_server.py` (for CLI/agent pipes) and `http_server.py` (for HTTP/SSE & `portal/`).
+| Direction | Directory | Role | Backing Runtime |
+| --- | --- | --- | --- |
+| **MCP Inputs** | `bridges/mcp-inputs/` | **Symon as MCP Client** — external MCP servers and read-only connectors consumed by Symon | Server-side `ConnectorRegistry` (`engine/api/hooks/connector_hook.py`) & `GET /api/chat/connectors` |
+| **MCP Outputs** | `bridges/mcp-outputs/` | **Symon as MCP Server** — Symon capabilities exposed out to IDEs/agents over HTTP, SSE, and stdio | `bridges/mcp-outputs/symon-mcp/` on port `9300` (`http_server.py`, `stdio_server.py`, `tools.py`) |
 
-## Assigned Bridge Ports
-- `9300` — `bridges/symon-mcp/` (Core SyMoNeuRaL model, memory, MinIO & GPU telemetry MCP)
-- `9301` — `bridges/kalshi/` *(reserved slot — upstream Kalshi client → local MCP server)*
-- `9302` — `bridges/weather/` *(reserved slot — upstream Weather client → local MCP server)*
+## Security & Boundary Rules
+1. Keep one-line **`PORT`** files in server directories (`bridges/mcp-outputs/symon-mcp/PORT` -> `9300`) so `scripts/ports.sh` discovers every listener automatically.
+2. Zero cross-zone Python imports between `engine/` and `bridges/` — communication happens strictly over HTTP/JSON/stdio.
+3. Never treat browser-side bookmark state (`PluginPickerDialog`) as a connected **MCP Input**; server-side grounding comes exclusively from `ConnectorRegistry` / `bridges/mcp-inputs/`.
+4. **MCP Outputs** (`POST /mcp`, `GET /mcp/sse`, `GET /mcp/tools`) remain admin/owner-gated behind `portal/flask_app.py` (`SYMON_REQUIRE_AUTH=1` / remote host) and read-only MinIO guards (`sync_minio_artifact` refuses push/pull).

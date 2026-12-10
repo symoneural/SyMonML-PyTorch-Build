@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "role": "mcp_output_server",
+  "servers": [
+    {
+      "id": "symon-mcp",
+      "name": "SyMoNeuRaL Core MCP Server",
+      "direction": "output",
+      "runtime_dir": "bridges/mcp-outputs/symon-mcp",
+      "port": 9300,
+      "transports": ["http", "sse", "stdio"],
+      "endpoints": {
+        "health": "/mcp/health",
+        "tools": "/mcp/tools",
+        "jsonrpc": "/mcp",
+        "sse": "/mcp/sse"
+      },
+      "auth_boundary": "Owner/Admin gate via portal/flask_app.py when remote or SYMON_REQUIRE_AUTH=1"
+    }
+  ]
+}

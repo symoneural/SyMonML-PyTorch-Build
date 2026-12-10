@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# scripts/lib/model_ops.sh — Shared Per-Model Build, Training & Commissioning Ops
+# Parameterized by MODEL_ID (`symon-*`) reading training/<model_id>/recipe.json.
+# Sourced by scripts/<model_id>/01_preflight.sh .. 05_commission.sh.
+# ==============================================================================
+set -euo pipefail
+
+symon_stack_root() {
+    cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd
+}
+
+symon_python() {
+    local root="$1"
+    if [[ -x "${root}/.venv/bin/python" ]]; then
+        printf '%s\n' "${root}/.venv/bin/python"
+    else
+        command -v python3
+    fi
+}
+
+symon_read_recipe_json() {
+    local root="$1"
+    local model_id="$2"
+    local field="$3"
+    local py
+    py="$(symon_python "${root}")"
+    "${py}" - "${root}/training/${model_id}/recipe.json" "${field}" <<'PY'
+import json, sys
+p, key = sys.argv[1], sys.argv[2]
+with open(p, encoding="utf-8") as fh:
+    data = json.load(fh)
+val = data.get(key)
+if val is None:
+    print("")
+elif isinstance(val, (dict, list)):
+    print(json.dumps(val))
+else:
+    print(val)
+PY
+}
+
+symon_model_preflight() {
+    local model_id="$1"
+    local root engine status name ref fit
+    root="$(symon_stack_root)"
+    local recipe="${root}/training/${model_id}/recipe.json"
+    if [[ ! -f "${recipe}" ]]; then
+        echo "[FAIL] Missing recipe: ${recipe}" >&2
+        return 1
+    fi
+    name="$(symon_read_recipe_json "${root}" "${model_id}" "name")"
+    engine="$(symon_read_recipe_json "${root}" "${model_id}" "engine")"
+    status="$(symon_read_recipe_json "${root}" "${model_id}" "status")"
+    ref="$(symon_read_recipe_json "${root}" "${model_id}" "closest_reference")"
+    fit="$(symon_read_recipe_json "${root}" "${model_id}" "trainability_5070ti")"
+
+    echo "=========================================================================="
+    echo " SYMON PREFLIGHT — ${name} (${model_id})"
+    echo "=========================================================================="
+    echo "  Status      : ${status}"
+    echo "  Engine      : training/engines/${engine}"
+    echo "  Reference   : ${ref}"
+    echo "  5070 Ti Fit : ${fit}"
+    echo "  Model Dir   : training/${model_id}"
+    echo "  Docs Guide  : docs/${model_id}.md"
+    echo "--------------------------------------------------------------------------"
+
+    if [[ ! -d "${root}/training/engines/${engine}" ]]; then
+        echo "[FAIL] Engine directory missing: training/engines/${engine}" >&2
+        return 1
+    fi
+    echo "[OK] Engine present: training/engines/${engine}"
+
+    local py
+    py="$(symon_python "${root}")"
+    "${py}" - <<'PY'
+import shutil, torch
+print(f"[OK] Python {torch.__version__} | CUDA available={torch.cuda.is_available()}")
+if torch.cuda.is_available():
+    props = torch.cuda.get_device_properties(0)
+    print(f"[OK] GPU: {props.name} ({props.total_memory / (1024**3):.2f} GiB VRAM)")
+du = shutil.disk_usage(".")
+print(f"[OK] Disk free: {du.free / (1024**3):.1f} GiB")
+PY
+
+    if [[ -x "${root}/scripts/gpu_compute_mode.sh" ]]; then
+        bash "${root}/scripts/gpu_compute_mode.sh" status || true
+    fi
+
+    if [[ "${model_id}" == "symon-322m-instruct" ]]; then
+        local base_ckpt="${root}/training/symon-322m-instruct/pretrain/checkpoints/best.pt"
+        local manifest="${root}/training/symon-322m-instruct/sft/data/commercial-7h/frozen/MANIFEST.json"
+        [[ -f "${base_ckpt}" ]] && echo "[OK] Base 36k checkpoint: ${base_ckpt}" || echo "[WARN] Missing base 36k checkpoint"
+        [[ -f "${manifest}" ]] && echo "[OK] SFT MANIFEST.json: ${manifest}" || echo "[WARN] Missing SFT MANIFEST.json"
+    fi
+    echo "[PASS] Preflight complete for ${model_id}."
+}
+
+symon_model_prepare_data() {
+    local model_id="$1"
+    local root sources
+    root="$(symon_stack_root)"
+    sources="$(symon_read_recipe_json "${root}" "${model_id}" "training_sources")"
+    echo "=== Prepare Data Workspace: ${model_id} ==="
+    mkdir -p \
+        "${root}/training/${model_id}/data" \
+        "${root}/training/${model_id}/checkpoints" \
+        "${root}/training/${model_id}/runs" \
+        "${root}/training/${model_id}/exports"
+    echo "  Created workspace folders under training/${model_id}/{data,checkpoints,runs,exports}"
+    echo "  Target sources: ${sources}"
+
+    if [[ "${model_id}" == "symon-322m-instruct" ]]; then
+        if [[ -f "${root}/training/symon-322m-instruct/pretrain/data/meta.json" ]]; then
+            echo "  [OK] Pretrain FineWeb-Edu shards already present."
+        fi
+        if [[ -f "${root}/training/symon-322m-instruct/sft/data/commercial-7h/frozen/sft_chat.sha256" ]]; then
+            echo "  [OK] Frozen commercial-7h Apache-2.0 split staged."
+        fi
+    else
+        cat <<EOF
+  [INFO] ${model_id} is a standalone model workspace. Stage your base weights /
+         tokenized corpus under training/${model_id}/data/ before starting 03_train.sh.
+EOF
+    fi
+}
+
+symon_model_train() {
+    local model_id="$1"
+    shift || true
+    local mode="${1:-check}"
+    local root py
+    root="$(symon_stack_root)"
+    py="$(symon_python "${root}")"
+
+    echo "=== Launch Training (${model_id} · mode=${mode}) ==="
+    echo "Monitor live progress in WebUI -> /portal/models/${model_id}/"
+
+    if [[ "${model_id}" == "symon-322m-instruct" ]]; then
+        case "${mode}" in
+            check)
+                "${py}" -u "${root}/training/engines/transformer_torch/test_sanity.py"
+                ;;
+            pretrain-10k)
+                exec bash "${root}/training/symon-322m-instruct/pretrain/run_10k.sh"
+                ;;
+            pretrain-15k)
+                exec bash "${root}/training/symon-322m-instruct/pretrain/run_15k.sh"
+                ;;
+            sft-smoke)
+                exec bash "${root}/training/symon-322m-instruct/sft/run_smoke.sh"
+                ;;
+            sft-7h)
+                local split="${root}/training/symon-322m-instruct/sft/data/commercial-7h/frozen/sft_chat.json"
+                local sha_file="${root}/training/symon-322m-instruct/sft/data/commercial-7h/frozen/sft_chat.sha256"
+                local ckpt="${root}/training/symon-322m-instruct/pretrain/checkpoints/best.pt"
+                local ts out_dir sha
+                ts="$(date +%Y%m%d-%H%M%S)"
+                out_dir="${root}/training/symon-322m-instruct/sft/runs/commercial-7h/sft-chat-7h-${ts}"
+                sha="$(awk '{print $1}' "${sha_file}")"
+                exec "${py}" -u "${root}/training/symon-322m-instruct/sft/repro_sft.py" \
+                    run "${split}" "${sha}" "${ckpt}" "${out_dir}" --max-steps 2280
+                ;;
+            *)
+                echo "Usage: $0 [check|pretrain-10k|pretrain-15k|sft-smoke|sft-7h]" >&2
+                return 2
+                ;;
+        esac
+        return 0
+    fi
+
+    local engine status disk
+    engine="$(symon_read_recipe_json "${root}" "${model_id}" "engine")"
+    status="$(symon_read_recipe_json "${root}" "${model_id}" "status")"
+    disk="$(symon_read_recipe_json "${root}" "${model_id}" "est_disk_size")"
+    echo "  Model      : ${model_id} (${status})"
+    echo "  Engine     : training/engines/${engine}"
+    echo "  Footprint  : ${disk}"
+
+    if [[ "${model_id}" == "symon-14b-coder" ]] && [[ -f "${root}/training/symon-14b-coder/code_lora/run.sh" ]] && [[ "${mode}" == "run" ]]; then
+        exec bash "${root}/training/symon-14b-coder/code_lora/run.sh"
+    elif [[ "${model_id}" == "symon-14b-think" ]] && [[ -f "${root}/training/symon-14b-think/reasoning_grpo/run.sh" ]] && [[ "${mode}" == "run" ]]; then
+        exec bash "${root}/training/symon-14b-think/reasoning_grpo/run.sh"
+    elif [[ "${model_id}" == "symon-21b-a3.6b-pro" ]] && [[ -f "${root}/training/symon-21b-a3.6b-pro/moe/run.sh" ]] && [[ "${mode}" == "run" ]]; then
+        exec bash "${root}/training/symon-21b-a3.6b-pro/moe/run.sh"
+    fi
+
+    echo "[INFO] ${model_id} adapter/engine scaffolding is verified in training/engines/${engine}."
+    echo "       Pass base weights & dataset under training/${model_id}/data/ and run docs/${model_id}.md instructions."
+}
+
+symon_model_export_verify() {
+    local model_id="$1"
+    local root py
+    root="$(symon_stack_root)"
+    py="$(symon_python "${root}")"
+
+    echo "=== Export & Verification: ${model_id} ==="
+    if [[ "${model_id}" == "symon-322m-instruct" ]]; then
+        "${py}" -u "${root}/scripts/verify_fresh_holdout_no_overlap.py"
+        if [[ -f "${root}/training/symon-322m-instruct/pretrain/checkpoints/best.pt" ]]; then
+            echo "[OK] Verified 36k checkpoint ready for HF/GGUF export via training/engines/transformer_torch/export_hf_and_gguf.py"
+        fi
+    else
+        local fit
+        fit="$(symon_read_recipe_json "${root}" "${model_id}" "serve_fit_5070ti")"
+        echo "  Target serving envelope : ${fit}"
+        echo "  Expected export dir     : training/${model_id}/exports/"
+        if compgen -G "${root}/training/${model_id}/checkpoints/*" >/dev/null 2>&1 || compgen -G "${root}/training/${model_id}/exports/*" >/dev/null 2>&1; then
+            echo "  [OK] Local checkpoint or export artifacts detected."
+        else
+            echo "  [PENDING] No exported artifacts yet in training/${model_id}/exports/."
+        fi
+    fi
+}
+
+symon_model_commission() {
+    local model_id="$1"
+    local root ckpt_count
+    root="$(symon_stack_root)"
+    echo "=== Commissioning Checklist: ${model_id} ==="
+    symon_model_preflight "${model_id}"
+    symon_model_export_verify "${model_id}"
+    ckpt_count="$(find "${root}/training/${model_id}" -maxdepth 4 -type f \( -name '*.pt' -o -name '*.safetensors' -o -name '*.gguf' \) 2>/dev/null | wc -l | tr -d '[:space:]')"
+    echo "--------------------------------------------------------------------------"
+    echo "  Model ID         : ${model_id}"
+    echo "  Artifacts found  : ${ckpt_count} (.pt / .safetensors / .gguf)"
+    echo "  Monitor URL      : /portal/models/${model_id}/"
+    echo "  Admin Activation : /administration/models/ -> Enable '${model_id}'"
+    echo "=========================================================================="
+}

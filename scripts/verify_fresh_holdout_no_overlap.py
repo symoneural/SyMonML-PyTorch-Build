@@ -24,9 +24,9 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-HOLDOUT = REPO / "SymonTraining/learn_by_interaction/sft_chat_322m/data/repro-36k/held_out_fresh.json"
-FROZEN = REPO / "SymonTraining/learn_by_interaction/sft_chat_322m/data/repro-36k/ultrachat.json"
-EVAL = REPO / "SymonTraining/docs/receipts/2026-12-09-commercial-readiness-eval.json"
+HOLDOUT = REPO / "training/symon-322m-instruct/sft/data/repro-36k/held_out_fresh.json"
+FROZEN = REPO / "training/symon-322m-instruct/sft/data/repro-36k/ultrachat.json"
+EVAL = REPO / "training/docs/receipts/2026-12-09-commercial-readiness-eval.json"
 
 
 def _norm(s: str) -> str:

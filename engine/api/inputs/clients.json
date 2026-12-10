@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "role": "api_input_client",
+  "inputs": [
+    {
+      "id": "anthropic_api",
+      "name": "Anthropic Messages API",
+      "direction": "input",
+      "base_url": "https://api.anthropic.com/v1",
+      "auth_type": "x-api-key",
+      "env_var": "ANTHROPIC_API_KEY",
+      "requires_key": true,
+      "read_only": false,
+      "capabilities": ["messages", "models_list", "reasoning_reference"],
+      "description": "External Claude Messages API client for optional teacher/evaluator workflows."
+    },
+    {
+      "id": "openai_api",
+      "name": "OpenAI Platform API",
+      "direction": "input",
+      "base_url": "https://api.openai.com/v1",
+      "auth_type": "bearer",
+      "env_var": "OPENAI_API_KEY",
+      "requires_key": true,
+      "read_only": false,
+      "capabilities": ["responses", "chat_completions", "models_list"],
+      "description": "External OpenAI API client for optional reference comparisons and synthetic evals."
+    },
+    {
+      "id": "kalshi_api",
+      "name": "Kalshi Read-Only Market API v2",
+      "direction": "input",
+      "base_url": "https://api.elections.kalshi.com/trade-api/v2",
+      "auth_type": "optional_bearer",
+      "env_var": "KALSHI_API_KEY",
+      "requires_key": false,
+      "read_only": true,
+      "capabilities": ["exchange_status", "markets_read"],
+      "description": "Public read-only prediction market status & market feed (never places orders or accesses portfolios)."
+    },
+    {
+      "id": "weather_api",
+      "name": "Open-Meteo Weather API",
+      "direction": "input",
+      "base_url": "https://api.open-meteo.com/v1",
+      "auth_type": "none",
+      "env_var": "",
+      "requires_key": false,
+      "read_only": true,
+      "capabilities": ["forecast", "current_weather"],
+      "description": "Public read-only weather telemetry client with zero API key requirement."
+    },
+    {
+      "id": "huggingface_api",
+      "name": "HuggingFace Hub API",
+      "direction": "input",
+      "base_url": "https://huggingface.co/api",
+      "auth_type": "optional_bearer",
+      "env_var": "HF_TOKEN",
+      "requires_key": false,
+      "read_only": true,
+      "capabilities": ["model_card", "dataset_card", "revision_lookup"],
+      "description": "Read-only Hub metadata lookup for base weight revisions & license checks during model commissioning."
+    }
+  ]
+}

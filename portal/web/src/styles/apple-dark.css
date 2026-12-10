@@ -2287,3 +2287,189 @@
   font-size: 11px;
   color: var(--fg-tertiary);
 }
+
+/* ==================== Model-First Training Studio ==================== */
+.ts-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ts-telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+@media (max-width: 960px) {
+  .ts-telemetry-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .ts-telemetry-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ts-stat-tile {
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ts-stat-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--fg-tertiary);
+  font-weight: 600;
+}
+
+.ts-stat-value {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.ts-stat-sub {
+  font-size: 11.5px;
+  color: var(--fg-secondary);
+}
+
+.ts-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.ts-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 200ms ease;
+}
+
+.ts-model-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ts-model-pill {
+  text-align: left;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  padding: 9px 11px;
+  cursor: pointer;
+  color: var(--fg);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.ts-model-pill:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.ts-model-pill.active {
+  border-color: var(--accent);
+  background: rgba(48, 209, 88, 0.08);
+}
+
+.ts-model-pill.local:not(.active) {
+  border-color: rgba(48, 209, 88, 0.35);
+}
+
+.ts-model-pill-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ts-model-pill-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ts-model-pill-meta {
+  font-size: 11px;
+  color: var(--fg-tertiary);
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ts-model-detail {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+}
+
+.ts-spec-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--fg-secondary);
+}
+
+@media (max-width: 720px) {
+  .ts-spec-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ts-spec-k {
+  color: var(--fg-tertiary);
+  font-weight: 600;
+}
+
+.ts-sparkline-wrap {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+}
+
+.ts-sparkline-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  color: var(--fg-secondary);
+  margin-bottom: 4px;
+}
+
+.ts-sparkline {
+  width: 100%;
+  height: 54px;
+  display: block;
+}
+
+.ts-sample-card {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+}

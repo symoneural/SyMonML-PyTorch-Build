@@ -12,7 +12,7 @@ Serves:
 
 Same-origin reverse proxy (with unbuffered SSE streaming & full HTTP verb/cookie support):
   - (/<mount>)?/api/*, /v1/*, /health, /docs, /openapi.json, /redoc -> engine/api
-  - (/<mount>)?/mcp, /mcp/health, /mcp/*                            -> bridges/symon-mcp
+  - (/<mount>)?/mcp, /mcp/health, /mcp/*                            -> bridges/mcp-outputs/symon-mcp
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from __future__ import annotations
 import http.client
 import mimetypes
 import os
+import re
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -48,6 +49,8 @@ LEGACY_ALIASES = {
     "/admin/": "/administration/",
     "/minio": "/administration/minio/",
     "/minio/": "/administration/minio/",
+    "/s3": "/administration/minio/",
+    "/s3/": "/administration/minio/",
     "/checkpoints": "/administration/minio/",
     "/checkpoints/": "/administration/minio/",
     "/design-preview": "/",
@@ -58,6 +61,7 @@ LEGACY_ALIASES = {
 MOUNT_PREFIXES = (
     "/administration/settings",
     "/administration/training",
+    "/administration/models",
     "/administration/users",
     "/administration/billing",
     "/administration/routes",
@@ -68,6 +72,7 @@ MOUNT_PREFIXES = (
     "/portal/system",
     "/portal/advanced",
     "/portal/mcp",
+    "/portal/models",
     "/portal",
     "/symontraining",
     "/symonchat",
@@ -82,11 +87,13 @@ PROTECTED_MOUNTS = (
     "/portal/system",
     "/portal/advanced",
     "/portal/mcp",
+    "/portal/models",
     "/portal",
     "/learn",
     "/administration/minio",
     "/administration/settings",
     "/administration/training",
+    "/administration/models",
     "/administration/users",
     "/administration/billing",
     "/administration/routes",
@@ -104,10 +111,12 @@ REACT_MOUNT_FALLBACKS = {
     "/portal/system": "index.html",
     "/portal/advanced": "index.html",
     "/portal/mcp": "index.html",
+    "/portal/models": "index.html",
     "/symontraining": "index.html",
     "/administration": "administration.html",
     "/administration/settings": "administration.html",
     "/administration/training": "administration.html",
+    "/administration/models": "administration.html",
     "/administration/users": "administration.html",
     "/administration/billing": "administration.html",
     "/administration/routes": "administration.html",
@@ -363,6 +372,13 @@ def dispatch(subpath: str) -> Response:
 
     if raw_path in MOUNT_PREFIXES and request.method in ("GET", "HEAD"):
         return redirect(f"{raw_path}/{query}", code=301)
+    if (
+        raw_path.startswith("/portal/models/")
+        and not raw_path.endswith("/")
+        and Path(raw_path).suffix == ""
+        and request.method in ("GET", "HEAD")
+    ):
+        return redirect(f"{raw_path}/{query}", code=301)
 
     mount, stripped = _split_mount(raw_path)
 
@@ -411,12 +427,21 @@ def dispatch(subpath: str) -> Response:
                     "Your current account does not have permission to view this page.",
                 )
 
-    # Vite built assets (/assets/* or /<mount>/assets/*)
+    # Vite built assets (/assets/* or /<mount>/assets/* or nested /portal/models/<id>/assets/*)
     if stripped.startswith("/assets/"):
         return _serve_static_file(WEB_DIST_DIR, stripped, immutable=True)
+    if "/assets/" in stripped:
+        asset_sub = stripped[stripped.index("/assets/") :]
+        return _serve_static_file(WEB_DIST_DIR, asset_sub, immutable=True)
 
-    # React surfaces (including unified Portal & Training SPA after server-side auth gate)
-    if mount in REACT_MOUNT_FALLBACKS and stripped in ("/", "", "/index.html"):
+    # React surfaces (including unified Portal, Per-Model Monitor & Admin SPA)
+    sub_seg = stripped.strip("/")
+    is_model_monitor_route = mount == "/portal/models" and (
+        stripped in ("/", "", "/index.html") or bool(re.fullmatch(r"[a-z0-9._-]+", sub_seg))
+    )
+    if mount in REACT_MOUNT_FALLBACKS and (
+        stripped in ("/", "", "/index.html") or is_model_monitor_route
+    ):
         return _serve_react_entry(PORTAL_DIR / REACT_MOUNT_FALLBACKS[mount])
 
     # Static assets in portal/ (css/*, js/*, etc.)

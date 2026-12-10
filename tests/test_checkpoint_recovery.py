@@ -30,7 +30,7 @@ import torch
 import torch.nn as nn
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-TRAIN_DIR = REPO_ROOT / "SymonTraining" / "learn_by_bin"
+TRAIN_DIR = REPO_ROOT / "training" / "engines" / "transformer_torch"
 if str(TRAIN_DIR) not in sys.path:
     sys.path.insert(0, str(TRAIN_DIR))
 
@@ -64,13 +64,23 @@ class _StubTrainConfig:
 class CheckpointRecoveryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        # Import save_latest_checkpoint AFTER sys.path is set. Imports the real
-        # production function from the real module. Wrap in staticmethod so
-        # attribute access on `self` does not bind it as a method.
-        import train_bin  # type: ignore
-
-        cls.save = staticmethod(train_bin.save_latest_checkpoint)
-        cls.train_bin = train_bin
+        # Isolate training/engines/transformer_torch config_322m/transformer_322m
+        # when running alongside engine/api tests in the same unittest process.
+        saved_path = list(sys.path)
+        saved_mods = {
+            k: sys.modules.pop(k)
+            for k in ("config_322m", "transformer_322m", "train_bin")
+            if k in sys.modules
+        }
+        sys.path.insert(0, str(TRAIN_DIR))
+        try:
+            import train_bin  # type: ignore
+            cls.save = staticmethod(train_bin.save_latest_checkpoint)
+            cls.train_bin = train_bin
+        finally:
+            sys.path[:] = saved_path
+            for k, v in saved_mods.items():
+                sys.modules[k] = v
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="ckpt-recov-")

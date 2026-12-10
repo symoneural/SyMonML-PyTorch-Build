@@ -30,6 +30,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -148,8 +149,17 @@ class BillingLedgerHook:
         conn.execute("PRAGMA busy_timeout = 30000")
         return conn
 
+    @contextmanager
+    def _tx(self):
+        conn = self._connect()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
     def _init_db(self) -> None:
-        with self._connect() as conn:
+        with self._tx() as conn:
             conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(
                 """
@@ -228,7 +238,7 @@ class BillingLedgerHook:
 
     def get_wallet(self, user_id: int, email: str = "") -> dict[str, Any]:
         now = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
+        with self._tx() as conn:
             row = conn.execute("SELECT * FROM token_wallets WHERE user_id = ?", (user_id,)).fetchone()
             if not row:
                 conn.execute(
@@ -261,7 +271,7 @@ class BillingLedgerHook:
         if tokens <= 0:
             raise ValueError("Credit tokens must be > 0.")
         now = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
+        with self._tx() as conn:
             conn.execute("BEGIN IMMEDIATE")
             conn.execute(
                 """
@@ -305,7 +315,7 @@ class BillingLedgerHook:
     ) -> dict[str, Any]:
         spend = max(1, int(tokens))
         now = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
+        with self._tx() as conn:
             conn.execute("BEGIN IMMEDIATE")
             conn.execute(
                 """
@@ -345,7 +355,7 @@ class BillingLedgerHook:
 
     def get_ledger(self, user_id: int | None = None, limit: int = 50) -> list[dict[str, Any]]:
         lim = max(1, min(int(limit), 200))
-        with self._connect() as conn:
+        with self._tx() as conn:
             if user_id is not None:
                 rows = conn.execute(
                     "SELECT * FROM token_ledger WHERE user_id = ? ORDER BY id DESC LIMIT ?",
@@ -359,7 +369,7 @@ class BillingLedgerHook:
             return [dict(r) for r in rows]
 
     def admin_summary(self) -> dict[str, Any]:
-        with self._connect() as conn:
+        with self._tx() as conn:
             wallets = [
                 dict(r)
                 for r in conn.execute("SELECT * FROM token_wallets ORDER BY updated_utc DESC").fetchall()
@@ -477,7 +487,7 @@ class BillingLedgerHook:
             "checkout.session.verify",
         )
 
-        with self._connect() as conn:
+        with self._tx() as conn:
             conn.execute("BEGIN IMMEDIATE")
             if event_id:
                 seen = conn.execute("SELECT event_id FROM stripe_events WHERE event_id = ?", (event_id,)).fetchone()

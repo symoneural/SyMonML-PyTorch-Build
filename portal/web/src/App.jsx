@@ -70,7 +70,13 @@ export default function App() {
     return <AdministrationPage activeTab={route.tab} search={loc.search} />;
   }
   if (route.page === "portal") {
-    return <PortalPage activeTab={route.tab} isTrainingEntry={Boolean(route.isTrainingEntry)} />;
+    return (
+      <PortalPage
+        activeTab={route.tab}
+        modelId={route.modelId || ""}
+        isTrainingEntry={Boolean(route.isTrainingEntry)}
+      />
+    );
   }
   if (route.page === "symonchat") {
     return <SymonChatPage />;

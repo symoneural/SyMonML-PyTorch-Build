@@ -119,7 +119,7 @@ if ! capture_and_validate_trainer_baseline "${TRAIN_PATTERN}" "${WEB_SERVICE}.se
     exit 10
 fi
 TRAIN_PIDS_PRE=("${BASELINE_PIDS[@]}")
-PRE_STEP=$(tail -1 "${LIVE}/SymonTraining/learn_by_bin/fineweb_322m/runs/fineweb_322m.log" 2>/dev/null \
+PRE_STEP=$(tail -1 "${LIVE}/training/symon-322m-instruct/pretrain/runs/fineweb_322m.log" 2>/dev/null \
     | grep -oE 'step [0-9]+/[0-9]+' | head -1 || echo "unknown")
 echo "   training log tail: ${PRE_STEP}"
 
@@ -375,7 +375,7 @@ if ! check_expected_trainers_alive "${TRAIN_PIDS_PRE[@]}"; then
     exit 24
 fi
 
-POST_STEP=$(tail -1 "${LIVE}/SymonTraining/learn_by_bin/fineweb_322m/runs/fineweb_322m.log" 2>/dev/null \
+POST_STEP=$(tail -1 "${LIVE}/training/symon-322m-instruct/pretrain/runs/fineweb_322m.log" 2>/dev/null \
     | grep -oE 'step [0-9]+/[0-9]+' | head -1 || echo "unknown")
 echo "   trainer was ${PRE_STEP}, now ${POST_STEP}"
 

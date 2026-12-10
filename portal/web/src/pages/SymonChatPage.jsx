@@ -14,28 +14,7 @@ import {
   IconSliders,
 } from "../components/Icons.jsx";
 import { handleLinkClick, isAdminOnlyPath, isAdminUser, navigateTo, sanitizeNextPath } from "../nav/destinations.js";
-
-async function reqJson(path, opts = {}) {
-  const res = await fetch(path, {
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
-    ...opts,
-  });
-  const text = await res.text();
-  let data = {};
-  try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    data = { raw: text };
-  }
-  if (!res.ok) {
-    const err = new Error(data.detail || data.error || `HTTP ${res.status}`);
-    err.status = res.status;
-    err.data = data;
-    throw err;
-  }
-  return data;
-}
+import { reqJson } from "../utils/api.js";
 
 function convKey(email) {
   return `symonchat_convs_v2_${email || "user"}`;

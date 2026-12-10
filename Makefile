@@ -35,9 +35,9 @@ help:
 	@echo " Verification & Tests:"
 	@echo "   make test             Run ALL 4 suites (training + stack + unit + preflight)"
 	@echo "   make test-stack       Run tests/verify_stack.py (7/7)"
-	@echo "   make test-training    Run SymonTraining/test_all.py (10/10)"
-	@echo "   make test-unit        Run tests/ Python unit suite (59 tests)"
-	@echo "   make test-preflight   Run scripts/test-preflight.sh (20 tests)"
+	@echo "   make test-training    Run training/test_all.py (11/11)"
+	@echo "   make test-unit        Run tests/ Python unit suite (unittest discover)"
+	@echo "   make test-preflight   Run scripts/test-preflight.sh (23 tests)"
 	@echo ""
 	@echo " MinIO S3 Artifacts (local/symon-model-training):"
 	@echo "   make sync-verify      SHA-256 verify all local artifacts vs MinIO"
@@ -95,7 +95,7 @@ build-cpp:
 	@bash "$(STACK_ROOT)/engine/cpp/build_llama_server.sh"
 
 test-training:
-	@"$(PY)" "$(STACK_ROOT)/SymonTraining/test_all.py"
+	@"$(PY)" "$(STACK_ROOT)/training/test_all.py"
 
 test-stack:
 	@"$(PY)" "$(STACK_ROOT)/tests/verify_stack.py"
@@ -109,28 +109,28 @@ test-preflight:
 test: test-training test-stack test-unit test-preflight
 
 sync-verify:
-	@bash "$(STACK_ROOT)/SymonTraining/sync_artifacts.sh" verify
+	@bash "$(STACK_ROOT)/training/sync_artifacts.sh" verify
 
 sync-push:
-	@bash "$(STACK_ROOT)/SymonTraining/sync_artifacts.sh" push
+	@bash "$(STACK_ROOT)/training/sync_artifacts.sh" push
 
 sync-pull:
-	@bash "$(STACK_ROOT)/SymonTraining/sync_artifacts.sh" pull
+	@bash "$(STACK_ROOT)/training/sync_artifacts.sh" pull
 
 train-sft-smoke:
-	@bash "$(STACK_ROOT)/SymonTraining/learn_by_interaction/sft_chat_322m/run.sh" smoke
+	@bash "$(STACK_ROOT)/training/symon-322m-instruct/sft/run.sh" smoke
 
 train-sft-full:
-	@bash "$(STACK_ROOT)/SymonTraining/learn_by_interaction/sft_chat_322m/run.sh" full
+	@bash "$(STACK_ROOT)/training/symon-322m-instruct/sft/run.sh" full
 
 train-overnight:
-	@bash "$(STACK_ROOT)/SymonTraining/learn_by_interaction/sft_chat_322m/run.sh" overnight
+	@bash "$(STACK_ROOT)/training/symon-322m-instruct/sft/run.sh" overnight
 
 train-2day:
-	@bash "$(STACK_ROOT)/SymonTraining/learn_by_interaction/sft_chat_322m/run.sh" 2day
+	@bash "$(STACK_ROOT)/training/symon-322m-instruct/sft/run.sh" 2day
 
 export-gguf:
-	@bash "$(STACK_ROOT)/SymonTraining/deploy/quant_serve_322m/run.sh" export
+	@bash "$(STACK_ROOT)/training/symon-322m-instruct/deploy/run.sh" export
 
 set-password:
 	@bash "$(STACK_ROOT)/engine/api/set_password.sh"

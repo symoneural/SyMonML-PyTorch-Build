@@ -19,10 +19,10 @@ MCP clients ←→ Symon bridge (separate tool interface)
 
 | Component | What it does |
 | --- | --- |
-| [SymonTraining](SymonTraining/README.md) | Trains decoder-only Transformers. FineWeb-Edu and TinyStories are 322M-parameter experiments; TinyShakespeare is a smaller learning track. The chat pipeline adds assistant-masked supervised fine-tuning (SFT), which trains on the assistant’s replies. |
+| [training](training/README.md) | Trains decoder-only Transformers across model recipes and engine families. FineWeb-Edu and TinyStories are 322M-parameter experiments; TinyShakespeare is a smaller learning track. The chat pipeline adds assistant-masked supervised fine-tuning (SFT), which trains on the assistant’s replies. |
 | [Inference API](engine/api/app.py) and [llama.cpp runtime](engine/cpp/README.md) | Serve native PyTorch checkpoints or GGUF models through an OpenAI-compatible chat completions API. Responses stream as server-sent events (SSE). |
 | [Web portal](portal/flask_app.py) and [React source](portal/web/src/App.jsx) | Flask serves the compiled Vite/React landing page and SymonChat and proxies API traffic. The landing page has a limited guest trial; the full chat and operations dashboards have separate access paths. Node is used to build the frontend, not to run Flask. |
-| [MCP bridge](bridges/symon-mcp/run_mcp_http.sh) | Separate tool interface for compatible MCP clients. A connector available in another assistant is not automatically connected to Symon. |
+| [MCP bridge](bridges/mcp-outputs/symon-mcp/run_mcp_http.sh) | Separate tool interface: **MCP Inputs** (`bridges/mcp-inputs/`) consume upstream connectors; **MCP Outputs** (`bridges/mcp-outputs/symon-mcp/`) expose Symon tools. |
 | [Artifact storage](engine/storage/README.md) | Self-hosted MinIO stores large model files and dataset shards outside Git. The S3 API and browser console are separate endpoints. Keep them private. |
 
 ## From training run to a chat candidate
@@ -34,7 +34,7 @@ MCP clients ←→ Symon bridge (separate tool interface)
 
 ## Start with the part you need
 
-- **Find your way around:** Start at [PROJECT-MAP.md](PROJECT-MAP.md) for all build, run, train, export, deploy, and test procedures, plus [PORTS.md](PORTS.md) and [training documentation](SymonTraining/README.md). On a configured host, `make status` (or `bash scripts/ports.sh`) shows listener status.
+- **Find your way around:** Start at [PROJECT-MAP.md](PROJECT-MAP.md) for all build, run, train, export, deploy, and test procedures, plus [PORTS.md](PORTS.md) and [training documentation](training/README.md). On a configured host, `make status` (or `bash scripts/ports.sh`) shows listener status.
 - **Build the web UI:** From the repo root, with Node and pnpm installed:
 
   ```bash
