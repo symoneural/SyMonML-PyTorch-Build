@@ -41,6 +41,7 @@ import torch
 import torch.nn.functional as F
 
 from config_322m import ModelConfig
+from provenance import enforce_first_party_provenance, write_provenance_artifacts
 from transformer_322m import ModernTransformerLM
 
 
@@ -116,6 +117,54 @@ def _load_local_taught_dialogues(jsonl_path: Path) -> list[list[dict[str, str]]]
     return out
 
 
+def _truncate_pair(x_ids: list[int], y_ids: list[int], max_len: int) -> tuple[list[int], list[int]] | None:
+    """Truncate pre-tokenized (x, y) SFT pairs to max_len and ensure non-empty supervised tokens."""
+    xs = list(x_ids[:max_len])
+    ys = list(y_ids[:max_len])
+    if len(xs) < 8 or not any(t != -100 for t in ys):
+        return None
+    return xs, ys
+
+
+def _iter_oasst2_english_dialogues(raw_ds, max_scan: int = 120000):
+    """Reconstruct single/multi-turn prompter->assistant English dialogues from OpenAssistant/oasst2."""
+    nodes: dict[str, dict] = {}
+    scanned = 0
+    for row in raw_ds:
+        scanned += 1
+        if row.get("deleted"):
+            continue
+        lang = str(row.get("lang") or "en").lower()
+        if not lang.startswith("en"):
+            continue
+        mid = str(row.get("message_id") or "")
+        text = str(row.get("text") or "").strip()
+        role = str(row.get("role") or "").strip().lower()
+        parent_id = row.get("parent_id")
+        if not mid or not text or role not in ("prompter", "assistant"):
+            continue
+        nodes[mid] = {
+            "role": "user" if role == "prompter" else "assistant",
+            "content": text,
+            "parent_id": str(parent_id) if parent_id else None,
+            "rank": row.get("rank"),
+        }
+        if role == "assistant" and (row.get("rank") in (0, None)):
+            chain: list[dict[str, str]] = []
+            cur_id: str | None = mid
+            hops = 0
+            while cur_id and cur_id in nodes and hops < 10:
+                n = nodes[cur_id]
+                chain.append({"role": n["role"], "content": n["content"]})
+                cur_id = n["parent_id"]
+                hops += 1
+            chain.reverse()
+            if len(chain) >= 2 and chain[-1]["role"] == "assistant" and any(m["role"] == "user" for m in chain):
+                yield chain
+        if scanned >= max_scan:
+            break
+
+
 def prepare_sft_dataset(
     cache_path: Path,
     enc: tiktoken.Encoding,
@@ -123,6 +172,7 @@ def prepare_sft_dataset(
     max_examples: int,
     local_jsonl: Path,
     datasets_spec: str,
+    min_code_score: float = 0.8,
 ) -> tuple[list[tuple[list[int], list[int]]], list[tuple[list[int], list[int]]]]:
     """Build or load tokenized assistant-masked SFT pairs (train_pairs, val_pairs)."""
     if cache_path.is_file():
@@ -133,6 +183,9 @@ def prepare_sft_dataset(
 
     print(f"Preparing Chat SFT dataset (target={max_examples:,} dialogues, sources={datasets_spec})...")
     pairs: list[tuple[list[int], list[int]]] = []
+    frozen_train: list[tuple[list[int], list[int]]] = []
+    frozen_val: list[tuple[list[int], list[int]]] = []
+    sft_dir = Path(__file__).resolve().parent
 
     # 1. Include local human-taught interactions (weighted 4x so user corrections stick!)
     local_d = _load_local_taught_dialogues(local_jsonl)
@@ -144,74 +197,151 @@ def prepare_sft_dataset(
                     pairs.append(item)
         print(f"  Added {len(local_d)} local taught dialogues (4x weight -> {len(pairs)} examples)")
 
-    # 2. Stream high-quality public chat datasets via HuggingFace datasets
-    try:
-        from datasets import load_dataset
-    except ImportError as exc:
-        raise RuntimeError("Missing `datasets` library. Install with: pip install datasets") from exc
-
-    sources = [s.strip() for s in datasets_spec.split(",") if s.strip()]
+    # 2. Load requested public/frozen sources
+    sources = [s.strip().lower() for s in datasets_spec.split(",") if s.strip()]
     per_source = max(200, max_examples // max(1, len(sources)))
 
-    for src in sources:
-        added = 0
-        try:
-            if src == "smoltalk":
-                ds = load_dataset("HuggingFaceTB/smoltalk", "all", split="train", streaming=True)
-                for row in ds:
-                    msgs = row.get("messages") or []
-                    item = _format_and_mask_dialogue(msgs, enc, max_len)
-                    if item is not None:
-                        pairs.append(item)
-                        added += 1
-                    if added >= per_source or len(pairs) >= max_examples:
-                        break
-            elif src == "ultrachat":
-                ds = load_dataset("HuggingFaceH4/ultrachat_200k", split="train_sft", streaming=True)
-                for row in ds:
-                    msgs = row.get("messages") or []
-                    item = _format_and_mask_dialogue(msgs, enc, max_len)
-                    if item is not None:
-                        pairs.append(item)
-                        added += 1
-                    if added >= per_source or len(pairs) >= max_examples:
-                        break
-            elif src == "alpaca":
-                ds = load_dataset("tatsu-lab/alpaca", split="train", streaming=True)
-                for row in ds:
-                    inst = str(row.get("instruction") or "").strip()
-                    inp = str(row.get("input") or "").strip()
-                    out = str(row.get("output") or "").strip()
-                    if not inst or not out:
-                        continue
-                    user_txt = f"{inst}\n\n{inp}" if inp else inst
-                    item = _format_and_mask_dialogue(
-                        [{"role": "user", "content": user_txt}, {"role": "assistant", "content": out}],
-                        enc,
-                        max_len,
-                    )
-                    if item is not None:
-                        pairs.append(item)
-                        added += 1
-                    if added >= per_source or len(pairs) >= max_examples:
-                        break
-            print(f"  Streamed {added:,} clean dialogues from '{src}'")
-        except Exception as exc:
-            print(f"  [warn] Dataset source '{src}' failed ({exc}); continuing with remaining sources.")
+    # Handle offline frozen commercial snapshot first if requested (instant, zero network needed)
+    if "frozen_commercial" in sources:
+        frozen_file = sft_dir / "data/commercial-7h/frozen/sft_chat.json"
+        if frozen_file.is_file():
+            fdoc = json.loads(frozen_file.read_text(encoding="utf-8"))
+            for row in (fdoc.get("train") or [])[:per_source]:
+                item = _truncate_pair(row[0], row[1], max_len)
+                if item is not None:
+                    frozen_train.append(item)
+            for row in (fdoc.get("val") or [])[:400]:
+                item = _truncate_pair(row[0], row[1], max_len)
+                if item is not None:
+                    frozen_val.append(item)
+            print(f"  Loaded frozen_commercial ({len(frozen_train):,} train, {len(frozen_val):,} val)")
+        else:
+            print(f"  [warn] frozen_commercial file not found: {frozen_file}")
 
-    if len(pairs) < 32:
-        raise RuntimeError(f"Only collected {len(pairs)} SFT examples; check network or dataset sources.")
+    streaming_sources = [s for s in sources if s not in ("frozen_commercial", "local_interactions")]
+    if streaming_sources:
+        try:
+            from datasets import load_dataset
+        except ImportError as exc:
+            raise RuntimeError("Missing `datasets` library. Install with: pip install datasets") from exc
+
+        for src in streaming_sources:
+            added = 0
+            try:
+                if src == "smoltalk":
+                    ds = load_dataset("HuggingFaceTB/smoltalk", "all", split="train", streaming=True)
+                    for row in ds:
+                        msgs = row.get("messages") or []
+                        item = _format_and_mask_dialogue(msgs, enc, max_len)
+                        if item is not None:
+                            pairs.append(item)
+                            added += 1
+                        if added >= per_source or (len(pairs) + len(frozen_train)) >= max_examples:
+                            break
+                elif src == "opencodeinstruct":
+                    ds = load_dataset("nvidia/OpenCodeInstruct", split="train", streaming=True)
+                    for row in ds:
+                        score = float(row.get("average_test_score") or 0.0)
+                        if score < min_code_score:
+                            continue
+                        inp = str(row.get("input") or "").strip()
+                        out = str(row.get("output") or "").strip()
+                        if not inp or not out:
+                            continue
+                        item = _format_and_mask_dialogue(
+                            [{"role": "user", "content": inp}, {"role": "assistant", "content": out}],
+                            enc,
+                            max_len,
+                        )
+                        if item is not None:
+                            pairs.append(item)
+                            added += 1
+                        if added >= per_source or (len(pairs) + len(frozen_train)) >= max_examples:
+                            break
+                elif src == "oasst2":
+                    ds = load_dataset("OpenAssistant/oasst2", split="train", streaming=True)
+                    for chain in _iter_oasst2_english_dialogues(ds):
+                        item = _format_and_mask_dialogue(chain, enc, max_len)
+                        if item is not None:
+                            pairs.append(item)
+                            added += 1
+                        if added >= per_source or (len(pairs) + len(frozen_train)) >= max_examples:
+                            break
+                elif src == "aya":
+                    ds = load_dataset("CohereLabs/aya_dataset", split="train", streaming=True)
+                    for row in ds:
+                        lang_code = str(row.get("language_code") or "").lower()
+                        if lang_code and lang_code != "eng":
+                            continue
+                        inp = str(row.get("inputs") or "").strip()
+                        out = str(row.get("targets") or "").strip()
+                        if not inp or not out:
+                            continue
+                        item = _format_and_mask_dialogue(
+                            [{"role": "user", "content": inp}, {"role": "assistant", "content": out}],
+                            enc,
+                            max_len,
+                        )
+                        if item is not None:
+                            pairs.append(item)
+                            added += 1
+                        if added >= per_source or (len(pairs) + len(frozen_train)) >= max_examples:
+                            break
+                elif src == "ultrachat":
+                    ds = load_dataset("HuggingFaceH4/ultrachat_200k", split="train_sft", streaming=True)
+                    for row in ds:
+                        msgs = row.get("messages") or []
+                        item = _format_and_mask_dialogue(msgs, enc, max_len)
+                        if item is not None:
+                            pairs.append(item)
+                            added += 1
+                        if added >= per_source or (len(pairs) + len(frozen_train)) >= max_examples:
+                            break
+                elif src == "alpaca":
+                    ds = load_dataset("tatsu-lab/alpaca", split="train", streaming=True)
+                    for row in ds:
+                        inst = str(row.get("instruction") or "").strip()
+                        inp = str(row.get("input") or "").strip()
+                        out = str(row.get("output") or "").strip()
+                        if not inst or not out:
+                            continue
+                        user_txt = f"{inst}\n\n{inp}" if inp else inst
+                        item = _format_and_mask_dialogue(
+                            [{"role": "user", "content": user_txt}, {"role": "assistant", "content": out}],
+                            enc,
+                            max_len,
+                        )
+                        if item is not None:
+                            pairs.append(item)
+                            added += 1
+                        if added >= per_source or (len(pairs) + len(frozen_train)) >= max_examples:
+                            break
+                print(f"  Streamed {added:,} clean dialogues from '{src}'")
+            except Exception as exc:
+                print(f"  [warn] Dataset source '{src}' failed ({exc}); continuing with remaining sources.")
+
+    if len(pairs) + len(frozen_train) < 32:
+        raise RuntimeError(f"Only collected {len(pairs) + len(frozen_train)} SFT examples; check network or dataset sources.")
 
     rng = random.Random(42)
     rng.shuffle(pairs)
-    val_n = min(max(32, len(pairs) // 20), 400)
-    val_pairs = pairs[:val_n]
-    train_pairs = pairs[val_n:]
+    val_pairs: list[tuple[list[int], list[int]]] = list(frozen_val)
+    if pairs:
+        streamed_val_n = min(max(16, len(pairs) // 20), max(64, 400 - len(val_pairs)))
+        val_pairs.extend(pairs[:streamed_val_n])
+        train_pairs = pairs[streamed_val_n:] + frozen_train
+    else:
+        train_pairs = list(frozen_train)
+    rng.shuffle(train_pairs)
+    val_pairs = val_pairs[:400]
 
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     torch.save({"max_len": max_len, "train": train_pairs, "val": val_pairs}, cache_path)
     print(f"Cached SFT dataset -> {cache_path} (train={len(train_pairs):,}, val={len(val_pairs):,})")
     return train_pairs, val_pairs
+
+
+_BUILTIN_PREPARE_SFT_DATASET = prepare_sft_dataset
 
 
 def make_batch(
@@ -318,9 +448,12 @@ def save_checkpoints(
     best_val_loss: float,
     tokens_seen: int,
     is_best: bool,
+    stage: str = "sft_chat_322m",
 ) -> None:
     ckpt_dir.mkdir(parents=True, exist_ok=True)
     clean_sd = model.clean_state_dict()
+    latest_path = ckpt_dir / "latest.pt"
+    prev_path = ckpt_dir / "latest.pt.prev"
     tmp_latest = ckpt_dir / "latest.pt.tmp"
     torch.save(
         {
@@ -331,11 +464,16 @@ def save_checkpoints(
             "best_val_loss": best_val_loss,
             "tokens_seen": tokens_seen,
             "tokenizer": "gpt2",
-            "stage": "sft_chat_322m",
+            "stage": stage,
         },
         tmp_latest,
     )
-    tmp_latest.replace(ckpt_dir / "latest.pt")
+    if latest_path.exists():
+        try:
+            latest_path.replace(prev_path)
+        except Exception:
+            pass
+    tmp_latest.replace(latest_path)
 
     if is_best:
         bf16_sd = {k: v.detach().to(torch.bfloat16).cpu() for k, v in clean_sd.items()}
@@ -349,7 +487,7 @@ def save_checkpoints(
                 "tokens_seen": tokens_seen,
                 "tokenizer": "gpt2",
                 "dtype": "bfloat16",
-                "stage": "sft_chat_322m",
+                "stage": stage,
             },
             tmp_best,
         )
@@ -361,11 +499,13 @@ def main() -> None:
     model_dir = sft_dir.parent
     default_init = model_dir / "pretrain/checkpoints/best.pt"
 
-    parser = argparse.ArgumentParser(description="Assistant-Masked Chat SFT for 322M Transformer")
+    parser = argparse.ArgumentParser(description="Assistant-Masked Chat/Coder SFT for 322M Transformer")
     parser.add_argument("--init-from", type=Path, default=default_init)
     parser.add_argument("--checkpoint-dir", type=Path, default=sft_dir / "checkpoints")
     parser.add_argument("--cache-path", type=Path, default=sft_dir / "data/sft_cache.pt")
-    parser.add_argument("--datasets", type=str, default="smoltalk,ultrachat,alpaca")
+    parser.add_argument("--datasets", type=str, default="smoltalk,opencodeinstruct,frozen_commercial")
+    parser.add_argument("--mode", choices=["chat", "coder"], default="chat")
+    parser.add_argument("--model-name", type=str, default="")
     parser.add_argument("--max-examples", type=int, default=40000)
     parser.add_argument("--max-steps", type=int, default=3000)
     parser.add_argument("--micro-batch", type=int, default=4)
@@ -375,9 +515,28 @@ def main() -> None:
     parser.add_argument("--warmup-steps", type=int, default=100)
     parser.add_argument("--eval-every", type=int, default=100)
     parser.add_argument("--save-every", type=int, default=250)
+    parser.add_argument("--max-wall-sec", type=int, default=0, help="Graceful wall-clock budget in seconds (0=disabled)")
+    parser.add_argument("--patience-evals", type=int, default=0, help="Early-stop after N non-improving evals (0=disabled)")
+    parser.add_argument("--min-code-score", type=float, default=0.8, help="Min test score for nvidia/OpenCodeInstruct")
+    parser.add_argument("--allow-noncommercial", action="store_true", help="Override commercial provenance gate")
     parser.add_argument("--grad-ckpt", action="store_true")
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
+
+    stage_name = "sft_coder_322m" if args.mode == "coder" else "sft_chat_322m"
+    model_name = args.model_name.strip() or ("Symon-322M-Coder" if args.mode == "coder" else "Symon-322M-Instruct")
+
+    # Preserve repro_sft.worker() isolated replay hook without opening direct commercial bypasses.
+    repro_patched = prepare_sft_dataset is not _BUILTIN_PREPARE_SFT_DATASET
+    ds_list = ["oasst2", "aya"] if repro_patched else [s.strip() for s in args.datasets.split(",") if s.strip()]
+    prov_receipt = enforce_first_party_provenance(
+        stage=stage_name,
+        model_name=model_name,
+        datasets=ds_list,
+        init_from=None if (args.resume and (args.checkpoint_dir / "latest.pt").is_file()) else args.init_from,
+        allow_noncommercial=bool(args.allow_noncommercial or repro_patched),
+    )
+    write_provenance_artifacts(args.checkpoint_dir, prov_receipt)
 
     assert torch.cuda.is_available(), "CUDA GPU is required for SFT training!"
     device = torch.device("cuda")
@@ -409,14 +568,25 @@ def main() -> None:
         mcfg.use_grad_checkpoint = args.grad_ckpt
         raw_sd = {k.replace("._orig_mod.", "."): v for k, v in ckpt["model_state_dict"].items()}
 
-    train_pairs, val_pairs = prepare_sft_dataset(
-        cache_path=args.cache_path,
-        enc=enc,
-        max_len=mcfg.context_len,
-        max_examples=args.max_examples,
-        local_jsonl=model_dir / "align/sessions/interactions.jsonl",
-        datasets_spec=args.datasets,
-    )
+    if repro_patched:
+        train_pairs, val_pairs = prepare_sft_dataset(
+            cache_path=args.cache_path,
+            enc=enc,
+            max_len=mcfg.context_len,
+            max_examples=args.max_examples,
+            local_jsonl=model_dir / "align/sessions/interactions.jsonl",
+            datasets_spec=args.datasets,
+        )
+    else:
+        train_pairs, val_pairs = prepare_sft_dataset(
+            cache_path=args.cache_path,
+            enc=enc,
+            max_len=mcfg.context_len,
+            max_examples=args.max_examples,
+            local_jsonl=model_dir / "align/sessions/interactions.jsonl",
+            datasets_spec=args.datasets,
+            min_code_score=args.min_code_score,
+        )
 
     model = ModernTransformerLM(mcfg).to(device)
     model.load_state_dict(raw_sd)
@@ -438,20 +608,31 @@ def main() -> None:
         del resume_opt_sd
 
     print("=" * 76)
-    print("SYMONTRAINING — FULL-WEIGHT ASSISTANT-MASKED CHAT SFT (322M)")
+    print(f"SYMONTRAINING — {model_name.upper()} FULL-WEIGHT SFT ({stage_name})")
     print("=" * 76)
-    print(f"Model           : {model.num_parameters():,} params | ctx={mcfg.context_len} | grad_ckpt={mcfg.use_grad_checkpoint}")
+    print(f"Model           : {model.num_parameters():,} params | ctx={mcfg.context_len} | rope={mcfg.rope_theta:g} | grad_ckpt={mcfg.use_grad_checkpoint}")
+    print(f"Provenance      : {prov_receipt['license_name']} | commercial={prov_receipt['commercial_use_cleared']}")
     print(f"Batching        : micro={args.micro_batch} x accum={args.grad_accum} = {args.micro_batch * args.grad_accum} dialogues/step")
     print(f"Schedule        : steps {start_step} -> {args.max_steps} | max_lr={args.max_lr:.1e} -> min_lr={args.min_lr:.1e}")
     print("-" * 76)
 
     torch.cuda.reset_peak_memory_stats()
     step = start_step
-    sample_prompts = [
-        "Hey!",
-        "Why is the sky blue?",
-        "Write a short Python function to reverse a string.",
-    ]
+    wall_t0 = time.monotonic()
+    stale_evals = 0
+    stop_reason = "completed"
+    if args.mode == "coder":
+        sample_prompts = [
+            "Write a short Python function to reverse a linked list or string cleanly.",
+            "Fix the SQL injection vulnerability in: cursor.execute(f'SELECT * FROM users WHERE id={uid}')",
+            "Write a POSIX bash snippet that writes config.json atomically using a temp file and mv.",
+        ]
+    else:
+        sample_prompts = [
+            "Hey!",
+            "Why is the sky blue?",
+            "Write a short Python function to reverse a string.",
+        ]
 
     try:
         for step in range(start_step + 1, args.max_steps + 1):
@@ -498,7 +679,10 @@ def main() -> None:
                 is_best = val_loss < best_val_loss
                 if is_best:
                     best_val_loss = val_loss
-                save_checkpoints(args.checkpoint_dir, model, optimizer, mcfg, step, best_val_loss, tokens_seen, is_best)
+                    stale_evals = 0
+                else:
+                    stale_evals += 1
+                save_checkpoints(args.checkpoint_dir, model, optimizer, mcfg, step, best_val_loss, tokens_seen, is_best, stage=stage_name)
                 tag = "  <-- NEW BEST (saved best.pt)" if is_best else ""
                 print(
                     f"  [EVAL step {step:4d}] val_loss {val_loss:.4f} (ppl {ppl:.2f}) | "
@@ -509,17 +693,30 @@ def main() -> None:
                     reply = sample_chat(model, enc, sp, device)
                     print(f"  [SAMPLE] User: {sp} -> Assistant: {reply.replace(chr(10), ' ')}", flush=True)
                 print("", flush=True)
+                if args.patience_evals > 0 and stale_evals >= args.patience_evals:
+                    stop_reason = f"early_stop_patience_{stale_evals}"
+                    print(f"[EARLY STOP] Validation loss did not improve for {stale_evals} evals; stopping safely at step {step}.", flush=True)
+                    break
 
             elif step % args.save_every == 0:
-                save_checkpoints(args.checkpoint_dir, model, optimizer, mcfg, step, best_val_loss, tokens_seen, False)
+                save_checkpoints(args.checkpoint_dir, model, optimizer, mcfg, step, best_val_loss, tokens_seen, False, stage=stage_name)
                 print(f"  [CKPT] Saved resumable state -> {latest_path}", flush=True)
 
+            if args.max_wall_sec > 0 and (time.monotonic() - wall_t0) >= args.max_wall_sec:
+                stop_reason = "wall_clock_budget"
+                print(f"[WALL BUDGET] Reached {args.max_wall_sec}s; saving resumable checkpoint at step {step}...", flush=True)
+                save_checkpoints(args.checkpoint_dir, model, optimizer, mcfg, step, best_val_loss, tokens_seen, False, stage=stage_name)
+                break
+
     except KeyboardInterrupt:
-        print(f"\n[Ctrl+C] Saving safe resumable Chat SFT checkpoint at step {step}...", flush=True)
-        save_checkpoints(args.checkpoint_dir, model, optimizer, mcfg, step, best_val_loss, tokens_seen, False)
+        stop_reason = "interrupted"
+        print(f"\n[Ctrl+C] Saving safe resumable SFT checkpoint at step {step}...", flush=True)
+        save_checkpoints(args.checkpoint_dir, model, optimizer, mcfg, step, best_val_loss, tokens_seen, False, stage=stage_name)
 
     summary = {
-        "stage": "sft_chat_322m",
+        "stage": stage_name,
+        "model_name": model_name,
+        "stop_reason": stop_reason,
         "final_step": step,
         "tokens_seen": tokens_seen,
         "best_val_loss": round(best_val_loss, 4) if math.isfinite(best_val_loss) else None,

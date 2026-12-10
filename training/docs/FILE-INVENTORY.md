@@ -1,6 +1,6 @@
 # SymonStack — Per-Category File Inventory
 
-Generated from physical files on disk under `/home/google/SymonStack` (424 files total, excluding `.git/`, `.venv/`, `node_modules/`, `portal/web/dist/`, `.deploy-backup/`, `engine/cpp/{src,build}/`, `engine/api/data/` runtime DBs/private logs, `engine/storage/minio-data/` live MinIO store, and `.agents/`).
+Generated from physical files on disk under `/home/google/SymonStack` (429 files total, excluding `.git/`, `.venv/`, `node_modules/`, `portal/web/dist/`, `.deploy-backup/`, `engine/cpp/{src,build}/`, `engine/api/data/` runtime DBs/private logs, `engine/storage/minio-data/` live MinIO store, and `.agents/`).
 Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 
 ## 1. Project Root Entry Points & Docs (7 files)
@@ -74,7 +74,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [training/sync_artifacts.sh](../../training/sync_artifacts.sh) | 14.7 KiB | MinIO S3 + rclone symoncloud sync/verify CLI |
 | [training/test_all.py](../../training/test_all.py) | 19.6 KiB |  |
 
-## 4. Training Engines (`training/engines/`) (29 files)
+## 4. Training Engines (`training/engines/`) (30 files)
 
 | Path (relative to repo root) | Size | Notes |
 | :--- | ---: | :--- |
@@ -97,9 +97,10 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [training/engines/transformer_torch/config_322m.py](../../training/engines/transformer_torch/config_322m.py) | 3.6 KiB |  |
 | [training/engines/transformer_torch/engine.json](../../training/engines/transformer_torch/engine.json) | 409 B |  |
 | [training/engines/transformer_torch/env.sh](../../training/engines/transformer_torch/env.sh) | 3.4 KiB |  |
-| [training/engines/transformer_torch/export_hf_and_gguf.py](../../training/engines/transformer_torch/export_hf_and_gguf.py) | 13.5 KiB |  |
+| [training/engines/transformer_torch/export_hf_and_gguf.py](../../training/engines/transformer_torch/export_hf_and_gguf.py) | 16.6 KiB |  |
 | [training/engines/transformer_torch/live_teach.py](../../training/engines/transformer_torch/live_teach.py) | 18.7 KiB |  |
 | [training/engines/transformer_torch/prepare_shards.py](../../training/engines/transformer_torch/prepare_shards.py) | 7.4 KiB |  |
+| [training/engines/transformer_torch/provenance.py](../../training/engines/transformer_torch/provenance.py) | 7.8 KiB | First-party scratch & permissive commercial dataset gate |
 | [training/engines/transformer_torch/requirements.txt](../../training/engines/transformer_torch/requirements.txt) | 167 B |  |
 | [training/engines/transformer_torch/sample_bin.py](../../training/engines/transformer_torch/sample_bin.py) | 8.1 KiB |  |
 | [training/engines/transformer_torch/serve_api.py](../../training/engines/transformer_torch/serve_api.py) | 6.7 KiB |  |
@@ -108,7 +109,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [training/engines/transformer_torch/train_model_track.py](../../training/engines/transformer_torch/train_model_track.py) | 12.2 KiB |  |
 | [training/engines/transformer_torch/transformer_322m.py](../../training/engines/transformer_torch/transformer_322m.py) | 18.2 KiB |  |
 
-## 5. Active Model Track (`training/symon-322m-instruct/`) (143 files)
+## 5. Active Model Track (`training/symon-322m-instruct/`) (145 files)
 
 | Path (relative to repo root) | Size | Notes |
 | :--- | ---: | :--- |
@@ -117,7 +118,8 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [training/symon-322m-instruct/align/checkpoints/latest.pt](../../training/symon-322m-instruct/align/checkpoints/latest.pt) | 1.2 GiB | Weights + AdamW optimizer state for resume (gitignored) |
 | [training/symon-322m-instruct/align/dpo/README.md](../../training/symon-322m-instruct/align/dpo/README.md) | 558 B |  |
 | [training/symon-322m-instruct/align/dpo/checklist.md](../../training/symon-322m-instruct/align/dpo/checklist.md) | 580 B |  |
-| [training/symon-322m-instruct/align/dpo/run.sh](../../training/symon-322m-instruct/align/dpo/run.sh) | 698 B |  |
+| [training/symon-322m-instruct/align/dpo/run.sh](../../training/symon-322m-instruct/align/dpo/run.sh) | 3.3 KiB |  |
+| [training/symon-322m-instruct/align/dpo/train_dpo.py](../../training/symon-322m-instruct/align/dpo/train_dpo.py) | 23.2 KiB | Native PyTorch DPO trainer (`HelpSteer2` / `oasst2` / local) |
 | [training/symon-322m-instruct/align/run_live_teach.sh](../../training/symon-322m-instruct/align/run_live_teach.sh) | 501 B |  |
 | [training/symon-322m-instruct/deploy/README.md](../../training/symon-322m-instruct/deploy/README.md) | 562 B |  |
 | [training/symon-322m-instruct/deploy/checklist.md](../../training/symon-322m-instruct/deploy/checklist.md) | 582 B |  |
@@ -150,7 +152,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [training/symon-322m-instruct/labs/custom_docs_lora/run.sh](../../training/symon-322m-instruct/labs/custom_docs_lora/run.sh) | 672 B |  |
 | [training/symon-322m-instruct/labs/long_context/README.md](../../training/symon-322m-instruct/labs/long_context/README.md) | 519 B |  |
 | [training/symon-322m-instruct/labs/long_context/checklist.md](../../training/symon-322m-instruct/labs/long_context/checklist.md) | 574 B |  |
-| [training/symon-322m-instruct/labs/long_context/run.sh](../../training/symon-322m-instruct/labs/long_context/run.sh) | 663 B |  |
+| [training/symon-322m-instruct/labs/long_context/run.sh](../../training/symon-322m-instruct/labs/long_context/run.sh) | 4.3 KiB | 1k -> 4k RoPE extension launcher (`check`/`smoke`/`run`) |
 | [training/symon-322m-instruct/labs/synthetic_textbooks/README.md](../../training/symon-322m-instruct/labs/synthetic_textbooks/README.md) | 504 B |  |
 | [training/symon-322m-instruct/labs/synthetic_textbooks/checklist.md](../../training/symon-322m-instruct/labs/synthetic_textbooks/checklist.md) | 475 B |  |
 | [training/symon-322m-instruct/labs/synthetic_textbooks/run.sh](../../training/symon-322m-instruct/labs/synthetic_textbooks/run.sh) | 661 B |  |
@@ -221,6 +223,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [training/symon-322m-instruct/sft/repro_sft.py](../../training/symon-322m-instruct/sft/repro_sft.py) | 15.2 KiB |  |
 | [training/symon-322m-instruct/sft/run.sh](../../training/symon-322m-instruct/sft/run.sh) | 1.2 KiB |  |
 | [training/symon-322m-instruct/sft/run_2day_pipeline.sh](../../training/symon-322m-instruct/sft/run_2day_pipeline.sh) | 1.9 KiB |  |
+| [training/symon-322m-instruct/sft/run_coder_sft.sh](../../training/symon-322m-instruct/sft/run_coder_sft.sh) | 2.4 KiB | First-party commercial Symon-322M-Coder SFT launcher |
 | [training/symon-322m-instruct/sft/run_overnight_chat.sh](../../training/symon-322m-instruct/sft/run_overnight_chat.sh) | 1.4 KiB |  |
 | [training/symon-322m-instruct/sft/run_sft_full.sh](../../training/symon-322m-instruct/sft/run_sft_full.sh) | 625 B |  |
 | [training/symon-322m-instruct/sft/run_smoke.sh](../../training/symon-322m-instruct/sft/run_smoke.sh) | 565 B |  |
@@ -254,7 +257,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/manifest.json](../../training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/manifest.json) | 3.7 KiB |  |
 | [training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/result.json](../../training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/result.json) | 436 B |  |
 | [training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/training.log](../../training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/training.log) | 7.6 KiB |  |
-| [training/symon-322m-instruct/sft/train_sft.py](../../training/symon-322m-instruct/sft/train_sft.py) | 21.9 KiB |  |
+| [training/symon-322m-instruct/sft/train_sft.py](../../training/symon-322m-instruct/sft/train_sft.py) | 32.0 KiB |  |
 
 ## 6. Additional Engine-Ready Model Tracks (`training/symon-*`) (27 files)
 
@@ -388,7 +391,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [portal/web/src/utils/api.js](../../portal/web/src/utils/api.js) | 1.4 KiB |  |
 | [portal/web/vite.config.js](../../portal/web/vite.config.js) | 230 B |  |
 
-## 10. Operations Scripts & Systemd Units (`scripts/`, `systemd/`) (62 files)
+## 10. Operations Scripts & Systemd Units (`scripts/`, `systemd/`) (64 files)
 
 | Path (relative to repo root) | Size | Notes |
 | :--- | ---: | :--- |
@@ -400,6 +403,8 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [scripts/rollback-react-flask.sh](../../scripts/rollback-react-flask.sh) | 7.9 KiB |  |
 | [scripts/snapshot-prior-release.sh](../../scripts/snapshot-prior-release.sh) | 3.0 KiB |  |
 | [scripts/start_stack.sh](../../scripts/start_stack.sh) | 3.0 KiB |  |
+| [scripts/symon_watchdog.py](../../scripts/symon_watchdog.py) | 19.8 KiB | Detached multi-stage supervisor + MinIO backup + thermal guard |
+| [scripts/symon_watchdog_launch.sh](../../scripts/symon_watchdog_launch.sh) | 1.7 KiB | `systemd-run --user --scope` detached watchdog launcher |
 | [scripts/symon-0.5b-nano/01_preflight.sh](../../scripts/symon-0.5b-nano/01_preflight.sh) | 280 B |  |
 | [scripts/symon-0.5b-nano/02_prepare_data.sh](../../scripts/symon-0.5b-nano/02_prepare_data.sh) | 294 B |  |
 | [scripts/symon-0.5b-nano/03_train.sh](../../scripts/symon-0.5b-nano/03_train.sh) | 273 B |  |

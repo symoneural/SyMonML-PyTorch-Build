@@ -40,6 +40,7 @@ import tiktoken
 import torch
 
 from config_322m import ModelConfig
+from provenance import MODEL_LICENSE_NAME, ORGANIZATION_NAME, OWNER_NAME, PRODUCT_URL
 
 
 def map_state_dict_to_qwen3(sd: dict[str, torch.Tensor], mcfg: ModelConfig) -> dict[str, torch.Tensor]:
@@ -78,12 +79,21 @@ def map_state_dict_to_qwen3(sd: dict[str, torch.Tensor], mcfg: ModelConfig) -> d
     return hf_sd
 
 
-def build_qwen3_config(mcfg: ModelConfig) -> dict:
-    """Build exact HuggingFace Qwen3ForCausalLM config.json matching our 322.1M model."""
+def build_qwen3_config(mcfg: ModelConfig, *, model_name: str = "Symon-322M") -> dict:
+    """Build HuggingFace Qwen3ForCausalLM-compatible tensor config for 100% first-party weights."""
     head_dim = mcfg.d_model // mcfg.n_heads
     return {
         "architectures": ["Qwen3ForCausalLM"],
         "model_type": "qwen3",
+        "symon_origin": {
+            "model_name": model_name,
+            "author": OWNER_NAME,
+            "organization": ORGANIZATION_NAME,
+            "url": PRODUCT_URL,
+            "license": MODEL_LICENSE_NAME,
+            "weights_origin": "first_party_scratch",
+            "note": "Architecture tag denotes tensor math layout (RoPE/GQA/SwiGLU/QK-Norm) for llama.cpp compatibility; 100% first-party trained weights.",
+        },
         "vocab_size": mcfg.vocab_size,
         "hidden_size": mcfg.d_model,
         "intermediate_size": mcfg.d_ff,
@@ -229,7 +239,27 @@ def main() -> None:
         action="store_true",
         help="If transformers is installed, compare exported Qwen3ForCausalLM logits vs native ModernTransformerLM",
     )
+    parser.add_argument(
+        "--model-name",
+        type=str,
+        default="",
+        help="First-party model name stamped into HuggingFace & GGUF metadata",
+    )
+    parser.add_argument(
+        "--author",
+        type=str,
+        default=OWNER_NAME,
+        help="First-party author stamped into safetensors & GGUF metadata",
+    )
+    parser.add_argument(
+        "--organization",
+        type=str,
+        default=ORGANIZATION_NAME,
+        help="First-party organization stamped into safetensors & GGUF metadata",
+    )
     args = parser.parse_args()
+
+    model_name = (args.model_name or args.out_dir.name or "Symon-322M").strip()
 
     if not args.checkpoint.exists():
         raise FileNotFoundError(f"Checkpoint not found: {args.checkpoint}")
@@ -238,6 +268,7 @@ def main() -> None:
     print("EXPORT *.pt -> HUGGINGFACE (Qwen3ForCausalLM) & GGUF")
     print("=" * 72)
     print(f"Source checkpoint : {args.checkpoint} ({args.checkpoint.stat().st_size / (1024**2):.1f} MB)")
+    print(f"First-party stamp : {model_name} | {args.author} | {args.organization}")
 
     ckpt = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
     mcfg = ModelConfig.from_dict(ckpt["model_config"])
@@ -245,7 +276,7 @@ def main() -> None:
     hf_sd = map_state_dict_to_qwen3(raw_sd, mcfg)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    cfg = build_qwen3_config(mcfg)
+    cfg = build_qwen3_config(mcfg, model_name=model_name)
     (args.out_dir / "config.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     (args.out_dir / "generation_config.json").write_text(
         json.dumps({"bos_token_id": 50256, "eos_token_id": 50256, "do_sample": True, "temperature": 0.7, "top_p": 0.9}, indent=2) + "\n",
@@ -253,11 +284,29 @@ def main() -> None:
     )
     export_gpt2_tokenizer_metadata(args.out_dir)
 
+    # Propagate provenance.json / NOTICE.txt if present alongside source checkpoint
+    for fname in ("provenance.json", "NOTICE.txt"):
+        src_meta = args.checkpoint.parent / fname
+        if src_meta.is_file():
+            (args.out_dir / fname).write_text(src_meta.read_text(encoding="utf-8"), encoding="utf-8")
+
     try:
         from safetensors.torch import save_file
 
         weights_path = args.out_dir / "model.safetensors"
-        save_file(hf_sd, str(weights_path), metadata={"format": "pt", "source": "SymonModelTraining"})
+        save_file(
+            hf_sd,
+            str(weights_path),
+            metadata={
+                "format": "pt",
+                "model_name": model_name,
+                "author": args.author,
+                "organization": args.organization,
+                "url": PRODUCT_URL,
+                "license": MODEL_LICENSE_NAME,
+                "origin": "first_party_scratch",
+            },
+        )
     except ImportError:
         weights_path = args.out_dir / "pytorch_model.bin"
         torch.save(hf_sd, weights_path)
@@ -284,9 +333,43 @@ def main() -> None:
         if convert_py.exists():
             gguf_dir = args.out_dir.parent / "gguf"
             gguf_dir.mkdir(parents=True, exist_ok=True)
+            meta_json = args.out_dir / "gguf_metadata.json"
+            meta_json.write_text(
+                json.dumps(
+                    {
+                        "general.name": model_name,
+                        "general.author": args.author,
+                        "general.organization": args.organization,
+                        "general.basename": "Symon-322M-Base",
+                        "general.description": f"{model_name} — 100% first-party scratch Transformer trained on SyMoNeuRaL hardware.",
+                        "general.quantized_by": f"{args.organization} (llama.cpp)",
+                        "general.url": PRODUCT_URL,
+                        "general.license.name": MODEL_LICENSE_NAME,
+                        "general.license.link": PRODUCT_URL,
+                    },
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
             f16_gguf = gguf_dir / f"{args.out_dir.name}_f16.gguf"
             print(f"\nRunning llama.cpp convert_hf_to_gguf.py -> {f16_gguf} ...")
-            subprocess.run([sys.executable, str(convert_py), str(args.out_dir), "--outfile", str(f16_gguf), "--outtype", "f16"], check=True)
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(convert_py),
+                    str(args.out_dir),
+                    "--outfile",
+                    str(f16_gguf),
+                    "--outtype",
+                    "f16",
+                    "--model-name",
+                    model_name,
+                    "--metadata",
+                    str(meta_json),
+                ],
+                check=True,
+            )
             if quant_bin is not None:
                 for qtype in ("Q8_0", "Q4_K_M"):
                     q_out = gguf_dir / f"{args.out_dir.name}_{qtype.lower()}.gguf"

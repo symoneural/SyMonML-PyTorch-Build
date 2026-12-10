@@ -654,8 +654,13 @@ class TrainingControlHook:
         markers = (
             "repro_sft.py",
             "train_sft.py",
+            "train_dpo.py",
             "train_bin.py",
             "transformer_322m.py",
+            "symon_watchdog.py",
+            "run_coder_sft.sh",
+            "labs/long_context/run.sh",
+            "align/dpo/run.sh",
             "run_2day_pipeline.sh",
             "run_overnight_chat.sh",
             "run_sft_full.sh",

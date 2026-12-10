@@ -7,7 +7,7 @@ source "${ENGINE_DIR}/env.sh"
 ensure_env prepare
 
 run_with_sleep_inhibit "${PYTHON_BIN}" -u "${SFT_DIR}/train_sft.py" \
-    --datasets "smoltalk,alpaca" \
+    --datasets "smoltalk,frozen_commercial" \
     --max-examples 2000 \
     --max-steps 100 \
     --micro-batch 4 --grad-accum 4 \
