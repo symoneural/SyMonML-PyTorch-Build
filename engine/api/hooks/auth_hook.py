@@ -749,6 +749,12 @@ class AuthAccessHook:
                 raise ValueError("Role must be owner, admin, member, or customer.")
             new_active = int(active) if active is not None else row["active"]
             conn.execute("UPDATE users SET role = ?, active = ? WHERE id = ?", (new_role, new_active, user_id))
+            if new_role in ("owner", "admin"):
+                for r in conn.execute("SELECT id FROM routes").fetchall():
+                    conn.execute(
+                        "INSERT OR IGNORE INTO user_route_access (user_id, route_id) VALUES (?, ?)",
+                        (user_id, r["id"]),
+                    )
             if not new_active:
                 conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
             conn.commit()

@@ -167,6 +167,26 @@ class AdminRouteProtectionTests(unittest.TestCase):
         detail = str(r.json().get("detail", "")).lower()
         self.assertIn("admin", detail)
 
+    def test_owner_can_promote_registered_customer_to_admin(self) -> None:
+        partner_token = self._register_customer("ben-partner@example.test")
+        partner_client = self._login_client(partner_token)
+        self.assertEqual(partner_client.get("/api/auth/check", params={"route": "/administration"}).status_code, 403)
+
+        owner_token = self._create_owner("garrett-owner@example.test")
+        owner_client = self._login_client(owner_token)
+        users = owner_client.get("/api/admin/users").json()["users"]
+        partner = next(u for u in users if u["email"] == "ben-partner@example.test")
+        self.assertEqual(partner["role"], "customer")
+
+        patch_res = owner_client.patch(f"/api/admin/users/{partner['id']}", json={"role": "admin"})
+        self.assertEqual(patch_res.status_code, 200, patch_res.text)
+        updated = patch_res.json()["user"]
+        self.assertEqual(updated["role"], "admin")
+        self.assertTrue(any(g["slug"] == "/administration" for g in updated.get("accessible_routes") or []))
+
+        self.assertEqual(partner_client.get("/api/auth/check", params={"route": "/administration"}).status_code, 200)
+        self.assertEqual(partner_client.get("/api/auth/check", params={"route": "/administration/training"}).status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

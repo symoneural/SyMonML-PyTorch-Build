@@ -500,6 +500,20 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
     }
   }
 
+  async function handleToggleRole(u) {
+    const nextRole = u.role === "admin" ? "customer" : "admin";
+    try {
+      await reqJson(`/api/admin/users/${u.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ role: nextRole }),
+      });
+      setStatusMsg({ text: `${u.email} role updated to ${nextRole}.`, kind: "ok" });
+      await loadAdminData();
+    } catch (err) {
+      setStatusMsg({ text: err.message, kind: "err" });
+    }
+  }
+
   async function handleInvite(u) {
     try {
       const res = await reqJson(`/api/admin/users/${u.id}/invite`, { method: "POST" });
@@ -1469,7 +1483,12 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                     <button type="button" className="btn btn-sm" onClick={() => handleInvite(u)}>
                       Invite
                     </button>
-                    {u.role !== "owner" && (
+                    {u.role !== "owner" && u.id !== sessionUser?.id && (
+                      <button type="button" className="btn btn-sm" onClick={() => handleToggleRole(u)}>
+                        {u.role === "admin" ? "Make Customer" : "Make Admin"}
+                      </button>
+                    )}
+                    {u.role !== "owner" && u.id !== sessionUser?.id && (
                       <button type="button" className="btn btn-sm" onClick={() => handleToggleActive(u)}>
                         {u.active ? "Disable" : "Enable"}
                       </button>
