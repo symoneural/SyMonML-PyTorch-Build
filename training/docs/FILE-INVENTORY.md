@@ -45,10 +45,10 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [training/docs/LLM_Roadmap_Guide.pdf](../../training/docs/LLM_Roadmap_Guide.pdf) | 124.8 KiB |  |
 | [training/docs/PROJECT_ASSESSMENT.md](../../training/docs/PROJECT_ASSESSMENT.md) | 5.7 KiB |  |
 | [training/docs/ROADMAP_CHECKLIST.md](../../training/docs/ROADMAP_CHECKLIST.md) | 11.7 KiB |  |
-| [training/docs/Symon_Model_Roadmap_and_Repo_Plan.pdf](../../training/docs/Symon_Model_Roadmap_and_Repo_Plan.pdf) | 230.7 KiB | Updated A2 Landscape single-page brief PDF |
+| [training/docs/Symon_Model_Roadmap_and_Repo_Plan.pdf](../../training/docs/Symon_Model_Roadmap_and_Repo_Plan.pdf) | 217.6 KiB | Updated A2 Landscape single-page brief PDF (mirrored to iCloud) |
 | [training/docs/Transformer_Visual_Reference_Guide.md](../../training/docs/Transformer_Visual_Reference_Guide.md) | 18.2 KiB |  |
 | [training/docs/Transformer_Visual_Reference_Guide.pdf](../../training/docs/Transformer_Visual_Reference_Guide.pdf) | 184.3 KiB |  |
-| [training/docs/build_brief_pdf.py](../../training/docs/build_brief_pdf.py) | 28.9 KiB | Generator script for Symon_Model_Roadmap_and_Repo_Plan.pdf |
+| [training/docs/build_brief_pdf.py](../../training/docs/build_brief_pdf.py) | 28.5 KiB | Generator script for Symon_Model_Roadmap_and_Repo_Plan.pdf |
 | [training/docs/build_roadmap_pdf.py](../../training/docs/build_roadmap_pdf.py) | 33.5 KiB |  |
 | [training/docs/build_visual_guide_pdf.py](../../training/docs/build_visual_guide_pdf.py) | 89.6 KiB |  |
 | [training/docs/create.md](../../training/docs/create.md) | 8.2 KiB |  |
