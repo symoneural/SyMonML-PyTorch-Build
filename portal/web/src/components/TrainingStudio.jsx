@@ -133,6 +133,8 @@ export default function TrainingStudio({
   const vramUsedPct = gpu.vram_used_pct ?? (gpu.vram_total_mb ? Math.round((gpu.vram_used_mb / gpu.vram_total_mb) * 100) : 0);
   const currentJob = jobs.find((j) => j.run_id === activeRunId) || liveJob || jobs[0] || null;
   const samples = liveStats?.samples || [];
+  const effectiveRunLog = runLog || activeWrapper?.log_tail || "";
+  const watchdog = activeWrapper?.watchdog || null;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -144,8 +146,12 @@ export default function TrainingStudio({
             <h3 style={{ margin: 0 }}>{gpu.gpu_name || "No CUDA GPU detected"}</h3>
           </div>
           <div className="admin-row-meta">
-            <span className={`badge ${liveOsTrainers.length > 0 ? "up" : ""}`}>
-              {liveOsTrainers.length > 0 ? `${liveOsTrainers.length} OS Trainer(s) Active` : "Trainers: Idle"}
+            <span className={`badge ${liveOsTrainers.length > 0 || watchdog?.status === "running" ? "up" : ""}`}>
+              {liveOsTrainers.length > 0
+                ? `${liveOsTrainers.length} OS Trainer(s) Active`
+                : watchdog?.status === "running"
+                  ? `Watchdog: ${watchdog.current_stage || "running"}`
+                  : "Trainers: Idle"}
             </span>
             {gpuMode.available && (
               <span className={`badge ${gpuMode.summary?.includes("COMPUTE") ? "up" : ""}`}>
@@ -205,9 +211,162 @@ export default function TrainingStudio({
             </div>
           </div>
         </div>
+
+        {gpu.nvidia_smi_raw && (
+          <div style={{ marginTop: 12 }}>
+            <div className="kicker" style={{ marginBottom: 4 }}>Live Hardware Readout · watch -n 2.5 nvidia-smi</div>
+            <pre
+              className="eval-reply-pre"
+              data-nvidia-smi="1"
+              style={{ maxHeight: 230, overflowX: "auto", whiteSpace: "pre", fontSize: 11.2, lineHeight: 1.35 }}
+            >
+              {gpu.nvidia_smi_raw}
+            </pre>
+          </div>
+        )}
       </div>
 
-      {/* ==================== 2. SYMON MODEL CATALOG (10 TIERS + PER-MODEL MONITOR LINKS) ==================== */}
+      {/* ==================== 2. LIVE TRAINING FEED, PIPELINE BLOCKS, SAMPLES & LOGS ==================== */}
+      {(jobs.length > 0 || liveOsTrainers.length > 0 || activeRunId || liveStats?.step !== undefined || watchdog) && (
+        <div className="compact-card" data-live-monitor="1">
+          <div className="ts-card-head">
+            <div>
+              <div className="kicker">Live Training Feed (Monitoring Only)</div>
+              <h3 style={{ margin: 0 }}>
+                {liveStats?.step
+                  ? `Step ${liveStats.step}/${liveStats.max_steps} (${liveStats.progress_pct}%)`
+                  : currentJob
+                  ? `${currentJob.name || currentJob.job_id} (${currentJob.status})`
+                  : "Active OS Training"}
+              </h3>
+            </div>
+            {watchdog?.pipeline && (
+              <div className="admin-row-meta">
+                <span className={`badge ${watchdog.status === "running" ? "up" : ""}`}>
+                  {watchdog.pipeline} · {watchdog.status}
+                </span>
+                {watchdog.disk_free_gb !== undefined && (
+                  <span className="badge mono">{watchdog.disk_free_gb} GB free</span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {Array.isArray(watchdog?.stages) && watchdog.stages.length > 0 && (
+            <div style={{ marginTop: 10, marginBottom: 12 }}>
+              <div className="kicker" style={{ marginBottom: 6 }}>Overnight Pipeline Blocks ({watchdog.stages.length} Stages)</div>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
+                  gap: 8,
+                }}
+              >
+                {watchdog.stages.map((st, idx) => {
+                  const tone = st.status === "completed" || st.status === "running" ? "up" : st.status === "failed" ? "err" : "";
+                  return (
+                    <div
+                      key={st.name || idx}
+                      className="ts-stat-tile"
+                      style={{
+                        padding: "8px 10px",
+                        borderColor: st.status === "running" ? "var(--accent)" : undefined,
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                        <span className="mono" style={{ fontSize: 11.5, fontWeight: 600 }}>
+                          {idx + 1}. {st.name}
+                        </span>
+                        <span className={`badge ${tone}`}>{st.status}</span>
+                      </div>
+                      <div className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)", marginTop: 4 }}>
+                        {st.latest_step ? `step ${st.latest_step}/${st.target_step || "?"}` : st.kind}
+                        {st.restarts > 0 ? ` · restarts=${st.restarts}` : ""}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {jobs.length > 0 && onSelectRunId && (
+            <div className="filter-strip" style={{ marginTop: 8, marginBottom: 10 }}>
+              {jobs.slice(0, 8).map((j) => {
+                const selected = (activeRunId || currentJob?.run_id) === j.run_id;
+                const badgeCls = j.status === "running" || j.status === "succeeded" ? "up" : j.status === "failed" ? "err" : "";
+                return (
+                  <button
+                    key={j.run_id}
+                    type="button"
+                    className={`btn btn-sm ${selected ? "btn-primary" : ""}`}
+                    onClick={() => onSelectRunId(j.run_id)}
+                  >
+                    <span>{j.job_id}</span>
+                    <span className={`badge ${badgeCls}`}>{j.status}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {liveStats?.step !== null && liveStats?.step !== undefined && (
+            <div style={{ marginBottom: 10 }}>
+              <div className="ts-progress-track" style={{ height: 8, marginBottom: 8 }}>
+                <div
+                  className="ts-progress-fill"
+                  style={{ width: `${Math.min(100, Math.max(0, liveStats.progress_pct || 0))}%` }}
+                />
+              </div>
+              <div className="admin-row-meta">
+                {liveStats.stage && <span className="badge">{liveStats.stage}</span>}
+                {liveStats.loss !== null && liveStats.loss !== undefined && <span className="badge">loss {liveStats.loss}</span>}
+                {liveStats.val_loss !== null && liveStats.val_loss !== undefined && (
+                  <span className="badge up">val_loss {liveStats.val_loss} (ppl {liveStats.ppl})</span>
+                )}
+                {liveStats.lr && <span className="badge">lr {liveStats.lr}</span>}
+                {liveStats.gnorm !== null && liveStats.gnorm !== undefined && <span className="badge">gnorm {liveStats.gnorm}</span>}
+                {liveStats.tok_per_sec && <span className="badge">{liveStats.tok_per_sec.toLocaleString()} tok/s</span>}
+                {liveStats.vram_peak_gb && (
+                  <span className="badge">VRAM {liveStats.vram_peak_gb}/{liveStats.vram_reserved_gb} GB</span>
+                )}
+                {liveStats.eta && <span className="badge">ETA {liveStats.eta}</span>}
+              </div>
+            </div>
+          )}
+
+          <LossSparkline history={liveStats?.loss_history || []} evals={liveStats?.eval_history || []} />
+
+          {samples.length > 0 && (
+            <div style={{ marginTop: 10 }}>
+              <div className="kicker" style={{ marginBottom: 6 }}>Live Sample Model Responses ({samples.length})</div>
+              <div className="admin-list" style={{ gap: 6 }}>
+                {samples.slice(-3).reverse().map((s, idx) => (
+                  <div key={idx} className="ts-sample-card">
+                    <div className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)", marginBottom: 4 }}>
+                      step {s.step}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: "var(--fg-secondary)", whiteSpace: "pre-wrap" }}>
+                      {s.text}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {effectiveRunLog && (
+            <div style={{ marginTop: 10 }}>
+              <div className="kicker" style={{ marginBottom: 4 }}>Live Training Console Tail</div>
+              <pre className="eval-reply-pre" style={{ maxHeight: 260, overflowX: "auto" }}>
+                {effectiveRunLog}
+              </pre>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== 3. SYMON MODEL CATALOG (10 TIERS + PER-MODEL MONITOR LINKS) ==================== */}
       {models.length > 0 && (
         <div className="compact-card" data-model-catalog="1">
           <div className="ts-card-head">
@@ -316,7 +475,7 @@ export default function TrainingStudio({
         </div>
       )}
 
-      {/* ==================== 3. CURRENT RECOMMENDED PATH (READ-ONLY STATUS) ==================== */}
+      {/* ==================== 4. CURRENT RECOMMENDED PATH (READ-ONLY STATUS) ==================== */}
       {showSimplified && (
         <div id="simplified-training-list" className="compact-card" data-training-dashboard="1">
           <div className="kicker">Recommended Path · Symon-322M-Instruct (Read-Only Status)</div>
@@ -375,95 +534,6 @@ export default function TrainingStudio({
                 );
               })}
             </div>
-          )}
-        </div>
-      )}
-
-      {/* ==================== 4. LIVE TRAINING MONITOR, SAMPLES & LOG STREAM ==================== */}
-      {(jobs.length > 0 || liveOsTrainers.length > 0 || activeRunId || liveStats?.step) && (
-        <div className="compact-card" data-live-monitor="1">
-          <div className="ts-card-head">
-            <div>
-              <div className="kicker">Live Training Feed (Monitoring Only)</div>
-              <h3 style={{ margin: 0 }}>
-                {liveStats?.step
-                  ? `Step ${liveStats.step}/${liveStats.max_steps} (${liveStats.progress_pct}%)`
-                  : currentJob
-                  ? `${currentJob.name || currentJob.job_id} (${currentJob.status})`
-                  : "Active OS Training"}
-              </h3>
-            </div>
-          </div>
-
-          {jobs.length > 0 && onSelectRunId && (
-            <div className="filter-strip" style={{ marginTop: 8, marginBottom: 10 }}>
-              {jobs.slice(0, 8).map((j) => {
-                const selected = (activeRunId || currentJob?.run_id) === j.run_id;
-                const badgeCls = j.status === "running" || j.status === "succeeded" ? "up" : j.status === "failed" ? "err" : "";
-                return (
-                  <button
-                    key={j.run_id}
-                    type="button"
-                    className={`btn btn-sm ${selected ? "btn-primary" : ""}`}
-                    onClick={() => onSelectRunId(j.run_id)}
-                  >
-                    <span>{j.job_id}</span>
-                    <span className={`badge ${badgeCls}`}>{j.status}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {liveStats?.step !== null && liveStats?.step !== undefined && (
-            <div style={{ marginBottom: 10 }}>
-              <div className="ts-progress-track" style={{ height: 8, marginBottom: 8 }}>
-                <div
-                  className="ts-progress-fill"
-                  style={{ width: `${Math.min(100, Math.max(0, liveStats.progress_pct || 0))}%` }}
-                />
-              </div>
-              <div className="admin-row-meta">
-                {liveStats.stage && <span className="badge">{liveStats.stage}</span>}
-                {liveStats.loss !== null && liveStats.loss !== undefined && <span className="badge">loss {liveStats.loss}</span>}
-                {liveStats.val_loss !== null && liveStats.val_loss !== undefined && (
-                  <span className="badge up">val_loss {liveStats.val_loss} (ppl {liveStats.ppl})</span>
-                )}
-                {liveStats.lr && <span className="badge">lr {liveStats.lr}</span>}
-                {liveStats.gnorm !== null && liveStats.gnorm !== undefined && <span className="badge">gnorm {liveStats.gnorm}</span>}
-                {liveStats.tok_per_sec && <span className="badge">{liveStats.tok_per_sec.toLocaleString()} tok/s</span>}
-                {liveStats.vram_peak_gb && (
-                  <span className="badge">VRAM {liveStats.vram_peak_gb}/{liveStats.vram_reserved_gb} GB</span>
-                )}
-                {liveStats.eta && <span className="badge">ETA {liveStats.eta}</span>}
-              </div>
-            </div>
-          )}
-
-          <LossSparkline history={liveStats?.loss_history || []} evals={liveStats?.eval_history || []} />
-
-          {samples.length > 0 && (
-            <div style={{ marginTop: 10 }}>
-              <div className="kicker" style={{ marginBottom: 6 }}>Live Sample Model Responses ({samples.length})</div>
-              <div className="admin-list" style={{ gap: 6 }}>
-                {samples.slice(-3).reverse().map((s, idx) => (
-                  <div key={idx} className="ts-sample-card">
-                    <div className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)", marginBottom: 4 }}>
-                      step {s.step}
-                    </div>
-                    <div style={{ fontSize: 12.5, color: "var(--fg-secondary)", whiteSpace: "pre-wrap" }}>
-                      {s.text}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {runLog && (
-            <pre className="eval-reply-pre" style={{ maxHeight: 260, marginTop: 10 }}>
-              {runLog}
-            </pre>
           )}
         </div>
       )}

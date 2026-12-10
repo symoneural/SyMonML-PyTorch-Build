@@ -2098,18 +2098,39 @@ class TrainingControlHook:
             "text": "\n".join(sliced),
         }
 
+    @staticmethod
+    def _read_watchdog_status() -> dict[str, Any] | None:
+        wp = TRAINING_ROOT / "watchdog_status.json"
+        if not wp.is_file():
+            return None
+        try:
+            data = json.loads(wp.read_text(encoding="utf-8", errors="replace"))
+            return data if isinstance(data, dict) else None
+        except Exception:
+            return None
+
     def active_or_latest_metrics(self) -> dict[str, Any] | None:
+        wd = self._read_watchdog_status()
         jobs = self.list_jobs(limit=5)
         if jobs:
             target = next((j for j in jobs if j["status"] in ("running", "stopping")), jobs[0])
             log_path = Path(target["log_file"])
             raw = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
-            return {"job": target, "metrics": parse_training_metrics(raw)}
+            return {
+                "job": target,
+                "metrics": parse_training_metrics(raw),
+                "log_tail": "\n".join(raw.splitlines()[-120:]),
+                "watchdog": wd,
+            }
         # Fall back to newest live/disk training log (e.g. terminal/systemd runs)
         os_trainers = self.discover_live_os_trainers()
         if os_trainers:
             mid = os_trainers[0].get("model_id") or "symon-322m-instruct"
             lp, rinfo = self._find_latest_model_run_and_log(mid)
+            if wd and wd.get("status") in ("running", "paused_thermal"):
+                active_st = next((s for s in (wd.get("stages") or []) if s.get("status") == "running"), None)
+                if active_st and active_st.get("log_file") and Path(active_st["log_file"]).is_file():
+                    lp = Path(active_st["log_file"])
             raw = lp.read_text(encoding="utf-8", errors="replace") if lp and lp.is_file() else ""
             return {
                 "job": {
@@ -2121,6 +2142,8 @@ class TrainingControlHook:
                     "elapsed_sec": os_trainers[0].get("elapsed_sec", 0),
                 },
                 "metrics": parse_training_metrics(raw),
+                "log_tail": "\n".join(raw.splitlines()[-120:]),
+                "watchdog": wd,
                 "run_info": rinfo,
             }
         lp, rinfo = self._find_latest_model_run_and_log("symon-322m-instruct")
@@ -2135,6 +2158,8 @@ class TrainingControlHook:
                     "log_file": str(lp),
                 },
                 "metrics": parse_training_metrics(raw),
+                "log_tail": "\n".join(raw.splitlines()[-120:]),
+                "watchdog": wd,
                 "run_info": rinfo,
             }
         return None

@@ -2473,3 +2473,68 @@
   border: 1px solid var(--hairline);
   background: var(--surface-2);
 }
+
+/* Pending Admin Approval Holding Lounge */
+.hold-lounge {
+  max-width: 720px;
+  margin: 24px auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.hold-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline-2);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg);
+  width: fit-content;
+}
+
+.hold-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f59e0b;
+  animation: hold-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes hold-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.42; transform: scale(0.84); }
+}
+
+.hold-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hold-step {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+}
+
+.hold-step-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.hold-step-sub {
+  font-size: 12.5px;
+  color: var(--fg-secondary);
+  margin-top: 2px;
+}

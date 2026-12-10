@@ -85,6 +85,8 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
   const [authReady, setAuthReady] = useState(false);
   const tabStripRef = useRef(null);
   const [sessionUser, setSessionUser] = useState(null);
+  const [authMode, setAuthMode] = useState("signin");
+  const [checkingAccess, setCheckingAccess] = useState(false);
   const [loginMsg, setLoginMsg] = useState({ text: "", kind: "" });
   const [setupMsg, setSetupMsg] = useState({ text: "", kind: "" });
   const [setupDone, setSetupDone] = useState(false);
@@ -336,7 +338,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
       }
     };
     tick();
-    const timer = setInterval(tick, adminActiveRunId ? 2500 : 5000);
+    const timer = setInterval(tick, 2500);
     return () => {
       alive = false;
       clearInterval(timer);
@@ -414,6 +416,14 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
     boot();
   }, [boot]);
 
+  useEffect(() => {
+    if (!authReady || !sessionUser || isAdminUser(sessionUser)) return undefined;
+    const timer = setInterval(() => {
+      boot();
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [authReady, boot, sessionUser]);
+
   async function handleLogin(e) {
     e.preventDefault();
     setLoginMsg({ text: "", kind: "" });
@@ -433,6 +443,37 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
       await boot();
     } catch (err) {
       setLoginMsg({ text: err.message, kind: "err" });
+    }
+  }
+
+  async function handleRegister(e) {
+    e.preventDefault();
+    setLoginMsg({ text: "", kind: "" });
+    const fd = new FormData(e.currentTarget);
+    const email = String(fd.get("email") || "").trim();
+    const password = String(fd.get("password") || "");
+    const password2 = String(fd.get("password2") || "");
+    if (password !== password2) {
+      setLoginMsg({ text: "Passwords do not match.", kind: "err" });
+      return;
+    }
+    try {
+      await reqJson("/api/auth/register", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      await boot();
+    } catch (err) {
+      setLoginMsg({ text: err.message, kind: "err" });
+    }
+  }
+
+  async function handleRefreshAccess() {
+    setCheckingAccess(true);
+    try {
+      await boot();
+    } finally {
+      setCheckingAccess(false);
     }
   }
 
@@ -652,12 +693,12 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
     );
   }
 
-  // Signed-in non-admin (customer/member) -> honest Access Denied screen with permitted destinations
+  // Signed-in non-admin (customer/member) -> SyMoNeuRaL Access Holding Lounge
   if (sessionUser && !isAdminUser(sessionUser)) {
     const { customAccess } = getVisibleGroups(sessionUser);
     return (
       <AppShell
-        title="Access Restricted"
+        title="Pending Admin Approval"
         subtitle={`${sessionUser.email} · ${sessionUser.role}`}
         drawerOpen={drawerOpen}
         onToggleDrawer={() => setDrawerOpen((v) => !v)}
@@ -691,32 +732,83 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
         }
       >
         <div className="screen-pane">
-          <div className="compact-card" data-access-state="forbidden" role="alert">
-            <div className="kicker">403 · Administrator Access Required</div>
-            <h1 style={{ fontSize: 22, margin: "6px 0 8px" }}>Administration is restricted</h1>
-            <p style={{ color: "var(--fg-secondary)", marginBottom: 14 }}>
-              You are signed in as <span className="mono">{sessionUser.email}</span> ({sessionUser.role}).
-              Administration, Learn, Training, and MinIO are available to owner and admin accounts only.
-            </p>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <a
-                className="btn btn-primary btn-sm"
-                href="/symonchat/"
-                onClick={(e) => handleLinkClick(e, "/symonchat/", true)}
-              >
-                Open SymonChat
-              </a>
-              <a className="btn btn-sm" href="/" onClick={(e) => handleLinkClick(e, "/", true)}>
-                Overview
-              </a>
-              {customAccess.map((item) => (
-                <a key={item.id} className="btn btn-sm" href={item.href}>
-                  {item.label}
+          <div className="hold-lounge">
+            <div className="compact-card" data-access-state="forbidden" role="alert">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+                <div className="hold-status-pill">
+                  <span className="hold-pulse-dot" aria-hidden="true" />
+                  <span>Holding Lounge · Awaiting Owner Approval</span>
+                </div>
+                <span className="badge mono">{sessionUser.email}</span>
+              </div>
+
+              <h1 style={{ fontSize: 23, margin: "4px 0 8px", letterSpacing: "-0.02em" }}>
+                Your SyMoNeuRaL account is queued for admin access
+              </h1>
+              <p style={{ color: "var(--fg-secondary)", marginBottom: 16, lineHeight: 1.5 }}>
+                You are signed in as <span className="mono">{sessionUser.email}</span> (current role:{" "}
+                <strong>{sessionUser.role}</strong>). As soon as the workspace owner grants administrator privileges,
+                this page automatically unlocks the Administration, Training Monitor, MinIO, and Portal controls.
+              </p>
+
+              <div className="hold-steps" style={{ marginBottom: 16 }}>
+                <div className="hold-step">
+                  <div>
+                    <div className="hold-step-title">01 · Account Verified</div>
+                    <div className="hold-step-sub">Credentials active for {sessionUser.email}</div>
+                  </div>
+                  <span className="badge up">Ready</span>
+                </div>
+                <div className="hold-step">
+                  <div>
+                    <div className="hold-step-title">02 · Owner Approval</div>
+                    <div className="hold-step-sub">Owner promotes your role via Administration → Users → Make Admin</div>
+                  </div>
+                  <span className="badge">Pending</span>
+                </div>
+                <div className="hold-step">
+                  <div>
+                    <div className="hold-step-title">03 · Console Auto-Unlock</div>
+                    <div className="hold-step-sub">Session status checks automatically every 15 seconds</div>
+                  </div>
+                  <span className="badge mono">Auto</span>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={handleRefreshAccess}
+                  disabled={checkingAccess}
+                >
+                  {checkingAccess ? "Checking…" : "Check Approval Status"}
+                </button>
+                <a
+                  className="btn btn-sm"
+                  href="/symonchat/"
+                  onClick={(e) => handleLinkClick(e, "/symonchat/", true)}
+                >
+                  Open SymonChat
                 </a>
-              ))}
-              <button type="button" className="btn btn-sm" onClick={handleLogout}>
-                Switch Account
-              </button>
+                <a className="btn btn-sm" href="/architecture/" onClick={(e) => handleLinkClick(e, "/architecture/", true)}>
+                  Architecture
+                </a>
+                <a className="btn btn-sm" href="/gallery/" onClick={(e) => handleLinkClick(e, "/gallery/", true)}>
+                  Gallery
+                </a>
+                <a className="btn btn-sm" href="/" onClick={(e) => handleLinkClick(e, "/", true)}>
+                  Overview
+                </a>
+                {customAccess.map((item) => (
+                  <a key={item.id} className="btn btn-sm" href={item.href}>
+                    {item.label}
+                  </a>
+                ))}
+                <button type="button" className="btn btn-sm" onClick={handleLogout}>
+                  Switch Account
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -724,7 +816,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
     );
   }
 
-  // Unauthenticated -> Sign In screen (honors ?next= after authentication)
+  // Unauthenticated -> Sign In or Create Account screen (honors ?next= after approval)
   if (!sessionUser) {
     return (
       <div className="chat-viewport">
@@ -745,35 +837,94 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
           />
           <div className="auth-center">
             <div className="auth-sheet">
-              <h1>Administrator Sign In</h1>
+              <h1>{authMode === "signup" ? "Create Team Account" : "Administrator Sign In"}</h1>
               <p className="auth-sub">
-                {nextPath
-                  ? `Sign in to continue to ${nextPath}.`
-                  : "Owner and admin access for users, billing, routes, sessions, and MinIO checkpoints."}
+                {authMode === "signup"
+                  ? "Create your SyMoNeuRaL account to join the owner approval queue for administration access."
+                  : nextPath
+                    ? `Sign in to continue to ${nextPath}.`
+                    : "Owner and admin access for users, billing, training, routes, and MinIO checkpoints."}
               </p>
-              {setupMsg.text && <div className={`notice ${setupMsg.kind}`} style={{ marginBottom: 12 }}>{setupMsg.text}</div>}
-              <form onSubmit={handleLogin}>
-                <label className="field">
-                  <span>Email</span>
-                  <input
-                    name="email"
-                    type="email"
-                    autoComplete="username"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    placeholder="gmcdonald@symoneural.com"
-                    required
-                  />
-                </label>
-                <label className="field">
-                  <span>Password</span>
-                  <input name="password" type="password" autoComplete="current-password" required />
-                </label>
-                <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
+
+              <div className="segmented" role="tablist" aria-label="Administration authentication mode" style={{ marginBottom: 14 }}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authMode === "signin"}
+                  className={`seg-btn ${authMode === "signin" ? "active" : ""}`}
+                  onClick={() => {
+                    setAuthMode("signin");
+                    setLoginMsg({ text: "", kind: "" });
+                  }}
+                >
                   Sign In
                 </button>
-              </form>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authMode === "signup"}
+                  className={`seg-btn ${authMode === "signup" ? "active" : ""}`}
+                  onClick={() => {
+                    setAuthMode("signup");
+                    setLoginMsg({ text: "", kind: "" });
+                  }}
+                >
+                  Create Account
+                </button>
+              </div>
+
+              {setupMsg.text && <div className={`notice ${setupMsg.kind}`} style={{ marginBottom: 12 }}>{setupMsg.text}</div>}
+              {authMode === "signin" ? (
+                <form onSubmit={handleLogin}>
+                  <label className="field">
+                    <span>Email</span>
+                    <input
+                      name="email"
+                      type="email"
+                      autoComplete="username"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      placeholder="gmcdonald@symoneural.com"
+                      required
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Password</span>
+                    <input name="password" type="password" autoComplete="current-password" required />
+                  </label>
+                  <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
+                    Sign In
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleRegister}>
+                  <label className="field">
+                    <span>Work Email</span>
+                    <input
+                      name="email"
+                      type="email"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      placeholder="ben@symoneural.com"
+                      required
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Password (min 8 characters)</span>
+                    <input name="password" type="password" minLength={8} autoComplete="new-password" required />
+                  </label>
+                  <label className="field">
+                    <span>Confirm Password</span>
+                    <input name="password2" type="password" minLength={8} autoComplete="new-password" required />
+                  </label>
+                  <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
+                    Create Account &amp; Request Access
+                  </button>
+                </form>
+              )}
               {loginMsg.text && <div className={`notice ${loginMsg.kind}`}>{loginMsg.text}</div>}
             </div>
           </div>
@@ -1202,11 +1353,24 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
               )}
 
               {!training.loaded && (
-                <div className="compact-card">Loading preflight…</div>
+                <div className="compact-card">Loading live telemetry…</div>
+              )}
+
+              {training.loaded && training.overview && (
+                <TrainingStudio
+                  overview={training.overview}
+                  metrics={training.metrics}
+                  simplified={training.simplified}
+                  jobs={training.overview?.jobs || []}
+                  activeRunId={adminActiveRunId}
+                  onSelectRunId={setAdminActiveRunId}
+                  runLog={adminRunLog}
+                  showSimplified={false}
+                />
               )}
 
               {training.loaded && training.preflight7h && (
-                <>
+                <div style={{ marginTop: 16 }}>
                   {(() => {
                     const pf = training.preflight7h;
                     const ready = Boolean(pf.ready);
@@ -1344,7 +1508,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                       </div>
                     </div>
                   )}
-                </>
+                </div>
               )}
 
               {training.loaded && training.preflight2day && (
@@ -1447,19 +1611,6 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                     </div>
                   )}
                 </>
-              )}
-
-              {training.loaded && training.overview && (
-                <TrainingStudio
-                  overview={training.overview}
-                  metrics={training.metrics}
-                  simplified={training.simplified}
-                  jobs={training.overview?.jobs || []}
-                  activeRunId={adminActiveRunId}
-                  onSelectRunId={setAdminActiveRunId}
-                  runLog={adminRunLog}
-                  showSimplified={false}
-                />
               )}
             </section>
           )}

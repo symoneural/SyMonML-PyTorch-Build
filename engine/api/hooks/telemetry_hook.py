@@ -129,6 +129,14 @@ def gpu_telemetry() -> dict:
     except Exception:
         pass
 
+    # Capture literal `nvidia-smi` terminal output for live UI `watch nvidia-smi` display
+    try:
+        p_raw = subprocess.run(["nvidia-smi"], capture_output=True, text=True, timeout=3, check=False)
+        if p_raw.returncode == 0 and p_raw.stdout.strip():
+            info["nvidia_smi_raw"] = p_raw.stdout.rstrip()
+    except Exception:
+        pass
+
     return info
 
 
