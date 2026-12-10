@@ -1857,8 +1857,9 @@
   margin-top: 0;
 }
 
-/* Bottom Tab Bar (Claude / iOS Pill Style) */
+/* Bottom Tab Bar (Claude / iOS Pill Style — Mobile only; desktop uses the persistent left rail) */
 .bottom-tabbar {
+  display: none;
   flex: none;
   background: var(--surface);
   border-top: 1px solid var(--hairline);
@@ -1977,6 +1978,10 @@
 
   .screen-pane {
     padding: 14px 12px;
+  }
+
+  .bottom-tabbar {
+    display: block;
   }
 }
 

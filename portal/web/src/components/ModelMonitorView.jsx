@@ -125,9 +125,6 @@ export default function ModelMonitorView({ modelId = "symon-322m-instruct", allM
             >
               All Models Overview
             </a>
-            <button type="button" className="btn btn-sm" onClick={fetchMonitor}>
-              Refresh Now
-            </button>
           </div>
         </div>
 

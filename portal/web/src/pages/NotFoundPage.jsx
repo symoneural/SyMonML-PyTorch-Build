@@ -35,11 +35,6 @@ export default function NotFoundPage({ path = "/" }) {
         </a>
       }
       sidebarBody={<SiteDrawerNav user={user} activeId="" onNavigate={() => setDrawerOpen(false)} />}
-      topRight={
-        <a className="btn btn-primary btn-sm" href="/" onClick={(e) => handleLinkClick(e, "/", true)}>
-          Overview
-        </a>
-      }
     >
       <div className="screen-pane">
         <div className="compact-card" data-page-state="not-found" role="alert">

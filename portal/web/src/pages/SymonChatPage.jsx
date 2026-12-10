@@ -1,15 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import AppShell from "../components/AppShell.jsx";
-import SiteDrawerNav from "../components/SiteDrawerNav.jsx";
+import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
+import SiteDrawerNav, { PublicBottomBar } from "../components/SiteDrawerNav.jsx";
 import { Toolbar } from "../components/TopBar.jsx";
 import ChatComposer from "../components/ChatComposer.jsx";
 import CreditsDialog from "../components/CreditsDialog.jsx";
 import HistoryDialog from "../components/HistoryDialog.jsx";
 import PluginPickerDialog from "../components/PluginPickerDialog.jsx";
 import {
-  IconCard,
   IconClock,
-  IconLogOut,
   IconNewChat,
   IconSliders,
 } from "../components/Icons.jsx";
@@ -715,20 +713,8 @@ export default function SymonChatPage() {
           sidebarBody={
             <SiteDrawerNav user={null} activeId="symonchat" onNavigate={() => setRailOpen(false)} />
           }
-          sidebarFooter={
-            <span className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>
-              © 2026 SymonSaysLLC
-            </span>
-          }
-          topRight={
-            <a
-              className="btn btn-sm"
-              href="/pricing/"
-              onClick={(e) => handleLinkClick(e, "/pricing/", true)}
-            >
-              Pricing
-            </a>
-          }
+          sidebarFooter={<DrawerSessionFooter user={null} />}
+          bottomBar={<PublicBottomBar activeId="symonchat" onSelect={() => setRailOpen(false)} />}
         >
           <div className="screen-pane">
             {!authReady ? (
@@ -884,22 +870,7 @@ export default function SymonChatPage() {
 
   const chatActionsSlot = (
     <div className="drawer-section" data-nav-group="chat-actions">
-      <div className="drawer-section-label">Chat</div>
-      <button id="btn-rail-new-chat" type="button" className="drawer-item" onClick={handleNewChat}>
-        <span className="drawer-item-icon"><IconNewChat /></span>
-        <span>New Chat</span>
-      </button>
-      <button
-        type="button"
-        className="drawer-item"
-        onClick={() => {
-          setRailOpen(false);
-          openPacksModal();
-        }}
-      >
-        <span className="drawer-item-icon"><IconCard /></span>
-        <span>Buy Tokens</span>
-      </button>
+      <div className="drawer-section-label">Options</div>
       <button
         id="btn-toggle-ledger"
         type="button"
@@ -990,20 +961,12 @@ export default function SymonChatPage() {
           />
         }
         sidebarFooter={
-          <>
-            <div id="sc-user-sub" className="wallet-email">{user.email}</div>
-            <button
-              id="btn-sc-logout"
-              type="button"
-              className="bar-icon-btn"
-              title="Sign Out"
-              aria-label="Sign Out"
-              style={{ color: "var(--red)" }}
-              onClick={handleLogout}
-            >
-              <IconLogOut />
-            </button>
-          </>
+          <DrawerSessionFooter
+            user={user}
+            onLogout={handleLogout}
+            emailId="sc-user-sub"
+            logoutId="btn-sc-logout"
+          />
         }
         topRight={
           <>

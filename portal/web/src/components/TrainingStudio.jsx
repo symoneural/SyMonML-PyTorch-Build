@@ -75,6 +75,7 @@ export default function TrainingStudio({
   runLog = "",
   showSimplified = true,
   defaultRunbookOpen = false,
+  showAdminActivationLink = true,
 }) {
   const catalog = overview?.catalog || [];
   const models = overview?.models || [];
@@ -395,13 +396,15 @@ export default function TrainingStudio({
               <div className="kicker">Model-First Workspace · Monitoring-Only</div>
               <h3 style={{ margin: 0 }}>Symon Model Tiers ({models.length} Models · {engines.length || 6} Engines)</h3>
             </div>
-            <a
-              href="/administration/models/"
-              className="btn btn-sm"
-              onClick={(e) => handleLinkClick(e, "/administration/models/", true)}
-            >
-              Commissioning Activation →
-            </a>
+            {showAdminActivationLink && (
+              <a
+                href="/administration/models/"
+                className="btn btn-sm"
+                onClick={(e) => handleLinkClick(e, "/administration/models/", true)}
+              >
+                Commissioning Activation →
+              </a>
+            )}
           </div>
 
           <div className="filter-strip" style={{ marginTop: 10 }} role="group" aria-label="Filter Symon models by lineup">

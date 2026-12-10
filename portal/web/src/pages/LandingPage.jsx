@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
-import AppShell, { BottomTabBar } from "../components/AppShell.jsx";
-import SiteDrawerNav from "../components/SiteDrawerNav.jsx";
-import { IconCard, IconChat, IconHome, IconImage, IconLayers, IconLogOut } from "../components/Icons.jsx";
+import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
+import SiteDrawerNav, { PublicBottomBar } from "../components/SiteDrawerNav.jsx";
 import { handleLinkClick, isAdminUser } from "../nav/destinations.js";
 
 const TIERS = [
@@ -94,37 +93,11 @@ export default function LandingPage({ view = "home" }) {
   const isAdmin = isAdminUser(user);
   const activeId = ACTIVE_IDS[view] || "overview";
 
-  const bottomTabs = [
-    { id: "overview", label: "Home", href: "/", icon: <IconHome />, spa: true },
-    { id: "architecture", label: "Stack", href: "/architecture/", icon: <IconLayers />, spa: true },
-    { id: "gallery", label: "Gallery", href: "/gallery/", icon: <IconImage />, spa: true },
-    { id: "pricing", label: "Pricing", href: "/pricing/", icon: <IconCard />, spa: true },
-    { id: "symonchat", label: "Chat", href: "/symonchat/", icon: <IconChat />, spa: true },
-  ];
-
   const sidebarBody = (
     <SiteDrawerNav user={user} activeId={activeId} onNavigate={() => setDrawerOpen(false)} />
   );
 
-  const sidebarFooter = user ? (
-    <>
-      <div className="wallet-email">{user.email}</div>
-      <button
-        type="button"
-        className="bar-icon-btn"
-        title="Sign Out"
-        aria-label="Sign Out"
-        style={{ color: "var(--red)" }}
-        onClick={handleLogout}
-      >
-        <IconLogOut />
-      </button>
-    </>
-  ) : (
-    <span className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>
-      © 2026 SymonSaysLLC
-    </span>
-  );
+  const sidebarFooter = <DrawerSessionFooter user={user} onLogout={handleLogout} />;
 
   const topRight = user ? (
     <a
@@ -154,7 +127,7 @@ export default function LandingPage({ view = "home" }) {
       sidebarBody={sidebarBody}
       sidebarFooter={sidebarFooter}
       topRight={topRight}
-      bottomBar={<BottomTabBar tabs={bottomTabs} activeId={activeId} onSelect={() => setDrawerOpen(false)} />}
+      bottomBar={<PublicBottomBar activeId={activeId} onSelect={() => setDrawerOpen(false)} />}
     >
       {view === "home" && (
         <div className="screen-pane">

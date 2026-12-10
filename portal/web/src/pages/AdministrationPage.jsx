@@ -1,20 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import AppShell, { BottomTabBar } from "../components/AppShell.jsx";
+import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
 import SiteDrawerNav from "../components/SiteDrawerNav.jsx";
 import TrainingStudio from "../components/TrainingStudio.jsx";
 import { Toolbar, TopBar } from "../components/TopBar.jsx";
 import {
-  IconCard,
-  IconClock,
-  IconCpu,
   IconDatabase,
-  IconLayers,
-  IconLogOut,
   IconRefresh,
-  IconRoute,
-  IconSearch,
-  IconSliders,
-  IconUsers,
 } from "../components/Icons.jsx";
 import {
   ADMIN_TABS,
@@ -36,17 +27,6 @@ const TAB_TITLES = {
   routes: "Routes",
   sessions: "Sessions",
   minio: "MinIO Checkpoints",
-};
-
-const TAB_HREFS = {
-  settings: "/administration/settings/",
-  training: "/administration/training/",
-  models: "/administration/models/",
-  users: "/administration/users/",
-  billing: "/administration/billing/",
-  routes: "/administration/routes/",
-  sessions: "/administration/sessions/",
-  minio: "/administration/minio/",
 };
 
 const CATEGORY_LABELS = {
@@ -711,21 +691,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
           </a>
         }
         sidebarBody={<SiteDrawerNav user={sessionUser} activeId="" onNavigate={() => setDrawerOpen(false)} />}
-        sidebarFooter={
-          <>
-            <div className="wallet-email">{sessionUser.email}</div>
-            <button
-              type="button"
-              className="bar-icon-btn"
-              title="Sign Out"
-              aria-label="Sign Out"
-              style={{ color: "var(--red)" }}
-              onClick={handleLogout}
-            >
-              <IconLogOut />
-            </button>
-          </>
-        }
+        sidebarFooter={<DrawerSessionFooter user={sessionUser} onLogout={handleLogout} />}
         topRight={
           <button type="button" className="btn btn-sm" onClick={handleLogout}>
             Sign Out
@@ -792,23 +758,11 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                 >
                   Open SymonChat
                 </a>
-                <a className="btn btn-sm" href="/architecture/" onClick={(e) => handleLinkClick(e, "/architecture/", true)}>
-                  Architecture
-                </a>
-                <a className="btn btn-sm" href="/gallery/" onClick={(e) => handleLinkClick(e, "/gallery/", true)}>
-                  Gallery
-                </a>
-                <a className="btn btn-sm" href="/" onClick={(e) => handleLinkClick(e, "/", true)}>
-                  Overview
-                </a>
                 {customAccess.map((item) => (
                   <a key={item.id} className="btn btn-sm" href={item.href}>
                     {item.label}
                   </a>
                 ))}
-                <button type="button" className="btn btn-sm" onClick={handleLogout}>
-                  Switch Account
-                </button>
               </div>
             </div>
           </div>
@@ -936,106 +890,11 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
 
   const user = sessionUser;
 
-  const selectTab = (nextTab) => {
-    const href = TAB_HREFS[nextTab] || "/administration/";
-    setDrawerOpen(false);
-    navigateTo(href, { spa: true });
-  };
-
-  const tabIconMap = {
-    users: <IconUsers />,
-    card: <IconCard />,
-    route: <IconRoute />,
-    clock: <IconClock />,
-    database: <IconDatabase />,
-    sliders: <IconSliders />,
-    cpu: <IconCpu />,
-    layers: <IconLayers />,
-  };
-
-  const bottomTabs = ADMIN_TABS.map((t) => ({
-    id: t.id,
-    label: t.label,
-    href: t.href,
-    icon: tabIconMap[t.icon],
-    spa: true,
-  }));
-
-  const manageSlot = (
-    <div className="drawer-section" data-nav-group="manage">
-      <div className="drawer-section-label">Manage</div>
-      <a
-        href="/administration/settings/"
-        className={`drawer-item ${tab === "settings" ? "active" : ""}`}
-        aria-current={tab === "settings" ? "page" : undefined}
-        onClick={(e) => handleLinkClick(e, "/administration/settings/", true, () => setDrawerOpen(false))}
-      >
-        <span className="drawer-item-icon"><IconSliders /></span>
-        <span>Settings</span>
-      </a>
-      <a
-        href="/administration/training/"
-        className={`drawer-item ${tab === "training" ? "active" : ""}`}
-        aria-current={tab === "training" ? "page" : undefined}
-        onClick={(e) => handleLinkClick(e, "/administration/training/", true, () => setDrawerOpen(false))}
-      >
-        <span className="drawer-item-icon"><IconCpu /></span>
-        <span>Monitoring</span>
-      </a>
-      <a
-        href="/administration/models/"
-        className={`drawer-item ${tab === "models" ? "active" : ""}`}
-        aria-current={tab === "models" ? "page" : undefined}
-        onClick={(e) => handleLinkClick(e, "/administration/models/", true, () => setDrawerOpen(false))}
-      >
-        <span className="drawer-item-icon"><IconLayers /></span>
-        <span>Models ({adminModels.models.length || 20})</span>
-      </a>
-      <a
-        href="/administration/users/"
-        className={`drawer-item ${tab === "users" ? "active" : ""}`}
-        aria-current={tab === "users" ? "page" : undefined}
-        onClick={(e) => handleLinkClick(e, "/administration/users/", true, () => setDrawerOpen(false))}
-      >
-        <span className="drawer-item-icon"><IconUsers /></span>
-        <span>Users ({users.length})</span>
-      </a>
-      <a
-        href="/administration/billing/"
-        className={`drawer-item ${tab === "billing" ? "active" : ""}`}
-        aria-current={tab === "billing" ? "page" : undefined}
-        onClick={(e) => handleLinkClick(e, "/administration/billing/", true, () => setDrawerOpen(false))}
-      >
-        <span className="drawer-item-icon"><IconCard /></span>
-        <span>Billing &amp; Tokens</span>
-      </a>
-      <a
-        href="/administration/routes/"
-        className={`drawer-item ${tab === "routes" ? "active" : ""}`}
-        aria-current={tab === "routes" ? "page" : undefined}
-        onClick={(e) => handleLinkClick(e, "/administration/routes/", true, () => setDrawerOpen(false))}
-      >
-        <span className="drawer-item-icon"><IconRoute /></span>
-        <span>Routes ({routes.length})</span>
-      </a>
-      <a
-        href="/administration/sessions/"
-        className={`drawer-item ${tab === "sessions" ? "active" : ""}`}
-        aria-current={tab === "sessions" ? "page" : undefined}
-        onClick={(e) => handleLinkClick(e, "/administration/sessions/", true, () => setDrawerOpen(false))}
-      >
-        <span className="drawer-item-icon"><IconClock /></span>
-        <span>Sessions ({sessions.length})</span>
-      </a>
-    </div>
-  );
-
   const sidebarBody = (
     <SiteDrawerNav
       user={user}
       activeId={tab === "minio" ? "minio" : "administration"}
       onNavigate={() => setDrawerOpen(false)}
-      topSlot={manageSlot}
     />
   );
 
@@ -1079,21 +938,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
           </a>
         }
         sidebarBody={sidebarBody}
-        sidebarFooter={
-          <>
-            <div className="wallet-email">{user.email}</div>
-            <button
-              type="button"
-              className="bar-icon-btn"
-              title="Sign Out"
-              aria-label="Sign Out"
-              style={{ color: "var(--red)" }}
-              onClick={handleLogout}
-            >
-              <IconLogOut />
-            </button>
-          </>
-        }
+        sidebarFooter={<DrawerSessionFooter user={user} onLogout={handleLogout} />}
         topRight={
           <>
             {tab === "users" && (
@@ -1106,14 +951,18 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
               className="bar-icon-btn"
               title="Refresh"
               aria-label="Refresh"
-              disabled={loading}
-              onClick={tab === "minio" ? loadMinio : loadAdminData}
+              disabled={loading || trainingBusy || modelToggleBusy}
+              onClick={() => {
+                if (tab === "minio") loadMinio();
+                else if (tab === "training") loadTraining();
+                else if (tab === "models") loadAdminModels();
+                else loadAdminData();
+              }}
             >
               <IconRefresh />
             </button>
           </>
         }
-        bottomBar={<BottomTabBar tabs={bottomTabs} activeId={tab} onSelect={selectTab} />}
       >
         <div className="screen-pane screen-pane-top">
           {statusMsg.text && (
@@ -1223,9 +1072,6 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                       Every change is saved server-side with an audit trail.
                     </p>
                   </div>
-                  <button type="button" className="btn btn-sm" onClick={loadAdminModels} disabled={modelToggleBusy}>
-                    Refresh
-                  </button>
                 </div>
               </div>
 
@@ -1347,35 +1193,13 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
           {tab === "training" && (
             <section id="admin-training" aria-label="Administration Training Monitor" data-admin-training="1">
               <div className="compact-card" style={{ marginBottom: 12 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
-                  <div style={{ flex: "1 1 320px" }}>
-                    <div className="kicker">Read-Only Monitoring · Preflight &amp; Hardware Specs</div>
-                    <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>Training Monitor</h2>
-                    <p style={{ margin: 0, fontSize: 13.5, color: "var(--fg-secondary)" }}>
-                      Training launches are CLI-only via <span className="mono">scripts/&lt;model&gt;/</span> and{" "}
-                      <span className="mono">docs/&lt;model&gt;.md</span>. This view monitors preflight verification,
-                      active terminal/OS runs, GPU thermals/VRAM/clocks, and per-model diagnostics.
-                    </p>
-                  </div>
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <a
-                      href="/administration/models/"
-                      className="btn btn-sm"
-                      onClick={(e) => handleLinkClick(e, "/administration/models/", true)}
-                    >
-                      Model Activation →
-                    </a>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={loadTraining}
-                      disabled={trainingBusy}
-                      data-training-action="refresh"
-                    >
-                      Refresh
-                    </button>
-                  </div>
-                </div>
+                <div className="kicker">Read-Only Monitoring · Preflight &amp; Hardware Specs</div>
+                <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>Training Monitor</h2>
+                <p style={{ margin: 0, fontSize: 13.5, color: "var(--fg-secondary)" }}>
+                  Training launches are CLI-only via <span className="mono">scripts/&lt;model&gt;/</span> and{" "}
+                  <span className="mono">docs/&lt;model&gt;.md</span>. This view monitors preflight verification,
+                  active terminal/OS runs, GPU thermals/VRAM/clocks, and per-model diagnostics.
+                </p>
               </div>
 
               {training.error && (
@@ -1398,6 +1222,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                   onSelectRunId={setAdminActiveRunId}
                   runLog={adminRunLog}
                   showSimplified={false}
+                  showAdminActivationLink={false}
                 />
               )}
 
@@ -1790,28 +1615,21 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
           {tab === "minio" && (
             <section id="minio-browser" aria-label="MinIO Read-Only Checkpoint Browser">
               <div className="compact-card" style={{ marginBottom: 12 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
-                  <div>
-                    <div className="kicker" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                      <IconDatabase width={14} height={14} />
-                      <span>Read-Only Checkpoint Browser · Same-Origin</span>
-                    </div>
-                    <h2 style={{ margin: "4px 0 4px", fontSize: 18 }}>
-                      Bucket <span className="mono">{minioData.bucket}</span>
-                    </h2>
-                    <div className="admin-row-meta">
-                      <span className={`badge ${minioData.ok ? "up" : ""}`}>
-                        {!minioData.loaded ? "loading" : minioData.ok ? "online" : "unavailable"}
-                      </span>
-                      <span className="badge">read-only</span>
-                      <span className="mono" style={{ fontSize: 12, color: "var(--fg-secondary)" }}>
-                        {minioData.count} objects · {minioData.total_gib} GiB · {minioData.tracks.length} tracks
-                      </span>
-                    </div>
-                  </div>
-                  <button type="button" className="btn btn-sm" onClick={loadMinio} disabled={loading}>
-                    Refresh
-                  </button>
+                <div className="kicker" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <IconDatabase width={14} height={14} />
+                  <span>Read-Only Checkpoint Browser · Same-Origin</span>
+                </div>
+                <h2 style={{ margin: "4px 0 4px", fontSize: 18 }}>
+                  Bucket <span className="mono">{minioData.bucket}</span>
+                </h2>
+                <div className="admin-row-meta">
+                  <span className={`badge ${minioData.ok ? "up" : ""}`}>
+                    {!minioData.loaded ? "loading" : minioData.ok ? "online" : "unavailable"}
+                  </span>
+                  <span className="badge">read-only</span>
+                  <span className="mono" style={{ fontSize: 12, color: "var(--fg-secondary)" }}>
+                    {minioData.count} objects · {minioData.total_gib} GiB · {minioData.tracks.length} tracks
+                  </span>
                 </div>
 
                 <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>

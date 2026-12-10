@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import AppShell, { BottomTabBar } from "../components/AppShell.jsx";
-import SiteDrawerNav, { NavIcon } from "../components/SiteDrawerNav.jsx";
+import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
+import SiteDrawerNav from "../components/SiteDrawerNav.jsx";
 import TrainingStudio from "../components/TrainingStudio.jsx";
 import ModelMonitorView from "../components/ModelMonitorView.jsx";
 import { Toolbar } from "../components/TopBar.jsx";
-import { IconLogOut, IconRefresh } from "../components/Icons.jsx";
+import { IconRefresh } from "../components/Icons.jsx";
 import {
   PORTAL_TABS,
   handleLinkClick,
@@ -193,14 +193,6 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
 
   const activeNavId = isTrainingEntry ? "training" : "portal";
 
-  const bottomTabs = PORTAL_TABS.map((t) => ({
-    id: t.id,
-    label: t.label,
-    href: t.href,
-    icon: <NavIcon name={t.icon} />,
-    spa: true,
-  }));
-
   if (!authReady) {
     return (
       <AppShell title="Portal" subtitle="Checking access…">
@@ -261,22 +253,6 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
             </a>
           );
         })}
-        <a
-          href="/learn/"
-          className="btn btn-sm btn-ghost hide-xs"
-          style={{ minHeight: 36 }}
-          onClick={(e) => handleLinkClick(e, "/learn/", true)}
-        >
-          Learn (Live Teach) →
-        </a>
-        <a
-          href="/administration/minio/"
-          className="btn btn-sm btn-ghost hide-xs"
-          style={{ minHeight: 36 }}
-          onClick={(e) => handleLinkClick(e, "/administration/minio/", true)}
-        >
-          MinIO →
-        </a>
       </div>
     </Toolbar>
   );
@@ -297,21 +273,7 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
       sidebarBody={
         <SiteDrawerNav user={user} activeId={activeNavId} onNavigate={() => setDrawerOpen(false)} />
       }
-      sidebarFooter={
-        <>
-          <div className="wallet-email">{user?.email}</div>
-          <button
-            type="button"
-            className="bar-icon-btn"
-            title="Sign Out"
-            aria-label="Sign Out"
-            style={{ color: "var(--red)" }}
-            onClick={handleLogout}
-          >
-            <IconLogOut />
-          </button>
-        </>
-      }
+      sidebarFooter={<DrawerSessionFooter user={user} onLogout={handleLogout} />}
       topRight={
         <button
           type="button"
@@ -325,7 +287,6 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
         </button>
       }
       subBar={portalTabBar}
-      bottomBar={<BottomTabBar tabs={bottomTabs} activeId={tab} onSelect={() => setDrawerOpen(false)} />}
     >
       <div className="screen-pane screen-pane-top" data-portal-view={tab}>
         {notice.text && (
@@ -346,26 +307,10 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
                 <span className="badge">Shortest Evidence-Based Path</span>
               </div>
               <h2>Commercial Readiness</h2>
-              <p style={{ marginBottom: 10 }}>
+              <p style={{ marginBottom: 0 }}>
                 Evaluate existing candidates first, surface blocking release gates openly, and review
                 one bounded next action before scheduling any new GPU run.
               </p>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <a
-                  href="/portal/advanced/"
-                  className="btn btn-primary btn-sm"
-                  onClick={(e) => handleLinkClick(e, "/portal/advanced/", true)}
-                >
-                  Open Model-First Training Studio →
-                </a>
-                <a
-                  href="/administration/training/"
-                  className="btn btn-sm"
-                  onClick={(e) => handleLinkClick(e, "/administration/training/", true)}
-                >
-                  Launch Preflight &amp; Controls →
-                </a>
-              </div>
             </div>
 
             {/* Step 1: Evaluated Existing Candidates */}
@@ -608,7 +553,9 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
             <div className="section-head section-head-stack">
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
                 <span className="badge">Monitoring Only</span>
-                <span className="badge up">10 Models · 4 Engines</span>
+                <span className="badge up">
+                  {(overview?.models?.length || 20)} Models · {(overview?.engines?.length || 6)} Engines
+                </span>
               </div>
               <h2>Training Monitor</h2>
               <p style={{ marginBottom: 0 }}>

@@ -17,7 +17,8 @@ import {
   IconTerminal,
   IconUsers,
 } from "./Icons.jsx";
-import { getVisibleGroups, handleLinkClick } from "../nav/destinations.js";
+import { BottomTabBar } from "./AppShell.jsx";
+import { DESTINATIONS, getVisibleGroups, handleLinkClick } from "../nav/destinations.js";
 
 const ICON_MAP = {
   home: <IconHome />,
@@ -40,6 +41,23 @@ const ICON_MAP = {
 
 export function NavIcon({ name }) {
   return ICON_MAP[name] || <IconRoute />;
+}
+
+const PUBLIC_BAR_IDS = new Set(["overview", "architecture", "gallery", "pricing", "symonchat"]);
+
+/**
+ * Shared mobile-only BottomTabBar for public/normal-site routes.
+ * Hidden on desktop (>820px) where the persistent left rail already shows these links.
+ */
+export function PublicBottomBar({ activeId = "", onSelect }) {
+  const tabs = DESTINATIONS.filter((d) => PUBLIC_BAR_IDS.has(d.id)).map((d) => ({
+    id: d.id,
+    label: d.shortLabel || d.label,
+    href: d.href,
+    icon: <NavIcon name={d.icon} />,
+    spa: d.spa !== false,
+  }));
+  return <BottomTabBar tabs={tabs} activeId={activeId} onSelect={onSelect} />;
 }
 
 /**

@@ -1,6 +1,35 @@
 import React, { useEffect } from "react";
-import { IconClose, IconMenu } from "./Icons.jsx";
+import { IconClose, IconLogOut, IconMenu } from "./Icons.jsx";
 import { handleLinkClick } from "../nav/destinations.js";
+
+/**
+ * Shared DrawerSessionFooter — unified sidebar footer across public and admin pages.
+ */
+export function DrawerSessionFooter({ user = null, onLogout, emailId = undefined, logoutId = undefined }) {
+  if (!user) {
+    return (
+      <span className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>
+        © 2026 SymonSaysLLC
+      </span>
+    );
+  }
+  return (
+    <>
+      <div id={emailId} className="wallet-email">{user.email}</div>
+      <button
+        id={logoutId}
+        type="button"
+        className="bar-icon-btn"
+        title="Sign Out"
+        aria-label="Sign Out"
+        style={{ color: "var(--red)" }}
+        onClick={onLogout}
+      >
+        <IconLogOut />
+      </button>
+    </>
+  );
+}
 
 /**
  * Shared BottomTabBar — Claude / iOS style icon tab bar with active pill.

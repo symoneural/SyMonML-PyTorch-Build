@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
-import AppShell from "../components/AppShell.jsx";
+import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
 import SiteDrawerNav from "../components/SiteDrawerNav.jsx";
-import { IconBook, IconLogOut, IconRefresh, IconSearch } from "../components/Icons.jsx";
+import { IconBook, IconRefresh, IconSearch } from "../components/Icons.jsx";
 import { handleLinkClick, isAdminUser, navigateTo } from "../nav/destinations.js";
 import { reqJson } from "../utils/api.js";
 
@@ -136,15 +136,7 @@ export default function LearnPage() {
             <button type="button" className="btn btn-sm" onClick={handleLogout}>
               Sign Out
             </button>
-          ) : (
-            <a
-              className="btn btn-primary btn-sm"
-              href="/administration/?next=/learn/"
-              onClick={(e) => handleLinkClick(e, "/administration/?next=/learn/", true)}
-            >
-              Sign in
-            </a>
-          )
+          ) : null
         }
       >
         <div className="screen-pane">
@@ -168,9 +160,6 @@ export default function LearnPage() {
                   Administrator Sign In
                 </a>
               )}
-              <a className="btn btn-sm" href="/" onClick={(e) => handleLinkClick(e, "/", true)}>
-                Overview
-              </a>
               <a className="btn btn-sm" href="/symonchat/" onClick={(e) => handleLinkClick(e, "/symonchat/", true)}>
                 SymonChat
               </a>
@@ -190,21 +179,7 @@ export default function LearnPage() {
       onCloseDrawer={() => setDrawerOpen(false)}
       sidebarHeader={sidebarHeader}
       sidebarBody={sidebarBody}
-      sidebarFooter={
-        <>
-          <div className="wallet-email">{user.email}</div>
-          <button
-            type="button"
-            className="bar-icon-btn"
-            title="Sign Out"
-            aria-label="Sign Out"
-            style={{ color: "var(--red)" }}
-            onClick={handleLogout}
-          >
-            <IconLogOut />
-          </button>
-        </>
-      }
+      sidebarFooter={<DrawerSessionFooter user={user} onLogout={handleLogout} />}
       topRight={
         <button
           type="button"
