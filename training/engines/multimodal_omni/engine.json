@@ -6,6 +6,7 @@
   "venv": "unified .venv",
   "models": [
     "symon-12b-vision",
-    "symon-7b-omni"
+    "symon-7b-omni",
+    "symon-describe"
   ]
 }

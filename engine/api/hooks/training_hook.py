@@ -605,8 +605,25 @@ class TrainingControlHook:
                             }
                         except Exception:
                             latest_sft = None
+            held_out_eval = None
+            export_manifest = None
+            ho_p = mdir / "runs" / "held_out_eval.json"
+            ex_p = mdir / "exports" / "export_manifest.json"
+            if ho_p.is_file():
+                try:
+                    held_out_eval = json.loads(ho_p.read_text(encoding="utf-8"))
+                except Exception:
+                    held_out_eval = None
+            if ex_p.is_file():
+                try:
+                    export_manifest = json.loads(ex_p.read_text(encoding="utf-8"))
+                except Exception:
+                    export_manifest = None
+            export_count = len(list((mdir / "exports").glob("*.safetensors"))) if (mdir / "exports").is_dir() else 0
             out.append(
                 {
+                    "lineup": entry.get("lineup") or "llm",
+                    "group": entry.get("group") or entry.get("lineup") or "llm",
                     **entry,
                     "rel_dir": f"training/{mid}",
                     "exists_on_disk": mdir.is_dir(),
@@ -620,6 +637,9 @@ class TrainingControlHook:
                     "has_doc": (STACK_ROOT / "docs" / f"{mid}.md").is_file(),
                     "subdirs": subdirs,
                     "checkpoint_count": ckpt_count,
+                    "export_count": export_count,
+                    "held_out_eval": held_out_eval,
+                    "export_manifest": export_manifest,
                     "runnable": len(job_ids) > 0,
                     "job_ids": job_ids,
                     "stages": stages,
@@ -669,6 +689,9 @@ class TrainingControlHook:
             "run_10k.sh",
             "run_8k.sh",
             "03_train.sh",
+            "vision_cnn_model.py",
+            "diffusion_model.py",
+            "vlm_describe.py",
             "tiny_shakespeare/train.py",
             "tinystories/",
         )
@@ -826,6 +849,8 @@ class TrainingControlHook:
             "datasets": datasets,
             "checkpoints": checkpoints,
             "cli_recipes": cli_recipes,
+            "held_out_eval": model.get("held_out_eval"),
+            "export_manifest": model.get("export_manifest"),
         }
 
     def gpu_compute_mode_status(self) -> dict[str, Any]:

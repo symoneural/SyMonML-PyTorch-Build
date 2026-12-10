@@ -93,6 +93,11 @@ PY
         local manifest="${root}/training/symon-322m-instruct/sft/data/commercial-7h/frozen/MANIFEST.json"
         [[ -f "${base_ckpt}" ]] && echo "[OK] Base 36k checkpoint: ${base_ckpt}" || echo "[WARN] Missing base 36k checkpoint"
         [[ -f "${manifest}" ]] && echo "[OK] SFT MANIFEST.json: ${manifest}" || echo "[WARN] Missing SFT MANIFEST.json"
+    elif [[ -n "$(symon_read_recipe_json "${root}" "${model_id}" "shared_core")" ]]; then
+        local shared_core
+        shared_core="$(symon_read_recipe_json "${root}" "${model_id}" "shared_core")"
+        echo "  Shared Core : ${shared_core}"
+        echo "  Priority    : #$(symon_read_recipe_json "${root}" "${model_id}" "priority") ($(symon_read_recipe_json "${root}" "${model_id}" "build_wave"))"
     fi
     echo "[PASS] Preflight complete for ${model_id}."
 }
@@ -127,14 +132,25 @@ symon_model_prepare_data() {
 import json, sys
 from pathlib import Path
 recipe = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+sources = str(recipe.get("training_sources") or "")
+if "mvtec" in sources.lower() and "no mvtec" not in sources.lower() and "excluded" not in str(recipe.get("closest_reference") or "").lower():
+    raise SystemExit("Commercial block: MVTec dataset sources are prohibited.")
 doc = {
     "model_id": recipe["id"],
+    "lineup": recipe.get("lineup", "llm"),
     "engine": recipe["engine"],
+    "io_signature": recipe.get("io_signature"),
+    "build_wave": recipe.get("build_wave"),
+    "priority": recipe.get("priority"),
     "closest_reference": recipe.get("closest_reference"),
     "hf_url": recipe.get("hf_url"),
     "training_sources": recipe.get("training_sources"),
     "context_stage": recipe.get("context_stage"),
     "post_train_rl": recipe.get("post_train_rl"),
+    "held_out_test": recipe.get("held_out_test"),
+    "shared_core": recipe.get("shared_core"),
+    "commercial_guard": recipe.get("commercial_guard"),
+    "reference_weights_included": recipe.get("reference_weights_included", False),
     "status": "staged_manifest",
 }
 Path(sys.argv[2]).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
@@ -190,47 +206,81 @@ symon_model_train() {
 
     local runner_mode="${mode}"
     [[ "${runner_mode}" == "run" ]] && runner_mode="train"
-    if [[ "${runner_mode}" != "check" && "${runner_mode}" != "smoke" && "${runner_mode}" != "train" ]]; then
-        echo "Usage: $0 [check|smoke|run]" >&2
+    if [[ "${runner_mode}" != "check" && "${runner_mode}" != "smoke" && "${runner_mode}" != "train" && "${runner_mode}" != "eval" && "${runner_mode}" != "export" ]]; then
+        echo "Usage: $0 [check|smoke|run|eval|export]" >&2
         return 2
+    fi
+    if [[ $# -gt 0 ]]; then
+        shift
     fi
 
     local model_dir="${root}/training/${model_id}"
     local run_log="${model_dir}/runs/train.log"
     mkdir -p "${model_dir}/runs" "${model_dir}/checkpoints" "${model_dir}/exports"
 
+    local dev_flag="${SYMON_TRAINING_DEVICE:-auto}"
+    local core_args=()
+    if [[ -n "${SYMON_INIT_CORE:-}" ]]; then
+        core_args=(--init-from-core "${SYMON_INIT_CORE}")
+    fi
+
     case "${model_id}" in
         symon-2b-bit)
             "${py}" -u "${root}/training/engines/bitnet_158/bitnet_model.py" \
-                --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" 2>&1 | tee -a "${run_log}"
+                --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@" 2>&1 | tee -a "${run_log}"
             ;;
         symon-8b-flow)
             "${py}" -u "${root}/training/engines/hybrid_mamba/hybrid_mamba_model.py" \
-                --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" 2>&1 | tee -a "${run_log}"
+                --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@" 2>&1 | tee -a "${run_log}"
             ;;
         symon-12b-vision)
             "${py}" -u "${root}/training/engines/multimodal_omni/omni_model.py" \
-                --mode "${runner_mode}" --no-audio --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" 2>&1 | tee -a "${run_log}"
+                --mode "${runner_mode}" --no-audio --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@" 2>&1 | tee -a "${run_log}"
             ;;
         symon-7b-omni)
             "${py}" -u "${root}/training/engines/multimodal_omni/omni_model.py" \
-                --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" 2>&1 | tee -a "${run_log}"
+                --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@" 2>&1 | tee -a "${run_log}"
             ;;
         symon-0.5b-nano)
             "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
-                --track distill --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" 2>&1 | tee -a "${run_log}"
+                --track distill --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@" 2>&1 | tee -a "${run_log}"
             ;;
         symon-14b-core|symon-14b-coder)
             "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
-                --track lora --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" 2>&1 | tee -a "${run_log}"
+                --track lora --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@" 2>&1 | tee -a "${run_log}"
             ;;
         symon-14b-think)
             "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
-                --track grpo --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" 2>&1 | tee -a "${run_log}"
+                --track grpo --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@" 2>&1 | tee -a "${run_log}"
             ;;
         symon-21b-a3.6b-pro)
             "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
-                --track sparse_moe --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" 2>&1 | tee -a "${run_log}"
+                --track sparse_moe --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@" 2>&1 | tee -a "${run_log}"
+            ;;
+        symon-restore|symon-upscale|symon-sticker|symon-read|symon-inspect|symon-compare)
+            local task_name="${model_id#symon-}"
+            local steps_default=24
+            [[ "${runner_mode}" == "train" ]] && steps_default=200
+            "${py}" -u "${root}/training/engines/vision_cnn/vision_cnn_model.py" \
+                --task "${task_name}" --mode "${runner_mode}" --model-dir "${model_dir}" \
+                --steps "${SYMON_STEPS:-${steps_default}}" --width "${SYMON_WIDTH:-32}" \
+                --batch-size "${SYMON_BATCH_SIZE:-4}" --device "${dev_flag}" "${core_args[@]}" "$@" 2>&1 | tee -a "${run_log}"
+            ;;
+        symon-generate|symon-restyle|symon-repair)
+            local task_name="${model_id#symon-}"
+            local steps_default=20
+            [[ "${runner_mode}" == "train" ]] && steps_default=200
+            "${py}" -u "${root}/training/engines/latent_diffusion/diffusion_model.py" \
+                --task "${task_name}" --mode "${runner_mode}" --model-dir "${model_dir}" \
+                --steps "${SYMON_STEPS:-${steps_default}}" --batch-size "${SYMON_BATCH_SIZE:-4}" \
+                --device "${dev_flag}" "${core_args[@]}" "$@" 2>&1 | tee -a "${run_log}"
+            ;;
+        symon-describe)
+            local steps_default=20
+            [[ "${runner_mode}" == "train" ]] && steps_default=200
+            "${py}" -u "${root}/training/engines/multimodal_omni/vlm_describe.py" \
+                --mode "${runner_mode}" --model-dir "${model_dir}" \
+                --steps "${SYMON_STEPS:-${steps_default}}" --device "${dev_flag}" "$@" 2>&1 | tee -a "${run_log}"
             ;;
         *)
             echo "[FAIL] Unknown model_id: ${model_id}" >&2
@@ -256,8 +306,16 @@ symon_model_export_verify() {
         fit="$(symon_read_recipe_json "${root}" "${model_id}" "serve_fit_5070ti")"
         echo "  Target serving envelope : ${fit}"
         echo "  Expected export dir     : training/${model_id}/exports/"
+        if [[ -f "${root}/training/${model_id}/checkpoints/latest.pt" ]] && [[ "${model_id}" =~ ^symon-(restore|upscale|sticker|read|inspect|compare|generate|restyle|repair|describe)$ ]]; then
+            symon_model_train "${model_id}" eval
+            symon_model_train "${model_id}" export
+        fi
         if compgen -G "${root}/training/${model_id}/checkpoints/*" >/dev/null 2>&1 || compgen -G "${root}/training/${model_id}/exports/*" >/dev/null 2>&1; then
             echo "  [OK] Local checkpoint or export artifacts detected."
+            if [[ -f "${root}/training/${model_id}/exports/export_manifest.json" ]]; then
+                echo "  [OK] Export manifest:"
+                cat "${root}/training/${model_id}/exports/export_manifest.json"
+            fi
         else
             echo "  [PENDING] No exported artifacts yet in training/${model_id}/exports/."
         fi

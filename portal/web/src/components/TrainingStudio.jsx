@@ -95,10 +95,31 @@ export default function TrainingStudio({
 
   const [selectedModelId, setSelectedModelId] = useState("symon-322m-instruct");
   const [selectedStage, setSelectedStage] = useState("all");
+  const [lineupFilter, setLineupFilter] = useState("all");
+
+  const lineupCounts = useMemo(() => {
+    const c = { all: models.length, llm: 0, imager: 0, vision: 0 };
+    for (const m of models) {
+      const lu = m.lineup || "llm";
+      c[lu] = (c[lu] || 0) + 1;
+    }
+    return c;
+  }, [models]);
+
+  const filteredModels = useMemo(() => {
+    if (lineupFilter === "all") return models;
+    return models.filter((m) => (m.lineup || "llm") === lineupFilter);
+  }, [models, lineupFilter]);
 
   const selectedModel = useMemo(
-    () => models.find((m) => m.id === selectedModelId) || models.find((m) => m.status === "active_local") || models[0] || null,
-    [models, selectedModelId],
+    () =>
+      filteredModels.find((m) => m.id === selectedModelId) ||
+      models.find((m) => m.id === selectedModelId) ||
+      filteredModels[0] ||
+      models.find((m) => m.status === "active_local") ||
+      models[0] ||
+      null,
+    [filteredModels, models, selectedModelId],
   );
 
   const stageCounts = useMemo(() => {
@@ -366,13 +387,13 @@ export default function TrainingStudio({
         </div>
       )}
 
-      {/* ==================== 3. SYMON MODEL CATALOG (10 TIERS + PER-MODEL MONITOR LINKS) ==================== */}
+      {/* ==================== 3. SYMON MODEL CATALOG (LLM + IMAGER + VISION TIERS) ==================== */}
       {models.length > 0 && (
         <div className="compact-card" data-model-catalog="1">
           <div className="ts-card-head">
             <div>
               <div className="kicker">Model-First Workspace · Monitoring-Only</div>
-              <h3 style={{ margin: 0 }}>Symon Model Tiers ({models.length} Models · {engines.length || 4} Engines)</h3>
+              <h3 style={{ margin: 0 }}>Symon Model Tiers ({models.length} Models · {engines.length || 6} Engines)</h3>
             </div>
             <a
               href="/administration/models/"
@@ -383,8 +404,26 @@ export default function TrainingStudio({
             </a>
           </div>
 
+          <div className="filter-strip" style={{ marginTop: 10 }} role="group" aria-label="Filter Symon models by lineup">
+            {[
+              { id: "all", label: `All (${lineupCounts.all})` },
+              { id: "llm", label: `LLM (${lineupCounts.llm})` },
+              { id: "imager", label: `Imager (${lineupCounts.imager})` },
+              { id: "vision", label: `Vision (${lineupCounts.vision})` },
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={`btn btn-sm ${lineupFilter === f.id ? "btn-primary" : ""}`}
+                onClick={() => setLineupFilter(f.id)}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
           <div className="ts-model-strip" role="tablist" aria-label="Symon training models">
-            {models.map((m) => {
+            {filteredModels.map((m) => {
               const isSel = selectedModel?.id === m.id;
               return (
                 <button
@@ -402,11 +441,11 @@ export default function TrainingStudio({
                   <div className="ts-model-pill-top">
                     <span className="ts-model-pill-name">{m.name}</span>
                     <span className={`badge ${m.is_training ? "up" : m.enabled ? "up" : ""}`}>
-                      {m.is_training ? "TRAINING" : m.enabled ? "ENABLED" : "OFF"}
+                      {m.is_training ? "TRAINING" : m.enabled ? "ENABLED" : (m.build_wave || "OFF")}
                     </span>
                   </div>
                   <div className="ts-model-pill-meta mono">
-                    {m.engine} · {m.checkpoint_count > 0 ? `${m.checkpoint_count} ckpts` : "planned"}
+                    {m.engine}{m.io_signature ? ` · ${m.io_signature}` : ""}{m.checkpoint_count > 0 ? ` · ${m.checkpoint_count} ckpts` : ""}
                   </div>
                 </button>
               );
@@ -431,6 +470,8 @@ export default function TrainingStudio({
                       {selectedModel.is_training ? "ACTIVE PROCESS DETECTED" : "IDLE"}
                     </span>
                     <span className="badge">engine: {selectedModel.engine}</span>
+                    {selectedModel.io_signature && <span className="badge">{selectedModel.io_signature}</span>}
+                    {selectedModel.build_wave && <span className="badge">{selectedModel.build_wave}</span>}
                     <span className="badge">{selectedModel.core_type}</span>
                   </div>
                 </div>
@@ -458,6 +499,12 @@ export default function TrainingStudio({
               <div className="ts-spec-grid">
                 <div><span className="ts-spec-k">Training Sources:</span> <span>{selectedModel.training_sources}</span></div>
                 <div><span className="ts-spec-k">5070 Ti Fit:</span> <span>{selectedModel.serve_fit_5070ti} · {selectedModel.trainability_5070ti}</span></div>
+                {selectedModel.held_out_test && (
+                  <div><span className="ts-spec-k">Held-Out Gate:</span> <span>{selectedModel.held_out_test}</span></div>
+                )}
+                {selectedModel.shared_core && (
+                  <div><span className="ts-spec-k">Shared Core:</span> <span className="mono">{selectedModel.shared_core}</span></div>
+                )}
                 <div><span className="ts-spec-k">Setup Guide:</span> <span className="mono">{selectedModel.doc_path || `docs/${selectedModel.id}.md`}</span></div>
                 <div><span className="ts-spec-k">Scripts:</span> <span className="mono">{selectedModel.scripts_dir || `scripts/${selectedModel.id}`}/</span></div>
               </div>

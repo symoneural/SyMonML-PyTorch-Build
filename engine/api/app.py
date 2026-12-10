@@ -1724,9 +1724,15 @@ def training_overview() -> dict[str, Any]:
 @app.get("/api/training/models", dependencies=[Depends(require_admin_auth)])
 def training_models() -> dict[str, Any]:
     """Return the model-first Symon catalog merged with persisted commissioning flags."""
+    models = _merged_models_with_activations()
+    counts: dict[str, int] = {}
+    for m in models:
+        lu = str(m.get("lineup") or "llm")
+        counts[lu] = counts.get(lu, 0) + 1
     return {
         "ok": True,
-        "models": _merged_models_with_activations(),
+        "models": models,
+        "lineup_counts": counts,
         "engines": training_hook.discover_engines(),
     }
 

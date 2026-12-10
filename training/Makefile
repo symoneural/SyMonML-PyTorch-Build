@@ -13,7 +13,7 @@ M322   := symon-322m-instruct
         live-teach export-hf serve-api
 
 help:
-	@echo "Symon Training — 10 Model Folders + 4 Engines + Shared Evals:"
+	@echo "Symon Training — 20 Model Folders (10 LLM + 10 Imager/Vision) + 6 Engines + Evals:"
 	@echo "  make test-all             Run full verification suite (test_all.py)"
 	@echo "  make test                 Run CUDA regression suite ($(ENGINE)/test_sanity.py)"
 	@echo "  make preflight            3-step RTX 5070 Ti VRAM & tok/s check (mb=9)"
@@ -40,7 +40,9 @@ test:
 pdfs:
 	source $(ENGINE)/env.sh && ensure_env pdf && \
 		"$$PYTHON_BIN" docs/build_visual_guide_pdf.py && \
-		"$$PYTHON_BIN" docs/build_roadmap_pdf.py
+		"$$PYTHON_BIN" docs/build_roadmap_pdf.py && \
+		"$$PYTHON_BIN" docs/build_brief_pdf.py && \
+		"$$PYTHON_BIN" docs/build_visual_brief_pdf.py
 
 tensorboard:
 	source $(ENGINE)/env.sh && ensure_env bin && "$$PYTHON_BIN" -m tensorboard.main --logdir $(M322)/pretrain/runs

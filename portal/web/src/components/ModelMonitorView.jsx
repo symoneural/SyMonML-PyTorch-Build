@@ -329,9 +329,17 @@ export default function ModelMonitorView({ modelId = "symon-322m-instruct", allM
             </div>
           </div>
         )}
+        {gpu.nvidia_smi_raw && (
+          <div style={{ marginTop: 12 }}>
+            <div className="kicker" style={{ marginBottom: 4 }}>watch -n 2.5 nvidia-smi (Live Hardware Readout)</div>
+            <pre className="eval-reply-pre" data-nvidia-smi="1" style={{ margin: 0, maxHeight: 280, overflowX: "auto" }}>
+              {gpu.nvidia_smi_raw}
+            </pre>
+          </div>
+        )}
       </div>
 
-      {/* 3. Commissioning Reference: Scripts, Docs, Checkpoints & Datasets */}
+      {/* 3. Commissioning Reference: Scripts, Docs, Checkpoints & Held-Out Evals */}
       <div className="compact-card">
         <div className="kicker">Model Setup, Commissioning Scripts &amp; Local Artifacts</div>
         <h3 style={{ margin: "4px 0 8px" }}>{model.name} Workspace ({model.rel_dir || `training/${modelId}`})</h3>
@@ -340,9 +348,24 @@ export default function ModelMonitorView({ modelId = "symon-322m-instruct", allM
           <div><span className="ts-spec-k">5070 Ti Serve / Train Fit:</span> <span>{model.serve_fit_5070ti || "—"} · {model.trainability_5070ti || "—"}</span></div>
           <div><span className="ts-spec-k">Training Sources:</span> <span>{model.training_sources || "—"}</span></div>
           <div><span className="ts-spec-k">Context &amp; Post-Train RL:</span> <span>{model.context_stage || "—"} · {model.post_train_rl || "—"}</span></div>
+          {model.held_out_test && (
+            <div><span className="ts-spec-k">Held-Out Test Gate:</span> <span>{model.held_out_test}</span></div>
+          )}
+          {model.shared_core && (
+            <div><span className="ts-spec-k">Shared Core Weights:</span> <span className="mono">{model.shared_core}</span></div>
+          )}
           <div><span className="ts-spec-k">Guide Doc:</span> <span className="mono">{model.doc_path || `docs/${modelId}.md`}</span></div>
           <div><span className="ts-spec-k">Scripts Dir:</span> <span className="mono">{model.scripts_dir || `scripts/${modelId}`}/</span></div>
         </div>
+
+        {(data?.held_out_eval || data?.export_manifest) && (
+          <div style={{ marginTop: 12 }}>
+            <div className="kicker" style={{ marginBottom: 6 }}>Held-Out Verification &amp; SafeTensors Export</div>
+            <pre className="eval-reply-pre" style={{ margin: 0 }}>
+              {JSON.stringify({ held_out_eval: data?.held_out_eval || null, export_manifest: data?.export_manifest || null }, null, 2)}
+            </pre>
+          </div>
+        )}
 
         {(model.scripts || []).length > 0 && (
           <div style={{ marginTop: 12 }}>

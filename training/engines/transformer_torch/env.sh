@@ -79,6 +79,10 @@ ensure_env() {
         pdf)
             _ensure_py_pkg "$PYTHON_BIN" "reportlab" "reportlab>=4.0.0"
             ;;
+        vision)
+            _ensure_py_pkg "$PYTHON_BIN" "PIL" "Pillow>=10.0.0"
+            _ensure_py_pkg "$PYTHON_BIN" "safetensors" "safetensors>=0.4.0"
+            ;;
     esac
 
     if [[ "$min_free_mib" -gt 0 ]] && command -v nvidia-smi >/dev/null 2>&1; then

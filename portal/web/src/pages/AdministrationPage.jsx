@@ -143,6 +143,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
   });
   const [trainingBusy, setTrainingBusy] = useState(false);
   const [adminActiveRunId, setAdminActiveRunId] = useState("");
+  const [modelLineupFilter, setModelLineupFilter] = useState("all");
   const [adminRunLog, setAdminRunLog] = useState("");
 
   const [adminModels, setAdminModels] = useState({
@@ -988,7 +989,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
         onClick={(e) => handleLinkClick(e, "/administration/models/", true, () => setDrawerOpen(false))}
       >
         <span className="drawer-item-icon"><IconLayers /></span>
-        <span>Models ({adminModels.models.length || 10})</span>
+        <span>Models ({adminModels.models.length || 20})</span>
       </a>
       <a
         href="/administration/users/"
@@ -1232,8 +1233,35 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
               {!adminModels.loaded && <div className="compact-card">Loading models…</div>}
 
               {adminModels.loaded && (
-                <div className="admin-list" style={{ marginBottom: 16 }}>
-                  {adminModels.models.map((m) => (
+                <>
+                  <div className="filter-strip" style={{ marginBottom: 12 }} role="group" aria-label="Filter models by lineup">
+                    {[
+                      { id: "all", label: `All (${adminModels.models.length})` },
+                      { id: "llm", label: `LLM (${adminModels.models.filter((x) => (x.lineup || "llm") === "llm").length})` },
+                      { id: "imager", label: `Imager (${adminModels.models.filter((x) => x.lineup === "imager").length})` },
+                      { id: "vision", label: `Vision (${adminModels.models.filter((x) => x.lineup === "vision").length})` },
+                      { id: "enabled", label: `Enabled (${adminModels.models.filter((x) => x.enabled).length})` },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        className={`btn btn-sm ${modelLineupFilter === f.id ? "btn-primary" : ""}`}
+                        onClick={() => setModelLineupFilter(f.id)}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="admin-list" style={{ marginBottom: 16 }}>
+                    {adminModels.models
+                      .filter((m) =>
+                        modelLineupFilter === "all"
+                          ? true
+                          : modelLineupFilter === "enabled"
+                          ? Boolean(m.enabled)
+                          : (m.lineup || "llm") === modelLineupFilter,
+                      )
+                      .map((m) => (
                     <div className="admin-row" key={m.id} data-admin-model-id={m.id} data-model-enabled={m.enabled ? "1" : "0"}>
                       <div className="admin-row-main">
                         <div className="admin-row-title">
@@ -1248,7 +1276,10 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                           </span>
                           {m.is_training && <span className="badge up">TRAINING LIVE</span>}
                           <span className="badge">engine: {m.engine}</span>
+                          {m.io_signature && <span className="badge">{m.io_signature}</span>}
+                          {m.build_wave && <span className="badge">{m.build_wave}</span>}
                           {m.checkpoint_count > 0 && <span className="badge">{m.checkpoint_count} ckpts</span>}
+                          {m.export_count > 0 && <span className="badge up">{m.export_count} safetensors</span>}
                         </div>
                         <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)", marginTop: 4 }}>
                           Guide: {m.doc_path} · Scripts: {m.scripts_dir}/ ({(m.scripts || []).length})
@@ -1282,8 +1313,9 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                         </button>
                       </div>
                     </div>
-                  ))}
-                </div>
+                      ))}
+                  </div>
+                </>
               )}
 
               <div className="compact-card">

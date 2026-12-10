@@ -400,12 +400,17 @@ class AdminTrainingLauncherTests(unittest.TestCase):
 
         m_res = c.get("/api/training/models")
         self.assertEqual(m_res.status_code, 200, m_res.text)
-        models = m_res.json().get("models") or []
-        self.assertEqual(len(models), 10)
+        m_json = m_res.json()
+        models = m_json.get("models") or []
+        self.assertEqual(len(models), 20)
+        self.assertEqual(m_json.get("lineup_counts"), {"llm": 10, "imager": 6, "vision": 4})
         ids = {m["id"]: m for m in models}
         self.assertEqual(ids["symon-322m-instruct"]["status"], "active_local")
         self.assertTrue(ids["symon-322m-instruct"]["runnable"])
         self.assertFalse(ids["symon-14b-core"]["runnable"])
+        self.assertEqual(ids["symon-sticker"]["engine"], "vision_cnn")
+        self.assertEqual(ids["symon-generate"]["engine"], "latent_diffusion")
+        self.assertEqual(ids["symon-describe"]["engine"], "multimodal_omni")
 
         ov = c.get("/api/training/overview").json()
         for item in ov.get("catalog") or []:
@@ -459,6 +464,17 @@ class AdminTrainingLauncherTests(unittest.TestCase):
         self.assertEqual(len(mon["model"]["scripts"]), 5)
         self.assertIn("gpu", mon)
         self.assertIn("host", mon)
+
+        # Visual model (symon-sticker) activation toggle & dedicated monitor parity
+        r_vis_mon = c.get("/api/training/models/symon-sticker/monitor")
+        self.assertEqual(r_vis_mon.status_code, 200, r_vis_mon.text)
+        vis_mon = r_vis_mon.json()
+        self.assertEqual(vis_mon["model"]["doc_path"], "docs/symon-sticker.md")
+        self.assertEqual(len(vis_mon["model"]["scripts"]), 5)
+        self.assertFalse(vis_mon["model"]["enabled"])
+        self.assertEqual(c.put("/api/admin/models/symon-sticker", json={"enabled": True}).status_code, 200)
+        self.assertTrue(c.get("/api/training/models/symon-sticker/monitor").json()["model"]["enabled"])
+        self.assertEqual(c.put("/api/admin/models/symon-sticker", json={"enabled": False}).status_code, 200)
 
         # Separated MCP inputs vs outputs endpoint
         r_mcp = c.get("/api/mcp/architecture")

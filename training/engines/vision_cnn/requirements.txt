@@ -1,0 +1,8 @@
+# vision_cnn engine runtime (uses root unified .venv)
+torch>=2.7.0
+numpy>=1.26.0
+Pillow>=10.0.0
+safetensors>=0.4.0
+# Optional exports / augmentations:
+# torchvision>=0.22.0
+# onnx>=1.16.0

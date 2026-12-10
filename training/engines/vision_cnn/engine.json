@@ -1,0 +1,15 @@
+{
+  "id": "vision_cnn",
+  "status": "engine_ready",
+  "entrypoint": "vision_cnn_model.py",
+  "runtime": "One-Pass Pure PyTorch CNN / NAF-UNet / Matting / CTC OCR / Anomaly / Siamese Change",
+  "venv": "unified .venv (torch + Pillow + numpy + safetensors)",
+  "models": [
+    "symon-restore",
+    "symon-upscale",
+    "symon-sticker",
+    "symon-read",
+    "symon-inspect",
+    "symon-compare"
+  ]
+}

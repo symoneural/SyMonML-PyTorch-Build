@@ -365,6 +365,49 @@ def build_pipeline_stages(
     return stages
 
 
+def build_visual_pipeline_stages(visual_steps: int = 1000, *, full_lineup: bool = False) -> list[dict[str, Any]]:
+    """Build Symon Core visual pipeline stages ordered by ASAP #1-#4 then remaining waves."""
+    asap_order = [
+        ("symon-sticker", True),   # #1 ASAP: seeds symon_vision_core.safetensors
+        ("symon-upscale", True),   # #2 ASAP: inherits symon_vision_core.safetensors
+        ("symon-generate", True),  # #3 ASAP: seeds symon_{vae,unet}_core.safetensors
+        ("symon-restyle", True),   # #4 ASAP: inherits symon_{vae,unet}_core.safetensors
+    ]
+    full_tail = [
+        ("symon-restore", True),
+        ("symon-read", True),
+        ("symon-inspect", True),
+        ("symon-compare", True),
+        ("symon-repair", True),
+        ("symon-describe", True),
+    ]
+    selected = asap_order + (full_tail if full_lineup else [])
+    stages: list[dict[str, Any]] = []
+    for mid, sync_minio in selected:
+        mdir = TRAINING_ROOT / mid
+        script_p = REPO_ROOT / "scripts" / mid / "03_train.sh"
+        stages.append(
+            {
+                "name": mid.replace("-", "_"),
+                "kind": "train",
+                "cmd": [
+                    "bash",
+                    str(script_p),
+                    "run",
+                ],
+                "env": {
+                    "SYMON_STEPS": str(max(10, int(visual_steps))),
+                    "SYMON_BATCH_SIZE": "8",
+                },
+                "log_file": str(mdir / "runs" / "train.log"),
+                "checkpoint_dir": str(mdir / "checkpoints"),
+                "resume_ok": True,
+                "sync_minio": sync_minio,
+            }
+        )
+    return stages
+
+
 def _sync_minio(log_fh) -> None:
     sync_sh = TRAINING_ROOT / "sync_artifacts.sh"
     if not sync_sh.is_file():
@@ -389,9 +432,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Symon Detached Training Watchdog")
     parser.add_argument(
         "--pipeline",
-        choices=["first_party_coder_v1", "first_party_overnight_v2"],
+        choices=["first_party_coder_v1", "first_party_overnight_v2", "imager_asap_v1", "imager_vision_full_v1"],
         default="first_party_overnight_v2",
     )
+    parser.add_argument("--visual-steps", type=int, default=1000)
     parser.add_argument("--long-ctx-steps", type=int, default=3000)
     parser.add_argument("--coder-steps", type=int, default=4000)
     parser.add_argument("--dpo-steps", type=int, default=500)
@@ -424,6 +468,10 @@ def main() -> int:
     else:
         if args.pipeline == "first_party_coder_v1":
             stages = build_pipeline_stages(args.long_ctx_steps, args.coder_steps, args.dpo_steps, 0, 0)
+        elif args.pipeline == "imager_asap_v1":
+            stages = build_visual_pipeline_stages(args.visual_steps, full_lineup=False)
+        elif args.pipeline == "imager_vision_full_v1":
+            stages = build_visual_pipeline_stages(args.visual_steps, full_lineup=True)
         else:
             stages = build_pipeline_stages(
                 args.long_ctx_steps,

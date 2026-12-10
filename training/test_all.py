@@ -331,15 +331,27 @@ def test_10_docs_and_pdfs_intact() -> None:
         p = docs_dir / md
         assert p.is_file() and p.stat().st_size > 500, f"Missing or empty doc: docs/{md}"
 
-    for pdf in ("Transformer_Visual_Reference_Guide.pdf", "LLM_Roadmap_Guide.pdf", "Symon_Model_Roadmap_and_Repo_Plan.pdf"):
+    for pdf in (
+        "Transformer_Visual_Reference_Guide.pdf",
+        "LLM_Roadmap_Guide.pdf",
+        "Symon_Model_Roadmap_and_Repo_Plan.pdf",
+        "Symon_Imager_Vision_Roadmap_and_Plan.pdf",
+    ):
         p = docs_dir / pdf
         assert p.is_file() and p.stat().st_size > 20_000, f"Missing or tiny PDF: docs/{pdf}"
         assert p.read_bytes()[:5] == b"%PDF-", f"Invalid PDF header in docs/{pdf}"
 
 
 def test_11_root_models_engines_and_evals() -> None:
-    """Verify 4 engines, 10 symon-* model folders directly under training/, evals/, and active local paths."""
-    expected_engines = {"transformer_torch", "bitnet_158", "hybrid_mamba", "multimodal_omni"}
+    """Verify 6 engines, 20 symon-* model folders (10 LLM + 10 Visual), evals/, and active paths."""
+    expected_engines = {
+        "transformer_torch",
+        "bitnet_158",
+        "hybrid_mamba",
+        "multimodal_omni",
+        "vision_cnn",
+        "latent_diffusion",
+    }
     engines_dir = TRAINING_ROOT / "engines"
     evals_dir = TRAINING_ROOT / "evals"
 
@@ -351,7 +363,7 @@ def test_11_root_models_engines_and_evals() -> None:
 
     reg = json.loads((TRAINING_ROOT / "registry.json").read_text(encoding="utf-8"))
     entries = reg.get("models") or []
-    assert len(entries) == 10, f"Expected 10 models in registry.json, got {len(entries)}"
+    assert len(entries) == 20, f"Expected 20 models (10 LLM + 10 Visual) in registry.json, got {len(entries)}"
     for item in entries:
         mid = item["id"]
         eng = item["engine"]
@@ -383,6 +395,11 @@ def test_12_all_four_engines_and_nine_tracks() -> None:
             [PYTHON, str(ENGINE_TORCH / "train_model_track.py"), "--track", "lora", "--mode", "check", "--model-dir", str(td / "lora")],
             [PYTHON, str(ENGINE_TORCH / "train_model_track.py"), "--track", "grpo", "--mode", "check", "--model-dir", str(td / "grpo")],
             [PYTHON, str(ENGINE_TORCH / "train_model_track.py"), "--track", "sparse_moe", "--mode", "check", "--model-dir", str(td / "moe")],
+            [PYTHON, str(TRAINING_ROOT / "engines/vision_cnn/vision_cnn_model.py"), "--task", "sticker", "--mode", "check", "--model-dir", str(td / "sticker"), "--device", "cpu"],
+            [PYTHON, str(TRAINING_ROOT / "engines/vision_cnn/vision_cnn_model.py"), "--task", "upscale", "--mode", "check", "--model-dir", str(td / "upscale"), "--device", "cpu"],
+            [PYTHON, str(TRAINING_ROOT / "engines/latent_diffusion/diffusion_model.py"), "--task", "generate", "--mode", "check", "--model-dir", str(td / "generate"), "--device", "cpu"],
+            [PYTHON, str(TRAINING_ROOT / "engines/latent_diffusion/diffusion_model.py"), "--task", "repair", "--mode", "check", "--model-dir", str(td / "repair"), "--device", "cpu"],
+            [PYTHON, str(ENGINE_OMNI / "vlm_describe.py"), "--mode", "check", "--model-dir", str(td / "describe"), "--device", "cpu"],
         ]
         for cmd in checks:
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
@@ -401,8 +418,8 @@ def main() -> None:
         ("8. transformer_torch Qwen3 HF export mapping", test_08_qwen3_export_mapping),
         ("9. transformer_torch live OpenAI HTTP API server", test_09_serve_api_live_http),
         ("10. docs/ markdown & both illustrated PDFs", test_10_docs_and_pdfs_intact),
-        ("11. 10 root models, 4 engines & evals/", test_11_root_models_engines_and_evals),
-        ("12. All 4 engines & 9 non-322M training tracks", test_12_all_four_engines_and_nine_tracks),
+        ("11. 20 root models, 6 engines & evals/", test_11_root_models_engines_and_evals),
+        ("12. All 6 engines (LLM + Imager + Vision tracks)", test_12_all_four_engines_and_nine_tracks),
     ]
     print("=" * 74)
     print("SYMON TRAINING — FULL MODEL-FIRST & END-TO-END VERIFICATION SUITE")

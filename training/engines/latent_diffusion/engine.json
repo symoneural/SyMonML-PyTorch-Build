@@ -1,0 +1,12 @@
+{
+  "id": "latent_diffusion",
+  "status": "engine_ready",
+  "entrypoint": "diffusion_model.py",
+  "runtime": "Compact ConvVAE + Time/Conditioned Latent UNet Denoiser (Generate / Restyle / Repair)",
+  "venv": "unified .venv (torch + Pillow + numpy + safetensors)",
+  "models": [
+    "symon-generate",
+    "symon-restyle",
+    "symon-repair"
+  ]
+}

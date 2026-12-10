@@ -17,6 +17,17 @@ __pycache__/
 *.gguf
 *.env
 
+# Runtime checkpoints, logs, and held-out run outputs in per-model folders
+symon-*/checkpoints/
+symon-*/runs/
+symon-*/exports/
+symon-*/data/dataset_manifest.json
+engines/*/core/*.safetensors
+engines/*/core/*.pt
+watchdog*.log
+watchdog.pid
+watchdog_status.json
+
 # IDE / OS
 .idea/
 .vscode/

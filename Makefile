@@ -10,6 +10,7 @@ PNPM := $(shell if command -v corepack >/dev/null 2>&1; then echo "corepack pnpm
 .PHONY: help status ports start restart stop logs gpu-status \
         build-web build-cpp install-deps \
         test test-stack test-training test-unit test-preflight \
+        visual-check visual-asap-dry \
         sync-verify sync-push sync-pull sync-cloud sync-cloud-dryrun \
         train-sft-smoke train-sft-full train-overnight train-2day export-gguf \
         set-password stripe-setup
@@ -38,6 +39,7 @@ help:
 	@echo "   make test-training    Run training/test_all.py (11/11)"
 	@echo "   make test-unit        Run tests/ Python unit suite (unittest discover)"
 	@echo "   make test-preflight   Run scripts/test-preflight.sh (23 tests)"
+	@echo "   make visual-check     Run CPU-safe Imager+Vision engine unit checks"
 	@echo ""
 	@echo " MinIO S3 Artifacts (local/symon-model-training + symoncloud off-disk):"
 	@echo "   make sync-verify      SHA-256 verify all local artifacts vs MinIO"
@@ -107,6 +109,15 @@ test-unit:
 
 test-preflight:
 	@bash "$(STACK_ROOT)/scripts/test-preflight.sh"
+
+visual-check:
+	@"$(PY)" -m unittest "$(STACK_ROOT)/tests/test_visual_engines.py" -v
+
+visual-asap-dry:
+	@for mid in symon-sticker symon-upscale symon-generate symon-restyle; do \
+		SYMON_TRAINING_DEVICE=cpu bash "$(STACK_ROOT)/scripts/$${mid}/01_preflight.sh" && \
+		SYMON_TRAINING_DEVICE=cpu bash "$(STACK_ROOT)/scripts/$${mid}/03_train.sh" check || exit 1; \
+	done
 
 test: test-training test-stack test-unit test-preflight
 
