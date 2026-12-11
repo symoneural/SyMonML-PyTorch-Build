@@ -386,6 +386,67 @@ class CustomerChatSwitchTests(unittest.TestCase):
         chat_usage = [e for e in self.billing.get_ledger(user_id=user_cust["id"]) if e["kind"] == "chat_usage"]
         self.assertEqual(len(chat_usage), 1, "exactly one chat_usage entry after re-enable")
 
+    def test_status_reflects_customer_switch_and_model_activation(self) -> None:
+        """GET /api/chat/status and /v1/models reflect disabled Customer Chat and disabled models."""
+        tok_admin, _ = self._create_admin("qa-status-admin@example.test", role="admin")
+        c_admin = self._logged_in(tok_admin)
+
+        fake_port = _free_port()
+        server = ThreadingHTTPServer(("127.0.0.1", fake_port), _FakeLlamaHandler)
+        t = threading.Thread(target=server.serve_forever, daemon=True)
+        t.start()
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+
+        old = {k: os.environ.get(k) for k in ("CPP_BASE_URL", "SYMON_CHAT_DEFAULT_BACKEND")}
+        os.environ["CPP_BASE_URL"] = f"http://127.0.0.1:{fake_port}"
+        os.environ["SYMON_CHAT_DEFAULT_BACKEND"] = "cpp"
+        orig_backend = self.api_module.CHAT_DEFAULT_BACKEND
+        self.api_module.CHAT_DEFAULT_BACKEND = "cpp"
+
+        def _restore() -> None:
+            self.api_module.CHAT_DEFAULT_BACKEND = orig_backend
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+        self.addCleanup(_restore)
+
+        # Flip Customer Chat OFF -> /api/chat/status reports customer_chat_available=False, admin_chat_available=True
+        self.assertEqual(
+            c_admin.put("/api/admin/settings/customer_chat_enabled", json={"enabled": False}).status_code,
+            200,
+        )
+        s_off = self.client.get("/api/chat/status").json()
+        self.assertFalse(s_off["customer_chat_enabled"])
+        self.assertFalse(s_off["customer_chat_available"])
+        self.assertTrue(s_off["admin_chat_available"])
+        self.assertTrue(s_off["backend_ready"])
+        self.assertTrue(s_off["active_model_enabled"])
+        self.assertEqual(s_off["unavailable_reason"], "customer_chat_disabled")
+
+        # Turn Customer Chat ON, then disable symon-322m-instruct in Models -> both admin & customer unavailable
+        self.assertEqual(
+            c_admin.put("/api/admin/settings/customer_chat_enabled", json={"enabled": True}).status_code,
+            200,
+        )
+        self.assertEqual(
+            c_admin.put("/api/admin/models/symon-322m-instruct", json={"enabled": False}).status_code,
+            200,
+        )
+        s_mod_off = self.client.get("/api/chat/status").json()
+        self.assertFalse(s_mod_off["active_model_enabled"])
+        self.assertFalse(s_mod_off["customer_chat_available"])
+        self.assertFalse(s_mod_off["admin_chat_available"])
+        self.assertEqual(s_mod_off["unavailable_reason"], "model_disabled")
+
+        v1m = self.client.get("/v1/models").json()
+        self.assertEqual(v1m["commissioned_models"], [])
+        if v1m["data"]:
+            self.assertTrue(all(item["enabled"] is False for item in v1m["data"]))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

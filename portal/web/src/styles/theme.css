@@ -199,6 +199,10 @@ button, input, textarea, select {
 }
 
 .notice.ok { color: var(--accent); }
+.notice.warn {
+  color: var(--amber);
+  border-color: rgba(229, 160, 60, 0.35);
+}
 .notice.err {
   color: var(--red);
   border-color: rgba(229, 83, 83, 0.35);

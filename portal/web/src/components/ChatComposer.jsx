@@ -22,6 +22,8 @@ export default function ChatComposer({
   disabled = false,
   disabledPlaceholder = "Chat is temporarily unavailable.",
   disabledNote = "",
+  statusLabel = "",
+  statusTone = "",
 }) {
   const internalRef = useRef(null);
   const textareaRef = externalInputRef || internalRef;
@@ -35,6 +37,8 @@ export default function ChatComposer({
 
   const effectivePlaceholder = disabled ? disabledPlaceholder : placeholder;
   const showStop = streaming && !disabled;
+  const resolvedTone = statusTone || (disabled ? "warn" : "ok");
+  const resolvedStatus = statusLabel || (disabled ? "Chat paused" : streaming ? "Streaming..." : "Ready");
 
   return (
     <div className={`composer-bar${disabled ? " composer-bar-disabled" : ""}`}>
@@ -44,7 +48,7 @@ export default function ChatComposer({
             id="btn-sc-plugins"
             type="button"
             className="bar-icon-btn plugin-trigger"
-            title={disabled ? "Chat is temporarily unavailable" : "Plugins"}
+            title={disabled ? disabledPlaceholder : "Plugins"}
             aria-label="Plugins"
             aria-haspopup="dialog"
             aria-controls="sc-plugins"
@@ -80,8 +84,8 @@ export default function ChatComposer({
             id="btn-sc-send"
             type="button"
             className={`send-circle ${showStop ? "stop" : ""}`}
-            title={disabled ? "Chat is temporarily unavailable" : showStop ? "Stop generating" : "Send message"}
-            aria-label={disabled ? "Chat is temporarily unavailable" : showStop ? "Stop generating" : "Send message"}
+            title={disabled ? disabledPlaceholder : showStop ? "Stop generating" : "Send message"}
+            aria-label={disabled ? disabledPlaceholder : showStop ? "Stop generating" : "Send message"}
             onClick={() => {
               if (disabled) return;
               onSend();
@@ -95,8 +99,14 @@ export default function ChatComposer({
           <span id="sc-build-note" className="composer-build-note">
             {disabled && disabledNote ? disabledNote : buildNote}
           </span>
-          <span id="sc-foot-status" className="mono" data-chat-disabled={disabled ? "1" : "0"}>
-            {disabled ? "Chat paused" : streaming ? "Streaming..." : "Ready"}
+          <span
+            id="sc-foot-status"
+            className={`mono composer-status tone-${resolvedTone}`}
+            data-chat-disabled={disabled ? "1" : "0"}
+            data-chat-tone={resolvedTone}
+          >
+            <span className={`status-dot ${resolvedTone}`} aria-hidden="true" />
+            <span>{resolvedStatus}</span>
           </span>
         </div>
       </div>

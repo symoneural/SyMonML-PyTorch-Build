@@ -333,19 +333,22 @@ def list_models() -> dict[str, Any]:
         for c in model_hook.discover_local_checkpoints()
         if enabled_map.get(_infer_catalog_model_id(c.get("rel_path") or c.get("id")), True)
     ]
-    data = [
-        {
-            "id": c["id"],
-            "object": "model",
-            "path": c["path"],
-            "rel_path": c["rel_path"],
-            "size_mb": c["size_mb"],
-            "active": c["active"],
-            "model_id": _infer_catalog_model_id(c.get("rel_path") or c.get("id")),
-            "enabled": True,
-        }
-        for c in local_ckpts
-    ]
+    merged_by_id = {m["id"]: m for m in merged}
+    data = []
+    for c in local_ckpts:
+        inferred_mid = _infer_catalog_model_id(c.get("rel_path") or c.get("id"))
+        data.append(
+            {
+                "id": c["id"],
+                "object": "model",
+                "path": c["path"],
+                "rel_path": c["rel_path"],
+                "size_mb": c["size_mb"],
+                "active": c["active"],
+                "model_id": inferred_mid,
+                "enabled": bool(merged_by_id.get(inferred_mid, {}).get("enabled")),
+            }
+        )
     commissioned = [
         {
             "id": m["id"],
@@ -899,14 +902,55 @@ def _customer_chat_enabled() -> bool:
 
 
 def _customer_chat_status_payload() -> dict[str, Any]:
-    """Shared body for GET /api/chat/status and the status block in /api/auth/status."""
+    """Shared live status body for /api/chat/status, /api/auth/status, and /api/admin/settings."""
     enabled = _customer_chat_enabled()
+    active_meta = _active_chat_meta()
+    backend = active_meta["active_backend"]
+    backend_ready = bool(cpp_health().get("up")) if backend == "cpp" else (model_hook.model is not None)
+
+    merged = _merged_models_with_activations()
+    merged_by_id = {m["id"]: m for m in merged}
+    activations = auth_hook.get_model_activations()
+    active_mid = _infer_catalog_model_id(active_meta["active_model_label"])
+    active_info = merged_by_id.get(active_mid)
+    if active_info is not None:
+        active_model_enabled = bool(active_info.get("enabled"))
+    elif active_mid in activations:
+        active_model_enabled = bool(activations[active_mid].get("enabled"))
+    else:
+        active_model_enabled = True
+    active_model_servable = _has_servable_runtime(active_mid)
+    commissioned_servable = [
+        m["id"] for m in merged if m.get("enabled") and _has_servable_runtime(m["id"])
+    ]
+    catalog_empty_models = bool(merged and not commissioned_servable)
+
+    if not enabled:
+        unavailable_reason = "customer_chat_disabled"
+    elif not active_model_enabled or not active_model_servable or catalog_empty_models:
+        unavailable_reason = "model_disabled"
+    elif not backend_ready:
+        unavailable_reason = "backend_offline"
+    else:
+        unavailable_reason = None
+
     return {
         "customer_chat_enabled": enabled,
         "label": "Customer Chat",
         "message": None if enabled else _CUSTOMER_CHAT_OFF_MESSAGE,
         "switch_scope": "Rejects new customer-facing chat generation before inference, tool "
         "dispatch, or token debit; an already accepted stream finishes normally.",
+        "active_backend": backend,
+        "backend_ready": backend_ready,
+        "active_model_id": active_mid,
+        "active_model_label": active_meta["active_model_label"],
+        "active_model_enabled": active_model_enabled,
+        "active_model_servable": active_model_servable,
+        "enabled_models": commissioned_servable,
+        "enabled_models_count": len(commissioned_servable),
+        "customer_chat_available": bool(enabled and backend_ready and active_model_enabled and active_model_servable),
+        "admin_chat_available": bool(backend_ready and (len(commissioned_servable) > 0 if merged else active_model_enabled)),
+        "unavailable_reason": unavailable_reason,
     }
 
 

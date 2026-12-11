@@ -994,7 +994,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
                     <div
                       id="customer-chat-switch-status"
-                      className={`badge ${settingsData.customer_chat_status?.customer_chat_enabled ? "up" : ""}`}
+                      className={`badge ${settingsData.loaded ? (settingsData.customer_chat_status?.customer_chat_enabled ? "up" : "err") : ""}`}
                       data-chat-enabled={settingsData.customer_chat_status?.customer_chat_enabled ? "1" : "0"}
                       style={{ fontSize: 13 }}
                     >
@@ -1004,6 +1004,16 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                           : "OFF · new chats refused"
                         : "loading…"}
                     </div>
+                    {settingsData.loaded && settingsData.customer_chat_status && (
+                      <div className="admin-row-meta" style={{ justifyContent: "flex-end" }}>
+                        <span className={`badge ${settingsData.customer_chat_status.backend_ready === false ? "err" : "up"}`}>
+                          {settingsData.customer_chat_status.active_backend || "cpp"}: {settingsData.customer_chat_status.backend_ready === false ? "OFFLINE" : "READY"}
+                        </span>
+                        <span className={`badge ${settingsData.customer_chat_status.active_model_enabled === false ? "err" : "up"}`}>
+                          {settingsData.customer_chat_status.active_model_id || "symon-322m-instruct"}: {settingsData.customer_chat_status.active_model_enabled === false ? "DISABLED" : "ENABLED"}
+                        </span>
+                      </div>
+                    )}
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                       <button
                         id="btn-customer-chat-on"

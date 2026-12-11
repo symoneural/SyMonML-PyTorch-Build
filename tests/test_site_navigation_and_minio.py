@@ -134,6 +134,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
         cls.memory_db = cls.tmp_dir / "memory.sqlite3"
         cls.training_tmp = cls.tmp_dir / "training"
         cls.training_tmp.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO_ROOT / "training" / "registry.json", cls.training_tmp / "registry.json")
 
         # Build current React bundle into disposable temp dir (live portal/web/dist untouched)
         vite_bin = REPO_ROOT / "portal" / "web" / "node_modules" / ".bin" / "vite"
@@ -1092,6 +1093,131 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                     p.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     p.kill()
+
+    def test_04_disabled_chat_and_model_indicators_truthful(self) -> None:
+        """Verify Landing, Signed-Out, Customer, and Admin SymonChat all accurately show disabled states."""
+        if not self.cdp_port:
+            self.skipTest("Chromium not found for browser indicator check")
+
+        owner_http = self._opener("nav-owner@example.test", "NavOwnerPass!123")
+        try:
+            # 1. Disable Customer Chat -> check Landing /, signed-out /symonchat/, and Admin /symonchat/
+            st_off, _, _ = _http(
+                owner_http,
+                "PUT",
+                f"{self.site_base}/api/admin/settings/customer_chat_enabled",
+                {"enabled": False, "note": "indicator audit"},
+            )
+            self.assertEqual(st_off, 200)
+
+            async def run_disabled_audit() -> None:
+                # 1a. Landing & signed-out SymonChat
+                ws, cdp, tid = await self._open_tab(f"{self.site_base}/", 390, 844, True)
+                try:
+                    await cdp.call("Network.clearBrowserCookies")
+                    await cdp.call("Page.reload")
+                    await cdp.wait_for("document.querySelector('[data-public-chat-state]')?.dataset?.publicChatState === 'Chat disabled'")
+                    home_pill = await cdp.eval("document.querySelector('.status-pill')?.textContent?.trim() || ''")
+                    self.assertIn("disabled", home_pill.lower())
+
+                    await cdp.call("Page.navigate", {"url": f"{self.site_base}/symonchat/"})
+                    await cdp.wait_for("document.querySelector('[data-chat-status-banner=\"1\"]') !== null")
+                    signed_out_banner = await cdp.eval("document.querySelector('[data-chat-status-banner=\"1\"]')?.textContent || ''")
+                    self.assertIn("disabled", signed_out_banner.lower())
+
+                    # 1b. Owner signed in on /symonchat/ must NOT falsely show "Ready"
+                    await cdp.eval("""(() => {
+                      const setVal = (el, val) => {
+                        const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                        s.call(el, val);
+                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                      };
+                      setVal(document.getElementById('sc-in-email'), 'nav-owner@example.test');
+                      setVal(document.getElementById('sc-in-pw'), 'NavOwnerPass!123');
+                      document.getElementById('sc-signin-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                    })()""")
+                    await cdp.wait_for("document.querySelector('#sc-chat-paused-banner [data-chat-paused=\"admin-bypass\"]') !== null")
+                    admin_view = await cdp.eval("""(() => ({
+                      foot: document.getElementById('sc-foot-status')?.textContent?.trim() || '',
+                      tone: document.getElementById('sc-foot-status')?.dataset?.chatTone || '',
+                      sub: document.getElementById('sc-model-chip')?.textContent?.trim() || '',
+                      banner: document.getElementById('sc-chat-paused-banner')?.textContent || '',
+                      placeholder: document.getElementById('sc-input')?.placeholder || '',
+                    }))()""")
+                    self.assertNotEqual(admin_view["foot"], "Ready")
+                    self.assertEqual(admin_view["tone"], "warn")
+                    self.assertIn("Customer Chat Disabled", admin_view["sub"])
+                    self.assertIn("DISABLED", admin_view["banner"])
+                    self.assertIn("disabled", admin_view["placeholder"].lower())
+                finally:
+                    await cdp.call("Network.clearBrowserCookies")
+                    await self._close_tab(ws, cdp, tid)
+
+                # 1c. Customer signed in on /symonchat/ sees locked composer + Disabled status
+                ws, cdp, tid = await self._open_tab(f"{self.site_base}/symonchat/", 390, 844, True)
+                try:
+                    await cdp.wait_for("!!document.getElementById('sc-in-email')")
+                    await cdp.eval("""(() => {
+                      const setVal = (el, val) => {
+                        const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                        s.call(el, val);
+                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                      };
+                      setVal(document.getElementById('sc-in-email'), 'nav-customer@example.test');
+                      setVal(document.getElementById('sc-in-pw'), 'NavCustomerPass!123');
+                      document.getElementById('sc-signin-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                    })()""")
+                    await cdp.wait_for("document.getElementById('sc-foot-status')?.dataset?.chatDisabled === '1'")
+                    cust_view = await cdp.eval("""(() => ({
+                      disabledAttr: document.getElementById('sc-input')?.disabled,
+                      foot: document.getElementById('sc-foot-status')?.textContent?.trim() || '',
+                      banner: document.getElementById('sc-chat-paused-banner')?.textContent || '',
+                    }))()""")
+                    self.assertTrue(cust_view["disabledAttr"])
+                    self.assertNotEqual(cust_view["foot"], "Ready")
+                    self.assertIn("disabled", cust_view["banner"].lower())
+                finally:
+                    await cdp.call("Network.clearBrowserCookies")
+                    await self._close_tab(ws, cdp, tid)
+
+                # 2. Disable active model -> Admin composer also locks cleanly
+                st_m, _, _ = _http(
+                    owner_http,
+                    "PUT",
+                    f"{self.site_base}/api/admin/models/symon-322m-instruct",
+                    {"enabled": False, "note": "model audit"},
+                )
+                self.assertEqual(st_m, 200)
+                ws, cdp, tid = await self._open_tab(f"{self.site_base}/symonchat/", 390, 844, True)
+                try:
+                    await cdp.wait_for("!!document.getElementById('sc-in-email')")
+                    await cdp.eval("""(() => {
+                      const setVal = (el, val) => {
+                        const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                        s.call(el, val);
+                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                      };
+                      setVal(document.getElementById('sc-in-email'), 'nav-owner@example.test');
+                      setVal(document.getElementById('sc-in-pw'), 'NavOwnerPass!123');
+                      document.getElementById('sc-signin-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                    })()""")
+                    await cdp.wait_for("document.getElementById('sc-foot-status')?.textContent?.trim() === 'Model Disabled'")
+                    mod_off = await cdp.eval("""(() => ({
+                      disabledAttr: document.getElementById('sc-input')?.disabled,
+                      tone: document.getElementById('sc-foot-status')?.dataset?.chatTone || '',
+                      banner: document.getElementById('sc-chat-paused-banner')?.textContent || '',
+                    }))()""")
+                    self.assertTrue(mod_off["disabledAttr"])
+                    self.assertEqual(mod_off["tone"], "err")
+                    self.assertIn("model disabled", mod_off["banner"].lower())
+                finally:
+                    await cdp.call("Network.clearBrowserCookies")
+                    await self._close_tab(ws, cdp, tid)
+
+            asyncio.run(run_disabled_audit())
+        finally:
+            _http(owner_http, "PUT", f"{self.site_base}/api/admin/models/symon-322m-instruct", {"enabled": True, "note": "restore"})
+            _http(owner_http, "PUT", f"{self.site_base}/api/admin/settings/customer_chat_enabled", {"enabled": True, "note": "restore"})
 
 
 if __name__ == "__main__":

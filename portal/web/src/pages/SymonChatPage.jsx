@@ -12,7 +12,8 @@ import {
   IconSliders,
 } from "../components/Icons.jsx";
 import { handleLinkClick, isAdminOnlyPath, isAdminUser, navigateTo, sanitizeNextPath } from "../nav/destinations.js";
-import { reqJson } from "../utils/api.js";
+import { formatApiError, reqJson } from "../utils/api.js";
+import { deriveChatUiState } from "../utils/chatStatus.js";
 
 function convKey(email) {
   return `symonchat_convs_v2_${email || "user"}`;
@@ -161,17 +162,19 @@ export default function SymonChatPage() {
   const [maxTokens, setMaxTokens] = useState(256);
   const [temperature, setTemperature] = useState(0.7);
   const [commissionedModels, setCommissionedModels] = useState([]);
+  const [modelsLoaded, setModelsLoaded] = useState(false);
   const [selectedModel, setSelectedModel] = useState("");
   const [inputText, setInputText] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [checkoutBanner, setCheckoutBanner] = useState({ text: "", kind: "ok" });
   const [copiedIdx, setCopiedIdx] = useState(-1);
-  // Customer Chat switch (Administration-controlled server-side). When OFF,
-  // the composer disables itself and the server independently refuses with 503.
-  // The admin team still bypasses this switch on the server, so UI stays usable
-  // for them. We read from GET /api/chat/status; auth/me also carries it on boot.
+  // Customer Chat switch & runtime readiness (Administration-controlled server-side).
+  // We read from GET /api/chat/status and /v1/models on boot, focus, and poll.
   const [chatStatus, setChatStatus] = useState({
     customer_chat_enabled: true,
+    backend_ready: true,
+    active_model_enabled: true,
+    active_model_servable: true,
     label: "Customer Chat",
     message: null,
   });
@@ -250,6 +253,29 @@ export default function SymonChatPage() {
     }
   }, [refreshBalance]);
 
+  const refreshAvailability = useCallback(async () => {
+    try {
+      const mRes = await reqJson("/v1/models");
+      setCommissionedModels(Array.isArray(mRes.commissioned_models) ? mRes.commissioned_models : []);
+      setModelsLoaded(true);
+    } catch {
+      // ignore if endpoint temporarily unavailable
+    }
+
+    try {
+      const cs = await reqJson("/api/chat/status");
+      setChatStatus({
+        ...cs,
+        customer_chat_enabled: Boolean(cs.customer_chat_enabled),
+        label: cs.label || "Customer Chat",
+        message: cs.message || null,
+      });
+      return cs;
+    } catch {
+      return null;
+    }
+  }, []);
+
   const boot = useCallback(async () => {
     const params = new URLSearchParams(window.location.search);
     const checkoutState = params.get("checkout");
@@ -274,25 +300,8 @@ export default function SymonChatPage() {
       });
     }
 
-    // Public: get the Customer Chat switch state before anything else so the
-    // composer disables immediately for signed-out previews too.
-    try {
-      const mRes = await reqJson("/v1/models");
-      setCommissionedModels(Array.isArray(mRes.commissioned_models) ? mRes.commissioned_models : []);
-    } catch {
-      // ignore if endpoint temporarily unavailable
-    }
-
-    try {
-      const cs = await reqJson("/api/chat/status");
-      setChatStatus({
-        customer_chat_enabled: Boolean(cs.customer_chat_enabled),
-        label: cs.label || "Customer Chat",
-        message: cs.message || null,
-      });
-    } catch {
-      // Fail open on a network blip; the server still gates /v1/chat/completions.
-    }
+    // Public: load live Customer Chat switch, model activation, and runtime state immediately.
+    await refreshAvailability();
 
     try {
       const me = await reqJson("/api/auth/me");
@@ -334,37 +343,27 @@ export default function SymonChatPage() {
       setUser(null);
       setAuthReady(true);
     }
-  }, [openPacksModal, refreshBalance]);
+  }, [openPacksModal, refreshAvailability, refreshBalance]);
 
   useEffect(() => {
     boot();
   }, [boot]);
 
-  // Re-fetch the Customer Chat switch state whenever the tab regains focus so
-  // a stale tab picks up an admin's ON/OFF change without a full reload.
+  // Re-fetch Customer Chat switch, model activation, and backend health on focus and periodic tick
+  // so stale tabs reflect admin toggles promptly without a full page reload.
   useEffect(() => {
-    const refresh = async () => {
-      try {
-        const cs = await reqJson("/api/chat/status");
-        setChatStatus({
-          customer_chat_enabled: Boolean(cs.customer_chat_enabled),
-          label: cs.label || "Customer Chat",
-          message: cs.message || null,
-        });
-      } catch {
-        // ignore transient network errors; server still gates the actual call
-      }
-    };
     const onVis = () => {
-      if (document.visibilityState === "visible") refresh();
+      if (document.visibilityState === "visible") refreshAvailability();
     };
+    const timer = setInterval(refreshAvailability, 15000);
     document.addEventListener("visibilitychange", onVis);
-    window.addEventListener("focus", refresh);
+    window.addEventListener("focus", refreshAvailability);
     return () => {
+      clearInterval(timer);
       document.removeEventListener("visibilitychange", onVis);
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("focus", refreshAvailability);
     };
-  }, []);
+  }, [refreshAvailability]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -476,24 +475,9 @@ export default function SymonChatPage() {
 
   async function sendMessage(overrideText = null) {
     if (!user) return;
-    // Admins are allowed through even when the switch is OFF (so the team can
-    // probe quality while customers are paused). For everyone else, refuse
-    // locally the moment the switch flips, so stale tabs stop firing requests;
-    // the server independently enforces this on /v1/chat/completions.
-    const isAdminUserLocal = isAdminUser(user);
-    if (!isAdminUserLocal && chatStatus && chatStatus.customer_chat_enabled === false) {
-      // Re-check once in case the status cached is stale; swallow errors.
-      try {
-        const cs = await reqJson("/api/chat/status");
-        setChatStatus({
-          customer_chat_enabled: Boolean(cs.customer_chat_enabled),
-          label: cs.label || "Customer Chat",
-          message: cs.message || null,
-        });
-        if (!cs.customer_chat_enabled) return;
-      } catch {
-        return;
-      }
+    if (chatUi.composerDisabled) {
+      await refreshAvailability();
+      return;
     }
     if (abortRef.current) {
       abortRef.current.abort();
@@ -613,7 +597,14 @@ export default function SymonChatPage() {
       }
       if (!res.ok) {
         const errText = await res.text();
-        throw new Error(errText || `HTTP ${res.status}`);
+        let errJson = null;
+        try {
+          errJson = errText ? JSON.parse(errText) : null;
+        } catch {
+          errJson = null;
+        }
+        refreshAvailability().catch(() => {});
+        throw new Error(errJson ? formatApiError(errJson, res.status) : (errText || `HTTP ${res.status}`));
       }
 
       const reader = res.body.getReader();
@@ -696,17 +687,32 @@ export default function SymonChatPage() {
 
   const balanceNum = Number(wallet.balance_tokens || 0);
   const stripeMode = packsData.stripe?.mode || "unconfigured";
-  const activeModelLabel = wallet.active_model_label || "Symon 322M";
+  const activeModelLabel = wallet.active_model_label || chatStatus.active_model_label || "Symon 322M";
   const activeBuildNote = wallet.build_note || "Symon 322M · Dedicated local compute";
+  const chatUi = deriveChatUiState(chatStatus, {
+    isAdmin: isAdminUser(user),
+    selectedModel,
+    commissionedModels,
+    modelsLoaded,
+    streaming,
+    unlimited: Boolean(wallet.unlimited),
+    balanceNum,
+  });
 
   // Signed-out state: clear, finished Design Preview sign-in card inside shared AppShell (ZERO guest trial)
   if (!user) {
+    const publicSignInUi = deriveChatUiState(chatStatus, {
+      isAdmin: false,
+      modelsLoaded,
+      commissionedModels,
+      unlimited: true,
+    });
     return (
       <div ref={viewportRef} className="chat-viewport">
         <AppShell
           id="sc-auth-shell"
           title="SymonChat"
-          subtitle="Sign in to chat"
+          subtitle={publicSignInUi.subtitleSuffix ? `Sign in · ${publicSignInUi.subtitleSuffix}` : "Sign in to chat"}
           drawerOpen={railOpen}
           onToggleDrawer={() => setRailOpen((v) => !v)}
           onCloseDrawer={() => setRailOpen(false)}
@@ -740,6 +746,17 @@ export default function SymonChatPage() {
                     </span>
                   </div>
                 </div>
+
+                {publicSignInUi.bannerTitle && (
+                  <div
+                    className={`notice ${publicSignInUi.tone}`}
+                    data-chat-status-banner="1"
+                    style={{ marginTop: 0, marginBottom: 12 }}
+                    role="status"
+                  >
+                    <strong>{publicSignInUi.bannerTitle}</strong> {publicSignInUi.bannerDetail}
+                  </div>
+                )}
 
                 <div className="segmented" role="tablist" aria-label="Authentication mode">
                   <button
@@ -941,7 +958,11 @@ export default function SymonChatPage() {
       <AppShell
         id="sc-chat-view"
         title={<span id="active-conv-title">{activeConv?.title || "SymonChat"}</span>}
-        subtitle={<span id="sc-model-chip">{activeModelLabel}</span>}
+        subtitle={
+          <span id="sc-model-chip">
+            {chatUi.subtitleSuffix ? `${activeModelLabel} · ${chatUi.subtitleSuffix}` : activeModelLabel}
+          </span>
+        }
         drawerOpen={railOpen}
         onToggleDrawer={() => setRailOpen((v) => !v)}
         onCloseDrawer={() => setRailOpen(false)}
@@ -1014,12 +1035,26 @@ export default function SymonChatPage() {
                 Add Credits
               </button>
             </Toolbar>
-            {chatStatus && !chatStatus.customer_chat_enabled && !isAdminUser(user) && (
-              <Toolbar id="sc-chat-paused-banner" tone="warn" className="toolbar-fluid" role="status" aria-live="polite">
-                <span className="toolbar-msg" data-chat-paused="1">
-                  <strong>Chat is temporarily unavailable.</strong>{" "}
-                  {chatStatus.message || "An administrator has paused new chat generations. Sign-in, history, and other features remain available."}
+            {chatUi.bannerTitle && (
+              <Toolbar
+                id="sc-chat-paused-banner"
+                tone={chatUi.tone === "err" ? "err" : "warn"}
+                className="toolbar-fluid"
+                role="status"
+                aria-live="polite"
+              >
+                <span className="toolbar-msg" data-chat-paused={chatUi.bannerDataAttr}>
+                  <strong>{chatUi.bannerTitle}</strong> {chatUi.bannerDetail}
                 </span>
+                {isAdminUser(user) && chatUi.adminFixHref && (
+                  <a
+                    className="btn btn-sm"
+                    href={chatUi.adminFixHref}
+                    onClick={(e) => handleLinkClick(e, chatUi.adminFixHref, true)}
+                  >
+                    {chatUi.adminFixLabel}
+                  </a>
+                )}
               </Toolbar>
             )}
           </>
@@ -1031,11 +1066,14 @@ export default function SymonChatPage() {
             onSend={() => sendMessage()}
             onOpenPlugins={() => setPluginsOpen(true)}
             streaming={streaming}
-            buildNote={activeBuildNote}
+            placeholder={chatUi.placeholder || "Message Symon…"}
+            buildNote={chatUi.composerNote || activeBuildNote}
             inputRef={textareaRef}
-            disabled={Boolean(chatStatus && !chatStatus.customer_chat_enabled && !isAdminUser(user))}
-            disabledPlaceholder="Chat is temporarily unavailable."
-            disabledNote="Administrator paused new chat generations · server-enforced"
+            disabled={chatUi.composerDisabled}
+            disabledPlaceholder={chatUi.placeholder || "Chat is temporarily unavailable."}
+            disabledNote={chatUi.composerNote || "Administrator paused new chat generations · server-enforced"}
+            statusLabel={chatUi.badgeText}
+            statusTone={chatUi.tone}
           />
         }
       >
@@ -1045,6 +1083,11 @@ export default function SymonChatPage() {
               <div className="welcome-logo">S</div>
               <h2>Ask Symon</h2>
               <p>Dedicated local inference on SyMoNeuRaL hardware.</p>
+              {chatUi.bannerTitle && (
+                <div className={`notice ${chatUi.tone}`} style={{ maxWidth: 440, marginTop: 12 }} role="status">
+                  <strong>{chatUi.bannerTitle}</strong> {chatUi.bannerDetail}
+                </div>
+              )}
             </div>
           ) : (
             <div id="sc-log" className="thread">
@@ -1144,7 +1187,7 @@ export default function SymonChatPage() {
               Done
             </button>
           </div>
-          {commissionedModels.length > 0 && (
+          {(commissionedModels.length > 0 || modelsLoaded) && (
             <label className="field">
               <span>Commissioned Model</span>
               <select
@@ -1153,13 +1196,20 @@ export default function SymonChatPage() {
                 value={selectedModel}
                 onChange={(e) => setSelectedModel(e.target.value)}
               >
-                <option value="">Default ({activeModelLabel})</option>
+                <option value="">
+                  Default ({activeModelLabel}{chatStatus.active_model_enabled === false ? " · disabled" : ""})
+                </option>
                 {commissionedModels.map((cm) => (
                   <option key={cm.id} value={cm.id}>
                     {cm.name} ({cm.servable ? "ready" : "weights pending"})
                   </option>
                 ))}
               </select>
+              {modelsLoaded && commissionedModels.length === 0 && (
+                <div className="notice err" style={{ marginTop: 8 }}>
+                  All models are currently disabled in Administration → Models.
+                </div>
+              )}
             </label>
           )}
           <label className="field">

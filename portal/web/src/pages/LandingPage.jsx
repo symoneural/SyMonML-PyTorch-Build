@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
 import SiteDrawerNav, { PublicBottomBar, PublicTopRight } from "../components/SiteDrawerNav.jsx";
 import { handleLinkClick } from "../nav/destinations.js";
+import { reqJson } from "../utils/api.js";
+import { deriveChatUiState } from "../utils/chatStatus.js";
 
 const TIERS = [
   {
@@ -65,6 +67,21 @@ const ACTIVE_IDS = {
 export default function LandingPage({ view = "home" }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [user, setUser] = useState(null);
+  const [chatStatus, setChatStatus] = useState({
+    customer_chat_enabled: true,
+    backend_ready: true,
+    active_model_enabled: true,
+    active_model_servable: true,
+  });
+
+  const loadChatStatus = useCallback(async () => {
+    try {
+      const cs = await reqJson("/api/chat/status");
+      setChatStatus(cs);
+    } catch {
+      // keep safe neutral fallback if API unreachable in offline preview tests
+    }
+  }, []);
 
   const loadSession = useCallback(async () => {
     try {
@@ -82,7 +99,17 @@ export default function LandingPage({ view = "home" }) {
 
   useEffect(() => {
     loadSession();
-  }, [loadSession]);
+    loadChatStatus();
+    const onVis = () => {
+      if (document.visibilityState === "visible") loadChatStatus();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", loadChatStatus);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", loadChatStatus);
+    };
+  }, [loadChatStatus, loadSession]);
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
@@ -91,6 +118,7 @@ export default function LandingPage({ view = "home" }) {
   }
 
   const activeId = ACTIVE_IDS[view] || "overview";
+  const publicChatUi = deriveChatUiState(chatStatus, { isAdmin: false, unlimited: true });
 
   const sidebarBody = (
     <SiteDrawerNav user={user} activeId={activeId} onNavigate={() => setDrawerOpen(false)} />
@@ -113,9 +141,13 @@ export default function LandingPage({ view = "home" }) {
       {view === "home" && (
         <div className="screen-pane">
           <section className="hero-block" style={{ marginBottom: 24 }}>
-            <div className="status-pill">
-              <span className="status-dot ok" />
-              <span>Dedicated Local Compute</span>
+            <div className="status-pill" data-public-chat-state={publicChatUi.publicUnavailable ? publicChatUi.publicShortLabel : "ready"}>
+              <span className={`status-dot ${publicChatUi.tone}`} />
+              <span>
+                {publicChatUi.publicUnavailable
+                  ? `Dedicated Local Compute · ${publicChatUi.bannerTitle.replace(/\.$/, "")}`
+                  : "Dedicated Local Compute"}
+              </span>
             </div>
             <h1>Private AI, built from the weights up.</h1>
             <p style={{ marginBottom: 18 }}>
@@ -133,12 +165,17 @@ export default function LandingPage({ view = "home" }) {
                 Chat with Symon
               </a>
             </div>
+            {publicChatUi.publicUnavailable && (
+              <div className={`notice ${publicChatUi.tone}`} style={{ marginTop: 12 }} role="status">
+                <strong>{publicChatUi.bannerTitle}</strong> {publicChatUi.bannerDetail}
+              </div>
+            )}
           </section>
 
           <section className="preview-frame" style={{ marginBottom: 0 }} aria-label="SymonChat interface example">
             <div className="preview-bar">
               <span className="mono">symoneural.com/symonchat</span>
-              <span className="mono">Account required</span>
+              <span className="mono">{publicChatUi.publicShortLabel}</span>
             </div>
             <div className="preview-body">
               <div className="turn user">

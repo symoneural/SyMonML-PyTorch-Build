@@ -94,6 +94,10 @@
   border-bottom-color: rgba(229, 160, 60, 0.35);
 }
 
+.toolbar-err {
+  border-bottom-color: rgba(229, 83, 83, 0.45);
+}
+
 .toolbar-ok {
   border-bottom-color: rgba(45, 190, 96, 0.3);
 }
@@ -1244,6 +1248,21 @@
   gap: 8px;
   font-size: 11px;
   color: var(--fg-tertiary);
+}
+
+.composer-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.composer-status.tone-warn {
+  color: var(--amber);
+}
+
+.composer-status.tone-err {
+  color: var(--red);
 }
 
 /* Modals & Plugin Dialog */
