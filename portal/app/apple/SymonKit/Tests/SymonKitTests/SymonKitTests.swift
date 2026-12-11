@@ -91,4 +91,45 @@ final class SymonKitTests: XCTestCase {
         XCTAssertNil(model.errorText)
         XCTAssertTrue(model.messages.isEmpty)
     }
+
+    func testIdeAttachmentResponseDecoding() throws {
+        let sample = """
+        {
+          "ok": true,
+          "conversations": [],
+          "jobs": [
+            {
+              "id": "ide_1234",
+              "prompt": "Check attached log",
+              "conversation_id": "conv_9",
+              "mode": "accept-edits",
+              "status": "completed",
+              "attachments": [
+                {
+                  "id": "att_deadbeef1234",
+                  "filename": "iphone_shot.png",
+                  "mime_type": "image/png",
+                  "size_bytes": 1024,
+                  "rel_path": "engine/api/data/ide_attachments/att_deadbeef1234_iphone_shot.png",
+                  "created_utc": "2026-12-11T22:30:00Z"
+                }
+              ]
+            }
+          ],
+          "attachments": [
+            {
+              "id": "att_deadbeef1234",
+              "filename": "iphone_shot.png",
+              "mime_type": "image/png",
+              "size_bytes": 1024,
+              "created_utc": "2026-12-11T22:30:00Z"
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(IdeStatusResponse.self, from: sample)
+        XCTAssertTrue(decoded.ok)
+        XCTAssertEqual(decoded.attachments?.first?.id, "att_deadbeef1234")
+        XCTAssertEqual(decoded.jobs.first?.attachments?.first?.filename, "iphone_shot.png")
+    }
 }

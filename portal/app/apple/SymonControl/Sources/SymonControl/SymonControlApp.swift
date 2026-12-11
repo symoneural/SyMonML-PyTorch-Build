@@ -24,6 +24,8 @@ public final class SymonControlStore {
     public var dot: DotOverviewResponse?
     public var ideStatus: IdeStatusResponse?
     public var ideMessages: [IdeTranscriptMessage] = []
+    public var ideAttachments: [IdeAttachmentSummary] = []
+    public var pendingAttachments: [IdeAttachmentSummary] = []
     public var activeIdeJob: IdeJobSummary?
 
     public var chatModel: ChatModel
@@ -76,6 +78,9 @@ public final class SymonControlStore {
                 ops = try? await opsReq
                 dot = try? await dotReq
                 ideStatus = try? await ideReq
+                if let atts = ideStatus?.attachments {
+                    ideAttachments = atts
+                }
 
                 if selectedConversationId.isEmpty,
                    let first = ideStatus?.conversations.first {
@@ -126,13 +131,62 @@ public final class SymonControlStore {
         }
     }
 
+    public func uploadIdeAttachment(filename: String, mimeType: String, data: Data) async -> Bool {
+        errorText = nil
+        do {
+            let client = try makeClient()
+            let res = try await client.uploadIdeAttachment(filename: filename, mimeType: mimeType, data: data)
+            attachExistingIdeFile(res.attachment)
+            ideAttachments.removeAll(where: { $0.id == res.attachment.id })
+            ideAttachments.insert(res.attachment, at: 0)
+            statusMessage = "Uploaded \(res.attachment.filename)"
+            return true
+        } catch {
+            errorText = "Attachment upload failed: \(error)"
+            return false
+        }
+    }
+
+    public func attachExistingIdeFile(_ item: IdeAttachmentSummary) {
+        guard !pendingAttachments.contains(where: { $0.id == item.id }) else { return }
+        guard pendingAttachments.count < 6 else {
+            errorText = "Up to 6 attachments per IDE dispatch."
+            return
+        }
+        pendingAttachments.append(item)
+    }
+
+    public func removePendingAttachment(id: String) {
+        pendingAttachments.removeAll(where: { $0.id == id })
+    }
+
+    public func deleteServerIdeAttachment(id: String) async {
+        errorText = nil
+        do {
+            let client = try makeClient()
+            _ = try await client.deleteIdeAttachment(id: id)
+            pendingAttachments.removeAll(where: { $0.id == id })
+            ideAttachments.removeAll(where: { $0.id == id })
+        } catch {
+            errorText = "Delete attachment failed: \(error)"
+        }
+    }
+
     public func sendIdePrompt(_ prompt: String, mode: String, continueSelected: Bool) async {
         errorText = nil
         statusMessage = nil
         do {
             let client = try makeClient()
             let conv = continueSelected ? selectedConversationId : ""
-            let dispatched = try await client.dispatchIdePrompt(prompt: prompt, conversationId: conv, mode: mode)
+            let attIds = pendingAttachments.map(\.id)
+            let effectivePrompt = prompt.isEmpty && !attIds.isEmpty ? "Inspect the attached file(s)." : prompt
+            let dispatched = try await client.dispatchIdePrompt(
+                prompt: effectivePrompt,
+                conversationId: conv,
+                mode: mode,
+                attachmentIds: attIds
+            )
+            pendingAttachments.removeAll()
             activeIdeJob = dispatched.job
             statusMessage = "Dispatched IDE job \(dispatched.job.id)"
 

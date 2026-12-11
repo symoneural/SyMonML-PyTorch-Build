@@ -378,6 +378,89 @@ class CustomerApiKeysDotAndIdeTests(unittest.TestCase):
         self.assertEqual(len(seen_cmds), 2)
         self.assertIn("Built SymonTV.apk", seen_cmds[1][seen_cmds[1].index("-p") + 1])
 
+    def test_06_ide_attachment_upload_dispatch_download_delete_and_rbac(self) -> None:
+        import base64
+        import subprocess
+        from unittest.mock import patch
+
+        # Customer must be rejected from IDE attachment routes
+        cust = self.auth.create_user("att_cust@symoneural.test", role="member", password="CustPassword!123")
+        cust_sess, _ = self.auth.authenticate_and_create_session("att_cust@symoneural.test", "CustPassword!123")
+        cc = TestClient(api_module.app)
+        cc.cookies.set("symon_session", cust_sess)
+        payload_b64 = base64.b64encode(b"\x89PNG\r\n\x1a\nfake-png-bytes").decode("ascii")
+        forbidden = cc.post(
+            "/api/admin/ide/attachments",
+            json={"filename": "screen.png", "mime_type": "image/png", "data_base64": payload_b64},
+        )
+        self.assertEqual(forbidden.status_code, 403)
+
+        # Owner uploads attachment (including data-URL prefix handling)
+        self.auth.create_user("owner2@symoneural.test", role="owner", password="OwnerPassword!123")
+        own_sess, _ = self.auth.authenticate_and_create_session("owner2@symoneural.test", "OwnerPassword!123")
+        oc = TestClient(api_module.app)
+        oc.cookies.set("symon_session", own_sess)
+
+        up = oc.post(
+            "/api/admin/ide/attachments",
+            json={
+                "filename": "../../weird path/screenshot 1.png",
+                "mime_type": "image/png",
+                "data_base64": f"data:image/png;base64,{payload_b64}",
+            },
+        )
+        self.assertEqual(up.status_code, 200, up.text)
+        att = up.json()["attachment"]
+        self.assertTrue(att["id"].startswith("att_"))
+        self.assertEqual(att["filename"], "screenshot_1.png")
+        self.assertTrue(Path(att["abs_path"]).is_file())
+
+        dl = oc.get(f"/api/admin/ide/attachments/{att['id']}/download")
+        self.assertEqual(dl.status_code, 200)
+        self.assertEqual(dl.content, b"\x89PNG\r\n\x1a\nfake-png-bytes")
+
+        captured: list[list[str]] = []
+
+        def fake_attach_run(cmd: list[str], _env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+            captured.append(cmd)
+            return subprocess.CompletedProcess(
+                args=cmd,
+                returncode=0,
+                stdout=json.dumps({"conversation_id": "att-conv-1", "status": "SUCCESS", "response": "ATTACHMENT_SEEN_OK", "duration_seconds": 0.4}),
+                stderr="",
+            )
+
+        with patch.object(self.ide, "_run_agy_subprocess", side_effect=fake_attach_run):
+            disp = oc.post(
+                "/api/admin/ide/dispatch",
+                json={"prompt": "", "conversation_id": "", "mode": "accept-edits", "attachment_ids": [att["id"]]},
+            )
+            self.assertEqual(disp.status_code, 200, disp.text)
+            job_id = disp.json()["job"]["id"]
+            import time
+            deadline = time.time() + 5.0
+            job_data = disp.json()["job"]
+            while time.time() < deadline:
+                jr = oc.get(f"/api/admin/ide/jobs/{job_id}")
+                self.assertEqual(jr.status_code, 200)
+                job_data = jr.json()["job"]
+                if job_data["status"] not in ("running", "queued"):
+                    break
+                time.sleep(0.05)
+
+        self.assertEqual(job_data["status"], "completed")
+        self.assertEqual(job_data["response_text"], "ATTACHMENT_SEEN_OK")
+        self.assertEqual(job_data["attachments"][0]["id"], att["id"])
+        self.assertIn(att["abs_path"], captured[0][captured[0].index("-p") + 1])
+
+        st = oc.get("/api/admin/ide/status")
+        self.assertEqual(st.status_code, 200)
+        self.assertEqual(st.json()["attachments"][0]["id"], att["id"])
+
+        deleted = oc.delete(f"/api/admin/ide/attachments/{att['id']}")
+        self.assertEqual(deleted.status_code, 200)
+        self.assertFalse(Path(att["abs_path"]).exists())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

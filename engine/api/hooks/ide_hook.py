@@ -14,8 +14,11 @@ Security boundaries:
 
 from __future__ import annotations
 
+import hashlib
 import json
+import mimetypes
 import os
+import re
 import sqlite3
 import subprocess
 import threading
@@ -33,6 +36,9 @@ DEFAULT_CLI_APP_DATA_DIR = Path(
 )
 AGY_BIN = os.environ.get("ANTIGRAVITY_AGENTAPI_EXE", "/home/google/.gemini/bin/agy")
 REPO_ROOT = Path(__file__).resolve().parents[3]
+MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+MAX_ATTACHMENTS_PER_JOB = 6
+_ATT_ID_RE = re.compile(r"^att_[0-9a-f]{12}$")
 
 
 def _utc_now() -> str:
@@ -57,6 +63,8 @@ class IdeBridgeHook:
         else:
             self.cli_app_data_dir = DEFAULT_CLI_APP_DATA_DIR
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.attachments_dir = self.db_path.parent / "ide_attachments"
+        self.attachments_dir.mkdir(parents=True, exist_ok=True)
         self._init_db()
 
     def _brain_roots(self) -> list[tuple[str, Path]]:
@@ -101,14 +109,33 @@ class IdeBridgeHook:
                     error_text TEXT DEFAULT '',
                     duration_seconds REAL DEFAULT 0,
                     requested_by TEXT DEFAULT '',
+                    attachments_json TEXT DEFAULT '[]',
                     created_utc TEXT NOT NULL,
                     finished_utc TEXT DEFAULT ''
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_ide_jobs_created
                     ON ide_jobs(created_utc DESC);
+
+                CREATE TABLE IF NOT EXISTS ide_attachments (
+                    id TEXT PRIMARY KEY,
+                    filename TEXT NOT NULL,
+                    mime_type TEXT NOT NULL,
+                    size_bytes INTEGER NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    rel_path TEXT NOT NULL,
+                    abs_path TEXT NOT NULL,
+                    uploaded_by TEXT DEFAULT '',
+                    created_utc TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_ide_attachments_created
+                    ON ide_attachments(created_utc DESC);
                 """
             )
+            cols = {row["name"] for row in conn.execute("PRAGMA table_info(ide_jobs)").fetchall()}
+            if "attachments_json" not in cols:
+                conn.execute("ALTER TABLE ide_jobs ADD COLUMN attachments_json TEXT DEFAULT '[]'")
             conn.commit()
 
     def remote_control_status(self) -> dict[str, Any]:
@@ -233,31 +260,174 @@ class IdeBridgeHook:
             )
         return items[-lim:]
 
+    @staticmethod
+    def _hydrate_job(row: sqlite3.Row | None) -> dict[str, Any] | None:
+        if row is None:
+            return None
+        d = dict(row)
+        raw_att = d.get("attachments_json") or "[]"
+        try:
+            atts = json.loads(raw_att) if isinstance(raw_att, str) else []
+        except Exception:
+            atts = []
+        d["attachments"] = atts if isinstance(atts, list) else []
+        return d
+
+    def save_attachment(
+        self,
+        *,
+        filename: str,
+        raw_bytes: bytes,
+        mime_type: str = "",
+        uploaded_by: str = "owner",
+    ) -> dict[str, Any]:
+        """Persist an uploaded file safely inside `ide_attachments/` for `agy` workspace access."""
+        if not raw_bytes:
+            raise ValueError("Attachment payload is empty.")
+        if len(raw_bytes) > MAX_ATTACHMENT_BYTES:
+            raise ValueError(f"Attachment exceeds {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MiB limit.")
+
+        raw_name = Path((filename or "attachment.bin").replace("\\", "/")).name
+        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", raw_name).strip("._")[:100] or "attachment.bin"
+        guessed_mime, _ = mimetypes.guess_type(safe_name)
+        clean_mime = (mime_type or "").split(";", 1)[0].strip().lower()[:128]
+        if not clean_mime or clean_mime == "application/octet-stream":
+            clean_mime = guessed_mime or clean_mime or "application/octet-stream"
+
+        att_id = f"att_{uuid.uuid4().hex[:12]}"
+        dest = (self.attachments_dir / f"{att_id}_{safe_name}").resolve()
+        root_resolved = self.attachments_dir.resolve()
+        if not dest.is_relative_to(root_resolved):
+            raise ValueError("Invalid attachment filename.")
+
+        dest.write_bytes(raw_bytes)
+        digest = hashlib.sha256(raw_bytes).hexdigest()
+        now = _utc_now()
+        try:
+            rel_path = str(dest.relative_to(REPO_ROOT))
+        except ValueError:
+            rel_path = dest.name
+
+        with self._tx() as conn:
+            conn.execute(
+                """
+                INSERT INTO ide_attachments
+                    (id, filename, mime_type, size_bytes, sha256, rel_path, abs_path, uploaded_by, created_utc)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (att_id, safe_name, clean_mime, len(raw_bytes), digest, rel_path, str(dest), uploaded_by, now),
+            )
+            conn.commit()
+            row = conn.execute("SELECT * FROM ide_attachments WHERE id = ?", (att_id,)).fetchone()
+            return dict(row)
+
+    def list_attachments(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Return most recent uploaded IDE bridge attachments."""
+        lim = max(1, min(int(limit), 50))
+        with self._tx() as conn:
+            rows = conn.execute(
+                "SELECT * FROM ide_attachments ORDER BY created_utc DESC LIMIT ?",
+                (lim,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_attachment(self, att_id: str) -> dict[str, Any] | None:
+        """Fetch an attachment metadata record by ID if present on disk."""
+        clean_id = (att_id or "").strip()
+        if not _ATT_ID_RE.match(clean_id):
+            return None
+        with self._tx() as conn:
+            row = conn.execute("SELECT * FROM ide_attachments WHERE id = ?", (clean_id,)).fetchone()
+            if not row:
+                return None
+            rec = dict(row)
+            if not Path(rec["abs_path"]).is_file():
+                return None
+            return rec
+
+    def delete_attachment(self, att_id: str) -> bool:
+        """Delete an uploaded IDE bridge attachment from disk and SQLite."""
+        clean_id = (att_id or "").strip()
+        if not _ATT_ID_RE.match(clean_id):
+            return False
+        with self._tx() as conn:
+            row = conn.execute("SELECT * FROM ide_attachments WHERE id = ?", (clean_id,)).fetchone()
+            if not row:
+                return False
+            path = Path(row["abs_path"]).resolve()
+            root_resolved = self.attachments_dir.resolve()
+            if path.is_relative_to(root_resolved) and path.is_file():
+                path.unlink(missing_ok=True)
+            cur = conn.execute("DELETE FROM ide_attachments WHERE id = ?", (clean_id,))
+            conn.commit()
+            return cur.rowcount > 0
+
     def list_jobs(self, limit: int = 20) -> list[dict[str, Any]]:
         """Return the most recent dispatched `agy` bridge jobs ordered newest first."""
         lim = max(1, min(int(limit), 50))
         with self._tx() as conn:
             rows = conn.execute("SELECT * FROM ide_jobs ORDER BY created_utc DESC LIMIT ?", (lim,)).fetchall()
-            return [dict(r) for r in rows]
+            return [self._hydrate_job(r) for r in rows if r is not None]
 
     def get_job(self, job_id: str) -> dict[str, Any] | None:
         """Fetch a single `ide_jobs` record by job ID, or None if missing."""
         with self._tx() as conn:
             row = conn.execute("SELECT * FROM ide_jobs WHERE id = ?", (job_id.strip(),)).fetchone()
-            return dict(row) if row else None
+            return self._hydrate_job(row)
+
+    @staticmethod
+    def _build_agent_prompt(prompt: str, attachments: list[dict[str, Any]]) -> str:
+        if not attachments:
+            return prompt
+        lines = ["[SymonControl Attachments uploaded into workspace (inspect directly via read_file):]"]
+        for att in attachments:
+            lines.append(
+                f"- {att['filename']} ({att['mime_type']}, {att['size_bytes']} bytes): {att['abs_path']}"
+            )
+        lines.append("")
+        lines.append(prompt)
+        return "\n".join(lines)
 
     def dispatch_prompt(
         self,
         *,
-        prompt: str,
+        prompt: str = "",
         conversation_id: str = "",
         mode: str = "accept-edits",
         requested_by: str = "owner",
+        attachment_ids: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Dispatch a prompt cleanly to documented `/home/google/.gemini/bin/agy -p ... --output-format json`."""
+        """Dispatch a prompt and optional uploaded attachments to documented `agy -p`."""
+        resolved_atts: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        for raw_id in (attachment_ids or []):
+            cid = str(raw_id or "").strip()
+            if not cid or cid in seen_ids:
+                continue
+            if len(resolved_atts) >= MAX_ATTACHMENTS_PER_JOB:
+                raise ValueError(f"At most {MAX_ATTACHMENTS_PER_JOB} attachments may be attached per dispatch.")
+            att = self.get_attachment(cid)
+            if not att:
+                raise ValueError(f"Attachment not found: {cid}")
+            seen_ids.add(cid)
+            resolved_atts.append(
+                {
+                    "id": att["id"],
+                    "filename": att["filename"],
+                    "mime_type": att["mime_type"],
+                    "size_bytes": att["size_bytes"],
+                    "rel_path": att["rel_path"],
+                    "abs_path": att["abs_path"],
+                    "created_utc": att["created_utc"],
+                }
+            )
+
         clean_prompt = (prompt or "").strip()
         if not clean_prompt:
-            raise ValueError("Prompt cannot be empty.")
+            if resolved_atts:
+                clean_prompt = "Inspect the attached file(s)."
+            else:
+                raise ValueError("Prompt cannot be empty.")
         if len(clean_prompt) > 4000:
             raise ValueError("Prompt exceeds 4,000 characters.")
         clean_mode = mode if mode in ("plan", "accept-edits", "auto") else "accept-edits"
@@ -265,26 +435,27 @@ class IdeBridgeHook:
         if req_conv and ("/" in req_conv or ".." in req_conv):
             raise ValueError("Invalid conversation ID.")
 
+        agent_prompt = self._build_agent_prompt(clean_prompt, resolved_atts)
         job_id = f"ide_{uuid.uuid4().hex[:12]}"
         now = _utc_now()
         with self._tx() as conn:
             conn.execute(
                 """
                 INSERT INTO ide_jobs
-                    (id, prompt, requested_conversation_id, conversation_id, mode, status, requested_by, created_utc)
-                VALUES (?, ?, ?, '', ?, 'running', ?, ?)
+                    (id, prompt, requested_conversation_id, conversation_id, mode, status, requested_by, attachments_json, created_utc)
+                VALUES (?, ?, ?, '', ?, 'running', ?, ?, ?)
                 """,
-                (job_id, clean_prompt, req_conv, clean_mode, requested_by, now),
+                (job_id, clean_prompt, req_conv, clean_mode, requested_by, json.dumps(resolved_atts), now),
             )
             conn.commit()
 
         t = threading.Thread(
             target=self._run_agy_job,
-            args=(job_id, clean_prompt, req_conv, clean_mode),
+            args=(job_id, agent_prompt, req_conv, clean_mode),
             daemon=True,
         )
         t.start()
-        return self.get_job(job_id) or {"id": job_id, "status": "running"}
+        return self.get_job(job_id) or {"id": job_id, "status": "running", "attachments": resolved_atts}
 
     def _run_agy_subprocess(self, cmd: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[str]:
         return subprocess.run(

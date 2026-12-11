@@ -217,6 +217,36 @@ public struct IdeTranscriptResponse: Codable, Sendable {
     }
 }
 
+public struct IdeAttachmentSummary: Codable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let filename: String
+    public let mimeType: String
+    public let sizeBytes: Int
+    public let relPath: String?
+    public let absPath: String?
+    public let createdUtc: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case filename
+        case mimeType = "mime_type"
+        case sizeBytes = "size_bytes"
+        case relPath = "rel_path"
+        case absPath = "abs_path"
+        case createdUtc = "created_utc"
+    }
+}
+
+public struct IdeAttachmentUploadResponse: Codable, Sendable {
+    public let ok: Bool
+    public let attachment: IdeAttachmentSummary
+}
+
+public struct IdeAttachmentsListResponse: Codable, Sendable {
+    public let ok: Bool
+    public let attachments: [IdeAttachmentSummary]
+}
+
 public struct IdeJobSummary: Codable, Sendable, Identifiable {
     public let id: String
     public let prompt: String
@@ -226,6 +256,7 @@ public struct IdeJobSummary: Codable, Sendable, Identifiable {
     public let responseText: String?
     public let errorText: String?
     public let durationSeconds: Double?
+    public let attachments: [IdeAttachmentSummary]?
     public let createdUtc: String?
     public let finishedUtc: String?
 
@@ -238,6 +269,7 @@ public struct IdeJobSummary: Codable, Sendable, Identifiable {
         case responseText = "response_text"
         case errorText = "error_text"
         case durationSeconds = "duration_seconds"
+        case attachments
         case createdUtc = "created_utc"
         case finishedUtc = "finished_utc"
     }
@@ -247,11 +279,13 @@ public struct IdeOverviewSummary: Codable, Sendable {
     public let remoteControl: IdeRemoteControlSummary?
     public let conversations: [IdeConversationSummary]?
     public let jobs: [IdeJobSummary]?
+    public let attachments: [IdeAttachmentSummary]?
 
     enum CodingKeys: String, CodingKey {
         case remoteControl = "remote_control"
         case conversations
         case jobs
+        case attachments
     }
 }
 
@@ -260,12 +294,14 @@ public struct IdeStatusResponse: Codable, Sendable {
     public let remoteControl: IdeRemoteControlSummary?
     public let conversations: [IdeConversationSummary]
     public let jobs: [IdeJobSummary]
+    public let attachments: [IdeAttachmentSummary]?
 
     enum CodingKeys: String, CodingKey {
         case ok
         case remoteControl = "remote_control"
         case conversations
         case jobs
+        case attachments
     }
 }
 

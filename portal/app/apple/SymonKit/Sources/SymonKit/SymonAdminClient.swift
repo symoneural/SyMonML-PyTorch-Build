@@ -104,11 +104,46 @@ extension SymonAPIClient {
         return try await performRaw(req, as: IdeTranscriptResponse.self)
     }
 
-    public func dispatchIdePrompt(prompt: String, conversationId: String = "", mode: String = "accept-edits") async throws -> IdeDispatchResponse {
+    public func fetchIdeAttachments(limit: Int = 20) async throws -> IdeAttachmentsListResponse {
+        let req = makeURLRequest(path: "api/admin/ide/attachments?limit=\(limit)")
+        return try await performRaw(req, as: IdeAttachmentsListResponse.self)
+    }
+
+    public func uploadIdeAttachment(filename: String, mimeType: String, data: Data) async throws -> IdeAttachmentUploadResponse {
+        struct Payload: Encodable {
+            let filename: String
+            let mimeType: String
+            let dataBase64: String
+
+            enum CodingKeys: String, CodingKey {
+                case filename
+                case mimeType = "mime_type"
+                case dataBase64 = "data_base64"
+            }
+        }
+        let body = try JSONEncoder().encode(
+            Payload(filename: filename, mimeType: mimeType, dataBase64: data.base64EncodedString())
+        )
+        let req = makeURLRequest(path: "api/admin/ide/attachments", method: "POST", body: body)
+        return try await performRaw(req, as: IdeAttachmentUploadResponse.self)
+    }
+
+    public func deleteIdeAttachment(id: String) async throws -> SimpleOkResponse {
+        let req = makeURLRequest(path: "api/admin/ide/attachments/\(id)", method: "DELETE")
+        return try await performRaw(req, as: SimpleOkResponse.self)
+    }
+
+    public func dispatchIdePrompt(
+        prompt: String,
+        conversationId: String = "",
+        mode: String = "accept-edits",
+        attachmentIds: [String] = []
+    ) async throws -> IdeDispatchResponse {
         let body = try JSONSerialization.data(withJSONObject: [
             "prompt": prompt,
             "conversation_id": conversationId,
             "mode": mode,
+            "attachment_ids": attachmentIds,
         ])
         let req = makeURLRequest(path: "api/admin/ide/dispatch", method: "POST", body: body)
         return try await performRaw(req, as: IdeDispatchResponse.self)

@@ -19,6 +19,8 @@ Endpoints:
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import os
 import re
@@ -39,7 +41,7 @@ for _p in (_STACK_ROOT, _API_DIR):
 
 from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from engine.app import apps_status, register_app_routers
@@ -2378,9 +2380,28 @@ def admin_telemetry() -> dict[str, Any]:
 
 
 class IdeDispatchRequest(BaseModel):
-    prompt: str = Field(..., min_length=1, max_length=4000)
+    prompt: str = Field(default="", max_length=4000)
     conversation_id: str = Field(default="", max_length=128)
     mode: str = Field(default="accept-edits", max_length=24)
+    attachment_ids: list[str] = Field(default_factory=list, max_length=6)
+
+
+class IdeAttachmentUploadRequest(BaseModel):
+    """Owner-only base64 payload for SymonControl IDE attachment uploads."""
+
+    filename: str = Field(..., min_length=1, max_length=160)
+    mime_type: str = Field(default="application/octet-stream", max_length=128)
+    data_base64: str = Field(..., min_length=1, max_length=29_000_000)
+
+
+def _decode_attachment_base64(raw_b64: str) -> bytes:
+    text = (raw_b64 or "").strip()
+    if text.startswith("data:") and "," in text:
+        text = text.split(",", 1)[1].strip()
+    try:
+        return base64.b64decode(text, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid base64 attachment payload.") from exc
 
 
 @app.get("/api/admin/ops/overview", dependencies=[Depends(require_admin_auth)])
@@ -2438,6 +2459,7 @@ def admin_ops_overview() -> dict[str, Any]:
             "remote_control": ide_hook.remote_control_status(),
             "conversations": ide_hook.list_brain_conversations(limit=10),
             "jobs": ide_hook.list_jobs(limit=10),
+            "attachments": ide_hook.list_attachments(limit=15),
         },
     }
 
@@ -2449,7 +2471,52 @@ def admin_ide_status() -> dict[str, Any]:
         "remote_control": ide_hook.remote_control_status(),
         "conversations": ide_hook.list_brain_conversations(limit=15),
         "jobs": ide_hook.list_jobs(limit=20),
+        "attachments": ide_hook.list_attachments(limit=20),
     }
+
+
+@app.get("/api/admin/ide/attachments", dependencies=[Depends(require_admin_auth)])
+def admin_ide_attachments(limit: int = Query(default=20, ge=1, le=50)) -> dict[str, Any]:
+    return {"ok": True, "attachments": ide_hook.list_attachments(limit=limit)}
+
+
+@app.post("/api/admin/ide/attachments", dependencies=[Depends(require_admin_auth)])
+def admin_ide_upload_attachment(
+    req: IdeAttachmentUploadRequest,
+    request: Request,
+    symon_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """Store an uploaded screenshot, photo, document, or log inside the owner IDE workspace."""
+    user = _extract_session_user(request, symon_session)
+    who = user["email"] if user else "owner-token"
+    raw_bytes = _decode_attachment_base64(req.data_base64)
+    try:
+        att = ide_hook.save_attachment(
+            filename=req.filename,
+            raw_bytes=raw_bytes,
+            mime_type=req.mime_type,
+            uploaded_by=who,
+        )
+        return {"ok": True, "attachment": att}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/admin/ide/attachments/{att_id}/download", dependencies=[Depends(require_admin_auth)])
+def admin_ide_download_attachment(att_id: str) -> FileResponse:
+    """Download a stored owner IDE attachment by ID."""
+    att = ide_hook.get_attachment(att_id)
+    if not att:
+        raise HTTPException(status_code=404, detail="Attachment not found.")
+    return FileResponse(att["abs_path"], filename=att["filename"], media_type=att["mime_type"])
+
+
+@app.delete("/api/admin/ide/attachments/{att_id}", dependencies=[Depends(require_admin_auth)])
+def admin_ide_delete_attachment(att_id: str) -> dict[str, Any]:
+    """Delete an uploaded owner IDE attachment by ID."""
+    if not ide_hook.delete_attachment(att_id):
+        raise HTTPException(status_code=404, detail="Attachment not found.")
+    return {"ok": True, "deleted": att_id}
 
 
 @app.get("/api/admin/ide/conversations/{conversation_id}/messages", dependencies=[Depends(require_admin_auth)])
@@ -2475,6 +2542,7 @@ def admin_ide_dispatch(
             conversation_id=req.conversation_id,
             mode=req.mode,
             requested_by=who,
+            attachment_ids=req.attachment_ids,
         )
         return {"ok": True, "job": job}
     except ValueError as exc:
