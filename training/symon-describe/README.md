@@ -6,7 +6,7 @@
 - **Shared Symon Core:** `training/symon-322m-instruct/pretrain/checkpoints/best.pt (text trunk compatibility)`
 - **Job:** Explain what is visible (image -> grounded caption or Q&A + abstain)
 - **Architecture Target:** 120-360M total: vision encoder + compact text decoder; narrow first-party scope
-- **Closest Reference Tier:** [SmolVLM-256M (Compact vision-language)](https://huggingface.co/HuggingFaceTB/SmolVLM-256M-Instruct) *(reference weights not bundled)*
+- **Closest Reference Tier:** Symon First-Party Grounded Vision-Language Decoder
 - **Training Sources:** Owned images with captions, grounded Q&A and unanswerable cases
 - **Held-Out Test:** Score grounded facts; reject invented labels, objects and readings
 - **Weights on Disk (FP16/BF16):** 240-720 MB FP16 / BF16 only

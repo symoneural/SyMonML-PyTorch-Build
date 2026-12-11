@@ -43,12 +43,66 @@ if [[ -z "${MODEL_GGUF}" || ! -f "${MODEL_GGUF}" ]]; then
 fi
 
 GPU_LAYERS="${CPP_GPU_LAYERS:-999}"
-CTX_SIZE="${CPP_CTX_SIZE:-1024}"
+CTX_SIZE="${CPP_CTX_SIZE:-4096}"
+PARALLEL="${CPP_PARALLEL:-4}"
+FLASH_ATTN="${CPP_FLASH_ATTN:-auto}"
+KV_CACHE_TYPE_K="${CPP_CACHE_TYPE_K:-f16}"
+KV_CACHE_TYPE_V="${CPP_CACHE_TYPE_V:-f16}"
 
-echo "Starting native C++ llama-server on http://${HOST}:${PORT} | model=${MODEL_GGUF} | ctx=${CTX_SIZE} | ngl=${GPU_LAYERS}"
+# Size host-RAM KV/prompt cache dynamically from MemAvailable (up to 32 GiB on 94 GiB systems)
+if [[ -z "${CPP_CACHE_RAM_MB:-}" ]]; then
+    MEM_AVAIL_KB="$(awk '/^MemAvailable:/ {print $2; exit}' /proc/meminfo 2>/dev/null || echo 0)"
+    MEM_AVAIL_MB=$(( MEM_AVAIL_KB / 1024 ))
+    if (( MEM_AVAIL_MB >= 24576 )); then
+        CACHE_RAM_MB=$(( MEM_AVAIL_MB / 3 ))
+        (( CACHE_RAM_MB > 32768 )) && CACHE_RAM_MB=32768
+    else
+        CACHE_RAM_MB=4096
+    fi
+else
+    CACHE_RAM_MB="${CPP_CACHE_RAM_MB}"
+fi
+
+N_CORES="$(nproc 2>/dev/null || echo 8)"
+DEFAULT_THREADS=$(( N_CORES > 2 ? N_CORES / 2 : N_CORES ))
+(( DEFAULT_THREADS > 12 )) && DEFAULT_THREADS=12
+THREADS="${CPP_THREADS:-${DEFAULT_THREADS}}"
+THREADS_BATCH="${CPP_THREADS_BATCH:-$(( N_CORES > 4 ? (N_CORES * 3) / 4 : N_CORES ))}"
+
+EXTRA_ARGS=(
+    --cache-ram "${CACHE_RAM_MB}"
+    --cache-type-k "${KV_CACHE_TYPE_K}"
+    --cache-type-v "${KV_CACHE_TYPE_V}"
+    --kv-unified
+    --parallel "${PARALLEL}"
+    --threads "${THREADS}"
+    --threads-batch "${THREADS_BATCH}"
+    --flash-attn "${FLASH_ATTN}"
+)
+
+# Force KV cache strictly onto host DDR4 RAM when running CPU-only or when requested
+NO_KV_OFFLOAD="${CPP_NO_KV_OFFLOAD:-auto}"
+if [[ "${NO_KV_OFFLOAD}" == "1" ]] || { [[ "${NO_KV_OFFLOAD}" == "auto" ]] && [[ "${GPU_LAYERS}" == "0" ]]; }; then
+    EXTRA_ARGS+=(--no-kv-offload)
+fi
+
+# When running 100% on CPU/RAM (ngl=0), hide CUDA devices so llama-server uses 0 MiB GPU VRAM
+if [[ "${GPU_LAYERS}" == "0" ]]; then
+    export CUDA_VISIBLE_DEVICES=""
+fi
+
+# Lock model weights & active buffers in RAM when RLIMIT_MEMLOCK permits
+MLOCK_MODE="${CPP_MLOCK:-auto}"
+MEMLOCK_LIMIT="$(ulimit -l 2>/dev/null || echo 0)"
+if [[ "${MLOCK_MODE}" == "1" ]] || { [[ "${MLOCK_MODE}" == "auto" ]] && { [[ "${MEMLOCK_LIMIT}" == "unlimited" ]] || { [[ "${MEMLOCK_LIMIT}" =~ ^[0-9]+$ ]] && (( MEMLOCK_LIMIT >= 2097152 )); }; }; }; then
+    EXTRA_ARGS+=(--load-mode mmap+mlock)
+fi
+
+echo "Starting native C++ llama-server on http://${HOST}:${PORT} | model=${MODEL_GGUF} | ctx=${CTX_SIZE} | ngl=${GPU_LAYERS} | cache_ram=${CACHE_RAM_MB}MiB | threads=${THREADS}/${THREADS_BATCH} | parallel=${PARALLEL}"
 exec "${LLAMA_BIN}" \
     --model "${MODEL_GGUF}" \
     --host "${HOST}" \
     --port "${PORT}" \
     --ctx-size "${CTX_SIZE}" \
-    --n-gpu-layers "${GPU_LAYERS}"
+    --n-gpu-layers "${GPU_LAYERS}" \
+    "${EXTRA_ARGS[@]}"

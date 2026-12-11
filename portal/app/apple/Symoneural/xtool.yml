@@ -1,0 +1,4 @@
+version: 1
+bundleID: com.symonsays.symoneural
+iconPath: Sources/Symoneural/Resources/symoneuralicon.png
+infoPath: Info.plist

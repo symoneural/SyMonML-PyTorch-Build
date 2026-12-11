@@ -1,0 +1,21 @@
+# secrets / local config — NEVER commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+private_key*
+*.secret
+*client_secret*
+*_token.txt
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+# os
+.DS_Store

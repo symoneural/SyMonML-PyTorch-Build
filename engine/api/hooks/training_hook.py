@@ -28,11 +28,24 @@ _STEP_RE = re.compile(
     r"step\s+(\d+)/(\d+)\s*\|\s*loss\s+([0-9.]+)\s*\|\s*lr\s+([0-9.eE+-]+)\s*\|\s*"
     r"gnorm\s+([0-9.]+)\s*\|\s*([0-9,]+)\s*tok/s\s*\|\s*VRAM\s+([0-9.]+)/([0-9.]+)\s*GB\s*\|\s*ETA\s+([0-9.]+m)"
 )
+_LADDER_STEP_RE = re.compile(
+    r"step\s+(\d+)/(\d+)\s*\|\s*loss\s+([0-9.]+)\s*\|\s*(?:lr\s+([0-9.eE+-]+)\s*\|\s*)?"
+    r"reward\s+([+-]?[0-9.]+)\s*\|\s*gnorm\s+([0-9.]+)\s*\|\s*(?:([0-9,]+)\s*tok/s\s*\|\s*)?"
+    r"VRAM\s+([0-9.]+)(?:/([0-9.]+))?\s*GB\s*\|\s*([0-9.]+)s/step(?:\s*\|\s*(.+))?"
+)
+_LADDER_BANNER_RE = re.compile(r"SYMON-CODER LADDER\s*\|\s*(.+)")
 _EVAL_RE = re.compile(
     r"\[EVAL\s+step\s+(\d+)\]\s*val_loss\s+([0-9.]+)\s*\(ppl\s+([0-9.]+)\)\s*\|\s*tokens_seen\s+([0-9.]+)M"
 )
 _SAMPLE_RE = re.compile(r"\[SAMPLE\]\s*(.+)")
 _STAGE_RE = re.compile(r"\[(STAGE\s+\d+/\d+)\]\s*(.+)")
+
+
+def _format_eta(seconds: float) -> str:
+    sec = max(0.0, float(seconds))
+    if sec >= 3600.0:
+        return f"{sec / 3600.0:.1f}h"
+    return f"{sec / 60.0:.1f}m"
 
 
 def parse_training_metrics(log_text: str) -> dict[str, Any]:
@@ -43,9 +56,11 @@ def parse_training_metrics(log_text: str) -> dict[str, Any]:
         "max_steps": None,
         "progress_pct": 0.0,
         "loss": None,
+        "reward": None,
         "lr": None,
         "gnorm": None,
         "tok_per_sec": None,
+        "sec_per_step": None,
         "vram_peak_gb": None,
         "vram_reserved_gb": None,
         "eta": None,
@@ -55,12 +70,17 @@ def parse_training_metrics(log_text: str) -> dict[str, Any]:
         "loss_history": [],
         "eval_history": [],
         "samples": [],
+        "adaptive": None,
     }
     cur_step = 0
     for line in log_text.splitlines():
         m_stage = _STAGE_RE.search(line)
         if m_stage:
             metrics["stage"] = f"{m_stage.group(1)}: {m_stage.group(2).strip()}"
+            continue
+        m_ban = _LADDER_BANNER_RE.search(line)
+        if m_ban:
+            metrics["stage"] = m_ban.group(1).strip()
             continue
         m_step = _STEP_RE.search(line)
         if m_step:
@@ -78,6 +98,32 @@ def parse_training_metrics(log_text: str) -> dict[str, Any]:
             metrics["vram_peak_gb"] = float(m_step.group(7))
             metrics["vram_reserved_gb"] = float(m_step.group(8))
             metrics["eta"] = m_step.group(9)
+            metrics["loss_history"].append({"step": s, "loss": loss})
+            continue
+        m_ladder = _LADDER_STEP_RE.search(line)
+        if m_ladder:
+            s = int(m_ladder.group(1))
+            ms = int(m_ladder.group(2))
+            loss = float(m_ladder.group(3))
+            sec_per_step = float(m_ladder.group(10))
+            cur_step = s
+            metrics["step"] = s
+            metrics["max_steps"] = ms
+            metrics["progress_pct"] = round((s / max(1, ms)) * 100.0, 1)
+            metrics["loss"] = loss
+            if m_ladder.group(4):
+                metrics["lr"] = m_ladder.group(4)
+            metrics["reward"] = float(m_ladder.group(5))
+            metrics["gnorm"] = float(m_ladder.group(6))
+            if m_ladder.group(7):
+                metrics["tok_per_sec"] = int(m_ladder.group(7).replace(",", ""))
+            metrics["vram_peak_gb"] = float(m_ladder.group(8))
+            if m_ladder.group(9):
+                metrics["vram_reserved_gb"] = float(m_ladder.group(9))
+            metrics["sec_per_step"] = sec_per_step
+            metrics["eta"] = _format_eta(max(0, ms - s) * sec_per_step)
+            if m_ladder.group(11):
+                metrics["adaptive"] = m_ladder.group(11).strip()
             metrics["loss_history"].append({"step": s, "loss": loss})
             continue
         m_eval = _EVAL_RE.search(line)
@@ -147,7 +193,7 @@ def _build_job_catalog() -> list[dict[str, Any]]:
             "uses_gpu": True,
             "long_run": False,
             "est_time": "~20s",
-            "description": "Runs all 11 standalone model-layout, CUDA, interaction, Qwen3 export, and PDF verification tests.",
+            "description": "Runs all standalone model-layout, CUDA, interaction, Symon export, and PDF verification tests.",
             "cmd": [py, "-u", str(TRAINING_ROOT / "test_all.py")],
             "cwd": str(TRAINING_ROOT),
         },
@@ -167,7 +213,7 @@ def _build_job_catalog() -> list[dict[str, Any]]:
         },
         {
             "id": "export_hf",
-            "name": "Export best.pt → HuggingFace Qwen3",
+            "name": "Export best.pt → Symon SafeTensors",
             "model_id": "symon-322m-instruct",
             "stage": "export",
             "stage_label": "Deploy & Export",
@@ -175,7 +221,7 @@ def _build_job_catalog() -> list[dict[str, Any]]:
             "uses_gpu": False,
             "long_run": False,
             "est_time": "~15s",
-            "description": "Maps symon-322m-instruct/pretrain/checkpoints/best.pt to Qwen3ForCausalLM weights + offline GPT-2 vocab.json & merges.txt.",
+            "description": "Maps symon-322m-instruct/pretrain/checkpoints/best.pt to SymonForCausalLM SafeTensors + offline GPT-2 vocab.json & merges.txt.",
             "cmd": [
                 py, "-u", str(TRAINING_ROOT / "engines/transformer_torch/export_hf_and_gguf.py"),
                 "--checkpoint", str(TRAINING_ROOT / "symon-322m-instruct/pretrain/checkpoints/best.pt"),
@@ -648,6 +694,50 @@ class TrainingControlHook:
             )
         return out
 
+    def _registry_models(self) -> list[dict[str, Any]]:
+        reg_path = TRAINING_ROOT / "registry.json"
+        if not reg_path.is_file():
+            return []
+        try:
+            return [m for m in (json.loads(reg_path.read_text(encoding="utf-8")).get("models") or []) if m.get("id")]
+        except Exception:
+            return []
+
+    def _model_display_name(self, model_id: str) -> str:
+        for m in self._registry_models():
+            if str(m.get("id")) == model_id:
+                return str(m.get("name") or model_id)
+        return model_id
+
+    @staticmethod
+    def _infer_model_id_from_cmd(
+        cmd: str,
+        known_ids: list[str],
+        wd: dict[str, Any] | None = None,
+    ) -> str:
+        cmd_l = (cmd or "").lower()
+        for mid in known_ids:
+            mid_l = mid.lower()
+            if (
+                f"/{mid_l}/" in cmd_l
+                or f"scripts/{mid_l}/" in cmd_l
+                or f"--model-id {mid_l}" in cmd_l
+                or cmd_l.endswith(mid_l)
+            ):
+                return mid
+        if any(tok in cmd_l for tok in ("run_coder_rung.py", "coder_ladder", "symon-coder-", "symon-14b-coder")):
+            return "symon-14b-coder"
+        if ("symon_watchdog.py" in cmd_l or not cmd_l) and wd:
+            pipe_l = str(wd.get("pipeline") or "").lower()
+            stage_l = str(wd.get("current_stage") or "").lower()
+            if "coder_ladder" in pipe_l or "symon_coder_" in stage_l or "symon_14b_coder" in stage_l:
+                return "symon-14b-coder"
+            for mid in known_ids:
+                slug_u = mid.lower().replace("-", "_")
+                if slug_u in stage_l or slug_u in pipe_l:
+                    return mid
+        return "symon-322m-instruct"
+
     def discover_live_os_trainers(self) -> list[dict[str, Any]]:
         """Detect live terminal/systemd/background training processes on the host via `ps`."""
         try:
@@ -663,15 +753,12 @@ class TrainingControlHook:
         except Exception:
             return []
 
-        known_ids = []
-        reg_path = TRAINING_ROOT / "registry.json"
-        if reg_path.is_file():
-            try:
-                known_ids = [str(m.get("id")) for m in (json.loads(reg_path.read_text(encoding="utf-8")).get("models") or []) if m.get("id")]
-            except Exception:
-                known_ids = []
+        known_ids = [str(m.get("id")) for m in self._registry_models()]
+        wd = self._read_watchdog_status()
 
         markers = (
+            "run_coder_rung.py",
+            "ladder/run_coder_",
             "repro_sft.py",
             "train_sft.py",
             "train_dpo.py",
@@ -709,11 +796,7 @@ class TrainingControlHook:
                 continue
             if not any(mk in cmd for mk in markers):
                 continue
-            model_id = "symon-322m-instruct"
-            for mid in known_ids:
-                if f"/{mid}/" in cmd or f"scripts/{mid}/" in cmd or cmd.endswith(mid):
-                    model_id = mid
-                    break
+            model_id = self._infer_model_id_from_cmd(cmd, known_ids, wd)
             active.append(
                 {
                     "pid": int(pid_s),
@@ -723,9 +806,12 @@ class TrainingControlHook:
                     "mem_pct": float(mem_s) if mem_s.replace(".", "", 1).isdigit() else 0.0,
                     "stat": stat,
                     "model_id": model_id,
+                    "is_watchdog": "symon_watchdog.py" in cmd,
                     "cmd": cmd,
                 }
             )
+        # Prefer actual GPU worker processes ahead of wrapper/supervisor processes
+        active.sort(key=lambda item: (item["is_watchdog"], -item["cpu_pct"], item["pid"]))
         return active
 
     def _find_latest_model_run_and_log(self, model_id: str) -> tuple[Path | None, dict[str, Any] | None]:
@@ -798,7 +884,16 @@ class TrainingControlHook:
         if model_id not in models:
             raise KeyError(f"Unknown model_id: {model_id}")
         model = models[model_id]
-        os_trainers = [p for p in self.discover_live_os_trainers() if p.get("model_id") == model_id]
+        wd = self._read_watchdog_status()
+        all_os_trainers = self.discover_live_os_trainers()
+        os_trainers = [p for p in all_os_trainers if p.get("model_id") == model_id]
+        known_ids = list(models.keys())
+        active_training_models = sorted({str(p.get("model_id")) for p in all_os_trainers if p.get("model_id")})
+        active_training_model_id = (
+            all_os_trainers[0].get("model_id")
+            if all_os_trainers
+            else (self._infer_model_id_from_cmd("", known_ids, wd) if wd and wd.get("status") in ("running", "paused_thermal") else None)
+        )
         server_jobs = []
         for j in self.list_jobs(limit=20):
             spec_mid = "symon-322m-instruct"
@@ -809,8 +904,17 @@ class TrainingControlHook:
             if spec_mid == model_id:
                 server_jobs.append(j)
         active_server_jobs = [j for j in server_jobs if j.get("status") in ("running", "stopping")]
+        for j in active_server_jobs:
+            if j.get("model_id"):
+                active_training_models = sorted({*active_training_models, str(j["model_id"])})
+                if not active_training_model_id:
+                    active_training_model_id = str(j["model_id"])
 
         log_path, run_info = self._find_latest_model_run_and_log(model_id)
+        if wd and wd.get("status") in ("running", "paused_thermal") and active_training_model_id == model_id:
+            active_st = next((s for s in (wd.get("stages") or []) if s.get("status") == "running"), None)
+            if active_st and active_st.get("log_file") and Path(active_st["log_file"]).is_file():
+                log_path = Path(active_st["log_file"])
         raw_log = ""
         log_tail = ""
         total_lines = 0
@@ -839,6 +943,9 @@ class TrainingControlHook:
         return {
             "model": model,
             "is_training": bool(os_trainers or active_server_jobs),
+            "active_training_model_id": active_training_model_id,
+            "active_training_models": active_training_models,
+            "watchdog": wd,
             "live_processes": os_trainers,
             "server_jobs": server_jobs,
             "run_info": run_info,
@@ -1572,7 +1679,7 @@ class TrainingControlHook:
     #       against the current on-disk state would overwrite the verified
     #       36k base. The script does not accept an isolated outputs root.
     #
-    #   (2) Stage 4 auto-exports Chat SFT best.pt → HuggingFace Qwen3 + GGUFs
+    #   (2) Stage 4 auto-exports Chat SFT best.pt → Symon SafeTensors + GGUFs
     #       into deploy/quant_serve_322m/exports/. That is model-promotion
     #       artifact production hidden behind the Run click. Per the brief,
     #       any download or serving-model promotion must be disclosed and
@@ -1668,7 +1775,7 @@ class TrainingControlHook:
                 "id": "export_stage_requires_separate_approval",
                 "status": "fail",
                 "detail": (
-                    "Stage 4 runs deploy/run_export.sh → HuggingFace Qwen3 + Q8_0/Q4_K_M GGUFs. "
+                    "Stage 4 runs deploy/run_export.sh → Symon SafeTensors + Q8_0/Q4_K_M GGUFs. "
                     "This is model promotion and must be approved separately, not hidden behind Run."
                 ),
             })
@@ -1732,7 +1839,7 @@ class TrainingControlHook:
              "runs": "run_sft_full.sh --init-from symon-322m-instruct/pretrain/checkpoints/best.pt",
              "writes_to": str(TRAINING_ROOT / "symon-322m-instruct/sft/checkpoints"),
              "exports": False, "warning": None},
-            {"id": 4, "name": "Auto-export best.pt → HuggingFace Qwen3 + Q8_0/Q4_K_M GGUFs", "duration": "~1 min",
+            {"id": 4, "name": "Auto-export best.pt → Symon SafeTensors + Q8_0/Q4_K_M GGUFs", "duration": "~1 min",
              "runs": "deploy/run_export.sh",
              "writes_to": str(TRAINING_ROOT / self.PIPELINE_2DAY_EXPORT_OUT_REL),
              "exports": True, "warning": "MODEL PROMOTION — requires separate approval"},
@@ -1745,7 +1852,7 @@ class TrainingControlHook:
             "stages": stages,
             "exports_a_serving_candidate": True,
             "download_or_promotion_disclosure": (
-                "Stage 4 produces HuggingFace Qwen3 safetensors AND GGUF quantized files "
+                "Stage 4 produces Symon SafeTensors AND GGUF quantized files "
                 "(Q8_0, Q4_K_M) suitable for live llama-server swap. That is model promotion "
                 "and requires separate approval — not a Run click."
             ),
@@ -2147,21 +2254,29 @@ class TrainingControlHook:
                 "log_tail": "\n".join(raw.splitlines()[-120:]),
                 "watchdog": wd,
             }
-        # Fall back to newest live/disk training log (e.g. terminal/systemd runs)
+        # Fall back to newest live/disk training log (e.g. terminal/watchdog runs)
         os_trainers = self.discover_live_os_trainers()
         if os_trainers:
             mid = os_trainers[0].get("model_id") or "symon-322m-instruct"
+            model_name = self._model_display_name(mid)
             lp, rinfo = self._find_latest_model_run_and_log(mid)
+            active_st = None
             if wd and wd.get("status") in ("running", "paused_thermal"):
                 active_st = next((s for s in (wd.get("stages") or []) if s.get("status") == "running"), None)
                 if active_st and active_st.get("log_file") and Path(active_st["log_file"]).is_file():
-                    lp = Path(active_st["log_file"])
+                    wd_mid = self._infer_model_id_from_cmd("", [str(m.get("id")) for m in self._registry_models()], wd)
+                    if wd_mid == mid:
+                        lp = Path(active_st["log_file"])
             raw = lp.read_text(encoding="utf-8", errors="replace") if lp and lp.is_file() else ""
+            run_label = f"{model_name} · {active_st['name']}" if active_st and active_st.get("name") else f"Terminal Run ({model_name})"
             return {
+                "active_training_model_id": mid,
                 "job": {
                     "run_id": f"os_pid_{os_trainers[0]['pid']}",
                     "job_id": mid,
-                    "name": f"Terminal Run ({mid})",
+                    "model_id": mid,
+                    "model_name": model_name,
+                    "name": run_label,
                     "status": "running",
                     "log_file": str(lp) if lp else None,
                     "elapsed_sec": os_trainers[0].get("elapsed_sec", 0),

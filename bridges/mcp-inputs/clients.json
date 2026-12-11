@@ -4,10 +4,12 @@
   "clients": [
     {
       "id": "kalshi_mcp",
-      "name": "Kalshi Read-Only Market MCP",
+      "name": "Kalshi Read-Only Market MCP (symon-trade)",
       "direction": "input",
       "transport": "streamable_http",
       "reference_endpoint": "https://api.elections.kalshi.com/mcp",
+      "local_bridge_dir": "bridges/mcp-inputs/symon-trade",
+      "package": "symon-trade",
       "reserved_bridge_port": 9301,
       "read_only": true,
       "default_state": "not_configured",
@@ -23,6 +25,19 @@
       "read_only": true,
       "default_state": "not_configured",
       "allowlisted_tools": []
+    },
+    {
+      "id": "xweather_mcp",
+      "name": "Xweather Read-Only Weather MCP (symon-weather)",
+      "direction": "input",
+      "transport": "stdio",
+      "reference_endpoint": "https://data.api.xweather.com",
+      "local_bridge_dir": "bridges/mcp-inputs/symon-weather",
+      "package": "symon-weather",
+      "reserved_bridge_port": 9303,
+      "read_only": true,
+      "default_state": "not_configured",
+      "allowlisted_tools": ["resolve_place", "current_conditions", "daily_forecast"]
     }
   ]
 }

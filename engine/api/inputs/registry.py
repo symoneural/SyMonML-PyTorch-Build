@@ -103,15 +103,15 @@ class WeatherApiInput(BaseApiInput):
 
 
 class HuggingFaceApiInput(BaseApiInput):
-    """Read-only Hub repository & dataset metadata adapter for commissioning."""
+    """Read-only dataset repository metadata adapter for commercial corpus verification."""
 
-    def get_model_info(self, repo_id: str) -> dict[str, Any]:
+    def get_dataset_info(self, repo_id: str) -> dict[str, Any]:
         clean = repo_id.strip("/")
-        return self.request_json("GET", f"/models/{clean}", timeout=8.0)
+        return self.request_json("GET", f"/datasets/{clean}", timeout=8.0)
 
     def probe(self) -> dict[str, Any]:
-        info = self.get_model_info("Qwen/Qwen2.5-Coder-14B-Instruct")
-        return {"id": info.get("id"), "pipeline_tag": info.get("pipeline_tag"), "downloads": info.get("downloads")}
+        info = self.get_dataset_info("HuggingFaceFW/fineweb-edu")
+        return {"id": info.get("id"), "downloads": info.get("downloads")}
 
 
 _CLASS_MAP: dict[str, type[BaseApiInput]] = {

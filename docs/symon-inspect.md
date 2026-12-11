@@ -17,7 +17,7 @@
 | **Visual Job** | Flag unusual regions (machine image -> defect heatmap or unverified result) |
 | **Input -> Output** | `IMAGE -> MAP` |
 | **Architecture Target** | 10-80M CNN anomaly/detection encoder; begin with one part type |
-| **Closest Reference** | PatchCore (Anomaly maps; commercial MVTec exclusion enforced) *(reference weights not bundled)* |
+| **Closest Reference** | Symon First-Party Patch Anomaly CNN (MVTec Excluded) |
 | **Shared Engine** | `training/engines/vision_cnn/` |
 | **Shared Core Weights** | `training/engines/vision_cnn/core/symon_vision_core.safetensors` |
 | **Build Wave & Priority** | `B / NEXT` · Priority #7 |

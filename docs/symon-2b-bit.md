@@ -13,13 +13,13 @@
 | --- | --- |
 | **Model ID** | `symon-2b-bit` |
 | **Core Architecture** | Native 1.58-bit ternary {-1, 0, +1} causal LM |
-| **Closest Reference** | [microsoft/bitnet-b1.58-2B-4T](https://huggingface.co/microsoft/bitnet-b1.58-2B-4T) |
+| **Closest Reference** | Symon First-Party 1.58-Bit Ternary Transformer (BitLinear) |
 | **Shared Engine** | `training/engines/bitnet_158/` |
 | **Context Stage** | 4k |
 | **Post-Training RL / Alignment** | DPO preference tuning |
 | **RTX 5070 Ti Serve Fit** | < 1 GB VRAM (1.58-bit packed) |
 | **RTX 5070 Ti Trainability** | Small 1.58-bit experiments or LoRA |
-| **Estimated Commercial Time** | ~1-2 weeks on 64-128x H100 from scratch (~1-2 days LoRA/DPO on 5070 Ti) |
+| **Estimated Commercial Time** | ~1-2 weeks cluster scratch on 64-128x H100 (local adapt strictly on Symon trunk) |
 | **Estimated Disk Footprint** | ~4.0 GB BF16 / ~400-600 MB 1.58-bit |
 
 ### Primary Training Sources

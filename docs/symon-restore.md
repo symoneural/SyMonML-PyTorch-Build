@@ -17,7 +17,7 @@
 | **Visual Job** | Recover real detail (noisy or blurred photo -> cleaner photo) |
 | **Input -> Output** | `IMAGE -> IMAGE` |
 | **Architecture Target** | 20-40M residual CNN or image U-Net; one pass, no diffusion |
-| **Closest Reference** | [NAFNet (Direct restoration)](https://huggingface.co/opencv/deblurring_nafnet) *(reference weights not bundled)* |
+| **Closest Reference** | Symon First-Party Direct Residual Image Restoration CNN |
 | **Shared Engine** | `training/engines/vision_cnn/` |
 | **Shared Core Weights** | `training/engines/vision_cnn/core/symon_vision_core.safetensors` |
 | **Build Wave & Priority** | `A / FIRST` · Priority #5 |

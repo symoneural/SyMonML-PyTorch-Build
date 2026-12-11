@@ -42,8 +42,8 @@ COLUMNS = [
         "name": "Symon-Restore",
         "sub": "IMAGE -> IMAGE",
         "col_cls": "",
-        "ref": "NAFNet",
-        "hf": "https://huggingface.co/opencv/deblurring_nafnet",
+        "ref": "Symon Residual Restorer",
+        "hf": "",
         "job": "Recover real detail",
         "io": "Noisy/blurred photo -> cleaner photo",
         "arch": "20-40M residual CNN / NAF-UNet (no diffusion)",
@@ -60,8 +60,8 @@ COLUMNS = [
         "name": "Symon-Upscale",
         "sub": "IMAGE -> 2x IMAGE",
         "col_cls": "col-focus",
-        "ref": "Real-ESRGAN x2plus",
-        "hf": "https://huggingface.co/ai-forever/Real-ESRGAN",
+        "ref": "Symon 2x Super-Res CNN",
+        "hf": "",
         "job": "Increase resolution (ASAP #2)",
         "io": "Low-res image -> crisp 2x image",
         "arch": "20-80M PixelShuffle 2x SR CNN (deterministic 1-pass)",
@@ -78,8 +78,8 @@ COLUMNS = [
         "name": "Symon-Sticker",
         "sub": "IMAGE -> PNG",
         "col_cls": "col-live",
-        "ref": "BiRefNet-lite",
-        "hf": "https://huggingface.co/ZhengPeng7/BiRefNet_lite",
+        "ref": "Symon Alpha Cutout CNN",
+        "hf": "",
         "job": "Cut out subject (ASAP #1)",
         "io": "Photo -> transparent RGBA PNG + outline",
         "arch": "20-120M seg + alpha matte; deterministic outline post-process",
@@ -96,8 +96,8 @@ COLUMNS = [
         "name": "Symon-Generate",
         "sub": "TEXT -> IMAGE",
         "col_cls": "col-focus",
-        "ref": "Stable Diffusion v1",
-        "hf": "https://huggingface.co/CompVis/stable-diffusion-v1-4",
+        "ref": "Symon Latent Diffusion",
+        "hf": "",
         "job": "Create new image (ASAP #3)",
         "io": "Short text prompt -> original picture",
         "arch": "200-500M text encoder + latent UNet denoiser + ConvVAE",
@@ -114,8 +114,8 @@ COLUMNS = [
         "name": "Symon-Restyle",
         "sub": "IMAGE -> IMAGE",
         "col_cls": "col-focus",
-        "ref": "ControlNet",
-        "hf": "https://huggingface.co/lllyasviel/sd-controlnet-canny",
+        "ref": "Symon Edge Control Diffusion",
+        "hf": "",
         "job": "Redraw style (ASAP #4)",
         "io": "Source photo -> fixed visual style preset (no text needed v1)",
         "arch": "150-350M image-conditioned latent diffusion + Sobel edge control",
@@ -132,8 +132,8 @@ COLUMNS = [
         "name": "Symon-Repair",
         "sub": "MASKED -> IMAGE",
         "col_cls": "",
-        "ref": "SD Inpainting",
-        "hf": "https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-inpainting",
+        "ref": "Symon Masked Inpainter",
+        "hf": "",
         "job": "Fill selected region",
         "io": "Photo + mask -> plausible fill; copy unmasked pixels back",
         "arch": "100-300M mask-conditioned latent UNet + deterministic byte composite",
@@ -150,8 +150,8 @@ COLUMNS = [
         "name": "Symon-Read",
         "sub": "IMAGE -> TEXT",
         "col_cls": "",
-        "ref": "PP-OCRv5 mobile",
-        "hf": "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_safetensors",
+        "ref": "Symon OCR CNN+BiGRU",
+        "hf": "",
         "job": "Read exact characters",
         "io": "Nameplate/doc crop -> literal text, confidence & location",
         "arch": "10-60M CNN + BiGRU CTC recognizer (not an LLM)",
@@ -168,8 +168,8 @@ COLUMNS = [
         "name": "Symon-Describe",
         "sub": "IMAGE -> TEXT",
         "col_cls": "",
-        "ref": "SmolVLM-256M",
-        "hf": "https://huggingface.co/HuggingFaceTB/SmolVLM-256M-Instruct",
+        "ref": "Symon Grounded VLM",
+        "hf": "",
         "job": "Explain what is visible",
         "io": "Image -> grounded caption/Q&A + explicit unanswerable abstain",
         "arch": "120-360M vision patch encoder + compact text decoder",
@@ -186,7 +186,7 @@ COLUMNS = [
         "name": "Symon-Inspect",
         "sub": "IMAGE -> MAP",
         "col_cls": "",
-        "ref": "PatchCore (No MVTec)",
+        "ref": "Symon Patch Anomaly (No MVTec)",
         "hf": "",
         "job": "Flag unusual regions",
         "io": "Machine image -> defect heatmap (fixed threshold, no auto-pass)",
@@ -204,8 +204,8 @@ COLUMNS = [
         "name": "Symon-Compare",
         "sub": "2 IMAGES -> MAP",
         "col_cls": "",
-        "ref": "ChangeFormer",
-        "hf": "https://huggingface.co/HZDR-FWGEL/UCD-MNCD256-ChangeFormer",
+        "ref": "Symon Siamese Change CNN",
+        "hf": "",
         "job": "Find what changed",
         "io": "Reference + new view -> aligned change map & alignment status",
         "arch": "20-100M Siamese encoder + affine aligner + difference decoder",
@@ -220,7 +220,7 @@ COLUMNS = [
 ]
 
 ROW_SPECS = [
-    ("Closest Reference", "ref", True),
+    ("Architecture Class", "ref", True),
     ("Job / Priority", "job", False),
     ("Input -> Output", "io", False),
     ("Architecture Target", "arch", False),
@@ -373,15 +373,15 @@ def _render_html() -> str:
       <p><strong>Safe CPU Dry-Checks:</strong> Set <code>SYMON_TRAINING_DEVICE=cpu</code> to run <code>03_train.sh check</code> or <code>make visual-check</code> anytime without touching active LLM GPU runs.</p>
     </div>
     <div class="box">
-      <h3>Queued GPU Execution (<code>imager_asap_v1</code>)</h3>
-      <p><strong>After <code>first_party_overnight_v2</code> finishes:</strong> Launch <code>scripts/symon_watchdog.py --pipeline imager_asap_v1</code> to run Sticker (#1) &rarr; Upscale (#2) &rarr; Generate (#3) &rarr; Restyle (#4) with thermal pause, auto-resume, and MinIO push.</p>
+      <h3>Queued GPU Execution (<code>imager_asap_v1</code> &amp; Watchdog)</h3>
+      <p><strong>ASAP 4/4 COMPLETED (<code>101/101</code> MinIO Synced):</strong> <code>Sticker</code> (<code>IoU 0.9872</code>), <code>Upscale</code> (<code>PSNR 27.68 dB</code>), <code>Generate</code> (<code>div_l1 0.044</code>), &amp; <code>Restyle</code> (<code>edge 0.3997</code>) finished; Coder-B DONE &amp; GPU running <strong>Coder-C (560M)</strong> &rarr; <strong>D</strong>.</p>
       <p><strong>Commissioning Gate:</strong> Enable models in <code>/administration/models/</code> only after CUDA BF16 training &amp; <code>runs/held_out_eval.json</code> metrics pass on real owned images.</p>
     </div>
   </div>
 
   <div class="ftr">
     <span><strong>SYMON / VISUAL SYSTEMS REV 03</strong> · Reference weights excluded · Owned data only · No benchmark pass claims until measured on RTX 5070 Ti CUDA.</span>
-    <span><strong>A2 LANDSCAPE | 20 MODELS UNIFIED | DEC 10, 2026</strong></span>
+    <span><strong>A2 LANDSCAPE | 20 MODELS UNIFIED | DEC 11, 2026</strong></span>
   </div>
 </div>
 </body>

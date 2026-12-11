@@ -1521,14 +1521,20 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
             <div className="admin-list">
               <div className="admin-row">
                 <div className="admin-row-main">
-                  <div className="admin-row-title">Stripe Billing</div>
+                  <div className="admin-row-title">Stripe Billing &amp; Hardware Reinvestment Goal</div>
                   <div className="admin-row-meta">
                     <span className={`badge ${billing?.stripe?.mode === "live" ? "up" : ""}`}>
                       {billing?.stripe?.mode || "unconfigured"}
                     </span>
-                    <span className="mono" style={{ fontSize: 12, color: "var(--fg-secondary)" }}>
-                      {(billing?.wallets || []).length} wallets · {tokens.length} API tokens
+                    <span className="badge up">
+                      ${Number(billing?.revenue_usd || 0).toFixed(2)} / ${Number(billing?.hardware_goal?.target_usd || 3000).toFixed(0)} server fund
                     </span>
+                    <span className="mono" style={{ fontSize: 12, color: "var(--fg-secondary)" }}>
+                      {(billing?.wallets || []).length} wallets · {tokens.length} admin tokens · {billing?.inquiries_count || 0} B2B inquiries
+                    </span>
+                  </div>
+                  <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)", marginTop: 4 }}>
+                    Tokens sold: {Number(billing?.tokens_sold || 0).toLocaleString()} · Consumed: {Number(billing?.tokens_consumed || 0).toLocaleString()}
                   </div>
                 </div>
               </div>

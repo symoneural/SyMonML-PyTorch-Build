@@ -17,7 +17,7 @@
 | **Visual Job** | Cut out the subject (photo -> transparent RGBA PNG + optional outline) |
 | **Input -> Output** | `IMAGE -> PNG` |
 | **Architecture Target** | 20-120M segmentation and alpha matting; deterministic outline post-process |
-| **Closest Reference** | [BiRefNet-lite (Foreground cutout)](https://huggingface.co/ZhengPeng7/BiRefNet_lite) *(reference weights not bundled)* |
+| **Closest Reference** | Symon First-Party Foreground Alpha Matting U-Net CNN |
 | **Shared Engine** | `training/engines/vision_cnn/` |
 | **Shared Core Weights** | `training/engines/vision_cnn/core/symon_vision_core.safetensors` |
 | **Build Wave & Priority** | `A / FIRST · ASAP #1` · Priority #1 |

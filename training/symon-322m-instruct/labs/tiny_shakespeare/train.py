@@ -213,7 +213,7 @@ class TransformerBlock(nn.Module):
 
 class TinyTransformerLM(nn.Module):
     """
-    Complete decoder-only Transformer language model (same core blueprint as GPT / Llama):
+    Complete decoder-only Transformer language model (causal self-attention + MLP blocks):
       token IDs -> token + position embeddings -> N TransformerBlocks -> final norm -> logits
     """
 

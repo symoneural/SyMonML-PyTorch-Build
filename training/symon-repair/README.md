@@ -6,7 +6,7 @@
 - **Shared Symon Core:** `training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors`
 - **Job:** Fill a selected region (photo + edit mask -> plausible fill inside mask)
 - **Architecture Target:** 100-300M total: mask-conditioned latent diffusion; copy unmasked pixels back
-- **Closest Reference Tier:** [SD Inpainting (Mask-guided diffusion)](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-inpainting) *(reference weights not bundled)*
+- **Closest Reference Tier:** Symon First-Party Mask-Guided Latent Inpainting Diffusion
 - **Training Sources:** Owned clean images with synthetic scratches, holes and occlusions
 - **Held-Out Test:** Outside mask must be bit-identical; inside-mask quality on unseen holes
 - **Weights on Disk (FP16/BF16):** 200-600 MB FP16 / BF16 only

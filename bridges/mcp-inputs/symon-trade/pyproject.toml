@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "symon-trade"
+version = "0.1.0"
+description = "Handshake-verified Kalshi MCP client/server (SyMoNeuRaL / Symon Studio)"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "SyMoNSaYsLLC" }]
+dependencies = [
+    "mcp>=2.3,<3",
+    "httpx[http2]>=0.27",
+    "cryptography>=42",
+    "pydantic>=2.5",
+    "pyyaml>=6",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+symon-trade-server = "symon_trade.server:main"
+symon-trade-pin = "scripts.pin_contract:main"
+symon-trade-verify = "scripts.verify_contract:main"
+
+[tool.setuptools]
+packages = ["symon_trade", "symon_trade.auth", "scripts"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

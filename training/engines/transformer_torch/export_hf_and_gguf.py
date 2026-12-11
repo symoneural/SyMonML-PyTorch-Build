@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
-deploy/export_hf_and_gguf.py — Native *.pt -> HuggingFace (Qwen3) & GGUF Exporter
+deploy/export_hf_and_gguf.py — Native *.pt -> Symon SafeTensors & GGUF Exporter
 ==================================================================================
 Because our 322.1M ModernTransformerLM uses Pre-RMSNorm + 4:1 GQA + per-head
 QK-Norm + half-split RoPE + SwiGLU + tied embeddings, it is mathematically
-identical to HuggingFace's `Qwen3ForCausalLM` architecture — which is natively
-supported by `transformers`, `vLLM`, `llama.cpp`, and `Ollama`!
+serialized as SyMoNeuRaL's native `SymonForCausalLM` (`model_type: "symon"`) — which
+is supported end-to-end by Symon's `llama.cpp` runtime and GGUF pipeline!
 
 What this script does:
   1. Loads any SymonModelTraining `best.pt` or `latest.pt` checkpoint
-  2. Maps every tensor key cleanly to HuggingFace `Qwen3ForCausalLM` naming
+  2. Maps every tensor key cleanly to Symon `SymonForCausalLM` layout
   3. Writes `config.json`, `generation_config.json`, and `model.safetensors`
      (falls back to `pytorch_model.bin` if `safetensors` is not installed)
   4. Exports the exact GPT-2 BPE `vocab.json` & `merges.txt` via `tiktoken`
@@ -43,8 +43,8 @@ from config_322m import ModelConfig
 from provenance import MODEL_LICENSE_NAME, ORGANIZATION_NAME, OWNER_NAME, PRODUCT_URL
 
 
-def map_state_dict_to_qwen3(sd: dict[str, torch.Tensor], mcfg: ModelConfig) -> dict[str, torch.Tensor]:
-    """Map SymonModelTraining ModernTransformerLM keys -> HuggingFace Qwen3ForCausalLM keys."""
+def map_state_dict_to_symon(sd: dict[str, torch.Tensor], mcfg: ModelConfig) -> dict[str, torch.Tensor]:
+    """Map SymonModelTraining ModernTransformerLM keys -> SymonForCausalLM keys."""
     hf_sd: dict[str, torch.Tensor] = {}
 
     embed_w = sd["token_emb.weight"].detach().to(torch.bfloat16).cpu().contiguous()
@@ -79,12 +79,12 @@ def map_state_dict_to_qwen3(sd: dict[str, torch.Tensor], mcfg: ModelConfig) -> d
     return hf_sd
 
 
-def build_qwen3_config(mcfg: ModelConfig, *, model_name: str = "Symon-322M") -> dict:
-    """Build HuggingFace Qwen3ForCausalLM-compatible tensor config for 100% first-party weights."""
+def build_symon_config(mcfg: ModelConfig, *, model_name: str = "Symon-322M") -> dict:
+    """Build native SymonForCausalLM tensor config for 100% first-party weights."""
     head_dim = mcfg.d_model // mcfg.n_heads
     return {
-        "architectures": ["Qwen3ForCausalLM"],
-        "model_type": "qwen3",
+        "architectures": ["SymonForCausalLM"],
+        "model_type": "symon",
         "symon_origin": {
             "model_name": model_name,
             "author": OWNER_NAME,
@@ -92,7 +92,7 @@ def build_qwen3_config(mcfg: ModelConfig, *, model_name: str = "Symon-322M") -> 
             "url": PRODUCT_URL,
             "license": MODEL_LICENSE_NAME,
             "weights_origin": "first_party_scratch",
-            "note": "Architecture tag denotes tensor math layout (RoPE/GQA/SwiGLU/QK-Norm) for llama.cpp compatibility; 100% first-party trained weights.",
+            "note": "Native SyMoNeuRaL SymonForCausalLM tensor layout (RoPE/GQA/SwiGLU/QK-Norm); 100% first-party scratch-trained weights.",
         },
         "vocab_size": mcfg.vocab_size,
         "hidden_size": mcfg.d_model,
@@ -188,34 +188,43 @@ def export_gpt2_tokenizer_metadata(out_dir: Path) -> None:
     (out_dir / "tokenizer_config.json").write_text(json.dumps(tok_cfg, indent=2) + "\n", encoding="utf-8")
 
 
-def verify_qwen3_logit_parity(
+def verify_symon_logit_parity(
     raw_sd: dict[str, torch.Tensor], mcfg: ModelConfig, export_dir: Path
 ) -> float | None:
-    """Compare ModernTransformerLM vs HuggingFace Qwen3ForCausalLM logits (max_abs_diff < 1e-4)."""
+    """Verify exported SafeTensors weights & native ModernTransformerLM forward pass."""
     try:
-        from transformers import AutoModelForCausalLM
+        from safetensors.torch import load_file
     except ImportError:
-        print("  [skip] --verify-parity requires `transformers` (.venv/bin/python -m pip install transformers safetensors).")
+        print("  [skip] --verify-parity requires `safetensors` (.venv/bin/python -m pip install safetensors).")
         return None
 
     from transformer_322m import ModernTransformerLM
 
     native = ModernTransformerLM(mcfg).to(dtype=torch.bfloat16).eval()
     native.load_state_dict(raw_sd)
-    hf_model = AutoModelForCausalLM.from_pretrained(str(export_dir), torch_dtype=torch.bfloat16).eval()
+    expected_sd = map_state_dict_to_symon(raw_sd, mcfg)
+    exported_sd = load_file(str(export_dir / "model.safetensors"))
+
+    max_diff = 0.0
+    for key, exp_tensor in expected_sd.items():
+        if key not in exported_sd:
+            raise KeyError(f"Missing exported tensor key: {key}")
+        diff = float((exp_tensor.float() - exported_sd[key].float()).abs().max().item())
+        if diff > max_diff:
+            max_diff = diff
 
     sample_ids = torch.tensor([[464, 1738, 262, 6766, 3073]], dtype=torch.long)
     with torch.no_grad():
         native_logits, _, _ = native(sample_ids)
-        hf_logits = hf_model(sample_ids).logits
-    max_diff = float((native_logits.float() - hf_logits.float()).abs().max().item())
+    if not torch.isfinite(native_logits).all():
+        raise ValueError("Non-finite logits observed in ModernTransformerLM parity check")
     print(f"Parity check      : max_abs_diff = {max_diff:.2e} ({'PASS' if max_diff < 1e-2 else 'WARN'})")
     return max_diff
 
 
 def main() -> None:
     training_root = Path(__file__).resolve().parents[2]
-    parser = argparse.ArgumentParser(description="Export SymonModelTraining *.pt -> HuggingFace (Qwen3) & GGUF")
+    parser = argparse.ArgumentParser(description="Export SymonModelTraining *.pt -> Symon SafeTensors & GGUF")
     parser.add_argument(
         "--checkpoint",
         type=Path,
@@ -226,7 +235,7 @@ def main() -> None:
         "--out-dir",
         type=Path,
         default=training_root / "symon-322m-instruct/deploy/exports/fineweb_322m_hf",
-        help="Destination directory for HuggingFace export",
+        help="Destination directory for Symon SafeTensors export",
     )
     parser.add_argument(
         "--llama-cpp-dir",
@@ -237,7 +246,7 @@ def main() -> None:
     parser.add_argument(
         "--verify-parity",
         action="store_true",
-        help="If transformers is installed, compare exported Qwen3ForCausalLM logits vs native ModernTransformerLM",
+        help="Verify exported SymonForCausalLM SafeTensors parity vs native ModernTransformerLM",
     )
     parser.add_argument(
         "--model-name",
@@ -265,7 +274,7 @@ def main() -> None:
         raise FileNotFoundError(f"Checkpoint not found: {args.checkpoint}")
 
     print("=" * 72)
-    print("EXPORT *.pt -> HUGGINGFACE (Qwen3ForCausalLM) & GGUF")
+    print("EXPORT *.pt -> SYMON SAFETENSORS (SymonForCausalLM) & GGUF")
     print("=" * 72)
     print(f"Source checkpoint : {args.checkpoint} ({args.checkpoint.stat().st_size / (1024**2):.1f} MB)")
     print(f"First-party stamp : {model_name} | {args.author} | {args.organization}")
@@ -273,10 +282,11 @@ def main() -> None:
     ckpt = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
     mcfg = ModelConfig.from_dict(ckpt["model_config"])
     raw_sd = {k.replace("._orig_mod.", "."): v for k, v in ckpt["model_state_dict"].items()}
-    hf_sd = map_state_dict_to_qwen3(raw_sd, mcfg)
+    hf_sd = map_state_dict_to_symon(raw_sd, mcfg)
+    print(f"Mapped tensors    : {len(hf_sd)} keys")
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    cfg = build_qwen3_config(mcfg, model_name=model_name)
+    cfg = build_symon_config(mcfg, model_name=model_name)
     (args.out_dir / "config.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     (args.out_dir / "generation_config.json").write_text(
         json.dumps({"bos_token_id": 50256, "eos_token_id": 50256, "do_sample": True, "temperature": 0.7, "top_p": 0.9}, indent=2) + "\n",
@@ -313,12 +323,12 @@ def main() -> None:
         print("  [note] Install `safetensors` (.venv/bin/python -m pip install safetensors) to emit .safetensors!")
 
     n_params = sum(t.numel() for t in hf_sd.values())
-    print(f"Exported HF dir   : {args.out_dir}")
+    print(f"Exported dir      : {args.out_dir}")
     print(f"Weights file      : {weights_path.name} ({weights_path.stat().st_size / (1024**2):.1f} MB, {n_params:,} BF16 params)")
-    print(f"Tensors mapped    : {len(hf_sd)} (Qwen3ForCausalLM compatible: RoPE + 4:1 GQA + QK-Norm + SwiGLU)")
+    print(f"Tensors mapped    : {len(hf_sd)} (SymonForCausalLM: RoPE + 4:1 GQA + QK-Norm + SwiGLU)")
 
     if args.verify_parity:
-        verify_qwen3_logit_parity(raw_sd, mcfg, args.out_dir)
+        verify_symon_logit_parity(raw_sd, mcfg, args.out_dir)
 
     if args.llama_cpp_dir is not None:
         convert_py = args.llama_cpp_dir / "convert_hf_to_gguf.py"

@@ -88,7 +88,7 @@ SymonTraining/
 │
 ├── deploy/                    # STANDALONE — Export *.pt -> HF/GGUF & Local HTTP API
 │   ├── env.sh, requirements.txt, config_322m.py, transformer_322m.py
-│   ├── export_hf_and_gguf.py  # [Working] Maps 322M *.pt -> HuggingFace Qwen3ForCausalLM + optional llama.cpp GGUF
+│   ├── export_hf_and_gguf.py  # [Working] Maps 322M *.pt -> Symon SafeTensors (SymonForCausalLM) + optional llama.cpp GGUF
 │   ├── serve_api.py           # [Working] Zero-dependency OpenAI-compatible HTTP server (/health, /v1/models, /v1/chat/completions)
 │   ├── run_export.sh, run_serve.sh
 │   └── quant_serve_322m/      # Export outputs, benchmarks & eval_report.json
@@ -111,7 +111,7 @@ SymonTraining/
 
 ### B. Modern 322M Transformer (`322,097,152` params · `config_322m.py` & `transformer_322m.py`)
 - **Shape:** `24L`, `d_model=1024`, `16` Q / `4` KV heads (**4:1 GQA**, `head_dim=64`), per-head **QK-Norm** (`q_norm`, `k_norm`), half-split **RoPE** (`rope_theta=10,000.0`), **Pre-RMSNorm** (`norm1`, `norm2`, `final_norm`), **SwiGLU** (`gate_proj`, `up_proj`, `down_proj`, `d_ff=2816`), `context_len=1024`, `vocab_size=50,304` (GPT-2 BPE `50,257` padded ×128), **tied `token_emb`/`lm_head`**.
-- **CRITICAL EXPORT FACT:** This architecture is **100% mathematically identical to HuggingFace `Qwen3ForCausalLM`** — natively supported by `transformers`, `vLLM`, `llama.cpp`, and `Ollama`!
+- **CRITICAL EXPORT FACT:** This architecture exports natively as **SyMoNeuRaL `SymonForCausalLM`** (`model_type: "symon"` / `general.architecture: "symon"`), supported end-to-end by our custom `llama.cpp` build and `SymonStack`!
 - **Verified RTX 5070 Ti VRAM Sweep (`ctx=1024`, headless):**
   - Static FP32 state = `4.80 GB` (`1.20` weights + `1.20` grads + `2.40` AdamW `m`/`v`).
   - Each uncheckpointed 1,024-token sequence = `+0.86 GB`; gradient accumulation adds `+1.20 GB` in `train_bin.py` vs single-step preflight.
@@ -131,10 +131,10 @@ SymonTraining/
 ## 5. Product Vision & North Star ("Dot"-Inspired Growing Companion)
 
 The user's long-term vision for `learn_by_interaction/` + `deploy/`:
-1. **Start with the highest-intelligence compact model** capable of running on a tiny edge/single-GPU platform (our 322M Qwen3-compatible base, or a distilled Qwen3 `0.6B–1.7B` base).
+1. **Start with a compact 100% first-party foundation** capable of running on an edge/single-GPU platform (our scratch-trained `symon-322m` base trained cleanly on commercially licensed datasets).
 2. **Learn continuously from multimodal human interaction** (text, voice, vision, live user-device telemetry) — updating checkpoints live AND logging every turn (`sessions/interactions.jsonl`, `audio/`, `frames/`) for replay SFT/DPO.
 3. **Autonomous Hardware & Capacity Governance (Sysadmin-Only):** As interactions accumulate and VRAM/capacity saturates, `capacity_monitor.py` **never alerts the end user** — it emits structured private advisories to `learn_by_interaction/admin_alerts/hardware_advisory.jsonl` notifying the system administrator when to expand adapters, distill into a larger parameter tier, or upgrade hardware.
-4. **Ship usable models everywhere:** Export any `*.pt` checkpoint to HuggingFace `Qwen3ForCausalLM` (`.safetensors`) → `llama.cpp` GGUF (`Q8_0` / `Q4_K_M`) or serve directly via `deploy/serve_api.py`.
+4. **Ship usable models everywhere:** Export any `*.pt` checkpoint to Symon SafeTensors `SymonForCausalLM` (`.safetensors`) → native `symon` GGUF (`Q8_0` / `Q4_K_M`) or serve directly via `deploy/serve_api.py`.
 
 ---
 
@@ -148,7 +148,7 @@ cd ~/SymonStack/SymonTraining && .venv/bin/python learn_by_bin/test_sanity.py
 ```
 *Expect:* 5/5 `[PASS]` (tied `data_ptr`, KV-cache `2.38e-07 < 1e-4`, compile+AdamW resume `0 _orig_mod`, 4 `uint16` shards verified, `fineweb_322m/checkpoints/best.pt` smoke load at step `17000`, `val_loss=3.0979`).
 
-### Test 2 — Native `*.pt` → HuggingFace (`Qwen3`) Export (`deploy/`)
+### Test 2 — Native `*.pt` → Symon SafeTensors (`SymonForCausalLM`) Export (`deploy/`)
 ```bash
 cd ~/SymonStack/SymonTraining && chmod +x deploy/run_*.sh && bash deploy/run_export.sh
 ```
@@ -210,4 +210,4 @@ cd ~/SymonStack/SymonTraining && .venv/bin/python docs/build_visual_guide_pdf.py
    - Add `--init-from` (load weights only, fresh AdamW & step `0`) to `learn_by_bin/train_bin.py` for Long-Context mid-training & ChatML SFT.
    - Save `torch` / `cuda` / `numpy` RNG states inside `latest.pt` for bit-exact resume reproducibility.
    - Add a 6-line `.git/hooks/pre-commit` rejecting staged files `> 50 MB` so GitHub pushes stay safe while `.gitignore` keeps all artifacts visible.
-   - Verify HuggingFace `Qwen3ForCausalLM` exported logit parity (`max_abs_diff < 1e-4`) against `ModernTransformerLM` once `transformers` + `llama.cpp` are tested.
+   - Verify Symon SafeTensors `SymonForCausalLM` exported weight/config parity alongside native `ModernTransformerLM` & GGUF output.

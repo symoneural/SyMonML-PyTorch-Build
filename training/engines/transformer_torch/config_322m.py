@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass
 @dataclass
 class ModelConfig:
     """
-    Modern Llama/Qwen-style Decoder-only Transformer (~322.1M parameters):
+    Modern Symon Decoder-only Transformer (~322.1M parameters):
       - RoPE (Rotary Position Embeddings) instead of learned pos_emb
       - Pre-RMSNorm + QK-Norm for rock-solid BF16 training stability
       - GQA (Grouped-Query Attention: 16 Q heads sharing 4 KV heads -> 4x smaller KV cache)

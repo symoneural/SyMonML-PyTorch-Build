@@ -1,0 +1,4 @@
+version: 1
+bundleID: com.symonsays.ravencalc
+iconPath: Sources/RavenCalc/Resources/ravencalcicon.png
+infoPath: Info.plist

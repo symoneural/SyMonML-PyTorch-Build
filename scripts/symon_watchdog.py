@@ -408,6 +408,208 @@ def build_visual_pipeline_stages(visual_steps: int = 1000, *, full_lineup: bool 
     return stages
 
 
+def build_first_party_continuous_stages(
+    coder_max_steps: int = 6500,
+    dpo_steps: int = 500,
+    visual_steps: int = 3000,
+    *,
+    full_visual_lineup: bool = True,
+) -> list[dict[str, Any]]:
+    """Build 100% first-party continuous pipeline: Coder-6500 + DPO + ASAP Imager (or full vision)."""
+    model_dir = TRAINING_ROOT / "symon-322m-instruct"
+    llama_cpp = REPO_ROOT / "engine/cpp/src/llama.cpp"
+    llama_args = ["--llama-cpp-dir", str(llama_cpp)] if llama_cpp.is_dir() else []
+
+    coder_ext_run = model_dir / "sft/runs/symon-322m-coder-6500"
+    coder_ext_ckpt = coder_ext_run / "checkpoints"
+    coder_dpo_run = model_dir / "align/dpo/runs/coder-6500-dpo"
+    coder_dpo_ckpt = coder_dpo_run / "checkpoints"
+
+    stages: list[dict[str, Any]] = [
+        {
+            "name": "symon_322m_coder_extend_6500",
+            "kind": "train",
+            "cmd": [
+                "bash",
+                str(model_dir / "sft/run_coder_sft.sh"),
+                "run",
+                "--checkpoint-dir",
+                str(coder_ext_ckpt),
+                "--max-steps",
+                str(coder_max_steps),
+                "--resume",
+            ],
+            "log_file": str(coder_ext_run / "training.log"),
+            "checkpoint_dir": str(coder_ext_ckpt),
+            "resume_ok": True,
+            "sync_minio": True,
+        },
+        {
+            "name": "export_coder_6500_sft",
+            "kind": "export",
+            "cmd": [
+                "bash",
+                str(model_dir / "deploy/run_export.sh"),
+                "--checkpoint",
+                str(coder_ext_ckpt / "best.pt"),
+                "--out-dir",
+                str(model_dir / "deploy/exports/symon_322m_coder_6500_hf"),
+                "--model-name",
+                "Symon-322M-Coder-6500",
+                "--author",
+                "Garrett McDonald (SyMoNeuRaL)",
+                "--organization",
+                "SymonSaysLLC",
+                *llama_args,
+            ],
+            "log_file": str(coder_ext_run / "export.log"),
+            "checkpoint_dir": str(coder_ext_ckpt),
+            "resume_ok": False,
+            "sync_minio": True,
+        },
+        {
+            "name": "dpo_coder_6500_align",
+            "kind": "train",
+            "cmd": [
+                "bash",
+                str(model_dir / "align/dpo/run.sh"),
+                "run",
+                "--checkpoint-dir",
+                str(coder_dpo_ckpt),
+                "--init-from",
+                str(coder_ext_ckpt / "best.pt"),
+                "--max-steps",
+                str(dpo_steps),
+                "--model-name",
+                "Symon-322M-Coder-6500-DPO",
+            ],
+            "env": {
+                "SYMON_DPO_CKPT_DIR": str(coder_dpo_ckpt),
+                "SYMON_DPO_RUN_DIR": str(coder_dpo_run),
+                "SYMON_DPO_INIT": str(coder_ext_ckpt / "best.pt"),
+            },
+            "log_file": str(coder_dpo_run / "dpo_322m.log"),
+            "checkpoint_dir": str(coder_dpo_ckpt),
+            "resume_ok": True,
+            "sync_minio": True,
+        },
+        {
+            "name": "export_coder_6500_dpo",
+            "kind": "export",
+            "cmd": [
+                "bash",
+                str(model_dir / "deploy/run_export.sh"),
+                "--checkpoint",
+                str(coder_dpo_ckpt / "best.pt"),
+                "--out-dir",
+                str(model_dir / "deploy/exports/symon_322m_coder_6500_dpo_hf"),
+                "--model-name",
+                "Symon-322M-Coder-6500-DPO",
+                "--author",
+                "Garrett McDonald (SyMoNeuRaL)",
+                "--organization",
+                "SymonSaysLLC",
+                *llama_args,
+            ],
+            "log_file": str(coder_dpo_run / "export.log"),
+            "checkpoint_dir": str(coder_dpo_ckpt),
+            "resume_ok": False,
+            "sync_minio": True,
+        },
+    ]
+    stages.extend(build_visual_pipeline_stages(visual_steps, full_lineup=full_visual_lineup))
+    return stages
+
+
+def build_coder_ladder_local_stages(
+    b_steps: int = 1500,
+    c_steps: int = 24000,
+    d_steps: int = 30000,
+) -> list[dict[str, Any]]:
+    """
+    Build the on-box 100% first-party Symon-Coder progression ladder (Rungs B -> C -> D):
+      symon-coder-b (322M FIM + Unit-Test RL) -> export
+      symon-coder-c (560M Scratch Dense) -> export
+      symon-coder-d (1.16B 8K Scratch w/ Host RAM AdamW) -> export
+    """
+    ladder_dir = TRAINING_ROOT / "symon-14b-coder"
+    script_dir = REPO_ROOT / "scripts/symon-14b-coder/ladder"
+    return [
+        {
+            "name": "symon_coder_b_fim_rl",
+            "kind": "train",
+            "cmd": ["bash", str(script_dir / "run_coder_b.sh"), "fim-rl", "--steps", str(b_steps)],
+            "log_file": str(ladder_dir / "rungs/symon-coder-b/runs/train.log"),
+            "checkpoint_dir": str(ladder_dir / "rungs/symon-coder-b/checkpoints"),
+            "resume_ok": True,
+            "sync_minio": True,
+        },
+        {
+            "name": "export_symon_coder_b",
+            "kind": "export",
+            "cmd": ["bash", str(script_dir / "run_coder_b.sh"), "export"],
+            "log_file": str(ladder_dir / "rungs/symon-coder-b/runs/export.log"),
+            "checkpoint_dir": str(ladder_dir / "rungs/symon-coder-b/checkpoints"),
+            "resume_ok": False,
+            "sync_minio": True,
+        },
+        {
+            "name": "symon_coder_c_560m",
+            "kind": "train",
+            "cmd": ["bash", str(script_dir / "run_coder_c.sh"), "train", "--steps", str(c_steps)],
+            "log_file": str(ladder_dir / "rungs/symon-coder-c/runs/train.log"),
+            "checkpoint_dir": str(ladder_dir / "rungs/symon-coder-c/checkpoints"),
+            "resume_ok": True,
+            "sync_minio": True,
+        },
+        {
+            "name": "export_symon_coder_c",
+            "kind": "export",
+            "cmd": ["bash", str(script_dir / "run_coder_c.sh"), "export"],
+            "log_file": str(ladder_dir / "rungs/symon-coder-c/runs/export.log"),
+            "checkpoint_dir": str(ladder_dir / "rungs/symon-coder-c/checkpoints"),
+            "resume_ok": False,
+            "sync_minio": True,
+        },
+        {
+            "name": "symon_coder_d_1160m",
+            "kind": "train",
+            "cmd": ["bash", str(script_dir / "run_coder_d.sh"), "train", "--steps", str(d_steps)],
+            "log_file": str(ladder_dir / "rungs/symon-coder-d/runs/train.log"),
+            "checkpoint_dir": str(ladder_dir / "rungs/symon-coder-d/checkpoints"),
+            "resume_ok": True,
+            "sync_minio": True,
+        },
+        {
+            "name": "export_symon_coder_d",
+            "kind": "export",
+            "cmd": ["bash", str(script_dir / "run_coder_d.sh"), "export"],
+            "log_file": str(ladder_dir / "rungs/symon-coder-d/runs/export.log"),
+            "checkpoint_dir": str(ladder_dir / "rungs/symon-coder-d/checkpoints"),
+            "resume_ok": False,
+            "sync_minio": True,
+        },
+        {
+            "name": "symon_coder_e_2960m",
+            "kind": "train",
+            "cmd": ["bash", str(script_dir / "run_coder_e.sh"), "train", "--steps", str(d_steps)],
+            "log_file": str(ladder_dir / "rungs/symon-coder-e/runs/train.log"),
+            "checkpoint_dir": str(ladder_dir / "rungs/symon-coder-e/checkpoints"),
+            "resume_ok": True,
+            "sync_minio": True,
+        },
+        {
+            "name": "export_symon_coder_e",
+            "kind": "export",
+            "cmd": ["bash", str(script_dir / "run_coder_e.sh"), "export"],
+            "log_file": str(ladder_dir / "rungs/symon-coder-e/runs/export.log"),
+            "checkpoint_dir": str(ladder_dir / "rungs/symon-coder-e/checkpoints"),
+            "resume_ok": False,
+            "sync_minio": True,
+        },
+    ]
+
+
 def _sync_minio(log_fh) -> None:
     sync_sh = TRAINING_ROOT / "sync_artifacts.sh"
     if not sync_sh.is_file():
@@ -432,7 +634,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Symon Detached Training Watchdog")
     parser.add_argument(
         "--pipeline",
-        choices=["first_party_coder_v1", "first_party_overnight_v2", "imager_asap_v1", "imager_vision_full_v1"],
+        choices=[
+            "first_party_coder_v1",
+            "first_party_overnight_v2",
+            "first_party_coder_extend_v1",
+            "direct_commercial_v1",
+            "coder_ladder_local_v1",
+            "imager_asap_v1",
+            "imager_vision_full_v1",
+        ],
         default="first_party_overnight_v2",
     )
     parser.add_argument("--visual-steps", type=int, default=1000)
@@ -451,6 +661,7 @@ def main() -> int:
     parser.add_argument("--watchdog-log", type=Path, default=DEFAULT_LOG)
     parser.add_argument("--cmd-json", type=str, default="", help="Single custom command JSON array (for testing)")
     parser.add_argument("--cmd-log", type=Path, default=None)
+    parser.add_argument("--start-stage", type=str, default="", help="Skip prior completed stages and start at named stage")
     args = parser.parse_args()
 
     if args.cmd_json:
@@ -468,6 +679,12 @@ def main() -> int:
     else:
         if args.pipeline == "first_party_coder_v1":
             stages = build_pipeline_stages(args.long_ctx_steps, args.coder_steps, args.dpo_steps, 0, 0)
+        elif args.pipeline == "first_party_coder_extend_v1":
+            stages = build_first_party_continuous_stages(coder_max_steps=6500, dpo_steps=args.dpo_steps, visual_steps=max(3000, args.visual_steps), full_visual_lineup=True)
+        elif args.pipeline == "direct_commercial_v1":
+            stages = build_first_party_continuous_stages(coder_max_steps=6500, dpo_steps=args.dpo_steps, visual_steps=max(3000, args.visual_steps), full_visual_lineup=False)
+        elif args.pipeline == "coder_ladder_local_v1":
+            stages = build_coder_ladder_local_stages()
         elif args.pipeline == "imager_asap_v1":
             stages = build_visual_pipeline_stages(args.visual_steps, full_lineup=False)
         elif args.pipeline == "imager_vision_full_v1":
@@ -514,6 +731,14 @@ def main() -> int:
         "gpu": _query_gpu(),
         "disk_free_gb": _disk_free_gb(),
     }
+    start_stage_idx = 0
+    if args.start_stage:
+        stage_names = [s["name"] for s in stages]
+        if args.start_stage not in stage_names:
+            raise ValueError(f"Unknown --start-stage {args.start_stage!r}. Valid: {stage_names}")
+        start_stage_idx = stage_names.index(args.start_stage)
+        for p_idx in range(start_stage_idx):
+            state["stages"][p_idx]["status"] = "completed"
     _atomic_write_json(args.status_file, state)
 
     args.watchdog_log.parent.mkdir(parents=True, exist_ok=True)
@@ -522,6 +747,8 @@ def main() -> int:
         wlog.flush()
 
         for idx, stage in enumerate(stages):
+            if idx < start_stage_idx:
+                continue
             if stop_requested:
                 break
             st_rec = state["stages"][idx]
@@ -561,6 +788,7 @@ def main() -> int:
                     stdout_target = stage_fh
 
                 proc_env = os.environ.copy()
+                proc_env.setdefault("SYMON_NO_TEE", "1")
                 proc_env.update(stage.get("env") or {})
                 active_proc = subprocess.Popen(
                     stage["cmd"],
@@ -574,7 +802,7 @@ def main() -> int:
                     stage_fh.close()
 
                 state["child_pid"] = active_proc.pid
-                last_log_mtime = stage_log_path.stat().st_mtime if stage_log_path.is_file() else time.time()
+                last_log_mtime = time.time()
                 hot_streak = 0
                 paused_thermal = False
 
@@ -582,7 +810,7 @@ def main() -> int:
                     if stop_requested:
                         wlog.write(f"[watchdog {_utc_now()}] Signal received; stopping stage '{stage['name']}' safely...\n")
                         wlog.flush()
-                        _kill_process_group(active_proc, signal.SIGINT, wait_sec=25)
+                        _kill_process_group(active_proc, signal.SIGINT, wait_sec=90)
                         break
 
                     gpu = _query_gpu()

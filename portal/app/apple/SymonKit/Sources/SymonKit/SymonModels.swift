@@ -1,0 +1,238 @@
+// Copyright © SymonSaysLLC. Proprietary Software (100% First-Party Provenance).
+
+import Foundation
+
+public enum ChatMessageRole: String, Codable, Sendable {
+    case system
+    case user
+    case assistant
+}
+
+public struct ChatCompletionMessage: Codable, Sendable, Equatable {
+    public let role: ChatMessageRole
+    public let content: String
+
+    public init(role: ChatMessageRole, content: String) {
+        self.role = role
+        self.content = content
+    }
+}
+
+public struct ChatCompletionRequest: Codable, Sendable, Equatable {
+    public let model: String
+    public let messages: [ChatCompletionMessage]
+    public let temperature: Double
+    public let maxTokens: Int?
+    public let stream: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case model
+        case messages
+        case temperature
+        case maxTokens = "max_tokens"
+        case stream
+    }
+
+    public init(
+        model: String = "symon",
+        messages: [ChatCompletionMessage],
+        temperature: Double = 0.2,
+        maxTokens: Int? = 512,
+        stream: Bool = false
+    ) {
+        self.model = model
+        self.messages = messages
+        self.temperature = temperature
+        self.maxTokens = maxTokens
+        self.stream = stream
+    }
+}
+
+public struct SymonModelDescriptor: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let object: String?
+    public let ownedBy: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case object
+        case ownedBy = "owned_by"
+    }
+}
+
+public struct SymonModelsResponse: Codable, Sendable, Equatable {
+    public let object: String?
+    public let data: [SymonModelDescriptor]
+}
+
+public struct ChatCompletionResponse: Codable, Sendable, Equatable {
+    public struct Choice: Codable, Sendable, Equatable {
+        public let index: Int?
+        public let message: ChatCompletionMessage?
+        public let text: String?
+        public let finishReason: String?
+
+        enum CodingKeys: String, CodingKey {
+            case index
+            case message
+            case text
+            case finishReason = "finish_reason"
+        }
+    }
+
+    public let id: String?
+    public let model: String?
+    public let choices: [Choice]
+}
+
+public struct SSEDeltaChunk: Codable, Sendable, Equatable {
+    public struct Choice: Codable, Sendable, Equatable {
+        public struct Delta: Codable, Sendable, Equatable {
+            public let role: String?
+            public let content: String?
+        }
+
+        public let index: Int?
+        public let delta: Delta?
+        public let text: String?
+        public let finishReason: String?
+
+        enum CodingKeys: String, CodingKey {
+            case index
+            case delta
+            case text
+            case finishReason = "finish_reason"
+        }
+    }
+
+    public let choices: [Choice]
+}
+
+public enum SSEDeltaParser {
+    public enum Event: Sendable, Equatable {
+        case delta(String)
+        case done
+        case ignored
+    }
+
+    public static func parseLine(_ line: String) -> Event {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("data:") else { return .ignored }
+        let payload = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
+        if payload == "[DONE]" { return .done }
+        guard let data = payload.data(using: .utf8),
+              let chunk = try? JSONDecoder().decode(SSEDeltaChunk.self, from: data),
+              let first = chunk.choices.first else {
+            return .ignored
+        }
+        if let content = first.delta?.content, !content.isEmpty {
+            return .delta(content)
+        }
+        if let text = first.text, !text.isEmpty {
+            return .delta(text)
+        }
+        return .ignored
+    }
+}
+
+public struct RavenCalcRequest: Codable, Sendable, Equatable {
+    public let operation: String
+    public let expression: String
+    public let variable: String?
+    public let point: String?
+    public let direction: String?
+    public let order: Int?
+    public let lower: String?
+    public let upper: String?
+    public let steps: Bool
+
+    public init(
+        operation: String,
+        expression: String,
+        variable: String? = "x",
+        point: String? = nil,
+        direction: String? = nil,
+        order: Int? = nil,
+        lower: String? = nil,
+        upper: String? = nil,
+        steps: Bool = true
+    ) {
+        self.operation = operation
+        self.expression = expression
+        self.variable = variable
+        self.point = point
+        self.direction = direction
+        self.order = order
+        self.lower = lower
+        self.upper = upper
+        self.steps = steps
+    }
+}
+
+public struct RavenCalcRendered: Codable, Sendable, Equatable {
+    public let text: String
+    public let latex: String
+    public let tree: String
+}
+
+public struct RavenCalcStep: Codable, Sendable, Equatable {
+    public let rule: String
+    public let at: String
+    public let gives: String
+}
+
+public struct RavenCalcRound: Codable, Sendable, Equatable {
+    public let order: Int
+    public let of: String
+    public let result: String
+    public let steps: [RavenCalcStep]
+}
+
+public struct RavenCalcDerivation: Codable, Sendable, Equatable {
+    public let variable: String
+    public let rounds: [RavenCalcRound]
+    public let truncated: Bool
+    public let note: String
+}
+
+public struct RavenCalcResponse: Codable, Sendable, Equatable {
+    public let schema: String?
+    public let ok: Bool
+    public let input: RavenCalcRendered?
+    public let result: RavenCalcRendered
+    public let exact: Bool
+    public let note: String?
+    public let engine: String?
+    public let derivation: RavenCalcDerivation?
+}
+
+public struct AppUnitSummary: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String?
+    public let label: String?
+    public let state: String?
+    public let ready: Bool?
+    public let bus: String?
+    public let detail: String?
+    public let prefix: String?
+    public let operations: [String]?
+
+    public var displayName: String {
+        label ?? name ?? id
+    }
+}
+
+public struct AppsCatalogResponse: Codable, Sendable, Equatable {
+    public let ok: Bool
+    public let schema: Int
+    public let count: Int
+    public let units: [AppUnitSummary]
+}
+
+public struct SigilsStateSummary: Codable, Sendable, Equatable {
+    public let schema: String
+    public let installed: Bool
+    public let surface: String
+    public let busy: Bool
+    public let keys: [String]
+}

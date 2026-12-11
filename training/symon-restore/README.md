@@ -6,7 +6,7 @@
 - **Shared Symon Core:** `training/engines/vision_cnn/core/symon_vision_core.safetensors`
 - **Job:** Recover real detail (noisy or blurred photo -> cleaner photo)
 - **Architecture Target:** 20-40M residual CNN or image U-Net; one pass, no diffusion
-- **Closest Reference Tier:** [NAFNet (Direct restoration)](https://huggingface.co/opencv/deblurring_nafnet) *(reference weights not bundled)*
+- **Closest Reference Tier:** Symon First-Party Direct Residual Image Restoration CNN
 - **Training Sources:** Owned clean photos with synthetic and real camera noise; split by physical object
 - **Held-Out Test:** Noise reduction without erasing defects; preserve edges and printed digits
 - **Weights on Disk (FP16/BF16):** 40-80 MB FP16 / BF16 only

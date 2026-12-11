@@ -199,6 +199,17 @@ class BillingLedgerHook:
                     processed_utc TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS commercial_inquiries (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    email TEXT NOT NULL,
+                    company TEXT DEFAULT '',
+                    tier TEXT DEFAULT 'Private AI Appliance',
+                    notes TEXT DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'new',
+                    created_utc TEXT NOT NULL
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_ledger_user_id
                     ON token_ledger(user_id, created_utc DESC);
 
@@ -391,15 +402,69 @@ class BillingLedgerHook:
                 FROM token_ledger
                 """
             ).fetchone()
+            inq_count = conn.execute("SELECT COUNT(*) AS cnt FROM commercial_inquiries").fetchone()["cnt"]
+        rev_usd = round(int(totals["revenue_cents"]) / 100.0, 2)
+        hw_target_usd = 3000.0
         return {
             "stripe": self.stripe_status(),
             "packs": self.list_packs(),
-            "revenue_usd": round(int(totals["revenue_cents"]) / 100.0, 2),
+            "revenue_usd": rev_usd,
             "tokens_sold": int(totals["tokens_sold"]),
             "tokens_consumed": int(totals["tokens_consumed"]),
             "wallets": wallets,
             "recent_ledger": self.get_ledger(user_id=None, limit=40),
+            "inquiries_count": int(inq_count),
+            "hardware_goal": {
+                "target_usd": hw_target_usd,
+                "progress_pct": round(min(100.0, (rev_usd / hw_target_usd) * 100.0), 2),
+                "label": "Dedicated Inference Server Fund (RTX PRO / Dual-GPU Node)",
+                "founder_compute_contribution": True,
+            },
         }
+
+    def create_inquiry(
+        self,
+        *,
+        name: str,
+        email: str,
+        company: str = "",
+        tier: str = "Private AI Appliance ($500–$2,500)",
+        notes: str = "",
+    ) -> dict[str, Any]:
+        """Store a B2B commercial inquiry for private SymonStack hardware/software setup."""
+        clean_name = (name or "").strip()[:120]
+        clean_email = (email or "").strip()[:160]
+        if not clean_name or "@" not in clean_email:
+            raise ValueError("Valid name and email are required.")
+        now = datetime.now(timezone.utc).isoformat()
+        with self._tx() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO commercial_inquiries (name, email, company, tier, notes, status, created_utc)
+                VALUES (?, ?, ?, ?, ?, 'new', ?)
+                """,
+                (
+                    clean_name,
+                    clean_email,
+                    (company or "").strip()[:120],
+                    (tier or "").strip()[:120] or "Private AI Appliance",
+                    (notes or "").strip()[:1500],
+                    now,
+                ),
+            )
+            conn.commit()
+            row = conn.execute("SELECT * FROM commercial_inquiries WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return dict(row)
+
+    def list_inquiries(self, limit: int = 50) -> list[dict[str, Any]]:
+        """List B2B commercial inquiries newest-first (owner/admin only)."""
+        lim = max(1, min(int(limit), 200))
+        with self._tx() as conn:
+            rows = conn.execute(
+                "SELECT * FROM commercial_inquiries ORDER BY id DESC LIMIT ?",
+                (lim,),
+            ).fetchall()
+            return [dict(r) for r in rows]
 
     # --- Stripe API v1 Checkout Session Creation ---
     def create_checkout_session(

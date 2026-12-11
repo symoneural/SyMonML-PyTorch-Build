@@ -5,10 +5,13 @@ import { Toolbar } from "../components/TopBar.jsx";
 import ChatComposer from "../components/ChatComposer.jsx";
 import CreditsDialog from "../components/CreditsDialog.jsx";
 import HistoryDialog from "../components/HistoryDialog.jsx";
+import ApiKeysDialog from "../components/ApiKeysDialog.jsx";
+import SymonDotDialog from "../components/SymonDotDialog.jsx";
 import PluginPickerDialog from "../components/PluginPickerDialog.jsx";
 import {
   IconClock,
   IconNewChat,
+  IconShield,
   IconSliders,
 } from "../components/Icons.jsx";
 import { handleLinkClick, isAdminOnlyPath, isAdminUser, navigateTo, sanitizeNextPath } from "../nav/destinations.js";
@@ -153,13 +156,27 @@ export default function SymonChatPage() {
   const [packsMsg, setPacksMsg] = useState({ text: "", kind: "" });
   const [buyingPack, setBuyingPack] = useState("");
   const [ledgerOpen, setLedgerOpen] = useState(false);
+  const [apiKeysOpen, setApiKeysOpen] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get("view") === "keys";
+    } catch {
+      return false;
+    }
+  });
+  const [dotOpen, setDotOpen] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get("view") === "dot";
+    } catch {
+      return false;
+    }
+  });
   const [pluginsOpen, setPluginsOpen] = useState(false);
 
   const [convs, setConvs] = useState([]);
   const [activeConvId, setActiveConvId] = useState(null);
   const [railOpen, setRailOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [maxTokens, setMaxTokens] = useState(256);
+  const [maxTokens, setMaxTokens] = useState(512);
   const [temperature, setTemperature] = useState(0.7);
   const [commissionedModels, setCommissionedModels] = useState([]);
   const [modelsLoaded, setModelsLoaded] = useState(false);
@@ -889,6 +906,30 @@ export default function SymonChatPage() {
     <div className="drawer-section" data-nav-group="chat-actions">
       <div className="drawer-section-label">Options</div>
       <button
+        id="btn-toggle-dot"
+        type="button"
+        className="drawer-item"
+        onClick={() => {
+          setRailOpen(false);
+          setDotOpen(true);
+        }}
+      >
+        <span className="drawer-item-icon"><IconSliders /></span>
+        <span className="drawer-item-label">Meet Your Dot</span>
+      </button>
+      <button
+        id="btn-toggle-apikeys"
+        type="button"
+        className="drawer-item"
+        onClick={() => {
+          setRailOpen(false);
+          setApiKeysOpen(true);
+        }}
+      >
+        <span className="drawer-item-icon"><IconShield /></span>
+        <span className="drawer-item-label">API Keys</span>
+      </button>
+      <button
         id="btn-toggle-ledger"
         type="button"
         className="drawer-item"
@@ -1249,6 +1290,12 @@ export default function SymonChatPage() {
       />
 
       <HistoryDialog open={ledgerOpen} onClose={() => setLedgerOpen(false)} ledger={wallet.ledger || []} />
+      <ApiKeysDialog open={apiKeysOpen} onClose={() => setApiKeysOpen(false)} />
+      <SymonDotDialog
+        open={dotOpen}
+        onClose={() => setDotOpen(false)}
+        onBalanceChange={(bal) => setWallet((prev) => ({ ...prev, balance_tokens: bal }))}
+      />
 
       <PluginPickerDialog open={pluginsOpen} onClose={() => setPluginsOpen(false)} authenticated={Boolean(user)} />
     </div>

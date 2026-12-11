@@ -13,13 +13,13 @@
 | --- | --- |
 | **Model ID** | `symon-0.5b-nano` |
 | **Core Architecture** | Dense causal LM (edge chat tier) |
-| **Closest Reference** | [HuggingFaceTB/SmolLM2-360M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct) |
+| **Closest Reference** | Symon First-Party Edge Dense Transformer (GQA) |
 | **Shared Engine** | `training/engines/transformer_torch/` |
 | **Context Stage** | 8k-32k RoPE |
 | **Post-Training RL / Alignment** | DPO / online preference |
 | **RTX 5070 Ti Serve Fit** | < 1 GB VRAM (BF16 or Q8) |
 | **RTX 5070 Ti Trainability** | Full from scratch (~360M-500M) with larger corpus |
-| **Estimated Commercial Time** | ~days on 64x H100 from scratch (<1 day SFT/DPO on 5070 Ti) |
+| **Estimated Commercial Time** | ~1-3 days scratch on 1x RTX 5070 Ti (~days on 64x H100 at 4T+ tok) |
 | **Estimated Disk Footprint** | ~0.7-1.2 GB BF16 / ~250-450 MB Q4_K_M |
 
 ### Primary Training Sources

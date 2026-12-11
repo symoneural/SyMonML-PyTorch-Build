@@ -13,7 +13,7 @@
 | --- | --- |
 | **Model ID** | `symon-322m-instruct` |
 | **Core Architecture** | Compact dense causal LM (RoPE + GQA + SwiGLU + QK-Norm) |
-| **Closest Reference** | `First-party 322M (local)` |
+| **Closest Reference** | Symon First-Party 322M Compact Causal LM (RoPE + GQA + QK-Norm) |
 | **Shared Engine** | `training/engines/transformer_torch/` |
 | **Context Stage** | 1k (4k planned in symon-322m-instruct/labs/long_context) |
 | **Post-Training RL / Alignment** | Planned (symon-322m-instruct/align/dpo) |

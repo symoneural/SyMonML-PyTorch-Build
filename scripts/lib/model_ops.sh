@@ -125,9 +125,9 @@ symon_model_prepare_data() {
         fi
     else
         local manifest="${root}/training/${model_id}/data/dataset_manifest.json"
+        local py
+        py="$(symon_python "${root}")"
         if [[ ! -f "${manifest}" ]]; then
-            local py
-            py="$(symon_python "${root}")"
             "${py}" - "${root}/training/${model_id}/recipe.json" "${manifest}" <<'PY'
 import json, sys
 from pathlib import Path
@@ -206,8 +206,8 @@ symon_model_train() {
 
     local runner_mode="${mode}"
     [[ "${runner_mode}" == "run" ]] && runner_mode="train"
-    if [[ "${runner_mode}" != "check" && "${runner_mode}" != "smoke" && "${runner_mode}" != "train" && "${runner_mode}" != "eval" && "${runner_mode}" != "export" ]]; then
-        echo "Usage: $0 [check|smoke|run|eval|export]" >&2
+    if [[ "${runner_mode}" != "check" && "${runner_mode}" != "prepare" && "${runner_mode}" != "smoke" && "${runner_mode}" != "train" && "${runner_mode}" != "eval" && "${runner_mode}" != "export" ]]; then
+        echo "Usage: $0 [check|prepare|smoke|run|eval|export]" >&2
         return 2
     fi
     if [[ $# -gt 0 ]]; then
@@ -218,6 +218,14 @@ symon_model_train() {
     local run_log="${model_dir}/runs/train.log"
     mkdir -p "${model_dir}/runs" "${model_dir}/checkpoints" "${model_dir}/exports"
 
+    _run_logged() {
+        if [[ "${SYMON_NO_TEE:-0}" == "1" ]]; then
+            "$@"
+        else
+            "$@" 2>&1 | tee -a "${run_log}"
+        fi
+    }
+
     local dev_flag="${SYMON_TRAINING_DEVICE:-auto}"
     local core_args=()
     if [[ -n "${SYMON_INIT_CORE:-}" ]]; then
@@ -226,61 +234,61 @@ symon_model_train() {
 
     case "${model_id}" in
         symon-2b-bit)
-            "${py}" -u "${root}/training/engines/bitnet_158/bitnet_model.py" \
-                --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@" 2>&1 | tee -a "${run_log}"
+            _run_logged "${py}" -u "${root}/training/engines/bitnet_158/bitnet_model.py" \
+                --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@"
             ;;
         symon-8b-flow)
-            "${py}" -u "${root}/training/engines/hybrid_mamba/hybrid_mamba_model.py" \
-                --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@" 2>&1 | tee -a "${run_log}"
+            _run_logged "${py}" -u "${root}/training/engines/hybrid_mamba/hybrid_mamba_model.py" \
+                --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@"
             ;;
         symon-12b-vision)
-            "${py}" -u "${root}/training/engines/multimodal_omni/omni_model.py" \
-                --mode "${runner_mode}" --no-audio --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@" 2>&1 | tee -a "${run_log}"
+            _run_logged "${py}" -u "${root}/training/engines/multimodal_omni/omni_model.py" \
+                --mode "${runner_mode}" --no-audio --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@"
             ;;
         symon-7b-omni)
-            "${py}" -u "${root}/training/engines/multimodal_omni/omni_model.py" \
-                --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@" 2>&1 | tee -a "${run_log}"
+            _run_logged "${py}" -u "${root}/training/engines/multimodal_omni/omni_model.py" \
+                --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@"
             ;;
         symon-0.5b-nano)
-            "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
-                --track distill --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@" 2>&1 | tee -a "${run_log}"
+            _run_logged "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
+                --track distill --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@"
             ;;
         symon-14b-core|symon-14b-coder)
-            "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
-                --track lora --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@" 2>&1 | tee -a "${run_log}"
+            _run_logged "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
+                --track lora --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@"
             ;;
         symon-14b-think)
-            "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
-                --track grpo --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@" 2>&1 | tee -a "${run_log}"
+            _run_logged "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
+                --track grpo --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@"
             ;;
         symon-21b-a3.6b-pro)
-            "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
-                --track sparse_moe --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@" 2>&1 | tee -a "${run_log}"
+            _run_logged "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
+                --track sparse_moe --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@"
             ;;
         symon-restore|symon-upscale|symon-sticker|symon-read|symon-inspect|symon-compare)
             local task_name="${model_id#symon-}"
             local steps_default=24
             [[ "${runner_mode}" == "train" ]] && steps_default=200
-            "${py}" -u "${root}/training/engines/vision_cnn/vision_cnn_model.py" \
+            _run_logged "${py}" -u "${root}/training/engines/vision_cnn/vision_cnn_model.py" \
                 --task "${task_name}" --mode "${runner_mode}" --model-dir "${model_dir}" \
                 --steps "${SYMON_STEPS:-${steps_default}}" --width "${SYMON_WIDTH:-32}" \
-                --batch-size "${SYMON_BATCH_SIZE:-4}" --device "${dev_flag}" "${core_args[@]}" "$@" 2>&1 | tee -a "${run_log}"
+                --batch-size "${SYMON_BATCH_SIZE:-4}" --device "${dev_flag}" "${core_args[@]}" "$@"
             ;;
         symon-generate|symon-restyle|symon-repair)
             local task_name="${model_id#symon-}"
             local steps_default=20
             [[ "${runner_mode}" == "train" ]] && steps_default=200
-            "${py}" -u "${root}/training/engines/latent_diffusion/diffusion_model.py" \
+            _run_logged "${py}" -u "${root}/training/engines/latent_diffusion/diffusion_model.py" \
                 --task "${task_name}" --mode "${runner_mode}" --model-dir "${model_dir}" \
                 --steps "${SYMON_STEPS:-${steps_default}}" --batch-size "${SYMON_BATCH_SIZE:-4}" \
-                --device "${dev_flag}" "${core_args[@]}" "$@" 2>&1 | tee -a "${run_log}"
+                --device "${dev_flag}" "${core_args[@]}" "$@"
             ;;
         symon-describe)
             local steps_default=20
             [[ "${runner_mode}" == "train" ]] && steps_default=200
-            "${py}" -u "${root}/training/engines/multimodal_omni/vlm_describe.py" \
+            _run_logged "${py}" -u "${root}/training/engines/multimodal_omni/vlm_describe.py" \
                 --mode "${runner_mode}" --model-dir "${model_dir}" \
-                --steps "${SYMON_STEPS:-${steps_default}}" --device "${dev_flag}" "$@" 2>&1 | tee -a "${run_log}"
+                --steps "${SYMON_STEPS:-${steps_default}}" --device "${dev_flag}" "$@"
             ;;
         *)
             echo "[FAIL] Unknown model_id: ${model_id}" >&2

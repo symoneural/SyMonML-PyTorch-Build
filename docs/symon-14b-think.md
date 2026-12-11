@@ -13,17 +13,17 @@
 | --- | --- |
 | **Model ID** | `symon-14b-think` |
 | **Core Architecture** | Explicit <think> CoT reasoning dense LM |
-| **Closest Reference** | [deepseek-ai/DeepSeek-R1-Distill-Qwen-14B](https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Qwen-14B) |
+| **Closest Reference** | Symon First-Party CoT Reasoning Transformer (14B GRPO) |
 | **Shared Engine** | `training/engines/transformer_torch/` |
 | **Context Stage** | 32k-128k |
 | **Post-Training RL / Alignment** | GRPO on math/code verifiers |
 | **RTX 5070 Ti Serve Fit** | ~9-11 GB VRAM (Q4_K_M) |
-| **RTX 5070 Ti Trainability** | LoRA / QLoRA + local GRPO |
-| **Estimated Commercial Time** | ~days on 8-64x H100 from 14B base (~1+ month cluster from scratch) |
+| **RTX 5070 Ti Trainability** | LoRA / GRPO on Symon-14B trunk only (scratch requires cluster) |
+| **Estimated Commercial Time** | ~1+ month cluster scratch (~days GRPO after Symon 14B trunk) |
 | **Estimated Disk Footprint** | ~28-30 GB BF16 / ~8.5-9.0 GB Q4_K_M |
 
 ### Primary Training Sources
-- 14B base + verified <think> math/code CoT trajectories + R1 distillation
+- 14B base + verified <think> math/code CoT trajectories + synthetic trace distillation
 
 ---
 

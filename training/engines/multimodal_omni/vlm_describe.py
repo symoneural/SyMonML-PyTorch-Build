@@ -3,7 +3,7 @@
 training/engines/multimodal_omni/vlm_describe.py
 ================================================
 First-party compact Vision-Language runner for `symon-describe` (`IMAGE -> TEXT`,
-SmolVLM-256M reference tier in REV 03).
+first-party visual-language spec in REV 03).
 
 Reuses `OmniConfig` + `OmniTransformerLM` (`--no-audio` vision patch projector +
 causal text decoder) and evaluates grounded captions/Q&A alongside unanswerable

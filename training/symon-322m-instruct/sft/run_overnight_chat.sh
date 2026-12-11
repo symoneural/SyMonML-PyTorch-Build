@@ -20,7 +20,7 @@ echo "[STAGE 2/3] Full-Weight Assistant-Masked Chat SFT (3,000 steps)..."
 bash "${SFT_DIR}/run_sft_full.sh" \
     --init-from "${MODEL_DIR}/pretrain/checkpoints/best.pt"
 
-echo "[STAGE 3/3] Exporting Chat SFT best.pt -> HuggingFace Qwen3 & GGUF..."
+echo "[STAGE 3/3] Exporting Chat SFT best.pt -> Symon SafeTensors & GGUF..."
 LLAMA_ARGS=()
 if [[ -d "${STACK_ROOT}/engine/cpp/src/llama.cpp" ]]; then
     LLAMA_ARGS=(--llama-cpp-dir "${STACK_ROOT}/engine/cpp/src/llama.cpp")

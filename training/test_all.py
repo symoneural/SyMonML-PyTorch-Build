@@ -13,7 +13,7 @@ Verifies 11 guarantees across training/:
   5. engines/transformer_torch/test_sanity.py 6-test CUDA regression suite
   6. symon-322m-instruct/labs/tiny_shakespeare standalone forward/backward/generate isolation
   7. engines/transformer_torch/live_teach.py + engines/multimodal_omni/modalities/ end-to-end
-  8. engines/transformer_torch/export_hf_and_gguf.py Qwen3 weight mapping
+  8. engines/transformer_torch/export_hf_and_gguf.py SymonForCausalLM weight mapping
   9. engines/transformer_torch/serve_api.py live OpenAI HTTP API server
  10. docs/ markdown & both illustrated %PDF- guides intact
  11. registry.json + all 10 symon-* model recipes, engines/, evals/, and active local paths verified
@@ -215,22 +215,23 @@ print("OK")
     assert res.returncode == 0 and "OK" in res.stdout, f"live_teach + modalities failed:\n{res.stdout}\n{res.stderr}"
 
 
-def test_08_qwen3_export_mapping() -> None:
-    """Verify engines/transformer_torch/export_hf_and_gguf.py maps every weight cleanly to Qwen3ForCausalLM."""
+def test_08_symon_export_mapping() -> None:
+    """Verify engines/transformer_torch/export_hf_and_gguf.py maps every weight cleanly to SymonForCausalLM."""
     code = f"""
 import sys
 import torch
 sys.path.insert(0, {str(ENGINE_TORCH)!r})
 from config_322m import ModelConfig
 from transformer_322m import ModernTransformerLM
-from export_hf_and_gguf import build_qwen3_config, map_state_dict_to_qwen3
+from export_hf_and_gguf import build_symon_config, map_state_dict_to_symon
 
 cfg = ModelConfig(vocab_size=256, context_len=64, d_model=64, n_layers=2, n_heads=4, n_kv_heads=2, d_ff=128)
 m = ModernTransformerLM(cfg)
-hf_sd = map_state_dict_to_qwen3(m.clean_state_dict(), cfg)
-qcfg = build_qwen3_config(cfg)
+hf_sd = map_state_dict_to_symon(m.clean_state_dict(), cfg)
+qcfg = build_symon_config(cfg)
 
-assert qcfg["model_type"] == "qwen3" and qcfg["tie_word_embeddings"] is True
+assert len(hf_sd) == 1 + 11 * cfg.n_layers + 1, f"Unexpected key count: {{len(hf_sd)}}"
+assert qcfg["model_type"] == "symon" and qcfg["architectures"] == ["SymonForCausalLM"] and qcfg["tie_word_embeddings"] is True
 expected_keys = {{
     "model.embed_tokens.weight",
     "model.norm.weight",
@@ -251,7 +252,7 @@ assert all(t.dtype == torch.bfloat16 for t in hf_sd.values())
 print("OK")
 """
     res = subprocess.run([PYTHON, "-c", code], cwd=str(ENGINE_TORCH), capture_output=True, text=True)
-    assert res.returncode == 0 and "OK" in res.stdout, f"Qwen3 export mapping failed:\n{res.stdout}\n{res.stderr}"
+    assert res.returncode == 0 and "OK" in res.stdout, f"Symon export mapping failed:\n{res.stdout}\n{res.stderr}"
 
 
 def test_09_serve_api_live_http() -> None:
@@ -415,7 +416,7 @@ def main() -> None:
         ("5. transformer_torch sanity CUDA suite", test_05_transformer_torch_sanity_suite),
         ("6. TinyShakespeare standalone /tmp isolation", test_06_tiny_shakespeare_standalone_isolation),
         ("7. live_teach + multimodal_omni modalities", test_07_live_teach_and_modalities),
-        ("8. transformer_torch Qwen3 HF export mapping", test_08_qwen3_export_mapping),
+        ("8. transformer_torch Symon SafeTensors export mapping", test_08_symon_export_mapping),
         ("9. transformer_torch live OpenAI HTTP API server", test_09_serve_api_live_http),
         ("10. docs/ markdown & both illustrated PDFs", test_10_docs_and_pdfs_intact),
         ("11. 20 root models, 6 engines & evals/", test_11_root_models_engines_and_evals),

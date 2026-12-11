@@ -17,7 +17,7 @@
 | **Visual Job** | Increase resolution (low-resolution image -> 2x image) |
 | **Input -> Output** | `IMAGE -> 2x IMAGE` |
 | **Architecture Target** | 20-80M residual super-resolution CNN; deterministic first pass |
-| **Closest Reference** | [Real-ESRGAN x2plus (2x super-resolution)](https://huggingface.co/ai-forever/Real-ESRGAN) *(reference weights not bundled)* |
+| **Closest Reference** | Symon First-Party 2x PixelShuffle Super-Resolution CNN |
 | **Shared Engine** | `training/engines/vision_cnn/` |
 | **Shared Core Weights** | `training/engines/vision_cnn/core/symon_vision_core.safetensors` |
 | **Build Wave & Priority** | `B / NEXT · ASAP #2` · Priority #2 |

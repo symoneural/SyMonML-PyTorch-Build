@@ -13,13 +13,13 @@
 | --- | --- |
 | **Model ID** | `symon-8b-flow` |
 | **Core Architecture** | Mamba-2 SSM + attention hybrid |
-| **Closest Reference** | [nvidia/Nemotron-H-8B-Base-8K](https://huggingface.co/nvidia/Nemotron-H-8B-Base-8K) |
+| **Closest Reference** | Symon First-Party Mamba-2 SSM + Attention Hybrid (8B) |
 | **Shared Engine** | `training/engines/hybrid_mamba/` |
 | **Context Stage** | 128k+ (near-flat KV memory) |
 | **Post-Training RL / Alignment** | ProRL / preference tuning |
 | **RTX 5070 Ti Serve Fit** | ~5-8 GB VRAM (Q4/FP8) |
 | **RTX 5070 Ti Trainability** | LoRA / small Mamba prototypes |
-| **Estimated Commercial Time** | ~1-3 weeks on 256-512x H100 from scratch (hrs-1 day QLoRA on 5070 Ti) |
+| **Estimated Commercial Time** | ~1-3 weeks cluster scratch on 256-512x H100 (zero external base weights) |
 | **Estimated Disk Footprint** | ~16 GB BF16 / ~4.8-5.5 GB Q4_K_M |
 
 ### Primary Training Sources

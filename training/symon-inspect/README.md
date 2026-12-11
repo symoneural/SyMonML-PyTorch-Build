@@ -6,7 +6,7 @@
 - **Shared Symon Core:** `training/engines/vision_cnn/core/symon_vision_core.safetensors`
 - **Job:** Flag unusual regions (machine image -> defect heatmap or unverified result)
 - **Architecture Target:** 10-80M CNN anomaly/detection encoder; begin with one part type
-- **Closest Reference Tier:** PatchCore (Anomaly maps; commercial MVTec exclusion enforced) *(reference weights not bundled)*
+- **Closest Reference Tier:** Symon First-Party Patch Anomaly CNN (MVTec Excluded)
 - **Training Sources:** Good parts plus documented defect examples; split by part and production batch (NO MVTec)
 - **Held-Out Test:** Report missed defects and false rejects at a fixed threshold; no auto-pass
 - **Weights on Disk (FP16/BF16):** 20-160 MB FP16 / BF16 only

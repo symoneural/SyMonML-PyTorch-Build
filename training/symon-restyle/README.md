@@ -6,7 +6,7 @@
 - **Shared Symon Core:** `training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors`
 - **Job:** Redraw, not restore (source photo -> chosen style preset; no text needed in v1)
 - **Architecture Target:** 150-350M total: image-conditioned latent diffusion; fixed style presets
-- **Closest Reference Tier:** [ControlNet (Image structure control)](https://huggingface.co/lllyasviel/sd-controlnet-canny) *(reference weights not bundled)*
+- **Closest Reference Tier:** Symon First-Party Edge-Conditioned Image Restyle Diffusion
 - **Training Sources:** Paired source/reference renders from owned assets and documented transformations
 - **Held-Out Test:** Same silhouette and pose; blind style check on unseen subjects
 - **Weights on Disk (FP16/BF16):** 300-700 MB FP16 / BF16 only

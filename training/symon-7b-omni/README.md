@@ -3,7 +3,7 @@
 - **Status:** `engine_ready`
 - **Engine Family:** `training/engines/multimodal_omni/`
 - **Core Type:** End-to-end Voice + Vision + Text Thinker-Talker Omni
-- **Closest Reference Tier:** [Qwen/Qwen2.5-Omni-7B](https://huggingface.co/Qwen/Qwen2.5-Omni-7B)
+- **Closest Reference Tier:** Symon First-Party Dual Thinker-Talker Voice+Vision Omni (7B)
 - **Training Sources:** Text + ASR/speech audio + video/image pairs + speech transcripts
 - **Context Stage:** Multimodal temporal sync (TMRoPE)
 - **Post-Train RL:** Audio prosody + helpfulness RL

@@ -8,7 +8,7 @@ A candid, senior-level ML systems audit of **SymonModelTraining** — evaluating
 
 | Dimension | Grade | Summary |
 | :--- | :---: | :--- |
-| **Model Architecture & GPU Math** | **A** | Clean pure-PyTorch Llama/Qwen-style internals (RoPE, 4:1 GQA, QK-Norm, SwiGLU, tied weights, chunked CE, per-block `torch.compile`, KV-cache). |
+| **Model Architecture & GPU Math** | **A** | Clean pure-PyTorch Symon Transformer internals (RoPE, 4:1 GQA, QK-Norm, SwiGLU, tied weights, chunked CE, per-block `torch.compile`, KV-cache). |
 | **VRAM & Hardware Engineering** | **A+** | Headless AMD display offload (`+1.36 GB`), exact `+1.20 GB` grad-accum accounting, hard `14.8 GB` VRAM guard, verified `mb=4/8/9/10/16` sweep hitting `30.7k tok/s` at `15,288 MiB`. |
 | **Data & Checkpoint Safety** | **A** | Zero-RAM `uint16` `np.memmap`, `meta.json` manifests, crash-safe atomic `.pt.tmp → replace()`, `0` `_orig_mod.` keys, and 5/5 automated CUDA regression tests. |
 | **Repository Structure & Packaging** | **A- → A** | Upgraded from tutorial `step1/step2` & awkward `model/` stubs to canonical `architectures/` + 10-track layout + `pyproject.toml`. |

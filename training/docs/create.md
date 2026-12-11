@@ -1,9 +1,9 @@
 # Transformer From Scratch — Architecture & Build Log (`SymonModelTraining`)
 
-This project builds two decoder-only Transformers from scratch in pure PyTorch (the same core blueprint as GPT / Llama / Qwen / nanoGPT) with **~10 standard PyTorch building blocks** — no hidden frameworks, no magic:
+This project builds two decoder-only Transformers from scratch in pure PyTorch (modern causal self-attention, RoPE, and MLP/SwiGLU building blocks) with **~10 standard PyTorch building blocks** — no hidden frameworks, no magic:
 
 1. **Tiny Transformer (`10.75M` params · `train/train_tiny.py`)** — Fast character-level baseline trained on TinyShakespeare (`data/tiny_shakespeare/tiny_shakespeare.txt`) to prove the entire SSD → RAM → VRAM → checkpoint → inference loop in under a minute.
-2. **Modern 322M Transformer (`322.1M` params · `model/model_322m.py`, `train/train_322m.py`)** — Production Llama/Qwen-style architecture (RoPE, 4:1 GQA, QK-Norm, SwiGLU, tied embeddings, GPT-2 BPE `uint16` memmap, per-block `torch.compile`, chunked CE, WSD schedule, KV-cached streaming) trained on TinyStories (`data/tinystories/`) and FineWeb-Edu (`data/fineweb-edu/`).
+2. **Modern 322M Transformer (`322.1M` params · `model/model_322m.py`, `train/train_322m.py`)** — Production Symon architecture (RoPE, 4:1 GQA, QK-Norm, SwiGLU, tied embeddings, GPT-2 BPE `uint16` memmap, per-block `torch.compile`, chunked CE, WSD schedule, KV-cached streaming) trained on TinyStories (`data/tinystories/`) and FineWeb-Edu (`data/fineweb-edu/`).
 
 ---
 
@@ -69,7 +69,7 @@ Built in [`train/train_tiny.py`](../train/README.md) + [`sample/sample_tiny.py`]
 
 ## 6. Modern 322M Transformer (`config/`, `model/`, `prepare/`, `train/`, `sample/`, `test_sanity/`) `[Done]`
 
-Modular Llama/Qwen-style architecture (**`322,097,152` params**: `24L, d=1024, 16Q/4KV GQA, head_dim=64, RoPE theta=10,000, QK-Norm, SwiGLU d_ff=2816, ctx=1024, vocab=50,304`, tied embeddings, per-block `torch.compile`, `ce_chunk=2048`, `expandable_segments:True`, 2-phase KV-cache):
+Modular Symon Transformer architecture (**`322,097,152` params**: `24L, d=1024, 16Q/4KV GQA, head_dim=64, RoPE theta=10,000, QK-Norm, SwiGLU d_ff=2816, ctx=1024, vocab=50,304`, tied embeddings, per-block `torch.compile`, `ce_chunk=2048`, `expandable_segments:True`, 2-phase KV-cache):
 
 - **Tokenized Data Shards (`prepare/prepare_data.py`):**
   - **TinyStories (`data/tinystories/`):** `473,992,006` train tokens (`904.1 MB`) + `4,765,918` val tokens (`9.1 MB`) in `93.7s` (`4.01` chars/tok).

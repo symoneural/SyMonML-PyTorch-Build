@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
 import SiteDrawerNav, { PublicBottomBar, PublicTopRight } from "../components/SiteDrawerNav.jsx";
+import CommercialInquiryModal from "../components/CommercialInquiryModal.jsx";
 import { handleLinkClick } from "../nav/destinations.js";
 import { reqJson } from "../utils/api.js";
 import { deriveChatUiState } from "../utils/chatStatus.js";
@@ -67,6 +68,7 @@ const ACTIVE_IDS = {
 export default function LandingPage({ view = "home" }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [user, setUser] = useState(null);
+  const [inquiryOpen, setInquiryOpen] = useState(false);
   const [chatStatus, setChatStatus] = useState({
     customer_chat_enabled: true,
     backend_ready: true,
@@ -164,6 +166,15 @@ export default function LandingPage({ view = "home" }) {
               >
                 Chat with Symon
               </a>
+              <a
+                id="btn-home-dot"
+                className="btn btn-ghost"
+                style={{ minHeight: 44, padding: "0 16px" }}
+                href="/symonchat/?view=dot"
+                onClick={(e) => handleLinkClick(e, "/symonchat/?view=dot", true)}
+              >
+                Meet Your Dot
+              </a>
             </div>
             {publicChatUi.publicUnavailable && (
               <div className={`notice ${publicChatUi.tone}`} style={{ marginTop: 12 }} role="status">
@@ -247,7 +258,7 @@ export default function LandingPage({ view = "home" }) {
             ))}
           </div>
 
-          <div style={{ marginTop: 18 }}>
+          <div style={{ marginTop: 18, display: "flex", gap: 10, flexWrap: "wrap" }}>
             <a
               className="btn btn-primary"
               style={{ minHeight: 44 }}
@@ -256,7 +267,24 @@ export default function LandingPage({ view = "home" }) {
             >
               {user ? "Buy tokens in SymonChat" : "Sign in or create account"}
             </a>
+            <a
+              className="btn btn-ghost"
+              style={{ minHeight: 44 }}
+              href="/symonchat/?view=keys"
+              onClick={(e) => handleLinkClick(e, "/symonchat/?view=keys", true)}
+            >
+              Developer API Keys
+            </a>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              style={{ minHeight: 44 }}
+              onClick={() => setInquiryOpen(true)}
+            >
+              Private B2B Setup ($500–$2,500)
+            </button>
           </div>
+          <CommercialInquiryModal open={inquiryOpen} onClose={() => setInquiryOpen(false)} />
         </div>
       )}
     </AppShell>

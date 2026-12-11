@@ -6,7 +6,7 @@
 - **Shared Symon Core:** `training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors`
 - **Job:** Create a new image (short text prompt -> original picture)
 - **Architecture Target:** 200-500M total: text encoder, latent denoiser and image autoencoder
-- **Closest Reference Tier:** [Stable Diffusion v1 (Text-conditioned diffusion)](https://huggingface.co/CompVis/stable-diffusion-v1-4) *(reference weights not bundled)*
+- **Closest Reference Tier:** Symon First-Party Text-to-Image Latent Diffusion (VAE + UNet)
 - **Training Sources:** Licensed or first-party captioned images; begin with a narrow class of scenes
 - **Held-Out Test:** Prompt adherence on new combinations; diversity and memorization checks
 - **Weights on Disk (FP16/BF16):** 400-1,000 MB FP16 / BF16 only

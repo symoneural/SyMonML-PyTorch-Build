@@ -17,7 +17,7 @@
 | **Visual Job** | Create a new image (short text prompt -> original picture) |
 | **Input -> Output** | `TEXT -> IMAGE` |
 | **Architecture Target** | 200-500M total: text encoder, latent denoiser and image autoencoder |
-| **Closest Reference** | [Stable Diffusion v1 (Text-conditioned diffusion)](https://huggingface.co/CompVis/stable-diffusion-v1-4) *(reference weights not bundled)* |
+| **Closest Reference** | Symon First-Party Text-to-Image Latent Diffusion (VAE + UNet) |
 | **Shared Engine** | `training/engines/latent_diffusion/` |
 | **Shared Core Weights** | `training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors` |
 | **Build Wave & Priority** | `C / LATER · ASAP #3` · Priority #3 |

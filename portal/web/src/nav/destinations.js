@@ -264,7 +264,7 @@ export function parseRoute(rawPathname) {
     return { page: "portal", tab: "mcp", activeId: "portal" };
   }
   if (norm === "/portal/models") {
-    return { page: "portal", tab: "model", modelId: "symon-322m-instruct", activeId: "portal" };
+    return { page: "portal", tab: "model", modelId: "", activeId: "portal" };
   }
   if (norm.startsWith("/portal/models/")) {
     const seg = norm.slice("/portal/models/".length).split("/")[0];

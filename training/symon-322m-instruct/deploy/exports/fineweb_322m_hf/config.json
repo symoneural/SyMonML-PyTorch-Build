@@ -1,8 +1,17 @@
 {
   "architectures": [
-    "Qwen3ForCausalLM"
+    "SymonForCausalLM"
   ],
-  "model_type": "qwen3",
+  "model_type": "symon",
+  "symon_origin": {
+    "model_name": "Symon-322M-Base",
+    "author": "Garrett McDonald (SyMoNeuRaL)",
+    "organization": "SymonSaysLLC",
+    "url": "https://symoneural.com",
+    "license": "SymonSaysLLC Proprietary License 1.0",
+    "weights_origin": "first_party_scratch",
+    "note": "Native SyMoNeuRaL SymonForCausalLM tensor layout (RoPE/GQA/SwiGLU/QK-Norm); 100% first-party scratch-trained weights."
+  },
   "vocab_size": 50304,
   "hidden_size": 1024,
   "intermediate_size": 2816,

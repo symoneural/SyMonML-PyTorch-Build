@@ -44,7 +44,7 @@ class _FakeLlamaHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/v1/models":
-            body = json.dumps({"data": [{"id": "gpt-oss-20b-fake"}]}).encode("utf-8")
+            body = json.dumps({"data": [{"id": "symon-test-fake"}]}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -63,11 +63,11 @@ class _FakeLlamaHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
             chunks = [
-                {"id": "c1", "model": "gpt-oss-20b", "choices": [{"index": 0, "delta": {"content": "Hello "}, "finish_reason": None}]},
-                {"id": "c1", "model": "gpt-oss-20b", "choices": [{"index": 0, "delta": {"content": "Ben!"}, "finish_reason": None}]},
+                {"id": "c1", "model": "symon-test-model", "choices": [{"index": 0, "delta": {"content": "Hello "}, "finish_reason": None}]},
+                {"id": "c1", "model": "symon-test-model", "choices": [{"index": 0, "delta": {"content": "Ben!"}, "finish_reason": None}]},
                 {
                     "id": "c1",
-                    "model": "gpt-oss-20b",
+                    "model": "symon-test-model",
                     "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
                     "usage": {
                         "prompt_tokens": self.prompt_tokens,
@@ -92,7 +92,7 @@ class _FakeLlamaHandler(BaseHTTPRequestHandler):
             return
         resp = {
             "id": "c1",
-            "model": "gpt-oss-20b",
+            "model": "symon-test-model",
             "choices": [{"index": 0, "message": {"role": "assistant", "content": "Hello Ben!"}, "finish_reason": "stop"}],
             "usage": {
                 "prompt_tokens": self.prompt_tokens,
@@ -227,7 +227,7 @@ class AtomicBillingAndMeteringTests(unittest.TestCase):
         os.environ["SYMON_AUTOLOAD"] = "0"
         os.environ["CPP_BASE_URL"] = f"http://127.0.0.1:{fake_port}"
         os.environ["SYMON_CHAT_DEFAULT_BACKEND"] = "cpp"
-        os.environ["SYMON_CHAT_MODEL_LABEL"] = "gpt-oss-20b (Test Fixture)"
+        os.environ["SYMON_CHAT_MODEL_LABEL"] = "Symon-322M-Instruct (Test Fixture)"
 
         import app as api_module  # noqa: E402
 
@@ -236,7 +236,7 @@ class AtomicBillingAndMeteringTests(unittest.TestCase):
         api_module.auth_hook = self.auth
         api_module.billing_hook = self.billing
         api_module.CHAT_DEFAULT_BACKEND = "cpp"
-        api_module.CHAT_MODEL_LABEL = "gpt-oss-20b (Test Fixture)"
+        api_module.CHAT_MODEL_LABEL = "Symon-322M-Instruct (Test Fixture)"
 
         def _restore() -> None:
             api_module.auth_hook = orig_auth

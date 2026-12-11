@@ -1,0 +1,6 @@
+version: 1
+bundleID: com.symonsays.control
+product: SymonControl
+iconPath: Sources/SymonControl/Resources/AppIcon.png
+infoPath: Info.plist
+skipLSP: true

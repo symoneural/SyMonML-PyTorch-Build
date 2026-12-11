@@ -600,6 +600,57 @@ class AdminTrainingLauncherTests(unittest.TestCase):
         # Re-enable default reference model
         self.assertEqual(c.put("/api/admin/models/symon-322m-instruct", json={"enabled": True}).status_code, 200)
 
+    def test_coder_ladder_log_parsing_and_attribution(self) -> None:
+        from engine.api.hooks.training_hook import TrainingControlHook, parse_training_metrics
+
+        sample_log = (
+            "SYMON-CODER LADDER | Rung C (symon-coder-c) | mode=train\n"
+            "step  2480/24000 | loss 4.4438 | reward -0.25 | gnorm 0.73 | VRAM 5.50 GB | 11.7s/step\n"
+            "step  2605/24000 | loss 4.2100 | lr 2.20e-04 | reward +0.00 | gnorm 0.45 | 26,420 tok/s | VRAM 11.40/12.80 GB | 5.0s/step | mb=4 accum=8 gc=0 code=35%\n"
+        )
+        m = parse_training_metrics(sample_log)
+        self.assertEqual(m["stage"], "Rung C (symon-coder-c) | mode=train")
+        self.assertEqual(m["step"], 2605)
+        self.assertEqual(m["max_steps"], 24000)
+        self.assertEqual(m["loss"], 4.21)
+        self.assertEqual(m["lr"], "2.20e-04")
+        self.assertEqual(m["reward"], 0.0)
+        self.assertEqual(m["gnorm"], 0.45)
+        self.assertEqual(m["tok_per_sec"], 26420)
+        self.assertEqual(m["vram_peak_gb"], 11.4)
+        self.assertEqual(m["vram_reserved_gb"], 12.8)
+        self.assertEqual(m["sec_per_step"], 5.0)
+        self.assertEqual(m["adaptive"], "mb=4 accum=8 gc=0 code=35%")
+        self.assertTrue(m["eta"])
+        self.assertEqual(len(m["loss_history"]), 2)
+
+        known = ["symon-322m-instruct", "symon-14b-coder", "symon-sticker"]
+        wd_ladder = {"pipeline": "coder_ladder_local_v1", "current_stage": "symon_coder_c_560m", "status": "running"}
+        self.assertEqual(
+            TrainingControlHook._infer_model_id_from_cmd(
+                "/home/google/SymonStack/.venv/bin/python -u /home/google/SymonStack/training/symon-14b-coder/run_coder_rung.py --rung symon-coder-c --mode train",
+                known,
+                wd_ladder,
+            ),
+            "symon-14b-coder",
+        )
+        self.assertEqual(
+            TrainingControlHook._infer_model_id_from_cmd(
+                "/home/google/SymonStack/.venv/bin/python -u /home/google/SymonStack/scripts/symon_watchdog.py --pipeline coder_ladder_local_v1",
+                known,
+                wd_ladder,
+            ),
+            "symon-14b-coder",
+        )
+        self.assertEqual(
+            TrainingControlHook._infer_model_id_from_cmd(
+                "/home/google/SymonStack/.venv/bin/python -u /home/google/SymonStack/scripts/symon_watchdog.py",
+                known,
+                {"pipeline": "imager_asap_v1", "current_stage": "symon_sticker", "status": "running"},
+            ),
+            "symon-sticker",
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

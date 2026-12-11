@@ -25,7 +25,7 @@ help:
 	@echo "  make train-fineweb-8k     FineWeb-Edu 322M low-VRAM 8.0 GiB (--grad-ckpt)"
 	@echo "  make sample-fineweb       Sample FineWeb-Edu 322M (0.65 GB VRAM)"
 	@echo "  make live-teach           Interactive human-in-the-loop teaching"
-	@echo "  make export-hf            Export *.pt -> HuggingFace (Qwen3) & GGUF"
+	@echo "  make export-hf            Export *.pt -> Symon SafeTensors & GGUF"
 	@echo "  make serve-api            Serve *.pt directly as OpenAI HTTP API"
 
 preflight:

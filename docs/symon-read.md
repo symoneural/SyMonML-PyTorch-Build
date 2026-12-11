@@ -17,7 +17,7 @@
 | **Visual Job** | Read exact characters (nameplate/doc crop -> literal text, confidence & bbox) |
 | **Input -> Output** | `IMAGE -> TEXT` |
 | **Architecture Target** | 10-60M OCR detector + recognizer; not an LLM |
-| **Closest Reference** | [PP-OCRv5 mobile (Lightweight detect + read)](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_safetensors) *(reference weights not bundled)* |
+| **Closest Reference** | Symon First-Party Compact OCR Sequence CNN+BiGRU |
 | **Shared Engine** | `training/engines/vision_cnn/` |
 | **Shared Core Weights** | `training/engines/vision_cnn/core/symon_vision_core.safetensors` |
 | **Build Wave & Priority** | `A / FIRST` · Priority #6 |

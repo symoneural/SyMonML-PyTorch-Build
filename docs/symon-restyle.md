@@ -17,7 +17,7 @@
 | **Visual Job** | Redraw, not restore (source photo -> chosen style preset; no text needed in v1) |
 | **Input -> Output** | `IMAGE -> IMAGE` |
 | **Architecture Target** | 150-350M total: image-conditioned latent diffusion; fixed style presets |
-| **Closest Reference** | [ControlNet (Image structure control)](https://huggingface.co/lllyasviel/sd-controlnet-canny) *(reference weights not bundled)* |
+| **Closest Reference** | Symon First-Party Edge-Conditioned Image Restyle Diffusion |
 | **Shared Engine** | `training/engines/latent_diffusion/` |
 | **Shared Core Weights** | `training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors` |
 | **Build Wave & Priority** | `C / LATER · ASAP #4` · Priority #4 |

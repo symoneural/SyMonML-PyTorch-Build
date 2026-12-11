@@ -6,7 +6,7 @@
 - **Shared Symon Core:** `training/engines/vision_cnn/core/symon_vision_core.safetensors`
 - **Job:** Increase resolution (low-resolution image -> 2x image)
 - **Architecture Target:** 20-80M residual super-resolution CNN; deterministic first pass
-- **Closest Reference Tier:** [Real-ESRGAN x2plus (2x super-resolution)](https://huggingface.co/ai-forever/Real-ESRGAN) *(reference weights not bundled)*
+- **Closest Reference Tier:** Symon First-Party 2x PixelShuffle Super-Resolution CNN
 - **Training Sources:** High-resolution originals paired with downsampled, compressed, and optically blurred inputs
 - **Held-Out Test:** Compare with bicubic; reject changed serial numbers and fabricated texture
 - **Weights on Disk (FP16/BF16):** 40-160 MB FP16 / BF16 only

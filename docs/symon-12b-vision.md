@@ -13,13 +13,13 @@
 | --- | --- |
 | **Model ID** | `symon-12b-vision` |
 | **Core Architecture** | Dense Vision-Language multimodal (text + image) |
-| **Closest Reference** | [google/gemma-3-12b-it](https://huggingface.co/google/gemma-3-12b-it) |
+| **Closest Reference** | Symon First-Party Dense Vision-Language Transformer (12B) |
 | **Shared Engine** | `training/engines/multimodal_omni/` |
 | **Context Stage** | 128k interleaved sliding-window attention |
 | **Post-Training RL / Alignment** | Multimodal RLHF |
 | **RTX 5070 Ti Serve Fit** | ~8-10 GB VRAM (Q4_K_M + vision) |
 | **RTX 5070 Ti Trainability** | Vision-LoRA / VLM SFT |
-| **Estimated Commercial Time** | ~2-4 weeks on 512-1024x H100 from scratch (hrs-2 days Vision-LoRA on 5070 Ti) |
+| **Estimated Commercial Time** | ~2-4 weeks cluster scratch on 512-1024x H100 (zero external base weights) |
 | **Estimated Disk Footprint** | ~24.4 GB BF16 / ~6.8-7.5 GB Q4_K_M + mmproj |
 
 ### Primary Training Sources

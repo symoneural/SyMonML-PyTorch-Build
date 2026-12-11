@@ -2,7 +2,7 @@
 
 Status: **`[Planned]`**
 
-DeepSeek-R1-style Group Relative Policy Optimization on math/logic puzzles graded by a deterministic Python verifier (zero critic network!).
+Verifiable-reward Group Relative Policy Optimization on math/logic puzzles graded by a deterministic Python verifier (zero critic network!).
 
 - **Recommended Final Checkpoint:** `learn_by_code/reasoning_grpo_322m/checkpoints/best.pt` (`+15%` verifier `pass@1`)
 - **Checklist:** [`checklist.md`](checklist.md)

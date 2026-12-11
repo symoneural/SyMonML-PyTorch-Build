@@ -46,7 +46,7 @@ At its core, a model is a pure standalone math function in VRAM: `token IDs in �
 
 | Family | How Attention Works | Best For | Examples |
 | :--- | :--- | :--- | :--- |
-| **Decoder-only** *(used here)* | **Causal** (each token only sees earlier tokens) | Text generation, chat, coding, reasoning — general-purpose LLMs | GPT, Llama, Qwen, Mistral |
+| **Decoder-only** *(used here)* | **Causal** (each token only sees earlier tokens) | Text generation, chat, coding, reasoning — general-purpose LLMs | Causal autoregressive Transformers |
 | **Encoder-decoder** | Bidirectional encoder reads input; causal decoder cross-attends | Paired input → output tasks: translation, summarization, audio → text | Original 2017 Transformer, T5, Whisper |
 | **Encoder-only** | Full bidirectional (no autoregressive generation) | Embeddings, semantic search, classification, reranking | BERT, RoBERTa, ModernBERT |
 | **Vision / Multimodal (ViT / DiT)** | Splits images into patches (visual tokens) | Image classification (ViT), diffusion (DiT), vision-language (VLM) | ViT, DiT, Flux, SigLIP |

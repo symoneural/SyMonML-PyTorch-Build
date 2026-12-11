@@ -4,7 +4,7 @@ Zero cross-folder Python imports; reads engine/cpp/PORT or CPP_BASE_URL.
 
 Routes chat requests to llama-server's `/v1/completions` endpoint using Symon's native
 `User: ...\\nAssistant:` prompt format, explicit stop sequences, and `StreamingStopGuard`
-so llama-server never injects Qwen3 ChatML `<|im_start|>`/`<|im_end|>` control tags into
+so llama-server never injects foreign ChatML `<|im_start|>`/`<|im_end|>` control tags into
 GPT-2-tokenized Symon models.
 """
 

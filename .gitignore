@@ -39,6 +39,30 @@ portal/web/node_modules/
 portal/web/dist/
 .deploy-backup/
 
+# Apple / SwiftPM / xtool build & SDK artifacts (never commit SDKs or build caches)
+portal/app/**/.build/
+portal/app/**/.swiftpm/
+portal/app/**/.xtool-tmp/
+portal/app/**/Package.resolved
+*.ipa
+
+# Android / Gradle / APK build artifacts
+*.apk
+portal/app/**/local.properties
+portal/app/**/.gradle/
+portal/app/**/build/
+
+# Generated training rung logs, checkpoints, shards, DPO/long-context runs, and tokenizer exports
+training/**/events.out.tfevents*
+training/symon-14b-coder/rungs/*/runs/
+training/symon-14b-coder/rungs/*/checkpoints/
+training/symon-14b-coder/rungs/*/data/
+training/symon-14b-coder/rungs/*/exports/
+training/symon-322m-instruct/align/dpo/runs/
+training/symon-322m-instruct/deploy/exports/symon_322m_*/
+training/symon-322m-instruct/labs/long_context/checkpoints/
+training/symon-322m-instruct/labs/long_context/runs/
+
 # IDE / OS
 .idea/
 .vscode/

@@ -550,7 +550,7 @@ def build_pdf():
         ("Track 10 · quant_serve_322m [PLANNED]", EMERALD, TINT_GREEN,
          "<b>Target:</b> <font name='Mono'>sft_322m_q4_k_m.gguf</font> (~200 MB, &gt;120 tok/s)<br/>"
          "[ ] Benchmark BF16 baseline (WikiText-2, HellaSwag, ARC-E, PIQA)<br/>"
-         "[ ] Export &amp; verify Llama-compatible .safetensors (diff &lt; 1e-4)<br/>"
+         "[ ] Export &amp; verify Symon SafeTensors (`SymonForCausalLM`, diff &lt; 1e-4)<br/>"
          "[ ] Quantize to Q8_0 (~340 MB) &amp; Q4_K_M (~200 MB) GGUF<br/>"
          "[ ] Verify delta-ppl &lt; 0.15 (Q8) / &lt; 0.50 (Q4) into eval_report.json<br/>"
          "[ ] Serve local OpenAI HTTP API &amp; connect browser/MCP client!"),

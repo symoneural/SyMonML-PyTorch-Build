@@ -17,7 +17,7 @@
 | **Visual Job** | Find what changed (reference + new view -> aligned change map & alignment status) |
 | **Input -> Output** | `2 IMAGES -> MAP` |
 | **Architecture Target** | 20-100M paired encoder and change head; align images before comparing |
-| **Closest Reference** | [ChangeFormer (Paired-image change detection)](https://huggingface.co/HZDR-FWGEL/UCD-MNCD256-ChangeFormer) *(reference weights not bundled)* |
+| **Closest Reference** | Symon First-Party Siamese Change-Detection CNN |
 | **Shared Engine** | `training/engines/vision_cnn/` |
 | **Shared Core Weights** | `training/engines/vision_cnn/core/symon_vision_core.safetensors` |
 | **Build Wave & Priority** | `B / NEXT` · Priority #8 |

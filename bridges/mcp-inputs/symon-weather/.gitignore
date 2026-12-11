@@ -1,0 +1,15 @@
+.venv/
+.env
+.env.*
+!.env.example
+*.env
+/Symon_Weather.zip
+*.pem
+*.key
+secrets/
+.symon_weather/
+__pycache__/
+*.egg-info/
+build/
+dist/
+.coverage

@@ -581,8 +581,19 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
         {/* ==================== DEDICATED PER-MODEL MONITOR PAGE ==================== */}
         {tab === "model" && (
           <ModelMonitorView
-            modelId={modelId || "symon-322m-instruct"}
+            modelId={
+              modelId ||
+              overview?.active_training_model_id ||
+              liveM?.active_training_model_id ||
+              (overview?.models || []).find((m) => m.is_training)?.id ||
+              "symon-322m-instruct"
+            }
             allModels={overview?.models || []}
+            activeTrainingModelId={
+              overview?.active_training_model_id ||
+              liveM?.active_training_model_id ||
+              ""
+            }
           />
         )}
 

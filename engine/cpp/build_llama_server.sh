@@ -24,6 +24,9 @@ if command -v ninja >/dev/null 2>&1; then
 fi
 
 echo "Configuring llama.cpp (GGML_CUDA=ON, arch=${CUDA_ARCH})..."
+echo "[build_llama_server] Registering native Symon architecture (symon) in llama.cpp..."
+python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/apply_symon_arch.py" --llama-dir "${SRC_DIR}"
+
 cmake -S "${SRC_DIR}" \
       -B "${BUILD_DIR}" \
       "${GEN_ARGS[@]}" \

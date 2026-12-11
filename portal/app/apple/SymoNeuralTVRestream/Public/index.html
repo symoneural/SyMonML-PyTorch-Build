@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SymoNeural TV Restream (Swift)</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="wrap">
+    <h1>SymoNeural TV Restream (Swift 6.2)</h1>
+    <p class="muted">Starts a server-side HLS restream and plays the returned <code>.m3u8</code> playlist.</p>
+
+    <section class="card">
+      <div class="row">
+        <label>Stream ID</label>
+        <input id="streamId" value="1" />
+      </div>
+
+      <div class="row">
+        <label>Template</label>
+        <input id="tmpl" value="https://bwup.xyz/live/{id}.ts" />
+      </div>
+
+      <div class="row actions">
+        <button id="btnStart">Start & Play</button>
+        <button id="btnStop">Stop</button>
+      </div>
+
+      <pre id="log" class="log"></pre>
+    </section>
+
+    <section class="card">
+      <video id="video" controls autoplay playsinline></video>
+      <p class="muted small">If playback fails: check DevTools console for codec/CORS/mixed-content errors.</p>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <script src="/player.js"></script>
+</body>
+</html>

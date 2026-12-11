@@ -1,0 +1,3126 @@
+{
+  "contract_schema_version": 1,
+  "generated_at": "2026-12-04T03:09:11.258277+00:00",
+  "source_url": "https://docs.kalshi.com/openapi.yaml",
+  "spec_version": "3.39.0",
+  "spec_title": "Kalshi Trade API Manual Endpoints",
+  "spec_sha256": "e7853bba6d56876256542d2b65061fc5a9f0c88c42cddb75ded9a6503d57d9e2",
+  "servers": [
+    "https://external-api.kalshi.com/trade-api/v2",
+    "https://api.elections.kalshi.com/trade-api/v2",
+    "https://external-api.demo.kalshi.co/trade-api/v2",
+    "https://demo-api.kalshi.co/trade-api/v2"
+  ],
+  "security_schemes": [
+    "kalshiAccessKey",
+    "kalshiAccessSignature",
+    "kalshiAccessTimestamp",
+    "kalshiOauthAccessToken"
+  ],
+  "endpoint_count": 146,
+  "endpoints": {
+    "PUT /portfolio/positions/{ticker}/exit_trigger": {
+      "operation_id": "SetEventContractExitTrigger",
+      "tag": "portfolio",
+      "summary": "Set Position Exit Trigger",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "EventContractExitTrigger",
+        "properties": {
+          "created_time": "string",
+          "id": "string",
+          "kind": "string",
+          "side": "string",
+          "slippage": null,
+          "status": "string",
+          "status_reason": "string",
+          "stop_loss_price": null,
+          "subaccount_number": "integer",
+          "take_profit_price": null,
+          "ticker": "string",
+          "triggered_leg": "string",
+          "triggered_order_id": "string",
+          "updated_time": "string"
+        },
+        "sha256": "d7c80b5a00696806"
+      }
+    },
+    "GET /portfolio/positions/{ticker}/exit_trigger": {
+      "operation_id": "GetEventContractExitTriggers",
+      "tag": "portfolio",
+      "summary": "Get Position Exit Triggers",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "kind"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": null,
+        "properties": {
+          "exit_trigger": null,
+          "exit_triggers": "array"
+        },
+        "sha256": "924b704d4fbe78fc"
+      }
+    },
+    "DELETE /portfolio/positions/{ticker}/exit_trigger": {
+      "operation_id": "DeleteEventContractExitTrigger",
+      "tag": "portfolio",
+      "summary": "Cancel Position Exit Trigger",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [
+        "kind"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "GET /exchange/status": {
+      "operation_id": "GetExchangeStatus",
+      "tag": "exchange",
+      "summary": "Get Exchange Status",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "ExchangeStatus",
+        "properties": {
+          "exchange_active": "boolean",
+          "exchange_estimated_resume_time": "string",
+          "exchange_index_statuses": "array",
+          "intra_exchange_transfers_active": "boolean",
+          "trading_active": "boolean"
+        },
+        "sha256": "ead1b6c78c9905e5"
+      }
+    },
+    "GET /series/fee_changes": {
+      "operation_id": "GetSeriesFeeChanges",
+      "tag": "exchange",
+      "summary": "Get Series Fee Changes",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "series_ticker",
+        "show_historical"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetSeriesFeeChangesResponse",
+        "properties": {
+          "series_fee_change_arr": "array"
+        },
+        "sha256": "73f1ffd1fb80cec5"
+      }
+    },
+    "GET /exchange/schedule": {
+      "operation_id": "GetExchangeSchedule",
+      "tag": "exchange",
+      "summary": "Get Exchange Schedule",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetExchangeScheduleResponse",
+        "properties": {
+          "schedule": null
+        },
+        "sha256": "7938648a3b8b1ebe"
+      }
+    },
+    "GET /exchange/user_data_timestamp": {
+      "operation_id": "GetUserDataTimestamp",
+      "tag": "exchange",
+      "summary": "Get User Data Timestamp",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetUserDataTimestampResponse",
+        "properties": {
+          "as_of_time": "string"
+        },
+        "sha256": "ef2845185d31eff6"
+      }
+    },
+    "GET /series/{series_ticker}/markets/{ticker}/candlesticks": {
+      "operation_id": "GetMarketCandlesticks",
+      "tag": "market",
+      "summary": "Get Market Candlesticks",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "end_ts",
+        "include_latest_before_start",
+        "period_interval",
+        "start_ts"
+      ],
+      "path_params": [
+        "series_ticker",
+        "ticker"
+      ],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetMarketCandlesticksResponse",
+        "properties": {
+          "candlesticks": "array",
+          "ticker": "string"
+        },
+        "sha256": "1ca5392598a1e940"
+      }
+    },
+    "GET /markets/trades": {
+      "operation_id": "GetTrades",
+      "tag": "market",
+      "summary": "Get Trades",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetTradesResponse",
+        "properties": {
+          "cursor": "string",
+          "trades": "array"
+        },
+        "sha256": "2209be07a1852e04"
+      }
+    },
+    "GET /markets/{ticker}/orderbook": {
+      "operation_id": "GetMarketOrderbook",
+      "tag": "market",
+      "summary": "Get Market Orderbook",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "depth"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetMarketOrderbookResponse",
+        "properties": {
+          "orderbook_fp": null
+        },
+        "sha256": "89fea47cc336250e"
+      }
+    },
+    "GET /markets/orderbooks": {
+      "operation_id": "GetMarketOrderbooks",
+      "tag": "market",
+      "summary": "Get Multiple Market Orderbooks",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "tickers"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetMarketOrderbooksResponse",
+        "properties": {
+          "orderbooks": "array"
+        },
+        "sha256": "3b79f22fbe03224c"
+      }
+    },
+    "GET /series/{series_ticker}": {
+      "operation_id": "GetSeries",
+      "tag": "market",
+      "summary": "Get Series",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "include_volume"
+      ],
+      "path_params": [
+        "series_ticker"
+      ],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetSeriesResponse",
+        "properties": {
+          "series": null
+        },
+        "sha256": "2a7ef1ec03dfc70b"
+      }
+    },
+    "GET /series": {
+      "operation_id": "GetSeriesList",
+      "tag": "market",
+      "summary": "Get Series List",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "category",
+        "include_product_metadata",
+        "include_volume",
+        "min_updated_ts",
+        "tags"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetSeriesListResponse",
+        "properties": {
+          "series": "array"
+        },
+        "sha256": "5c4840b3dc78be8c"
+      }
+    },
+    "GET /markets": {
+      "operation_id": "GetMarkets",
+      "tag": "market",
+      "summary": "Get Markets",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetMarketsResponse",
+        "properties": {
+          "cursor": "string",
+          "markets": "array"
+        },
+        "sha256": "2ab496bcec65b1c3"
+      }
+    },
+    "GET /markets/{ticker}": {
+      "operation_id": "GetMarket",
+      "tag": "market",
+      "summary": "Get Market",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetMarketResponse",
+        "properties": {
+          "market": null
+        },
+        "sha256": "97a4ba3c15529eaf"
+      }
+    },
+    "GET /markets/candlesticks": {
+      "operation_id": "BatchGetMarketCandlesticks",
+      "tag": "market",
+      "summary": "Batch Get Market Candlesticks",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "end_ts",
+        "include_latest_before_start",
+        "market_tickers",
+        "period_interval",
+        "start_ts"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "BatchGetMarketCandlesticksResponse",
+        "properties": {
+          "markets": "array"
+        },
+        "sha256": "d1d04dc2269c72d7"
+      }
+    },
+    "GET /series/{series_ticker}/events/{ticker}/candlesticks": {
+      "operation_id": "GetMarketCandlesticksByEvent",
+      "tag": "events",
+      "summary": "Get Event Candlesticks",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "end_ts",
+        "period_interval",
+        "start_ts"
+      ],
+      "path_params": [
+        "series_ticker",
+        "ticker"
+      ],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetEventCandlesticksResponse",
+        "properties": {
+          "adjusted_end_ts": "integer",
+          "market_candlesticks": "array",
+          "market_tickers": "array"
+        },
+        "sha256": "8a0067a1d7dd5542"
+      }
+    },
+    "GET /events": {
+      "operation_id": "GetEvents",
+      "tag": "events",
+      "summary": "Get Events",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "cursor",
+        "limit",
+        "min_close_ts",
+        "min_updated_ts",
+        "status",
+        "with_milestones",
+        "with_nested_markets"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetEventsResponse",
+        "properties": {
+          "cursor": "string",
+          "events": "array",
+          "milestones": "array"
+        },
+        "sha256": "302e17ecd951c4b5"
+      }
+    },
+    "GET /events/multivariate": {
+      "operation_id": "GetMultivariateEvents",
+      "tag": "events",
+      "summary": "Get Multivariate Events",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "collection_ticker",
+        "cursor",
+        "limit",
+        "with_nested_markets"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetMultivariateEventsResponse",
+        "properties": {
+          "cursor": "string",
+          "events": "array"
+        },
+        "sha256": "1615073b7e16a9a9"
+      }
+    },
+    "GET /events/fee_changes": {
+      "operation_id": "GetEventFeeChanges",
+      "tag": "events",
+      "summary": "Get Event Fee Changes",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "event_ticker"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetEventFeeChangesResponse",
+        "properties": {
+          "cursor": "string",
+          "event_fee_changes": "array"
+        },
+        "sha256": "921f3ff3cc766308"
+      }
+    },
+    "GET /events/{event_ticker}": {
+      "operation_id": "GetEvent",
+      "tag": "events",
+      "summary": "Get Event",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "exclude_markets",
+        "with_nested_markets"
+      ],
+      "path_params": [
+        "event_ticker"
+      ],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetEventResponse",
+        "properties": {
+          "event": null,
+          "markets": "array"
+        },
+        "sha256": "46476b657011111c"
+      }
+    },
+    "GET /events/{event_ticker}/metadata": {
+      "operation_id": "GetEventMetadata",
+      "tag": "events",
+      "summary": "Get Event Metadata",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [
+        "event_ticker"
+      ],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetEventMetadataResponse",
+        "properties": {
+          "competition": "string",
+          "competition_scope": "string",
+          "featured_image_url": "string",
+          "image_url": "string",
+          "market_details": "array",
+          "settlement_sources": "array"
+        },
+        "sha256": "bcdcef0410ff1a40"
+      }
+    },
+    "GET /series/{series_ticker}/events/{ticker}/forecast_percentile_history": {
+      "operation_id": "GetEventForecastPercentilesHistory",
+      "tag": "events",
+      "summary": "Get Event Forecast Percentile History",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "end_ts",
+        "percentiles",
+        "period_interval",
+        "start_ts"
+      ],
+      "path_params": [
+        "series_ticker",
+        "ticker"
+      ],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetEventForecastPercentilesHistoryResponse",
+        "properties": {
+          "forecast_history": "array"
+        },
+        "sha256": "a89f36ad929af905"
+      }
+    },
+    "GET /portfolio/orders": {
+      "operation_id": "GetOrders",
+      "tag": "orders",
+      "summary": "Get Orders",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetOrdersResponse",
+        "properties": {
+          "cursor": "string",
+          "orders": "array"
+        },
+        "sha256": "0cf9e407c313720e"
+      }
+    },
+    "GET /portfolio/orders/{order_id}": {
+      "operation_id": "GetOrder",
+      "tag": "orders",
+      "summary": "Get Order",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetOrderResponse",
+        "properties": {
+          "order": null
+        },
+        "sha256": "06913c82d9cc5d8c"
+      }
+    },
+    "GET /portfolio/orders/queue_positions": {
+      "operation_id": "GetOrderQueuePositions",
+      "tag": "orders",
+      "summary": "Get Queue Positions for Orders",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "event_ticker",
+        "market_tickers"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetOrderQueuePositionsResponse",
+        "properties": {
+          "queue_positions": "array"
+        },
+        "sha256": "adf5197caac1b7bf"
+      }
+    },
+    "GET /portfolio/orders/{order_id}/queue_position": {
+      "operation_id": "GetOrderQueuePosition",
+      "tag": "orders",
+      "summary": "Get Order Queue Position",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetOrderQueuePositionResponse",
+        "properties": {
+          "queue_position_fp": null
+        },
+        "sha256": "320bc4d0620b2e00"
+      }
+    },
+    "POST /portfolio/events/orders": {
+      "operation_id": "CreateOrderV2",
+      "tag": "orders",
+      "summary": "Create Order (V2)",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "CreateOrderV2Response",
+        "properties": {
+          "average_fee_paid": null,
+          "average_fill_price": null,
+          "client_order_id": "string",
+          "fill_count": null,
+          "order_id": "string",
+          "remaining_count": null,
+          "ts_ms": "integer"
+        },
+        "sha256": "fb4f9dac40493494"
+      }
+    },
+    "DELETE /portfolio/events/orders": {
+      "operation_id": "CancelAllOrders",
+      "tag": "orders",
+      "summary": "Cancel All Orders",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "POST /portfolio/events/orders/batched": {
+      "operation_id": "BatchCreateOrdersV2",
+      "tag": "orders",
+      "summary": "Batch Create Orders (V2)",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "BatchCreateOrdersV2Response",
+        "properties": {
+          "orders": "array"
+        },
+        "sha256": "76a2a823edbb5a62"
+      }
+    },
+    "DELETE /portfolio/events/orders/batched": {
+      "operation_id": "BatchCancelOrdersV2",
+      "tag": "orders",
+      "summary": "Batch Cancel Orders (V2)",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "BatchCancelOrdersV2Response",
+        "properties": {
+          "orders": "array"
+        },
+        "sha256": "76a2a823edbb5a62"
+      }
+    },
+    "POST /portfolio/events/orders/with_exit_trigger": {
+      "operation_id": "CreateOrderWithExitTrigger",
+      "tag": "orders",
+      "summary": "Create Order With TP/SL",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "CreateOrderV2Response",
+        "properties": {
+          "average_fee_paid": null,
+          "average_fill_price": null,
+          "client_order_id": "string",
+          "fill_count": null,
+          "order_id": "string",
+          "remaining_count": null,
+          "ts_ms": "integer"
+        },
+        "sha256": "fb4f9dac40493494"
+      }
+    },
+    "DELETE /portfolio/events/orders/{order_id}": {
+      "operation_id": "CancelOrderV2",
+      "tag": "orders",
+      "summary": "Cancel Order (V2)",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [
+        "exchange_index",
+        "market_ticker"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "CancelOrderV2Response",
+        "properties": {
+          "client_order_id": "string",
+          "order_id": "string",
+          "reduced_by": null,
+          "ts_ms": "integer"
+        },
+        "sha256": "4d50a6a029262db3"
+      }
+    },
+    "POST /portfolio/events/orders/{order_id}/amend": {
+      "operation_id": "AmendOrderV2",
+      "tag": "orders",
+      "summary": "Amend Order (V2)",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "AmendOrderV2Response",
+        "properties": {
+          "average_fee_paid": null,
+          "average_fill_price": null,
+          "client_order_id": "string",
+          "fill_count": null,
+          "order_id": "string",
+          "remaining_count": null,
+          "ts_ms": "integer"
+        },
+        "sha256": "fb4f9dac40493494"
+      }
+    },
+    "POST /portfolio/events/orders/{order_id}/decrease": {
+      "operation_id": "DecreaseOrderV2",
+      "tag": "orders",
+      "summary": "Decrease Order (V2)",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "DecreaseOrderV2Response",
+        "properties": {
+          "client_order_id": "string",
+          "order_id": "string",
+          "remaining_count": null,
+          "ts_ms": "integer"
+        },
+        "sha256": "77a4d815068a9daa"
+      }
+    },
+    "GET /portfolio/order_groups": {
+      "operation_id": "GetOrderGroups",
+      "tag": "order-groups",
+      "summary": "Get Order Groups",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetOrderGroupsResponse",
+        "properties": {
+          "order_groups": "array"
+        },
+        "sha256": "4e66e4251509d41d"
+      }
+    },
+    "POST /portfolio/order_groups/create": {
+      "operation_id": "CreateOrderGroup",
+      "tag": "order-groups",
+      "summary": "Create Order Group",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "CreateOrderGroupResponse",
+        "properties": {
+          "exchange_index": null,
+          "order_group_id": "string",
+          "subaccount": "integer"
+        },
+        "sha256": "e624114167413158"
+      }
+    },
+    "GET /portfolio/order_groups/{order_group_id}": {
+      "operation_id": "GetOrderGroup",
+      "tag": "order-groups",
+      "summary": "Get Order Group",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetOrderGroupResponse",
+        "properties": {
+          "contracts_limit_fp": null,
+          "exchange_index": null,
+          "is_auto_cancel_enabled": "boolean",
+          "orders": "array"
+        },
+        "sha256": "0de10d30ccf30a75"
+      }
+    },
+    "DELETE /portfolio/order_groups/{order_group_id}": {
+      "operation_id": "DeleteOrderGroup",
+      "tag": "order-groups",
+      "summary": "Delete Order Group",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "EmptyResponse",
+        "properties": {},
+        "sha256": "c6685d12432af7e8"
+      }
+    },
+    "PUT /portfolio/order_groups/{order_group_id}/reset": {
+      "operation_id": "ResetOrderGroup",
+      "tag": "order-groups",
+      "summary": "Reset Order Group",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "EmptyResponse",
+        "properties": {},
+        "sha256": "c6685d12432af7e8"
+      }
+    },
+    "PUT /portfolio/order_groups/{order_group_id}/trigger": {
+      "operation_id": "TriggerOrderGroup",
+      "tag": "order-groups",
+      "summary": "Trigger Order Group",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "EmptyResponse",
+        "properties": {},
+        "sha256": "c6685d12432af7e8"
+      }
+    },
+    "PUT /portfolio/order_groups/{order_group_id}/limit": {
+      "operation_id": "UpdateOrderGroupLimit",
+      "tag": "order-groups",
+      "summary": "Update Order Group Limit",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "EmptyResponse",
+        "properties": {},
+        "sha256": "c6685d12432af7e8"
+      }
+    },
+    "GET /portfolio/balance": {
+      "operation_id": "GetBalance",
+      "tag": "portfolio",
+      "summary": "Get Balance",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "exchange_index"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetBalanceResponse",
+        "properties": {
+          "balance": "integer",
+          "balance_breakdown": "array",
+          "balance_dollars": null,
+          "portfolio_value": "integer",
+          "portfolio_value_dollars": null,
+          "updated_ts": "integer"
+        },
+        "sha256": "68ab8c2eac8bf0fd"
+      }
+    },
+    "POST /portfolio/intra_exchange_instance_transfer": {
+      "operation_id": "IntraExchangeInstanceTransfer",
+      "tag": "portfolio",
+      "summary": "Intra Account Transfer",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "IntraExchangeInstanceTransferResponse",
+        "properties": {
+          "transfer_id": "string"
+        },
+        "sha256": "1fc37be077c6d6f3"
+      }
+    },
+    "GET /portfolio/intra_exchange_instance_transfers": {
+      "operation_id": "GetIntraExchangeInstanceTransfers",
+      "tag": "portfolio",
+      "summary": "Get Intra Account Transfers",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetIntraExchangeInstanceTransfersResponse",
+        "properties": {
+          "cursor": "string",
+          "transfers": "array"
+        },
+        "sha256": "a20e2490fe9d5853"
+      }
+    },
+    "GET /portfolio/intra_exchange_instance_transfers/{transfer_id}": {
+      "operation_id": "GetIntraExchangeInstanceTransfer",
+      "tag": "portfolio",
+      "summary": "Get Intra Account Transfer",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [
+        "transfer_id"
+      ],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetIntraExchangeInstanceTransferResponse",
+        "properties": {
+          "transfer": null
+        },
+        "sha256": "a2f588cd33488688"
+      }
+    },
+    "POST /portfolio/subaccounts": {
+      "operation_id": "CreateSubaccount",
+      "tag": "portfolio",
+      "summary": "Create Subaccount",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "CreateSubaccountResponse",
+        "properties": {
+          "subaccount_number": "integer"
+        },
+        "sha256": "c9c2ceb3a67e163e"
+      }
+    },
+    "POST /portfolio/subaccounts/transfer": {
+      "operation_id": "ApplySubaccountTransfer",
+      "tag": "portfolio",
+      "summary": "Transfer Between Subaccounts",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "ApplySubaccountTransferResponse",
+        "properties": {},
+        "sha256": "c6685d12432af7e8"
+      }
+    },
+    "GET /portfolio/subaccounts/balances": {
+      "operation_id": "GetSubaccountBalances",
+      "tag": "portfolio",
+      "summary": "Get All Subaccount Balances",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetSubaccountBalancesResponse",
+        "properties": {
+          "subaccount_balances": "array"
+        },
+        "sha256": "24b81c2e02bfbaa5"
+      }
+    },
+    "GET /portfolio/subaccounts/transfers": {
+      "operation_id": "GetSubaccountTransfers",
+      "tag": "portfolio",
+      "summary": "Get Subaccount Transfers",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetSubaccountTransfersResponse",
+        "properties": {
+          "cursor": "string",
+          "transfers": "array"
+        },
+        "sha256": "a20e2490fe9d5853"
+      }
+    },
+    "PUT /portfolio/subaccounts/netting": {
+      "operation_id": "UpdateSubaccountNetting",
+      "tag": "portfolio",
+      "summary": "Update Subaccount Netting",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "GET /portfolio/subaccounts/netting": {
+      "operation_id": "GetSubaccountNetting",
+      "tag": "portfolio",
+      "summary": "Get Subaccount Netting",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetSubaccountNettingResponse",
+        "properties": {
+          "netting_configs": "array"
+        },
+        "sha256": "e5a6f7f9b34fc591"
+      }
+    },
+    "GET /portfolio/positions": {
+      "operation_id": "GetPositions",
+      "tag": "portfolio",
+      "summary": "Get Positions",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "sort_by"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetPositionsResponse",
+        "properties": {
+          "cursor": "string",
+          "event_positions": "array",
+          "market_positions": "array"
+        },
+        "sha256": "71f450876eed7b88"
+      }
+    },
+    "GET /portfolio/settlements": {
+      "operation_id": "GetSettlements",
+      "tag": "portfolio",
+      "summary": "Get Settlements",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetSettlementsResponse",
+        "properties": {
+          "cursor": "string",
+          "settlements": "array"
+        },
+        "sha256": "517d5785efcd76e4"
+      }
+    },
+    "GET /portfolio/credit_history": {
+      "operation_id": "GetCreditHistory",
+      "tag": "portfolio",
+      "summary": "Get Credit History",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetCreditHistoryResponse",
+        "properties": {
+          "credits": "array",
+          "cursor": "string"
+        },
+        "sha256": "866520ef5e245c4b"
+      }
+    },
+    "GET /portfolio/deposits": {
+      "operation_id": "GetDeposits",
+      "tag": "portfolio",
+      "summary": "Get Deposits",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetDepositsResponse",
+        "properties": {
+          "cursor": "string",
+          "deposits": "array"
+        },
+        "sha256": "21aa5f37b7e97d20"
+      }
+    },
+    "GET /portfolio/withdrawals": {
+      "operation_id": "GetWithdrawals",
+      "tag": "portfolio",
+      "summary": "Get Withdrawals",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetWithdrawalsResponse",
+        "properties": {
+          "cursor": "string",
+          "withdrawals": "array"
+        },
+        "sha256": "8c5dc1ae6d70cbff"
+      }
+    },
+    "GET /portfolio/summary/total_resting_order_value": {
+      "operation_id": "GetPortfolioRestingOrderTotalValue",
+      "tag": "portfolio",
+      "summary": "Get Total Resting Order Value",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetPortfolioRestingOrderTotalValueResponse",
+        "properties": {
+          "resting_order_value_breakdown": "array",
+          "total_resting_order_value": "integer",
+          "total_resting_order_value_dollars": null
+        },
+        "sha256": "518756010868ee4b"
+      }
+    },
+    "GET /portfolio/fills": {
+      "operation_id": "GetFills",
+      "tag": "portfolio",
+      "summary": "Get Fills",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "ticker"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetFillsResponse",
+        "properties": {
+          "cursor": "string",
+          "fills": "array"
+        },
+        "sha256": "3af8223008829bfe"
+      }
+    },
+    "GET /communications/id": {
+      "operation_id": "GetCommunicationsID",
+      "tag": "communications",
+      "summary": "Get Communications ID",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetCommunicationsIDResponse",
+        "properties": {
+          "communications_id": "string"
+        },
+        "sha256": "590f8e4471b1a9e8"
+      }
+    },
+    "GET /communications/block-trade-proposals": {
+      "operation_id": "GetBlockTradeProposals",
+      "tag": "communications",
+      "summary": "Get Block Trade Proposals",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "limit",
+        "status"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetBlockTradeProposalsResponse",
+        "properties": {
+          "block_trade_proposals": "array",
+          "cursor": "string"
+        },
+        "sha256": "20b63e1e63ea0f55"
+      }
+    },
+    "POST /communications/block-trade-proposals": {
+      "operation_id": "ProposeBlockTrade",
+      "tag": "communications",
+      "summary": "Propose Block Trade",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "ProposeBlockTradeResponse",
+        "properties": {
+          "block_trade_proposal_id": "string"
+        },
+        "sha256": "956352f862666f82"
+      }
+    },
+    "DELETE /communications/block-trade-proposals/{block_trade_proposal_id}": {
+      "operation_id": "CancelBlockTradeProposal",
+      "tag": "communications",
+      "summary": "Cancel Block Trade Proposal",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [
+        "block_trade_proposal_id"
+      ],
+      "request_body": false,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "POST /communications/block-trade-proposals/{block_trade_proposal_id}/accept": {
+      "operation_id": "AcceptBlockTradeProposal",
+      "tag": "communications",
+      "summary": "Accept Block Trade Proposal",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [
+        "block_trade_proposal_id"
+      ],
+      "request_body": true,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "POST /communications/block-trade-proposals/{block_trade_proposal_id}/reject": {
+      "operation_id": "RejectBlockTradeProposal",
+      "tag": "communications",
+      "summary": "Reject Block Trade Proposal",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [
+        "block_trade_proposal_id"
+      ],
+      "request_body": false,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "GET /communications/rfqs": {
+      "operation_id": "GetRFQs",
+      "tag": "communications",
+      "summary": "Get RFQs",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "creator_user_id",
+        "limit",
+        "status",
+        "user_filter"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetRFQsResponse",
+        "properties": {
+          "cursor": "string",
+          "rfqs": "array"
+        },
+        "sha256": "e60ae18a271c1508"
+      }
+    },
+    "POST /communications/rfqs": {
+      "operation_id": "CreateRFQ",
+      "tag": "communications",
+      "summary": "Create RFQ",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "CreateRFQResponse",
+        "properties": {
+          "id": "string"
+        },
+        "sha256": "f959f555cd4d2fb5"
+      }
+    },
+    "GET /communications/rfqs/{rfq_id}": {
+      "operation_id": "GetRFQ",
+      "tag": "communications",
+      "summary": "Get RFQ",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetRFQResponse",
+        "properties": {
+          "rfq": null
+        },
+        "sha256": "ee7c19941a8fa41f"
+      }
+    },
+    "DELETE /communications/rfqs/{rfq_id}": {
+      "operation_id": "DeleteRFQ",
+      "tag": "communications",
+      "summary": "Delete RFQ",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "GET /communications/rfqs/{rfq_id}/quotes/{quote_id}": {
+      "operation_id": "GetRFQQuote",
+      "tag": "communications",
+      "summary": "Get RFQ Quote",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetQuoteResponse",
+        "properties": {
+          "quote": null
+        },
+        "sha256": "246cb426182b7069"
+      }
+    },
+    "DELETE /communications/rfqs/{rfq_id}/quotes/{quote_id}": {
+      "operation_id": "DeleteRFQQuote",
+      "tag": "communications",
+      "summary": "Delete RFQ Quote",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "PUT /communications/rfqs/{rfq_id}/quotes/{quote_id}/accept": {
+      "operation_id": "AcceptRFQQuote",
+      "tag": "communications",
+      "summary": "Accept RFQ Quote",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "PUT /communications/rfqs/{rfq_id}/quotes/{quote_id}/confirm": {
+      "operation_id": "ConfirmRFQQuote",
+      "tag": "communications",
+      "summary": "Confirm RFQ Quote",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "GET /communications/rfq_batches": {
+      "operation_id": "GetRFQBatches",
+      "tag": "communications",
+      "summary": "Get RFQ Batches",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "limit",
+        "status",
+        "user_filter"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetRFQBatchesResponse",
+        "properties": {
+          "cursor": "string",
+          "rfq_batches": "array"
+        },
+        "sha256": "54b96a4e276c943c"
+      }
+    },
+    "POST /communications/rfq_batches": {
+      "operation_id": "CreateRFQBatch",
+      "tag": "communications",
+      "summary": "Create RFQ Batch",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "CreateRFQBatchResponse",
+        "properties": {
+          "rfq_batch": null
+        },
+        "sha256": "71fe2a578bb2287e"
+      }
+    },
+    "GET /communications/rfq_batches/{rfq_batch_id}": {
+      "operation_id": "GetRFQBatch",
+      "tag": "communications",
+      "summary": "Get RFQ Batch",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetRFQBatchResponse",
+        "properties": {
+          "rfq_batch": null
+        },
+        "sha256": "71fe2a578bb2287e"
+      }
+    },
+    "DELETE /communications/rfq_batches/{rfq_batch_id}": {
+      "operation_id": "DeleteRFQBatch",
+      "tag": "communications",
+      "summary": "Delete RFQ Batch",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "GET /communications/rfq_batches/{rfq_batch_id}/best_quotes": {
+      "operation_id": "GetRFQBatchBestQuotes",
+      "tag": "communications",
+      "summary": "Get RFQ Batch Best Quotes",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetRFQBatchBestQuotesResponse",
+        "properties": {
+          "best_quotes": null
+        },
+        "sha256": "a541d9efb580eb4b"
+      }
+    },
+    "PUT /communications/rfq_batches/{rfq_batch_id}/accept": {
+      "operation_id": "AcceptRFQBatch",
+      "tag": "communications",
+      "summary": "Accept RFQ Batch",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "AcceptRFQBatchResponse",
+        "properties": {
+          "accepted_side": "string",
+          "quotes": "array"
+        },
+        "sha256": "d6cc94dd98f7fb09"
+      }
+    },
+    "GET /communications/rfq_batches/{rfq_batch_id}/quotes": {
+      "operation_id": "GetRFQBatchQuotes",
+      "tag": "communications",
+      "summary": "Get RFQ Batch Quotes",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetRFQBatchQuotesResponse",
+        "properties": {
+          "batch_quotes": "array"
+        },
+        "sha256": "008d12aeba5655e8"
+      }
+    },
+    "POST /communications/rfq_batches/{rfq_batch_id}/quotes": {
+      "operation_id": "CreateRFQBatchQuote",
+      "tag": "communications",
+      "summary": "Create RFQ Batch Quote",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "CreateRFQBatchQuoteResponse",
+        "properties": {
+          "id": "string"
+        },
+        "sha256": "f959f555cd4d2fb5"
+      }
+    },
+    "DELETE /communications/rfq_batches/{rfq_batch_id}/quotes/{batch_quote_id}": {
+      "operation_id": "DeleteRFQBatchQuote",
+      "tag": "communications",
+      "summary": "Delete RFQ Batch Quote",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "PUT /communications/rfq_batches/{rfq_batch_id}/quotes/{batch_quote_id}/confirm": {
+      "operation_id": "ConfirmRFQBatchQuote",
+      "tag": "communications",
+      "summary": "Confirm RFQ Batch Quote",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "GET /communications/quotes": {
+      "operation_id": "GetQuotes",
+      "tag": "communications",
+      "summary": "Get Quotes",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "limit",
+        "max_ts",
+        "min_ts",
+        "quote_creator_user_id",
+        "rfq_creator_subtrader_id",
+        "rfq_creator_user_id",
+        "rfq_id",
+        "rfq_user_filter",
+        "status",
+        "user_filter"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetQuotesResponse",
+        "properties": {
+          "cursor": "string",
+          "quotes": "array"
+        },
+        "sha256": "536fe6410b142a17"
+      }
+    },
+    "POST /communications/quotes": {
+      "operation_id": "CreateQuote",
+      "tag": "communications",
+      "summary": "Create Quote",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "CreateQuoteResponse",
+        "properties": {
+          "id": "string"
+        },
+        "sha256": "f959f555cd4d2fb5"
+      }
+    },
+    "GET /communications/quotes/{quote_id}": {
+      "operation_id": "GetQuote",
+      "tag": "communications",
+      "summary": "Get Quote",
+      "auth": true,
+      "write": false,
+      "deprecated": true,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetQuoteResponse",
+        "properties": {
+          "quote": null
+        },
+        "sha256": "246cb426182b7069"
+      }
+    },
+    "DELETE /communications/quotes/{quote_id}": {
+      "operation_id": "DeleteQuote",
+      "tag": "communications",
+      "summary": "Delete Quote",
+      "auth": true,
+      "write": true,
+      "deprecated": true,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "PUT /communications/quotes/{quote_id}/accept": {
+      "operation_id": "AcceptQuote",
+      "tag": "communications",
+      "summary": "Accept Quote",
+      "auth": true,
+      "write": true,
+      "deprecated": true,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "PUT /communications/quotes/{quote_id}/confirm": {
+      "operation_id": "ConfirmQuote",
+      "tag": "communications",
+      "summary": "Confirm Quote",
+      "auth": true,
+      "write": true,
+      "deprecated": true,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "GET /api_keys": {
+      "operation_id": "GetApiKeys",
+      "tag": "api-keys",
+      "summary": "Get API Keys",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "fcm_subtrader_id"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetApiKeysResponse",
+        "properties": {
+          "api_key_region_expiration_ts": "integer",
+          "api_keys": "array"
+        },
+        "sha256": "5286473575a91fab"
+      }
+    },
+    "POST /api_keys": {
+      "operation_id": "CreateApiKey",
+      "tag": "api-keys",
+      "summary": "Create API Key",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "CreateApiKeyResponse",
+        "properties": {
+          "api_key_id": "string",
+          "warning": "string"
+        },
+        "sha256": "226e6362461935e5"
+      }
+    },
+    "POST /api_keys/generate": {
+      "operation_id": "GenerateApiKey",
+      "tag": "api-keys",
+      "summary": "Generate API Key",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "GenerateApiKeyResponse",
+        "properties": {
+          "api_key_id": "string",
+          "key_type": null,
+          "private_key": "string",
+          "warning": "string"
+        },
+        "sha256": "fd79dc9027de2637"
+      }
+    },
+    "DELETE /api_keys/{api_key}": {
+      "operation_id": "DeleteApiKey",
+      "tag": "api-keys",
+      "summary": "Delete API Key",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [
+        "api_key"
+      ],
+      "request_body": false,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "GET /account/limits": {
+      "operation_id": "GetAccountApiLimits",
+      "tag": "account",
+      "summary": "Get Account API Limits",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetAccountApiLimitsResponse",
+        "properties": {
+          "grants": "array",
+          "read": null,
+          "usage_tier": "string",
+          "write": null
+        },
+        "sha256": "b4f8e483bc2cf515"
+      }
+    },
+    "POST /account/api_usage_level/upgrade": {
+      "operation_id": "UpgradeAccountApiUsageLevel",
+      "tag": "account",
+      "summary": "Upgrade Account API Usage Level",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": null,
+        "ref": null,
+        "properties": {},
+        "sha256": "4da1462290a89f8d"
+      }
+    },
+    "GET /account/api_usage_level/volume_progress": {
+      "operation_id": "GetAccountApiUsageLevelVolumeProgress",
+      "tag": "account",
+      "summary": "Get Account API Usage Level Volume Progress",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetAccountApiUsageLevelVolumeProgressResponse",
+        "properties": {
+          "volume_progress": "array"
+        },
+        "sha256": "2299a5a2300892db"
+      }
+    },
+    "GET /account/endpoint_costs": {
+      "operation_id": "GetAccountEndpointCosts",
+      "tag": "account",
+      "summary": "List Non-Default Endpoint Costs",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetAccountEndpointCostsResponse",
+        "properties": {
+          "default_cost": "integer",
+          "endpoint_costs": "array"
+        },
+        "sha256": "aa1e597c5dde349d"
+      }
+    },
+    "GET /search/tags_by_categories": {
+      "operation_id": "GetTagsForSeriesCategories",
+      "tag": "search",
+      "summary": "Get Tags for Series Categories",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetTagsForSeriesCategoriesResponse",
+        "properties": {
+          "tags_by_categories": "object"
+        },
+        "sha256": "24f9c99062fa2df7"
+      }
+    },
+    "GET /search/filters_by_sport": {
+      "operation_id": "GetFiltersForSports",
+      "tag": "search",
+      "summary": "Get Filters for Sports",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetFiltersBySportsResponse",
+        "properties": {
+          "filters_by_sports": "object",
+          "sport_ordering": "array"
+        },
+        "sha256": "2283fc85a401906f"
+      }
+    },
+    "GET /live_data/milestone/{milestone_id}": {
+      "operation_id": "GetLiveDataByMilestone",
+      "tag": "live-data",
+      "summary": "Get Live Data",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "include_player_stats"
+      ],
+      "path_params": [
+        "milestone_id"
+      ],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetLiveDataResponse",
+        "properties": {
+          "live_data": null
+        },
+        "sha256": "3fd4308f80230d56"
+      }
+    },
+    "GET /live_data/{type}/milestone/{milestone_id}": {
+      "operation_id": "GetLiveData",
+      "tag": "live-data",
+      "summary": "Get Live Data (with type)",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "include_player_stats"
+      ],
+      "path_params": [
+        "milestone_id",
+        "type"
+      ],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetLiveDataResponse",
+        "properties": {
+          "live_data": null
+        },
+        "sha256": "3fd4308f80230d56"
+      }
+    },
+    "GET /live_data/batch": {
+      "operation_id": "GetLiveDatas",
+      "tag": "live-data",
+      "summary": "Get Multiple Live Data",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "include_player_stats",
+        "milestone_ids"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetLiveDatasResponse",
+        "properties": {
+          "live_datas": "array"
+        },
+        "sha256": "0971386707ed8601"
+      }
+    },
+    "GET /live_data/milestone/{milestone_id}/game_stats": {
+      "operation_id": "GetGameStats",
+      "tag": "live-data",
+      "summary": "Get Game Stats",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [
+        "milestone_id"
+      ],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetGameStatsResponse",
+        "properties": {
+          "pbp": null
+        },
+        "sha256": "252ff1fc64bc790b"
+      }
+    },
+    "GET /live_data/events/{event_ticker}": {
+      "operation_id": "GetEventLiveData",
+      "tag": "live-data",
+      "summary": "Get Event Live Data",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "range"
+      ],
+      "path_params": [
+        "event_ticker"
+      ],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetEventLiveDataResponse",
+        "properties": {
+          "live_data": null
+        },
+        "sha256": "3fd4308f80230d56"
+      }
+    },
+    "GET /live_data/weather/{city}": {
+      "operation_id": "GetWeatherIndex",
+      "tag": "live-data",
+      "summary": "Get Weather Index",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "detailed",
+        "from",
+        "last_sec",
+        "to"
+      ],
+      "path_params": [
+        "city"
+      ],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetWeatherIndexResponse",
+        "properties": {
+          "city": "string",
+          "config_version": "string",
+          "timeseries": "array",
+          "units": "string"
+        },
+        "sha256": "194e291bc08006a2"
+      }
+    },
+    "GET /live_data/weather/{city}/calibrations": {
+      "operation_id": "GetWeatherIndexCalibrations",
+      "tag": "live-data",
+      "summary": "Get Weather Index Calibrations",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [
+        "city"
+      ],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetWeatherIndexCalibrationsResponse",
+        "properties": {
+          "calibrations": "array",
+          "city": "string",
+          "units": "string"
+        },
+        "sha256": "aa97dd39cb08ccac"
+      }
+    },
+    "GET /structured_targets": {
+      "operation_id": "GetStructuredTargets",
+      "tag": "structured-targets",
+      "summary": "Get Structured Targets",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "competition",
+        "cursor",
+        "ids",
+        "page_size",
+        "type"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetStructuredTargetsResponse",
+        "properties": {
+          "cursor": "string",
+          "structured_targets": "array"
+        },
+        "sha256": "7a75e7e4d7db0a60"
+      }
+    },
+    "GET /structured_targets/{structured_target_id}": {
+      "operation_id": "GetStructuredTarget",
+      "tag": "structured-targets",
+      "summary": "Get Structured Target",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [
+        "structured_target_id"
+      ],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetStructuredTargetResponse",
+        "properties": {
+          "structured_target": null
+        },
+        "sha256": "f66753e12c774c4c"
+      }
+    },
+    "GET /milestones/{milestone_id}": {
+      "operation_id": "GetMilestone",
+      "tag": "milestone",
+      "summary": "Get Milestone",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [
+        "milestone_id"
+      ],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetMilestoneResponse",
+        "properties": {
+          "milestone": null
+        },
+        "sha256": "6b0117529e1750fa"
+      }
+    },
+    "GET /milestones": {
+      "operation_id": "GetMilestones",
+      "tag": "milestone",
+      "summary": "Get Milestones",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "category",
+        "competition",
+        "cursor",
+        "limit",
+        "min_updated_ts",
+        "minimum_start_date",
+        "related_event_ticker",
+        "source_id",
+        "type"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetMilestonesResponse",
+        "properties": {
+          "cursor": "string",
+          "milestones": "array"
+        },
+        "sha256": "807ea975543da900"
+      }
+    },
+    "POST /weather_point_markets": {
+      "operation_id": "CreateWeatherPointMarket",
+      "tag": "markets",
+      "summary": "Create Weather Point Market",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "CreateWeatherPointMarketResponse",
+        "properties": {
+          "created": "boolean",
+          "event_ticker": "string",
+          "latitude": "number",
+          "longitude": "number",
+          "market_ticker": "string"
+        },
+        "sha256": "74ba6dc92ff15715"
+      }
+    },
+    "GET /weather_point_markets/availability": {
+      "operation_id": "GetWeatherPointAvailability",
+      "tag": "markets",
+      "summary": "Get Weather Point Market Availability",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetWeatherPointAvailabilityResponse",
+        "properties": {
+          "domains": "array",
+          "enabled": "boolean",
+          "max_window_days": "integer",
+          "max_window_hours": "integer",
+          "variables": "array"
+        },
+        "sha256": "024b90a8772dc343"
+      }
+    },
+    "POST /concert_cancellation_markets": {
+      "operation_id": "CreateConcertCancellationMarket",
+      "tag": "markets",
+      "summary": "Create Concert Cancellation Market",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "CreateConcertCancellationMarketResponse",
+        "properties": {
+          "cover": null,
+          "created": "boolean",
+          "event_ticker": "string",
+          "market_ticker": "string"
+        },
+        "sha256": "568e2c051284fbd9"
+      }
+    },
+    "GET /concert_cancellation_markets/availability": {
+      "operation_id": "GetConcertCancellationAvailability",
+      "tag": "markets",
+      "summary": "Get Concert Cancellation Market Availability",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "date_from",
+        "date_to"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetConcertCancellationAvailabilityResponse",
+        "properties": {
+          "covers": "array",
+          "enabled": "boolean",
+          "max_days_ahead": "integer",
+          "metros": "array"
+        },
+        "sha256": "b121d5aaed83ec3b"
+      }
+    },
+    "GET /concert_cancellation_markets/concerts": {
+      "operation_id": "GetConcerts",
+      "tag": "markets",
+      "summary": "Get Concerts",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "date_from",
+        "date_to",
+        "metro_id",
+        "page"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetConcertsResponse",
+        "properties": {
+          "concerts": "array",
+          "page": "integer",
+          "total_pages": "integer"
+        },
+        "sha256": "d2b0050f9a562060"
+      }
+    },
+    "GET /concert_cancellation_markets/concerts/search": {
+      "operation_id": "SearchConcerts",
+      "tag": "markets",
+      "summary": "Search Concerts",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "q"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "SearchConcertsResponse",
+        "properties": {
+          "concerts": "array"
+        },
+        "sha256": "c0e4012df15ecea2"
+      }
+    },
+    "POST /flight_disruption_markets": {
+      "operation_id": "CreateFlightDisruptionMarket",
+      "tag": "markets",
+      "summary": "Create Flight Disruption Market",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "CreateFlightDisruptionMarketResponse",
+        "properties": {
+          "cover": null,
+          "created": "boolean",
+          "delay_basis": null,
+          "delay_minutes": "integer",
+          "event_ticker": "string",
+          "market_ticker": "string"
+        },
+        "sha256": "dea7763980ae05b9"
+      }
+    },
+    "GET /flight_disruption_markets/availability": {
+      "operation_id": "GetFlightDisruptionAvailability",
+      "tag": "markets",
+      "summary": "Get Flight Disruption Market Availability",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetFlightDisruptionAvailabilityResponse",
+        "properties": {
+          "covers": "array",
+          "delay_bases": "array",
+          "delay_step_minutes": "integer",
+          "departure_countries": "array",
+          "enabled": "boolean",
+          "max_days_ahead": "integer",
+          "max_delay_minutes": "integer",
+          "min_lead_minutes": "integer"
+        },
+        "sha256": "9e81e5de1c7c56cb"
+      }
+    },
+    "GET /flight_disruption_markets/flights": {
+      "operation_id": "GetFlights",
+      "tag": "markets",
+      "summary": "Get Flights",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "carrier",
+        "date",
+        "flight_number"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetFlightsResponse",
+        "properties": {
+          "flights": "array"
+        },
+        "sha256": "efd00aebbe98e5d8"
+      }
+    },
+    "GET /multivariate_event_collections/{collection_ticker}": {
+      "operation_id": "GetMultivariateEventCollection",
+      "tag": "multivariate",
+      "summary": "Get Multivariate Event Collection",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [
+        "collection_ticker"
+      ],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetMultivariateEventCollectionResponse",
+        "properties": {
+          "multivariate_contract": null
+        },
+        "sha256": "f4293b8352dcb7d2"
+      }
+    },
+    "POST /multivariate_event_collections/{collection_ticker}": {
+      "operation_id": "CreateMarketInMultivariateEventCollection",
+      "tag": "multivariate",
+      "summary": "Create Market In Multivariate Event Collection",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [
+        "collection_ticker"
+      ],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "CreateMarketInMultivariateEventCollectionResponse",
+        "properties": {
+          "event_ticker": "string",
+          "market": null,
+          "market_ticker": "string"
+        },
+        "sha256": "70a2a88a1fd62b09"
+      }
+    },
+    "GET /multivariate_event_collections": {
+      "operation_id": "GetMultivariateEventCollections",
+      "tag": "multivariate",
+      "summary": "Get Multivariate Event Collections",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "associated_event_ticker",
+        "cursor",
+        "limit",
+        "series_ticker",
+        "status"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetMultivariateEventCollectionsResponse",
+        "properties": {
+          "cursor": "string",
+          "multivariate_contracts": "array"
+        },
+        "sha256": "70c3b61fec523b8f"
+      }
+    },
+    "GET /incentive_programs": {
+      "operation_id": "GetIncentivePrograms",
+      "tag": "incentive-programs",
+      "summary": "Get Incentives",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "cursor",
+        "event_ticker",
+        "incentive_description",
+        "limit",
+        "series_ticker",
+        "status",
+        "type"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetIncentiveProgramsResponse",
+        "properties": {
+          "incentive_programs": "array",
+          "next_cursor": "string"
+        },
+        "sha256": "eab1d39ef11c5f14"
+      }
+    },
+    "GET /incentive_schedules": {
+      "operation_id": "GetIncentiveSchedules",
+      "tag": "incentive-programs",
+      "summary": "Get Incentive Schedules",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetIncentiveSchedulesResponse",
+        "properties": {
+          "schedules": "array"
+        },
+        "sha256": "ed15a96b84c26a7e"
+      }
+    },
+    "GET /dlp_programs": {
+      "operation_id": "GetDlpPrograms",
+      "tag": "incentive-programs",
+      "summary": "Get DLP Programs",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetDlpProgramsResponse",
+        "properties": {
+          "bidding_periods": "array",
+          "incentivized_series": "array"
+        },
+        "sha256": "1269e6a59c4293bc"
+      }
+    },
+    "GET /fcm/fills": {
+      "operation_id": "GetFCMFills",
+      "tag": "fcm",
+      "summary": "Get FCM Fills",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetFcmFillsResponse",
+        "properties": {
+          "cursor": "string",
+          "fills": "array"
+        },
+        "sha256": "3af8223008829bfe"
+      }
+    },
+    "GET /fcm/orders": {
+      "operation_id": "GetFCMOrders",
+      "tag": "fcm",
+      "summary": "Get FCM Orders",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "client_order_ids",
+        "limit",
+        "max_ts",
+        "min_ts",
+        "status",
+        "subtrader_id"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetOrdersResponse",
+        "properties": {
+          "cursor": "string",
+          "orders": "array"
+        },
+        "sha256": "0cf9e407c313720e"
+      }
+    },
+    "GET /fcm/subtraders": {
+      "operation_id": "ListFCMSubtraders",
+      "tag": "fcm",
+      "summary": "List FCM Subtraders",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "ListFCMSubtradersResponse",
+        "properties": {
+          "subtraders": "array"
+        },
+        "sha256": "a58f8d6872517ce5"
+      }
+    },
+    "POST /fcm/subtraders": {
+      "operation_id": "CreateFCMSubtrader",
+      "tag": "fcm",
+      "summary": "Create FCM Subtrader",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "CreateFCMSubtraderResponse",
+        "properties": {
+          "subtrader_id": "string"
+        },
+        "sha256": "69f692d1d5a88e66"
+      }
+    },
+    "GET /fcm/subtraders/event_contract_daily_cap": {
+      "operation_id": "GetFCMEventContractDailyCap",
+      "tag": "fcm",
+      "summary": "Get FCM Subtrader Event Contract Daily Cap",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "subtrader_id"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetFCMEventContractDailyCapResponse",
+        "properties": {
+          "cap_date": "string",
+          "executed_utilization": null,
+          "limit": null,
+          "pending_order_utilization": null,
+          "resting_order_utilization": null,
+          "subtrader_id": "string"
+        },
+        "sha256": "ab6aafa0103b6d20"
+      }
+    },
+    "PUT /fcm/subtraders/event_contract_daily_cap": {
+      "operation_id": "UpdateFCMEventContractDailyCap",
+      "tag": "fcm",
+      "summary": "Update FCM Subtrader Event Contract Daily Cap",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "EmptyResponse",
+        "properties": {},
+        "sha256": "c6685d12432af7e8"
+      }
+    },
+    "DELETE /fcm/subtraders/event_contract_daily_cap": {
+      "operation_id": "DeleteFCMEventContractDailyCap",
+      "tag": "fcm",
+      "summary": "Delete FCM Subtrader Event Contract Daily Cap",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [
+        "subtrader_id"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "EmptyResponse",
+        "properties": {},
+        "sha256": "c6685d12432af7e8"
+      }
+    },
+    "GET /fcm/subtraders/blocked_categories": {
+      "operation_id": "GetFCMSubtraderBlockedCategories",
+      "tag": "fcm",
+      "summary": "Get FCM Subtrader Blocked Categories",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "subtrader_id"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetFCMSubtraderBlockedCategoriesResponse",
+        "properties": {
+          "categories": "array"
+        },
+        "sha256": "2469b9b9c67bb3c2"
+      }
+    },
+    "PUT /fcm/subtraders/blocked_categories": {
+      "operation_id": "UpdateFCMSubtraderBlockedCategories",
+      "tag": "fcm",
+      "summary": "Update FCM Subtrader Blocked Categories",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "UpdateFCMSubtraderBlockedCategoriesResponse",
+        "properties": {
+          "categories": "array"
+        },
+        "sha256": "2469b9b9c67bb3c2"
+      }
+    },
+    "GET /portfolio/target_balance_allocation": {
+      "operation_id": "GetTargetBalanceAllocation",
+      "tag": "portfolio",
+      "summary": "Get Target Balance Allocation",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetTargetBalanceAllocationResponse",
+        "properties": {
+          "allocations": "array",
+          "resting_margin_reservation": null
+        },
+        "sha256": "eb51b8e90d267161"
+      }
+    },
+    "POST /portfolio/target_balance_allocation": {
+      "operation_id": "SetTargetBalanceAllocation",
+      "tag": "portfolio",
+      "summary": "Set Target Balance Allocation",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "EmptyResponse",
+        "properties": {},
+        "sha256": "c6685d12432af7e8"
+      }
+    },
+    "GET /fcm/positions": {
+      "operation_id": "GetFCMPositions",
+      "tag": "fcm",
+      "summary": "Get FCM Positions",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "count_filter",
+        "cursor",
+        "event_ticker",
+        "limit",
+        "settlement_status",
+        "subtrader_id",
+        "ticker"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetPositionsResponse",
+        "properties": {
+          "cursor": "string",
+          "event_positions": "array",
+          "market_positions": "array"
+        },
+        "sha256": "71f450876eed7b88"
+      }
+    },
+    "POST /fcm/positions/transfers": {
+      "operation_id": "CreateFCMPositionTransfer",
+      "tag": "fcm",
+      "summary": "Create FCM Position Transfer",
+      "auth": true,
+      "write": true,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": true,
+      "response": {
+        "type": "object",
+        "ref": "CreateFCMPositionTransferResponse",
+        "properties": {
+          "position_transfer_id": "string"
+        },
+        "sha256": "aa86154ade11d977"
+      }
+    },
+    "GET /historical/cutoff": {
+      "operation_id": "GetHistoricalCutoff",
+      "tag": "historical",
+      "summary": "Get Historical Cutoff Timestamps",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetHistoricalCutoffResponse",
+        "properties": {
+          "market_positions_last_updated_ts": "string",
+          "market_settled_ts": "string",
+          "orders_updated_ts": "string",
+          "trades_created_ts": "string"
+        },
+        "sha256": "9dddf3812ca93254"
+      }
+    },
+    "GET /historical/markets/{ticker}/candlesticks": {
+      "operation_id": "GetMarketCandlesticksHistorical",
+      "tag": "historical",
+      "summary": "Get Historical Market Candlesticks",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "end_ts",
+        "period_interval",
+        "start_ts"
+      ],
+      "path_params": [
+        "ticker"
+      ],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetMarketCandlesticksHistoricalResponse",
+        "properties": {
+          "candlesticks": "array",
+          "ticker": "string"
+        },
+        "sha256": "1ca5392598a1e940"
+      }
+    },
+    "GET /historical/fills": {
+      "operation_id": "GetFillsHistorical",
+      "tag": "historical",
+      "summary": "Get Historical Fills",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [
+        "ticker"
+      ],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetFillsResponse",
+        "properties": {
+          "cursor": "string",
+          "fills": "array"
+        },
+        "sha256": "3af8223008829bfe"
+      }
+    },
+    "GET /historical/orders": {
+      "operation_id": "GetHistoricalOrders",
+      "tag": "historical",
+      "summary": "Get Historical Orders",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetOrdersResponse",
+        "properties": {
+          "cursor": "string",
+          "orders": "array"
+        },
+        "sha256": "0cf9e407c313720e"
+      }
+    },
+    "GET /historical/positions": {
+      "operation_id": "GetHistoricalPositions",
+      "tag": "historical",
+      "summary": "Get Historical Positions",
+      "auth": true,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetPositionsResponse",
+        "properties": {
+          "cursor": "string",
+          "event_positions": "array",
+          "market_positions": "array"
+        },
+        "sha256": "71f450876eed7b88"
+      }
+    },
+    "GET /historical/trades": {
+      "operation_id": "GetTradesHistorical",
+      "tag": "historical",
+      "summary": "Get Historical Trades",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetTradesResponse",
+        "properties": {
+          "cursor": "string",
+          "trades": "array"
+        },
+        "sha256": "2209be07a1852e04"
+      }
+    },
+    "GET /historical/markets": {
+      "operation_id": "GetHistoricalMarkets",
+      "tag": "historical",
+      "summary": "Get Historical Markets",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetMarketsResponse",
+        "properties": {
+          "cursor": "string",
+          "markets": "array"
+        },
+        "sha256": "2ab496bcec65b1c3"
+      }
+    },
+    "GET /historical/markets/{ticker}": {
+      "operation_id": "GetHistoricalMarket",
+      "tag": "historical",
+      "summary": "Get Historical Market",
+      "auth": false,
+      "write": false,
+      "deprecated": false,
+      "query_params": [],
+      "path_params": [],
+      "request_body": false,
+      "response": {
+        "type": "object",
+        "ref": "GetMarketResponse",
+        "properties": {
+          "market": null
+        },
+        "sha256": "97a4ba3c15529eaf"
+      }
+    }
+  }
+}

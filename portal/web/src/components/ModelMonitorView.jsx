@@ -51,7 +51,7 @@ function LossSparkline({ history = [], evals = [] }) {
  * Dedicated Per-Model Read-Only Monitoring Page (/portal/models/<model_id>/).
  * Shows live training process detection, loss/samples/logs, and complete NVIDIA GPU + host specs.
  */
-export default function ModelMonitorView({ modelId = "symon-322m-instruct", allModels = [] }) {
+export default function ModelMonitorView({ modelId = "symon-322m-instruct", allModels = [], activeTrainingModelId = "" }) {
   const [data, setData] = useState(null);
   const [errMsg, setErrMsg] = useState("");
   const [loading, setLoading] = useState(true);
@@ -85,6 +85,14 @@ export default function ModelMonitorView({ modelId = "symon-322m-instruct", allM
   const liveProcs = data?.live_processes || [];
   const computeProcs = gpu.compute_processes || [];
   const vramPct = gpu.vram_used_pct ?? (gpu.vram_total_mb ? Math.round((gpu.vram_used_mb / gpu.vram_total_mb) * 100) : 0);
+  const wd = data?.watchdog || null;
+  const activeTrainingSet = new Set(
+    data?.active_training_models || allModels.filter((x) => x.is_training).map((x) => x.id),
+  );
+  const liveTrainerId =
+    data?.active_training_model_id || activeTrainingModelId || [...activeTrainingSet][0] || "";
+  const liveTrainerModel = allModels.find((m) => m.id === liveTrainerId);
+  const isCurrentTraining = Boolean(data?.is_training || activeTrainingSet.has(modelId));
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }} data-model-monitor={modelId}>
@@ -100,11 +108,11 @@ export default function ModelMonitorView({ modelId = "symon-322m-instruct", allM
               </span>
             </h2>
             <div className="admin-row-meta">
-              <span className={`badge ${model.enabled ? "up" : ""}`}>
-                {model.enabled ? "COMMISSIONED · ENABLED" : "DISABLED IN ADMIN"}
+              <span className={`badge ${isCurrentTraining ? "up" : ""}`}>
+                {isCurrentTraining ? "TRAINING ON GPU" : "TRAINING IDLE"}
               </span>
-              <span className={`badge ${data?.is_training ? "up" : ""}`}>
-                {data?.is_training ? "TRAINING ACTIVE" : "TRAINING IDLE"}
+              <span className={`badge ${model.enabled ? "up" : ""}`}>
+                {model.enabled ? "SERVE · ENABLED" : "SERVE · OFF"}
               </span>
               {model.engine && <span className="badge">engine: {model.engine}</span>}
               {model.core_type && <span className="badge">{model.core_type}</span>}
@@ -128,19 +136,59 @@ export default function ModelMonitorView({ modelId = "symon-322m-instruct", allM
           </div>
         </div>
 
+        {liveTrainerId && liveTrainerId !== modelId && (
+          <div
+            className="notice ok"
+            style={{
+              marginTop: 10,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 10,
+              flexWrap: "wrap",
+            }}
+          >
+            <div>
+              <strong>Active GPU Training:</strong>{" "}
+              <span>{liveTrainerModel?.name || liveTrainerId}</span>
+              {wd?.current_stage ? (
+                <>
+                  {" "}
+                  · <span className="mono">{wd.pipeline} · {wd.current_stage}</span>
+                </>
+              ) : null}
+              <span style={{ color: "var(--fg-secondary)" }}>
+                {" "}
+                (The pill below shows serving status, not active GPU training.)
+              </span>
+            </div>
+            <a
+              href={`/portal/models/${liveTrainerId}/`}
+              className="btn btn-primary btn-sm"
+              onClick={(e) => handleLinkClick(e, `/portal/models/${liveTrainerId}/`, true)}
+            >
+              Switch to {liveTrainerModel?.name || liveTrainerId} →
+            </a>
+          </div>
+        )}
+
         {allModels.length > 0 && (
           <div className="filter-strip" style={{ marginTop: 12 }} role="navigation" aria-label="Switch model monitor">
-            {allModels.map((m) => (
-              <a
-                key={m.id}
-                href={`/portal/models/${m.id}/`}
-                className={`btn btn-sm ${m.id === modelId ? "btn-primary" : ""}`}
-                onClick={(e) => handleLinkClick(e, `/portal/models/${m.id}/`, true)}
-              >
-                <span>{m.name}</span>
-                {m.enabled && <span className="badge up">ON</span>}
-              </a>
-            ))}
+            {allModels.map((m) => {
+              const pillTraining = Boolean(m.is_training || activeTrainingSet.has(m.id));
+              return (
+                <a
+                  key={m.id}
+                  href={`/portal/models/${m.id}/`}
+                  className={`btn btn-sm ${m.id === modelId ? "btn-primary" : ""}`}
+                  onClick={(e) => handleLinkClick(e, `/portal/models/${m.id}/`, true)}
+                >
+                  <span>{m.name}</span>
+                  {pillTraining && <span className="badge up">TRAINING</span>}
+                  {m.enabled && <span className="badge">SERVE</span>}
+                </a>
+              );
+            })}
           </div>
         )}
       </div>
@@ -198,16 +246,63 @@ export default function ModelMonitorView({ modelId = "symon-322m-instruct", allM
             <div className="admin-row-meta">
               {metrics.stage && <span className="badge">{metrics.stage}</span>}
               {metrics.loss !== null && metrics.loss !== undefined && <span className="badge">loss {metrics.loss}</span>}
+              {metrics.reward !== null && metrics.reward !== undefined && (
+                <span className="badge">reward {Number(metrics.reward).toFixed(2)}</span>
+              )}
               {metrics.val_loss !== null && metrics.val_loss !== undefined && (
                 <span className="badge up">val_loss {metrics.val_loss} (ppl {metrics.ppl})</span>
               )}
               {metrics.lr && <span className="badge">lr {metrics.lr}</span>}
               {metrics.gnorm !== null && metrics.gnorm !== undefined && <span className="badge">gnorm {metrics.gnorm}</span>}
               {metrics.tok_per_sec && <span className="badge">{metrics.tok_per_sec.toLocaleString()} tok/s</span>}
+              {metrics.sec_per_step && <span className="badge">{metrics.sec_per_step}s/step</span>}
               {metrics.vram_peak_gb && (
-                <span className="badge">Train VRAM {metrics.vram_peak_gb}/{metrics.vram_reserved_gb} GB</span>
+                <span className="badge">
+                  Train VRAM {metrics.vram_peak_gb}
+                  {metrics.vram_reserved_gb ? `/${metrics.vram_reserved_gb}` : ""} GB
+                </span>
               )}
               {metrics.eta && <span className="badge">ETA {metrics.eta}</span>}
+            </div>
+          </div>
+        )}
+
+        {Array.isArray(wd?.stages) && wd.stages.length > 0 && isCurrentTraining && (
+          <div style={{ marginTop: 12 }}>
+            <div className="kicker" style={{ marginBottom: 6 }}>
+              Pipeline Progression · {wd.pipeline} ({wd.stages.length} Stages)
+            </div>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
+                gap: 8,
+              }}
+            >
+              {wd.stages.map((st, idx) => {
+                const tone = st.status === "completed" || st.status === "running" ? "up" : st.status === "failed" ? "err" : "";
+                return (
+                  <div
+                    key={st.name || idx}
+                    className="ts-stat-tile"
+                    style={{
+                      padding: "8px 10px",
+                      borderColor: st.status === "running" ? "var(--accent)" : undefined,
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                      <span className="mono" style={{ fontSize: 11.5, fontWeight: 600 }}>
+                        {idx + 1}. {st.name}
+                      </span>
+                      <span className={`badge ${tone}`}>{st.status}</span>
+                    </div>
+                    <div className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)", marginTop: 4 }}>
+                      {st.latest_step ? `step ${st.latest_step}/${st.target_step || "?"}` : st.kind}
+                      {st.restarts > 0 ? ` · restarts=${st.restarts}` : ""}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
@@ -341,7 +436,7 @@ export default function ModelMonitorView({ modelId = "symon-322m-instruct", allM
         <div className="kicker">Model Setup, Commissioning Scripts &amp; Local Artifacts</div>
         <h3 style={{ margin: "4px 0 8px" }}>{model.name} Workspace ({model.rel_dir || `training/${modelId}`})</h3>
         <div className="ts-spec-grid">
-          <div><span className="ts-spec-k">Closest Reference:</span> <span>{model.closest_reference || "—"}</span></div>
+          <div><span className="ts-spec-k">Architecture Spec:</span> <span>{model.closest_reference || "—"}</span></div>
           <div><span className="ts-spec-k">5070 Ti Serve / Train Fit:</span> <span>{model.serve_fit_5070ti || "—"} · {model.trainability_5070ti || "—"}</span></div>
           <div><span className="ts-spec-k">Training Sources:</span> <span>{model.training_sources || "—"}</span></div>
           <div><span className="ts-spec-k">Context &amp; Post-Train RL:</span> <span>{model.context_stage || "—"} · {model.post_train_rl || "—"}</span></div>

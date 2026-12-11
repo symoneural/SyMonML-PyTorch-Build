@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import sys
 import threading
 import time
@@ -31,14 +32,17 @@ from pathlib import Path
 from typing import Any
 
 _API_DIR = str(Path(__file__).resolve().parent)
-if _API_DIR not in sys.path:
-    sys.path.insert(0, _API_DIR)
+_STACK_ROOT = str(Path(__file__).resolve().parents[2])
+for _p in (_STACK_ROOT, _API_DIR):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from engine.app import apps_status, register_app_routers
 from hooks.auth_hook import (
     AccessChangedError,
     AuthAccessHook,
@@ -49,7 +53,10 @@ from hooks.auth_hook import (
 from hooks.billing_hook import BillingLedgerHook
 from hooks.chat_guard import format_symon_prompt
 from hooks.connector_hook import ConnectorRegistry
-from hooks.cpp_hook import cpp_chat_completion, cpp_chat_completion_stream, cpp_health, cpp_models
+from hooks.cpp_hook import cpp_health, cpp_models
+from hooks.cpp_openweight import cpp_chat_completion, cpp_chat_completion_stream
+from hooks.dot_hook import DotHook
+from hooks.ide_hook import IdeBridgeHook
 from hooks.minio_hook import list_artifacts, sync_action
 from hooks.model_hook import ModelRuntimeHook
 from hooks.teach_hook import TeachMemoryHook
@@ -76,6 +83,9 @@ CHAT_BUILD_NOTE = os.environ.get("SYMON_CHAT_BUILD_NOTE", "").strip()
 
 _USER_CHAT_LOCKS_GUARD = threading.Lock()
 _USER_CHAT_LOCKS: dict[int, threading.Lock] = {}
+
+dot_hook = DotHook()
+ide_hook = IdeBridgeHook()
 
 
 def _get_user_chat_lock(user_id: int) -> threading.Lock:
@@ -183,6 +193,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+register_app_routers(app)
 
 
 class ChatMessage(BaseModel):
@@ -193,7 +204,7 @@ class ChatMessage(BaseModel):
 class ChatCompletionRequest(BaseModel):
     model: str | None = None
     messages: list[ChatMessage]
-    max_tokens: int = Field(default=160, ge=1, le=1024)
+    max_tokens: int = Field(default=512, ge=1, le=4096)
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     top_p: float = Field(default=0.9, ge=0.05, le=1.0)
     stream: bool = False
@@ -460,6 +471,255 @@ def auth_logout(
 def auth_me(request: Request, symon_session: str | None = Cookie(default=None)) -> dict[str, Any]:
     user = _extract_session_user(request, symon_session)
     return {"authenticated": user is not None, "user": user}
+
+
+class CreateCustomerTokenRequest(BaseModel):
+    label: str = Field(default="Symon API Key", min_length=1, max_length=64)
+
+
+def _require_session_or_customer_bearer(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    symon_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """Authenticate either a logged-in session user OR a valid scoped Bearer API key."""
+    user = _extract_session_user(request, symon_session)
+    if user is not None:
+        return user
+    if authorization and authorization.startswith("Bearer "):
+        provided = authorization.removeprefix("Bearer ").strip()
+        if ADMIN_TOKEN and provided == ADMIN_TOKEN:
+            return {"id": 0, "email": "admin-token@symoneural.local", "role": "owner", "active": True}
+        adm_tok = auth_hook.verify_api_token(provided, required_scope="symontraining")
+        if adm_tok is not None:
+            adm_user = auth_hook.get_user_by_id(int(adm_tok["user_id"]))
+            if adm_user is not None:
+                return adm_user
+        cust_tok = auth_hook.verify_customer_api_token(provided)
+        if cust_tok is not None:
+            cust_user = auth_hook.get_user_by_id(int(cust_tok["user_id"]))
+            if cust_user is not None:
+                return cust_user
+        raise HTTPException(status_code=401, detail="Invalid or revoked Bearer token.")
+    raise HTTPException(status_code=401, detail="Authentication required.")
+
+
+@app.get("/api/billing/tokens")
+def list_customer_tokens(user: dict[str, Any] = Depends(require_logged_in_user)) -> dict[str, Any]:
+    return {"ok": True, "tokens": auth_hook.list_customer_api_tokens(int(user["id"]))}
+
+
+@app.post("/api/billing/tokens")
+def create_customer_token(
+    req: CreateCustomerTokenRequest,
+    user: dict[str, Any] = Depends(require_logged_in_user),
+) -> dict[str, Any]:
+    try:
+        tok = auth_hook.create_customer_api_token(int(user["id"]), req.label)
+        return {"ok": True, "token": tok}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/billing/tokens/{token_id}")
+def delete_customer_token(
+    token_id: int,
+    user: dict[str, Any] = Depends(require_logged_in_user),
+) -> dict[str, Any]:
+    revoked = auth_hook.revoke_customer_api_token(int(user["id"]), token_id)
+    if not revoked:
+        raise HTTPException(status_code=404, detail="API key not found or already revoked.")
+    return {"ok": True}
+
+
+class DotUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, max_length=60)
+    color: str | None = Field(default=None, max_length=24)
+    persona: str | None = Field(default=None, max_length=500)
+    proactive_enabled: bool | None = None
+    interval_minutes: int | None = Field(default=None, ge=5, le=1440)
+
+
+class DotCreateTaskRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=120)
+    instructions: str = Field(..., min_length=1, max_length=1200)
+    target_url: str = Field(default="", max_length=300)
+    cadence_minutes: int = Field(default=60, ge=5, le=1440)
+
+
+class DotTaskPatchRequest(BaseModel):
+    status: str = Field(..., min_length=1, max_length=24)
+
+
+class DotApprovalDecisionRequest(BaseModel):
+    decision: str = Field(..., min_length=1, max_length=24)
+
+
+class DotTickRequest(BaseModel):
+    task_id: int | None = None
+    prompt: str = Field(default="", max_length=1200)
+
+
+def _dot_infer(messages: list[dict[str, str]], max_tokens: int) -> dict[str, Any]:
+    backend = CHAT_DEFAULT_BACKEND if CHAT_DEFAULT_BACKEND in ("pytorch", "cpp") else "pytorch"
+    if backend == "cpp":
+        res = cpp_chat_completion(
+            {"messages": messages, "max_tokens": max_tokens, "temperature": 0.25, "top_p": 0.9, "_connector_verified": True}
+        )
+        msg = ((res.get("choices") or [{}])[0].get("message") or {})
+        usage = res.get("usage") or {}
+        return {
+            "content": str(msg.get("content") or ""),
+            "prompt_tokens": int(usage.get("prompt_tokens") or 1),
+            "completion_tokens": int(usage.get("completion_tokens") or 1),
+        }
+    prompt_str = format_symon_prompt(messages)
+    out = model_hook.generate(prompt_str, max_tokens=max_tokens, temperature=0.25, top_p=0.9)
+    return {
+        "content": str(out.get("text") or ""),
+        "prompt_tokens": int(out.get("prompt_tokens") or 1),
+        "completion_tokens": int(out.get("completion_tokens") or 1),
+    }
+
+
+@app.get("/api/dot")
+def dot_overview(user: dict[str, Any] = Depends(_require_session_or_customer_bearer)) -> dict[str, Any]:
+    snap = dot_hook.get_snapshot(int(user["id"]))
+    bal = billing_hook.get_balance(int(user["id"]), user["email"])
+    return {
+        "ok": True,
+        "balance_tokens": bal,
+        "customer_chat_enabled": _customer_chat_enabled(),
+        **snap,
+    }
+
+
+@app.put("/api/dot")
+def dot_update_profile(
+    req: DotUpdateRequest,
+    user: dict[str, Any] = Depends(_require_session_or_customer_bearer),
+) -> dict[str, Any]:
+    dot = dot_hook.update_dot(
+        int(user["id"]),
+        name=req.name,
+        color=req.color,
+        persona=req.persona,
+        proactive_enabled=req.proactive_enabled,
+        interval_minutes=req.interval_minutes,
+    )
+    return {"ok": True, "dot": dot}
+
+
+@app.post("/api/dot/tasks")
+def dot_add_task(
+    req: DotCreateTaskRequest,
+    user: dict[str, Any] = Depends(_require_session_or_customer_bearer),
+) -> dict[str, Any]:
+    try:
+        task = dot_hook.create_task(
+            int(user["id"]),
+            title=req.title,
+            instructions=req.instructions,
+            target_url=req.target_url,
+            cadence_minutes=req.cadence_minutes,
+        )
+        return {"ok": True, "task": task}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.patch("/api/dot/tasks/{task_id}")
+def dot_patch_task(
+    task_id: int,
+    req: DotTaskPatchRequest,
+    user: dict[str, Any] = Depends(_require_session_or_customer_bearer),
+) -> dict[str, Any]:
+    try:
+        task = dot_hook.set_task_status(int(user["id"]), task_id, req.status)
+        return {"ok": True, "task": task}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/dot/tasks/{task_id}")
+def dot_delete_task(
+    task_id: int,
+    user: dict[str, Any] = Depends(_require_session_or_customer_bearer),
+) -> dict[str, Any]:
+    if not dot_hook.delete_task(int(user["id"]), task_id):
+        raise HTTPException(status_code=404, detail="Task not found.")
+    return {"ok": True}
+
+
+@app.post("/api/dot/approvals/{approval_id}/decide")
+def dot_decide_approval(
+    approval_id: int,
+    req: DotApprovalDecisionRequest,
+    user: dict[str, Any] = Depends(_require_session_or_customer_bearer),
+) -> dict[str, Any]:
+    try:
+        appr = dot_hook.decide_approval(int(user["id"]), approval_id, req.decision)
+        return {"ok": True, "approval": appr}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/dot/tick")
+def dot_manual_tick(
+    req: DotTickRequest,
+    user: dict[str, Any] = Depends(_require_session_or_customer_bearer),
+) -> dict[str, Any]:
+    lock = _get_user_chat_lock(int(user["id"]))
+    if not lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Another Symon Dot or chat request is already running.")
+    try:
+        res = dot_hook.run_tick(
+            user_id=int(user["id"]),
+            email=user["email"],
+            role=user["role"],
+            billing_hook=billing_hook,
+            customer_chat_enabled_fn=_customer_chat_enabled,
+            infer_fn=_dot_infer,
+            task_id=req.task_id,
+            manual_prompt=req.prompt,
+        )
+        return res
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Symon Dot inference error: {exc}") from exc
+    finally:
+        lock.release()
+
+
+class CommercialInquiryRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    email: str = Field(..., min_length=3, max_length=160)
+    company: str = Field(default="", max_length=120)
+    tier: str = Field(default="Private AI Appliance ($500–$2,500)", max_length=120)
+    notes: str = Field(default="", max_length=1500)
+
+
+@app.post("/api/commercial/inquiries")
+def create_commercial_inquiry(req: CommercialInquiryRequest) -> dict[str, Any]:
+    try:
+        inq = billing_hook.create_inquiry(
+            name=req.name,
+            email=req.email,
+            company=req.company,
+            tier=req.tier,
+            notes=req.notes,
+        )
+        return {"ok": True, "inquiry": inq}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/admin/commercial/inquiries")
+def admin_list_inquiries(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
+    return {"ok": True, "inquiries": billing_hook.list_inquiries()}
 
 
 @app.get("/api/auth/check")
@@ -1333,7 +1593,11 @@ def chat_completions(
         ):
             bearer_admin = True
         else:
-            raise HTTPException(status_code=401, detail="Invalid or revoked Bearer token.")
+            cust_tok = auth_hook.verify_customer_api_token(provided)
+            if cust_tok is not None:
+                user = auth_hook.get_user_by_id(int(cust_tok["user_id"]))
+            if user is None:
+                raise HTTPException(status_code=401, detail="Invalid or revoked Bearer token.")
 
     if user is None and not bearer_admin:
         raise HTTPException(status_code=401, detail="Please sign in at /symonchat/ to chat with Symon.")
@@ -1753,6 +2017,7 @@ def post_artifacts_sync(req: SyncRequest) -> dict[str, Any]:
 def training_overview() -> dict[str, Any]:
     ov = training_hook.overview()
     ov["models"] = _merged_models_with_activations()
+    active_mid = next((m["id"] for m in ov["models"] if m.get("is_training")), None)
     return {
         "ok": True,
         "auth_required": bool(ADMIN_TOKEN),
@@ -1760,6 +2025,7 @@ def training_overview() -> dict[str, Any]:
         "gpu": gpu_telemetry(),
         "host": host_compute_telemetry(),
         "cpp": cpp_health(),
+        "active_training_model_id": active_mid,
         "live_metrics": training_hook.active_or_latest_metrics(),
         **ov,
     }
@@ -1977,9 +2243,8 @@ def api_input_openai_chat(req: ApiInputPromptRequest) -> dict[str, Any]:
 @app.get("/api/training/simplified", dependencies=[Depends(require_admin_auth)])
 def training_simplified() -> dict[str, Any]:
     """Short-list view of the training dashboard — the only view the main
-    screens should show. The Training section used to list every job in the
-    catalog (TinyShakespeare, TinyStories, smoke SFT, overnight pipelines,
-    GPT-OSS…), which crowded the screens that managers actually look at.
+    screens should show. The Training section used to list every internal lab job
+    (TinyShakespeare, TinyStories, smoke SFT, sandbox pipelines…), which crowded the screens that managers actually look at.
 
     This endpoint returns exactly three items, with actual state:
 
@@ -2108,7 +2373,156 @@ def admin_telemetry() -> dict[str, Any]:
         "modalities": teach_hook.modality_capabilities(),
         "advisories": read_advisories(limit=20),
         "ports": scan_stack_ports(),
+        "apps": apps_status(),
     }
+
+
+class IdeDispatchRequest(BaseModel):
+    prompt: str = Field(..., min_length=1, max_length=4000)
+    conversation_id: str = Field(default="", max_length=128)
+    mode: str = Field(default="accept-edits", max_length=24)
+
+
+@app.get("/api/admin/ops/overview", dependencies=[Depends(require_admin_auth)])
+def admin_ops_overview() -> dict[str, Any]:
+    """Unified owner/admin operational snapshot for the SymonOps iPhone app and Admin console."""
+    drives: list[dict[str, Any]] = []
+    for label, mount_path in (("/MinIO", "/MinIO"), ("/SymonCloud", "/SymonCloud"), ("/", "/"), ("/home", "/home")):
+        p = Path(mount_path)
+        if p.exists():
+            try:
+                du = shutil.disk_usage(p)
+                drives.append(
+                    {
+                        "label": label,
+                        "total_gb": round(du.total / (1024**3), 1),
+                        "used_gb": round(du.used / (1024**3), 1),
+                        "free_gb": round(du.free / (1024**3), 1),
+                        "pct_used": round((du.used / du.total) * 100.0, 1) if du.total else 0.0,
+                    }
+                )
+            except OSError:
+                pass
+
+    watchdog_path = Path(_STACK_ROOT) / "training" / "watchdog_status.json"
+    watchdog_data: dict[str, Any] = {}
+    if watchdog_path.is_file():
+        try:
+            watchdog_data = json.loads(watchdog_path.read_text(encoding="utf-8"))
+        except Exception:
+            watchdog_data = {}
+
+    rclone_tail = ""
+    rc_log = Path("/SymonCloud/cache/rclone/move-bisync.log")
+    if rc_log.is_file():
+        try:
+            lines = rc_log.read_text(encoding="utf-8", errors="replace").splitlines()[-5:]
+            rclone_tail = "\n".join(lines)
+        except Exception:
+            pass
+
+    return {
+        "ok": True,
+        "customer_chat_enabled": _customer_chat_enabled(),
+        "gpu": gpu_telemetry(),
+        "host": host_compute_telemetry(),
+        "cpp": cpp_health(),
+        "active_chat_model": _active_chat_meta(),
+        "training": training_hook.active_or_latest_metrics(),
+        "watchdog": watchdog_data,
+        "drives": drives,
+        "rclone_tail": rclone_tail,
+        "billing": billing_hook.admin_summary(),
+        "ports": scan_stack_ports(),
+        "ide": {
+            "remote_control": ide_hook.remote_control_status(),
+            "conversations": ide_hook.list_brain_conversations(limit=10),
+            "jobs": ide_hook.list_jobs(limit=10),
+        },
+    }
+
+
+@app.get("/api/admin/ide/status", dependencies=[Depends(require_admin_auth)])
+def admin_ide_status() -> dict[str, Any]:
+    return {
+        "ok": True,
+        "remote_control": ide_hook.remote_control_status(),
+        "conversations": ide_hook.list_brain_conversations(limit=15),
+        "jobs": ide_hook.list_jobs(limit=20),
+    }
+
+
+@app.get("/api/admin/ide/conversations/{conversation_id}/messages", dependencies=[Depends(require_admin_auth)])
+def admin_ide_messages(conversation_id: str, limit: int = Query(default=30, ge=1, le=80)) -> dict[str, Any]:
+    try:
+        msgs = ide_hook.read_transcript(conversation_id, limit=limit)
+        return {"ok": True, "conversation_id": conversation_id, "messages": msgs}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/admin/ide/dispatch", dependencies=[Depends(require_admin_auth)])
+def admin_ide_dispatch(
+    req: IdeDispatchRequest,
+    request: Request,
+    symon_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    user = _extract_session_user(request, symon_session)
+    who = user["email"] if user else "owner-token"
+    try:
+        job = ide_hook.dispatch_prompt(
+            prompt=req.prompt,
+            conversation_id=req.conversation_id,
+            mode=req.mode,
+            requested_by=who,
+        )
+        return {"ok": True, "job": job}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/admin/ide/jobs/{job_id}", dependencies=[Depends(require_admin_auth)])
+def admin_ide_job(job_id: str) -> dict[str, Any]:
+    job = ide_hook.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="IDE job not found.")
+    return {"ok": True, "job": job}
+
+
+def _start_dot_scheduler_if_enabled() -> None:
+    if os.environ.get("SYMON_DOT_SCHEDULER", "0") != "1":
+        return
+
+    def _loop() -> None:
+        while True:
+            time.sleep(60)
+            try:
+                for uid in dot_hook.due_user_ids(limit=5):
+                    u = auth_hook.get_user_by_id(uid)
+                    if not u or not u.get("active"):
+                        continue
+                    lock = _get_user_chat_lock(uid)
+                    if not lock.acquire(blocking=False):
+                        continue
+                    try:
+                        dot_hook.run_tick(
+                            user_id=uid,
+                            email=u["email"],
+                            role=u["role"],
+                            billing_hook=billing_hook,
+                            customer_chat_enabled_fn=_customer_chat_enabled,
+                            infer_fn=_dot_infer,
+                        )
+                    finally:
+                        lock.release()
+            except Exception:
+                pass
+
+    t = threading.Thread(target=_loop, name="symon-dot-scheduler", daemon=True)
+    t.start()
+
+
+_start_dot_scheduler_if_enabled()
 
 
 if __name__ == "__main__":

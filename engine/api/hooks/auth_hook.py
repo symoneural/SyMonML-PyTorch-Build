@@ -632,6 +632,115 @@ class AuthAccessHook:
             conn.commit()
             return cur.rowcount > 0
 
+    def get_user_by_id(self, user_id: int) -> dict[str, Any] | None:
+        """Return formatted user dict by ID, or None if missing."""
+        with self._tx() as conn:
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (int(user_id),)).fetchone()
+            if not row:
+                return None
+            return self._format_user(conn, row)
+
+    # --- Customer Developer API Keys (scope = 'chat' ONLY; blocked from admin/training) ---
+    def create_customer_api_token(self, user_id: int, label: str) -> dict[str, Any]:
+        """Mint a user-owned Developer API key (`scope='chat'`) strictly isolated from admin/training routes."""
+        clean_label = (label or "").strip()[:64] or "Symon API Key"
+        now = datetime.now(timezone.utc).isoformat()
+        with self._tx() as conn:
+            u = conn.execute("SELECT id, email, role, active FROM users WHERE id = ?", (int(user_id),)).fetchone()
+            if not u or not u["active"]:
+                raise ValueError("Active account required to create an API key.")
+            active_count = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM api_tokens WHERE user_id = ? AND scope = 'chat' AND revoked_utc IS NULL",
+                (int(user_id),),
+            ).fetchone()["cnt"]
+            if int(active_count) >= 10:
+                raise ValueError("Maximum of 10 active API keys reached; revoke an unused key first.")
+            raw = "symon_live_" + secrets.token_urlsafe(24)
+            tok_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+            prefix = raw[:18]
+            cur = conn.execute(
+                """
+                INSERT INTO api_tokens (user_id, label, scope, token_prefix, token_hash, created_utc)
+                VALUES (?, ?, 'chat', ?, ?, ?)
+                """,
+                (int(user_id), clean_label, prefix, tok_hash, now),
+            )
+            conn.commit()
+            return {
+                "id": int(cur.lastrowid),
+                "user_id": int(u["id"]),
+                "email": u["email"],
+                "label": clean_label,
+                "scope": "chat",
+                "token_prefix": prefix,
+                "created_utc": now,
+                "token": raw,
+            }
+
+    def list_customer_api_tokens(self, user_id: int) -> list[dict[str, Any]]:
+        """List customer API keys belonging to `user_id` without exposing hashes."""
+        with self._tx() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, user_id, label, scope, token_prefix, created_utc, last_used_utc, revoked_utc
+                FROM api_tokens
+                WHERE user_id = ? AND scope = 'chat'
+                ORDER BY id DESC
+                """,
+                (int(user_id),),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def revoke_customer_api_token(self, user_id: int, token_id: int) -> bool:
+        """Revoke a customer API key only if owned by `user_id`."""
+        now = datetime.now(timezone.utc).isoformat()
+        with self._tx() as conn:
+            cur = conn.execute(
+                """
+                UPDATE api_tokens
+                SET revoked_utc = ?
+                WHERE id = ? AND user_id = ? AND scope = 'chat' AND revoked_utc IS NULL
+                """,
+                (now, int(token_id), int(user_id)),
+            )
+            conn.commit()
+            return cur.rowcount > 0
+
+    def verify_customer_api_token(self, raw_token: str | None) -> dict[str, Any] | None:
+        """Verify a customer Bearer API key (`scope='chat'`). Never valid for admin/symontraining."""
+        if not raw_token:
+            return None
+        tok_hash = hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+        now = datetime.now(timezone.utc).isoformat()
+        with self._tx() as conn:
+            row = conn.execute(
+                """
+                SELECT t.id AS token_id, t.user_id, t.label, t.scope,
+                       u.email, u.role, u.active
+                FROM api_tokens t
+                JOIN users u ON u.id = t.user_id
+                WHERE t.token_hash = ?
+                  AND t.scope = 'chat'
+                  AND t.revoked_utc IS NULL
+                  AND u.active = 1
+                """,
+                (tok_hash,),
+            ).fetchone()
+            if not row:
+                return None
+            conn.execute("UPDATE api_tokens SET last_used_utc = ? WHERE id = ?", (now, row["token_id"]))
+            conn.commit()
+            return {
+                "token_id": int(row["token_id"]),
+                "user_id": int(row["user_id"]),
+                "id": int(row["user_id"]),
+                "email": row["email"],
+                "role": row["role"],
+                "active": bool(row["active"]),
+                "label": row["label"],
+                "scope": row["scope"],
+            }
+
     # --- Route Authorization ---
     def check_route_access(self, route_path: str, user: dict[str, Any] | None) -> dict[str, Any]:
         slug = normalize_route_slug(route_path)

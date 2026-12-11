@@ -4,13 +4,13 @@
   "engine": "multimodal_omni",
   "status": "engine_ready",
   "core_type": "Dense Vision-Language multimodal (text + image)",
-  "closest_reference": "google/gemma-3-12b-it",
-  "hf_url": "https://huggingface.co/google/gemma-3-12b-it",
+  "closest_reference": "Symon First-Party Dense Vision-Language Transformer (12B)",
+  "hf_url": null,
   "training_sources": "Web text + paired image-text, OCR docs, charts, UI screenshots",
   "context_stage": "128k interleaved sliding-window attention",
   "post_train_rl": "Multimodal RLHF",
   "serve_fit_5070ti": "~8-10 GB VRAM (Q4_K_M + vision)",
-  "trainability_5070ti": "Vision-LoRA / VLM SFT",
-  "est_train_time_commercial": "~2-4 weeks on 512-1024x H100 from scratch (hrs-2 days Vision-LoRA on 5070 Ti)",
+  "trainability_5070ti": "Adapter SFT on Symon-12B trunk only (scratch requires cluster)",
+  "est_train_time_commercial": "~2-4 weeks cluster scratch on 512-1024x H100 (zero external base weights)",
   "est_disk_size": "~24.4 GB BF16 / ~6.8-7.5 GB Q4_K_M + mmproj"
 }

@@ -17,7 +17,7 @@
 | **Visual Job** | Explain what is visible (image -> grounded caption or Q&A + abstain) |
 | **Input -> Output** | `IMAGE -> TEXT` |
 | **Architecture Target** | 120-360M total: vision encoder + compact text decoder; narrow first-party scope |
-| **Closest Reference** | [SmolVLM-256M (Compact vision-language)](https://huggingface.co/HuggingFaceTB/SmolVLM-256M-Instruct) *(reference weights not bundled)* |
+| **Closest Reference** | Symon First-Party Grounded Vision-Language Decoder |
 | **Shared Engine** | `training/engines/multimodal_omni/` |
 | **Shared Core Weights** | `training/symon-322m-instruct/pretrain/checkpoints/best.pt (text trunk compatibility)` |
 | **Build Wave & Priority** | `C / LATER` · Priority #10 |

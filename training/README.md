@@ -42,7 +42,7 @@ make test-training
 # Resume / run symon-322m-instruct Chat SFT
 bash training/symon-322m-instruct/sft/run.sh smoke
 
-# Export symon-322m-instruct checkpoint -> HF Qwen3 / GGUF
+# Export symon-322m-instruct checkpoint -> Symon SafeTensors / GGUF
 bash training/symon-322m-instruct/deploy/run.sh export
 
 # Verify checkpoints & shards against MinIO S3

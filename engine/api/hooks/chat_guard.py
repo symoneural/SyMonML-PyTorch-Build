@@ -5,7 +5,7 @@ Symon 322M models use OpenAI GPT-2 BPE (tiktoken `gpt2`, vocab 50,257, single sp
 EOS token `<|endoftext|>` = 50256) and are trained/served with plain `User: ...\nAssistant:`
 turns. They are NOT trained on ChatML (`<|im_start|>` / `<|im_end|>`), where those tags
 split into ordinary multi-token subwords and can loop when injected by llama-server's
-fallback Qwen3 chat template.
+fallback ChatML chat template.
 
 This module provides:
   1. `format_symon_prompt(messages)` — canonical native prompt formatting

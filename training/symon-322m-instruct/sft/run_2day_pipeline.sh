@@ -31,7 +31,7 @@ bash "${SFT_DIR}/run_sft_full.sh" \
     --save-every 250
 
 echo ""
-echo "[STAGE 4/4] Exporting Chat SFT best.pt -> HuggingFace Qwen3 & GGUF..."
+echo "[STAGE 4/4] Exporting Chat SFT best.pt -> Symon SafeTensors & GGUF..."
 LLAMA_ARGS=()
 if [[ -d "${STACK_ROOT}/engine/cpp/src/llama.cpp" ]]; then
     LLAMA_ARGS=(--llama-cpp-dir "${STACK_ROOT}/engine/cpp/src/llama.cpp")

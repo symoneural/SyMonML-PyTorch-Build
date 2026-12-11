@@ -94,9 +94,19 @@ export default function TrainingStudio({
   const liveJob = activeWrapper?.job || null;
   const liveStats = activeWrapper?.metrics || (activeWrapper && activeWrapper.step !== undefined ? activeWrapper : {});
 
-  const [selectedModelId, setSelectedModelId] = useState("symon-322m-instruct");
+  const [selectedModelId, setSelectedModelId] = useState("");
+  const [userPickedModel, setUserPickedModel] = useState(false);
   const [selectedStage, setSelectedStage] = useState("all");
   const [lineupFilter, setLineupFilter] = useState("all");
+
+  const activeTrainingId =
+    activeWrapper?.active_training_model_id ||
+    overview?.active_training_model_id ||
+    liveJob?.model_id ||
+    liveJob?.job_id ||
+    models.find((m) => m.is_training)?.id ||
+    "symon-322m-instruct";
+  const effectiveSelectedModelId = userPickedModel && selectedModelId ? selectedModelId : activeTrainingId;
 
   const lineupCounts = useMemo(() => {
     const c = { all: models.length, llm: 0, imager: 0, vision: 0 };
@@ -114,13 +124,14 @@ export default function TrainingStudio({
 
   const selectedModel = useMemo(
     () =>
-      filteredModels.find((m) => m.id === selectedModelId) ||
-      models.find((m) => m.id === selectedModelId) ||
+      filteredModels.find((m) => m.id === effectiveSelectedModelId) ||
+      models.find((m) => m.id === effectiveSelectedModelId) ||
       filteredModels[0] ||
+      models.find((m) => m.is_training) ||
       models.find((m) => m.status === "active_local") ||
       models[0] ||
       null,
-    [filteredModels, models, selectedModelId],
+    [filteredModels, models, effectiveSelectedModelId],
   );
 
   const stageCounts = useMemo(() => {
@@ -256,22 +267,37 @@ export default function TrainingStudio({
               <div className="kicker">Live Training Feed (Monitoring Only)</div>
               <h3 style={{ margin: 0 }}>
                 {liveStats?.step
-                  ? `Step ${liveStats.step}/${liveStats.max_steps} (${liveStats.progress_pct}%)`
+                  ? `${currentJob?.model_name || currentJob?.job_id || activeTrainingId} · Step ${liveStats.step}/${liveStats.max_steps} (${liveStats.progress_pct}%)`
                   : currentJob
                   ? `${currentJob.name || currentJob.job_id} (${currentJob.status})`
                   : "Active OS Training"}
               </h3>
+              {currentJob?.model_id && (
+                <div className="mono" style={{ fontSize: 12, color: "var(--fg-tertiary)", marginTop: 2 }}>
+                  Active Model: {currentJob.model_name || currentJob.model_id} ({currentJob.model_id})
+                  {watchdog?.current_stage ? ` · ${watchdog.current_stage}` : ""}
+                </div>
+              )}
             </div>
-            {watchdog?.pipeline && (
-              <div className="admin-row-meta">
+            <div className="admin-row-meta">
+              {watchdog?.pipeline && (
                 <span className={`badge ${watchdog.status === "running" ? "up" : ""}`}>
                   {watchdog.pipeline} · {watchdog.status}
                 </span>
-                {watchdog.disk_free_gb !== undefined && (
-                  <span className="badge mono">{watchdog.disk_free_gb} GB free</span>
-                )}
-              </div>
-            )}
+              )}
+              {watchdog?.disk_free_gb !== undefined && (
+                <span className="badge mono">{watchdog.disk_free_gb} GB free</span>
+              )}
+              {activeTrainingId && (
+                <a
+                  href={`/portal/models/${activeTrainingId}/`}
+                  className="btn btn-sm btn-primary"
+                  onClick={(e) => handleLinkClick(e, `/portal/models/${activeTrainingId}/`, true)}
+                >
+                  Open {models.find((x) => x.id === activeTrainingId)?.name || activeTrainingId} Monitor →
+                </a>
+              )}
+            </div>
           </div>
 
           {Array.isArray(watchdog?.stages) && watchdog.stages.length > 0 && (
@@ -343,14 +369,21 @@ export default function TrainingStudio({
               <div className="admin-row-meta">
                 {liveStats.stage && <span className="badge">{liveStats.stage}</span>}
                 {liveStats.loss !== null && liveStats.loss !== undefined && <span className="badge">loss {liveStats.loss}</span>}
+                {liveStats.reward !== null && liveStats.reward !== undefined && (
+                  <span className="badge">reward {Number(liveStats.reward).toFixed(2)}</span>
+                )}
                 {liveStats.val_loss !== null && liveStats.val_loss !== undefined && (
                   <span className="badge up">val_loss {liveStats.val_loss} (ppl {liveStats.ppl})</span>
                 )}
                 {liveStats.lr && <span className="badge">lr {liveStats.lr}</span>}
                 {liveStats.gnorm !== null && liveStats.gnorm !== undefined && <span className="badge">gnorm {liveStats.gnorm}</span>}
                 {liveStats.tok_per_sec && <span className="badge">{liveStats.tok_per_sec.toLocaleString()} tok/s</span>}
+                {liveStats.sec_per_step && <span className="badge">{liveStats.sec_per_step}s/step</span>}
                 {liveStats.vram_peak_gb && (
-                  <span className="badge">VRAM {liveStats.vram_peak_gb}/{liveStats.vram_reserved_gb} GB</span>
+                  <span className="badge">
+                    VRAM {liveStats.vram_peak_gb}
+                    {liveStats.vram_reserved_gb ? `/${liveStats.vram_reserved_gb}` : ""} GB
+                  </span>
                 )}
                 {liveStats.eta && <span className="badge">ETA {liveStats.eta}</span>}
               </div>
@@ -437,6 +470,7 @@ export default function TrainingStudio({
                   data-model-id={m.id}
                   className={`ts-model-pill ${isSel ? "active" : ""} ${m.enabled ? "local" : ""}`}
                   onClick={() => {
+                    setUserPickedModel(true);
                     setSelectedModelId(m.id);
                     setSelectedStage("all");
                   }}
@@ -444,7 +478,7 @@ export default function TrainingStudio({
                   <div className="ts-model-pill-top">
                     <span className="ts-model-pill-name">{m.name}</span>
                     <span className={`badge ${m.is_training ? "up" : m.enabled ? "up" : ""}`}>
-                      {m.is_training ? "TRAINING" : m.enabled ? "ENABLED" : (m.build_wave || "OFF")}
+                      {m.is_training ? "TRAINING" : m.enabled ? "SERVE ON" : (m.build_wave || "OFF")}
                     </span>
                   </div>
                   <div className="ts-model-pill-meta mono">
@@ -486,15 +520,8 @@ export default function TrainingStudio({
                   >
                     Open Dedicated Monitor →
                   </a>
-                  {selectedModel.hf_url && (
-                    <a
-                      href={selectedModel.hf_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-sm"
-                    >
-                      {selectedModel.closest_reference} ↗
-                    </a>
+                  {selectedModel.closest_reference && (
+                    <span className="badge">{selectedModel.closest_reference}</span>
                   )}
                 </div>
               </div>

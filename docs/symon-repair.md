@@ -17,7 +17,7 @@
 | **Visual Job** | Fill a selected region (photo + edit mask -> plausible fill inside mask) |
 | **Input -> Output** | `MASKED -> IMAGE` |
 | **Architecture Target** | 100-300M total: mask-conditioned latent diffusion; copy unmasked pixels back |
-| **Closest Reference** | [SD Inpainting (Mask-guided diffusion)](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-inpainting) *(reference weights not bundled)* |
+| **Closest Reference** | Symon First-Party Mask-Guided Latent Inpainting Diffusion |
 | **Shared Engine** | `training/engines/latent_diffusion/` |
 | **Shared Core Weights** | `training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors` |
 | **Build Wave & Priority** | `C / LATER` · Priority #9 |

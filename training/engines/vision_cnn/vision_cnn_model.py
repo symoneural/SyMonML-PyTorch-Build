@@ -47,7 +47,7 @@ from vision_datasets import (  # noqa: E402
 
 
 class _SimpleGate(nn.Module):
-    """NAFNet-style channel split multiplicative nonlinearity."""
+    """Gated residual channel split multiplicative nonlinearity."""
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x1, x2 = x.chunk(2, dim=1)

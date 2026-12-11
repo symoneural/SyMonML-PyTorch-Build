@@ -6,7 +6,7 @@
 - **Shared Symon Core:** `training/engines/vision_cnn/core/symon_vision_core.safetensors`
 - **Job:** Find what changed (reference + new view -> aligned change map & alignment status)
 - **Architecture Target:** 20-100M paired encoder and change head; align images before comparing
-- **Closest Reference Tier:** [ChangeFormer (Paired-image change detection)](https://huggingface.co/HZDR-FWGEL/UCD-MNCD256-ChangeFormer) *(reference weights not bundled)*
+- **Closest Reference Tier:** Symon First-Party Siamese Change-Detection CNN
 - **Training Sources:** Owned before/after views with labeled changes and no-change nuisances
 - **Held-Out Test:** Ignore lighting or pose drift; localize real changes and mark failed alignment
 - **Weights on Disk (FP16/BF16):** 40-200 MB FP16 / BF16 only

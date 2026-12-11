@@ -13,7 +13,7 @@
 | --- | --- |
 | **Model ID** | `symon-7b-omni` |
 | **Core Architecture** | End-to-end Voice + Vision + Text Thinker-Talker Omni |
-| **Closest Reference** | [Qwen/Qwen2.5-Omni-7B](https://huggingface.co/Qwen/Qwen2.5-Omni-7B) |
+| **Closest Reference** | Symon First-Party Dual Thinker-Talker Voice+Vision Omni (7B) |
 | **Shared Engine** | `training/engines/multimodal_omni/` |
 | **Context Stage** | Multimodal temporal sync (TMRoPE) |
 | **Post-Training RL / Alignment** | Audio prosody + helpfulness RL |

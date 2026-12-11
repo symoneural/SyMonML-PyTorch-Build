@@ -17,7 +17,7 @@ flowchart TD
     T2 --> T3["Track 3: fineweb_322m\n322M General Base LLM [97% Done]"]
     T3 --> T4["Track 4: long_context_322m\n1k -> 4k YaRN / RoPE Mid-Training"]
     T3 --> T5["Track 5: sft_chat_322m\nFull-Weight ChatML Instruction SFT"]
-    T3 --> T6["Track 6: lora_domain_322m\nLoRA / QLoRA Domain Adaptation"]
+    T3 --> T6["Track 6: lora_domain_322m\nLoRA Domain Adaptation on Symon Trunk"]
     T5 --> T7["Track 7: dpo_align_322m\nDPO Preference Alignment"]
     T7 --> T8["Track 8: reasoning_grpo_322m\nVerifiable-Reward GRPO Reasoning"]
     T3 --> T9["Track 9: moe_sparse_600m\nSparse 8x Top-2 MoE Pretraining"]
@@ -89,7 +89,7 @@ flowchart TD
 - [ ] Verify `<|im_end|>` stopping, zero prompt echoing, and clean multi-turn Q&A via `sample/common/sample_322m.py`
 - [ ] **Final Checkpoint:** `checkpoints/sft_chat_322m/best.pt` (clean ChatML assistant behavior)
 
-### Track 6 — `lora_domain_322m` (`LoRA` / `QLoRA` Parameter-Efficient Domain Adaptation) `[Planned]`
+### Track 6 — `lora_domain_322m` (`LoRA` Parameter-Efficient Domain Adaptation on Symon Trunk) `[Planned]`
 - [ ] Implement `LoRALinear` (`rank=16`, `alpha=32`, `dropout=0.05`) in `architectures/adapters_lora/`
 - [ ] Prepare focused domain dataset (your own code, docs, notes, or technical QA) in `data/lora_domain_322m/`
 - [ ] Freeze all base weights (`requires_grad=False`), train only LoRA `(A, B)` matrices (`< 2%` params, `~4.5–6.5 GB` VRAM — fits in dual-monitor mode!)

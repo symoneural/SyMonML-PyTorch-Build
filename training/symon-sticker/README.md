@@ -6,7 +6,7 @@
 - **Shared Symon Core:** `training/engines/vision_cnn/core/symon_vision_core.safetensors`
 - **Job:** Cut out the subject (photo -> transparent RGBA PNG + optional outline)
 - **Architecture Target:** 20-120M segmentation and alpha matting; deterministic outline post-process
-- **Closest Reference Tier:** [BiRefNet-lite (Foreground cutout)](https://huggingface.co/ZhengPeng7/BiRefNet_lite) *(reference weights not bundled)*
+- **Closest Reference Tier:** Symon First-Party Foreground Alpha Matting U-Net CNN
 - **Training Sources:** Owned photos with masks and soft edges; hold out hair, cables, and clutter
 - **Held-Out Test:** Boundary accuracy and clean alpha; preserve original subject and colors
 - **Weights on Disk (FP16/BF16):** 40-240 MB FP16 / BF16 only

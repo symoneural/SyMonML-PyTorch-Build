@@ -13,13 +13,13 @@
 | --- | --- |
 | **Model ID** | `symon-14b-core` |
 | **Core Architecture** | Dense generalist flagship |
-| **Closest Reference** | [Qwen/Qwen3-14B](https://huggingface.co/Qwen/Qwen3-14B) |
+| **Closest Reference** | Symon First-Party Dense Flagship Transformer (14B YaRN) |
 | **Shared Engine** | `training/engines/transformer_torch/` |
 | **Context Stage** | 32k-128k YaRN |
 | **Post-Training RL / Alignment** | DPO + rubric RL |
 | **RTX 5070 Ti Serve Fit** | ~9-11 GB VRAM (Q4_K_M) |
-| **RTX 5070 Ti Trainability** | LoRA / QLoRA only |
-| **Estimated Commercial Time** | ~1-2+ months on 512-2048x H100 from scratch (hrs-2 days QLoRA on 5070 Ti) |
+| **RTX 5070 Ti Trainability** | LoRA / SFT on Symon-trained trunk only (scratch requires cluster) |
+| **Estimated Commercial Time** | ~1-2+ months cluster scratch on 512-2048x H100 (zero external base weights) |
 | **Estimated Disk Footprint** | ~28-30 GB BF16 / ~8.5-9.0 GB Q4_K_M |
 
 ### Primary Training Sources

@@ -64,8 +64,8 @@ list_local_artifacts() {
         cd "${REPO_ROOT}"
         find . \
             -path './.git' -prune -o \
-            -path './.venv' -prune -o \
-            -path './*/.venv' -prune -o \
+            -path './.venv*' -prune -o \
+            -path './*/.venv*' -prune -o \
             -path './.pytest_cache' -prune -o \
             -type f \( -name '*.pt' -o -name '*.bin' -o -name '*.safetensors' -o -name '*.gguf' \) \
             -print | sed 's|^\./||' | sort

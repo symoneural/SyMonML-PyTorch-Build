@@ -51,6 +51,18 @@
       "description": "Public read-only weather telemetry client with zero API key requirement."
     },
     {
+      "id": "xweather_api",
+      "name": "Xweather Data API",
+      "direction": "input",
+      "base_url": "https://data.api.xweather.com",
+      "auth_type": "client_id_secret",
+      "env_var": "XWEATHER_CLIENT_ID",
+      "requires_key": true,
+      "read_only": true,
+      "capabilities": ["resolve_place", "current_conditions", "daily_forecast"],
+      "description": "Authenticated Xweather REST endpoint powering bridges/mcp-inputs/symon-weather."
+    },
+    {
       "id": "huggingface_api",
       "name": "HuggingFace Hub API",
       "direction": "input",
@@ -59,8 +71,8 @@
       "env_var": "HF_TOKEN",
       "requires_key": false,
       "read_only": true,
-      "capabilities": ["model_card", "dataset_card", "revision_lookup"],
-      "description": "Read-only Hub metadata lookup for base weight revisions & license checks during model commissioning."
+      "capabilities": ["dataset_card", "revision_lookup"],
+      "description": "Read-only Hub dataset metadata & license checks (commercial datasets only — zero external model weights)."
     }
   ]
 }

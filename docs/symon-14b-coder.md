@@ -13,13 +13,13 @@
 | --- | --- |
 | **Model ID** | `symon-14b-coder` |
 | **Core Architecture** | Code completion (FIM) & repo debugging agent |
-| **Closest Reference** | [Qwen/Qwen2.5-Coder-14B-Instruct](https://huggingface.co/Qwen/Qwen2.5-Coder-14B-Instruct) |
+| **Closest Reference** | Symon First-Party Code & FIM Transformer (14B Unit-Test RL) |
 | **Shared Engine** | `training/engines/transformer_torch/` |
 | **Context Stage** | 32k-128k |
 | **Post-Training RL / Alignment** | Unit-test pass/fail RL |
 | **RTX 5070 Ti Serve Fit** | ~9-11 GB VRAM (Q4_K_M) |
-| **RTX 5070 Ti Trainability** | LoRA / QLoRA on repository tasks |
-| **Estimated Commercial Time** | ~2-4 weeks on 512-1024x H100 from scratch (hrs-2 days QLoRA on 5070 Ti) |
+| **RTX 5070 Ti Trainability** | LoRA / FIM SFT on Symon-14B trunk only (scratch requires cluster) |
+| **Estimated Commercial Time** | ~2-4 weeks cluster scratch on 512-1024x H100 (zero external base weights) |
 | **Estimated Disk Footprint** | ~28-30 GB BF16 / ~8.5-9.0 GB Q4_K_M |
 
 ### Primary Training Sources
@@ -65,13 +65,23 @@ Creates/verifies `training/symon-14b-coder/{data,checkpoints,runs,exports}` and 
 bash scripts/symon-14b-coder/02_prepare_data.sh
 ```
 
-### Step 3 — Launch Training (CLI / Detached Shell Only)
-Training launches stay in the terminal / `systemd` while the WebUI acts purely as a live monitor:
+### Step 3 — Run Any Rung in the `symon-coder-a -> symon-14b-coder` Ladder
+Every progressive 100% first-party Symon-Coder rung is defined in `training/symon-14b-coder/ladder.json` and runnable directly via `scripts/symon-14b-coder/ladder/run_rung.sh` (or its named script):
+
+| Rung | Params | Hardware | Named Script |
+| :--- | ---: | :--- | :--- |
+| `symon-coder-a` | `322.1M` | `1x RTX 5070 Ti` (4K SFT + DPO) | `bash scripts/symon-14b-coder/ladder/run_coder_a.sh` |
+| `symon-coder-b` | `322.1M` | `1x RTX 5070 Ti` (FIM + Unit-Test RL) | `bash scripts/symon-14b-coder/ladder/run_coder_b.sh` |
+| `symon-coder-c` | `559.9M` | `1x RTX 5070 Ti` (Scratch Dense 4K) | `bash scripts/symon-14b-coder/ladder/run_coder_c.sh` |
+| `symon-coder-d` | `1.16B` | `1x RTX 5070 Ti + 94 GiB RAM` (8K CPU-AdamW) | `bash scripts/symon-14b-coder/ladder/run_coder_d.sh` |
+| `symon-coder-e` | `2.96B` | `4x 48GB / 2x H100 FSDP` (16K) | `bash scripts/symon-14b-coder/ladder/run_coder_e.sh` |
+| `symon-coder-f` | `6.93B` | `8x H100 FSDP` (32K) | `bash scripts/symon-14b-coder/ladder/run_coder_f.sh` |
+| `symon-14b-coder` | `14.04B` | `Multi-Node H100 FSDP` (32K FIM+RL) | `bash scripts/symon-14b-coder/ladder/run_symon_14b_coder.sh` |
 
 ```bash
-bash scripts/symon-14b-coder/03_train.sh check        # verify engine & staging
-# Once dataset & base checkpoint are staged under training/symon-14b-coder/data/:
-bash scripts/symon-14b-coder/03_train.sh run
+bash scripts/symon-14b-coder/03_train.sh check        # verify all 7 rungs + FIM & unit-test verifier
+bash scripts/symon-14b-coder/ladder/run_coder_b.sh fim-rl    # start Rung B (322M FIM + Unit-Test RL)
+bash scripts/symon_watchdog_launch.sh --pipeline coder_ladder_local_v1  # auto-chain Rungs B -> C -> D
 ```
 
 Monitor live step counters, loss curves, sample outputs, logs, and NVIDIA GPU thermals/power/VRAM at:

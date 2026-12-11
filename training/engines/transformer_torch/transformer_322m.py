@@ -1,7 +1,7 @@
 """
 Step 2B: Modern ~322M Decoder-Only Transformer + <15 GB VRAM Preflight Guard
 ============================================================================
-Upgrades every single block from Step 1 to modern Llama/Qwen-style internals:
+Upgrades every single block from Step 1 to modern RoPE + GQA + SwiGLU internals:
   1. RoPE (Rotary Position Embeddings)  — rotates Q & K instead of adding learned pos_emb
   2. GQA (Grouped-Query Attention)      — 16 Q heads share 4 KV heads (4x smaller KV cache!)
   3. QK-Norm                            — RMSNorm on Q & K per head prevents attention spikes
@@ -148,7 +148,7 @@ class GroupedQueryAttention(nn.Module):
 
 class SwiGLUMLP(nn.Module):
     """
-    SwiGLU gated feed-forward network used in Llama / Qwen / Mistral:
+    SwiGLU gated feed-forward network (pre-norm RMSNorm + SiLU gate):
       out = down_proj(SiLU(gate_proj(x)) * up_proj(x))
     """
 
@@ -300,7 +300,7 @@ class ModernTransformerLM(nn.Module):
 
     def compile_blocks(self) -> None:
         """
-        Per-block torch.compile (same pattern used by Meta's torchtitan / Llama 3 trainer):
+        Per-block torch.compile (reduces PyTorch dispatch overhead inside stacked layers):
         compiles ONE Transformer block graph in ~3-5s and reuses it across all 24 layers,
         instead of unrolling 24 layers + chunked CE into a single slow-to-compile giant graph!
         """

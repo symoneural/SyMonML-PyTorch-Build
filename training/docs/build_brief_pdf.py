@@ -36,8 +36,8 @@ MODELS = [
         "num": "1",
         "name": "Symon-0.5B-Nano",
         "sub": "(Edge Dense)",
-        "ref": "SmolLM2-360M-Instruct",
-        "href": "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct",
+        "ref": "Symon-0.5B Dense GQA",
+        "href": "",
         "state": "engine_ready (distill harness; needs real corpus loader)",
         "type": "Dense causal LM (edge chat tier)",
         "sources": "FineWeb-Edu + DCLM + The Stack + SmolTalk + 14B teacher traces",
@@ -50,7 +50,7 @@ MODELS = [
         "train_fit": "Full BF16 SFT/DPO or scratch tests (~20k+ tok/s); easy fit",
         "reuse": "Receives distilled traces DOWN from 14B-Coder/Core",
         "pdf_time": "Scratch: days (64xH100) | 5070 Ti adapt: <1 day",
-        "new_time": "~3-8 hrs SFT/DPO from 360M-0.5B open base",
+        "new_time": "~1-3 days pure scratch pretrain+SFT/DPO on 1x RTX 5070 Ti",
         "verdict": ("FASTER", "ok"),
         "disk": "~0.7-1.2 GB BF16 / ~250-450 MB Q4_K_M",
         "col_cls": "",
@@ -59,8 +59,8 @@ MODELS = [
         "num": "2",
         "name": "Symon-2B-Bit",
         "sub": "(1.58-bit Ternary)",
-        "ref": "bitnet-b1.58-2B-4T",
-        "href": "https://huggingface.co/microsoft/bitnet-b1.58-2B-4T",
+        "ref": "Symon-2B 1.58-Bit Ternary",
+        "href": "",
         "state": "engine_ready (ternary Python sim; bitnet.cpp missing)",
         "type": "Ternary {-1, 0, +1} BitLinear weights",
         "sources": "DCLM / FineWeb-Edu + curated math/synth text + SFT/DPO pairs",
@@ -82,21 +82,21 @@ MODELS = [
         "num": "3",
         "name": "Symon-14B-Core",
         "sub": "(Mid Dense Trunk)",
-        "ref": "Qwen3-14B",
-        "href": "https://huggingface.co/Qwen/Qwen3-14B",
-        "state": "engine_ready (needs peft/bitsandbytes/unsloth + 14B base)",
+        "ref": "Symon-14B Flagship Dense",
+        "href": "",
+        "state": "engine_ready (reserved for multi-GPU first-party cluster trunk)",
         "type": "Dense generalist flagship trunk",
         "sources": "Web crawl + STEM + multilingual + general SFT/DPO",
-        "corpus": "Scratch: 15T-36T tok; Local: 50k-150k generalist QLoRA",
-        "twist": "Large 14B dense stack (recommend shared trunk w/ Cols 4 & 5)",
+        "corpus": "Scratch: 15T-36T tok; Local: Symon-trained trunk adapter SFT",
+        "twist": "Large 14B dense stack (100% first-party scratch trunk w/ Cols 4 & 5)",
         "ctx": "32k-128k YaRN",
-        "sft": "Packed 2k-4k multi-domain QLoRA SFT",
+        "sft": "Packed 2k-4k multi-domain SFT on Symon trunk",
         "rl": "DPO + rubric RL",
         "serve": "~9-11 GB (Q4_K_M + dynamic LoRA)",
-        "train_fit": "4-bit QLoRA (~11-13 GB VRAM); AMD compute strongly advised",
-        "reuse": "HUB TRUNK: ~9 GB Q4/NF4 base shared by Coder & Think LoRAs",
-        "pdf_time": "Scratch: 1-2 mo (1k+xH100) | 5070 Ti QLoRA: hrs-2 days",
-        "new_time": "~4-10 hrs packed 4-bit QLoRA (~1.8-3.5k tok/s w/ Unsloth)",
+        "train_fit": "Scratch requires H100 cluster (5070 Ti serves Q4 or adapts Symon trunk)",
+        "reuse": "CLUSTER TRUNK: shared by Symon-14B-Coder & Think once cluster-pretrained",
+        "pdf_time": "Scratch: 1-2 mo (512-2048x H100, zero external weights)",
+        "new_time": "Deferred to cluster phase (5070 Ti focuses on <=1B scratch + Imager)",
         "verdict": ("FASTER (TRUNK)", "ok"),
         "disk": "~28-30 GB BF16 / ~8.5-9.0 GB Q4_K_M (+~150 MB LoRA)",
         "col_cls": "",
@@ -105,20 +105,20 @@ MODELS = [
         "num": "4",
         "name": "Symon-14B-Think",
         "sub": "(CoT Reasoner)",
-        "ref": "DeepSeek-R1-Distill-Qwen-14B",
-        "href": "https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Qwen-14B",
-        "state": "engine_ready (synth GRPO harness; needs trl + verifier data)",
+        "ref": "Symon-14B CoT GRPO",
+        "href": "",
+        "state": "engine_ready (cluster 14B trunk GRPO; local prototypes on Symon-322M/0.5B)",
         "type": "Explicit <think> reasoning LM",
-        "sources": "Shared 14B base + verified <think> math/code traces + R1 distill",
+        "sources": "Symon 14B trunk + verified <think> math/code traces + synthetic distill",
         "corpus": "Inherits 14B base; SFT on verified CoT + unit-test GRPO prompts",
         "twist": "Multi-rollout GRPO (4-8 gens/step) is decode-bottlenecked",
         "ctx": "32k-128k long CoT",
         "sft": "Distilled verified <think> traces first (fast SFT)",
         "rl": "GRPO on math/code verifiers",
         "serve": "~9-11 GB (Q4_K_M)",
-        "train_fit": "4-bit QLoRA + vLLM/local GRPO (~12-14.5 GB; AMD compute req.)",
+        "train_fit": "Cluster GRPO on Symon-14B trunk (<=1B prototypes on 5070 Ti)",
         "reuse": "ADAPTER/CONTINUE: branch on 14B-Core or 14B-Coder (~150 MB)",
-        "pdf_time": "From 14B base: ~days on 8-64x H100 (local time unstated)",
+        "pdf_time": "Cluster: ~days on 8-64x H100 after Symon-14B scratch trunk",
         "new_time": "~2-6 hrs distilled <think> SFT; ~1-3 days if online GRPO",
         "verdict": ("SLOWER GRPO", "warn"),
         "disk": "~28-30 GB BF16 / ~8.5-9.0 GB Q4_K_M (shared if 14B unified)",
@@ -127,23 +127,23 @@ MODELS = [
     {
         "num": "5",
         "name": "Symon-14B-Coder",
-        "sub": "(Code & FIM · NEXT)",
-        "ref": "Qwen2.5-Coder-14B-Instruct",
-        "href": "https://huggingface.co/Qwen/Qwen2.5-Coder-14B-Instruct",
-        "state": "NEXT TARGET (needs peft/bnb/trl/unsloth + FIM/repo loader)",
-        "type": "Code completion (FIM) & repo debugging agent",
-        "sources": "OSS repos (FIM spans), git commits, stack traces, unit tests",
-        "corpus": "Scratch: 5.5T+ tok; Local: 50k-150k FIM/repo QLoRA pairs",
-        "twist": "Fill-in-Middle (<fim_prefix/middle/suffix>) + test-verified traces",
-        "ctx": "32k-128k repo-wide (2k-4k train chunks)",
-        "sft": "Synthetic AST + pytest/debug trajectory SFT",
-        "rl": "Short unit-test pass/fail DPO / RL",
-        "serve": "~9-11 GB (Q4_K_M)",
-        "train_fit": "4-bit QLoRA (~11-13 GB VRAM); AMD compute frees ~1.3+ GiB",
-        "reuse": "Shares unified 14B trunk & emits verified code traces for Nano",
-        "pdf_time": "Scratch: 2-4 wks (512+xH100) | 5070 Ti QLoRA: hrs-2 days",
-        "new_time": "~4-12 hrs focused FIM/repo QLoRA (+2-4 hrs unit-test DPO)",
-        "verdict": ("FASTER · PRIORITY", "focus"),
+        "sub": "(Code & FIM)",
+        "ref": "Symon-14B Code FIM + RL",
+        "href": "",
+        "state": "Rung A+B (322M) DONE · Rung C (560M) DONE · Rung E (2.96B Scratch) LIVE NOW",
+        "type": "Code completion (FIM) & unit-test RL (progressive scaling ladder)",
+        "sources": "OpenCodeInstruct (CC-BY-4.0) + FIM spans + Python unit-test suites",
+        "corpus": "A/B (322M) -> C (560M) DONE · E (2.96B) LIVE on RTX 5070 Ti + 94G RAM",
+        "twist": "Fill-in-Middle (<|fim_*|>) + sandbox unit-test pass/fail GRPO RL across rungs",
+        "ctx": "4K (A–C) -> 8K (D) -> 16K–32K (E–14B)",
+        "sft": "Cached 4K code dialogues + deterministic FIM spans",
+        "rl": "Subprocess Python unit-test pass/fail RL + DPO",
+        "serve": "~7.2-9.0 GB Q4_K_M on 5070 Ti (A–C fit <=1.1 GiB); Commercial CPU :9200 serves Apache-2.0 gpt-oss-20b",
+        "train_fit": "E (2.96B) running cleanly at ~2.4k tok/s (12.65/13.62 GB VRAM) on 5070 Ti",
+        "reuse": "Two-Track IP: 100% First-Party Scratch (A–E) + Commercial CPU Open-Weight (:9200)",
+        "pdf_time": "A/B/C DONE · E (2.96B) active LIVE · F/14B cluster phase",
+        "new_time": "Coder-C (560M) DONE (step 2,772) -> Coder-E (2.96B) LIVE NOW -> Commercial Revenue Funded Hardware",
+        "verdict": ("LATER SCALE", "focus"),
         "disk": "~28-30 GB BF16 / ~8.5-9.0 GB Q4_K_M (~150 MB LoRA)",
         "col_cls": "col-focus",
     },
@@ -151,9 +151,9 @@ MODELS = [
         "num": "6",
         "name": "Symon-21B-A3.6B-Pro",
         "sub": "(MoE + RLVR)",
-        "ref": "gpt-oss-20b",
-        "href": "https://huggingface.co/openai/gpt-oss-20b",
-        "state": "engine_ready (needs Unsloth/MXFP4/triton kernels & tight VRAM)",
+        "ref": "Symon-21B Sparse MoE",
+        "href": "",
+        "state": "engine_ready (cluster 21B MoE slot; local Top-2 MoE tested at <=1B)",
         "type": "21B sparse MoE (32 experts, top-4 / ~3.6B active)",
         "sources": "STEM/web docs + multi-channel analysis/final + tool traces",
         "corpus": "Trillions tok scratch; Local: sparse adapter SFT/RL",
@@ -164,8 +164,8 @@ MODELS = [
         "serve": "~13-16 GB (MXFP4/Q4 — near 16.3 GB ceiling)",
         "train_fit": "Extreme squeeze on 16.3 GB; paged/CPU offload slows 3-6x",
         "reuse": "MoE router/expert weights do not cross-load with dense 14B",
-        "pdf_time": "Scratch: wks (1k+xH100) | 5070 Ti Unsloth GRPO: ~1-3 days",
-        "new_time": "~3-7 days on 1x 5070 Ti (offload/OOM-bound for GRPO)",
+        "pdf_time": "Cluster scratch: wks (512-2048x H100, zero external weights)",
+        "new_time": "Cluster target (~3-7 days only for post-trunk adapter)",
         "verdict": ("SLOWER / TIGHT", "risk"),
         "disk": "~42 GB BF16 / ~11.3-13.8 GB MXFP4/Q4 (34% of free NVMe)",
         "col_cls": "",
@@ -174,21 +174,21 @@ MODELS = [
         "num": "7",
         "name": "Symon-8B-Flow",
         "sub": "(Mamba-2 Hybrid)",
-        "ref": "Nemotron-H-8B-Base-8K",
-        "href": "https://huggingface.co/nvidia/Nemotron-H-8B-Base-8K",
+        "ref": "Symon-8B Mamba-2 Hybrid",
+        "href": "",
         "state": "engine_ready (needs mamba_ssm + causal_conv1d on sm_120)",
         "type": "Mamba-2 SSM + selective attention layers",
         "sources": "Long-document web/book/code streams (128k+) + tool sets",
-        "corpus": "Trillions tok scratch; Local: 8B QLoRA long-doc adapt",
+        "corpus": "Trillions tok cluster scratch; Local: <=1B Mamba-2 SSM prototypes",
         "twist": "Near-flat KV memory at ultra-long context",
         "ctx": "128k+ constant-state SSM",
         "sft": "Long-doc synthesis + tool SFT",
         "rl": "ProRL / preference tuning",
         "serve": "~5-8 GB (Q4/FP8)",
-        "train_fit": "~8-10 GB QLoRA once mamba_ssm compiles on Blackwell CUDA",
+        "train_fit": "8B scratch requires cluster; small SSM prototypes fit on 5070 Ti",
         "reuse": "SSM blocks incompatible w/ Transformer weights; prompt/eval shared",
-        "pdf_time": "Scratch: 1-3 wks (256+xH100) | 5070 Ti QLoRA: hrs-1 day",
-        "new_time": "~3-10 hrs QLoRA ONCE mamba_ssm sm_120 build succeeds",
+        "pdf_time": "Scratch: 1-3 wks (256-512x H100, zero external weights)",
+        "new_time": "Cluster trunk required first (~3-10 hrs local adapt AFTER build)",
         "verdict": ("BUILD BOTTLENECK", "warn"),
         "disk": "~16 GB BF16 / ~4.8-5.5 GB Q4_K_M",
         "col_cls": "",
@@ -197,9 +197,9 @@ MODELS = [
         "num": "8",
         "name": "Symon-12B-Vision",
         "sub": "(Vision-Lang)",
-        "ref": "gemma-3-12b-it",
-        "href": "https://huggingface.co/google/gemma-3-12b-it",
-        "state": "engine_ready (needs SigLIP + VLM QLoRA + mmproj export)",
+        "ref": "Symon-12B Vision-Lang",
+        "href": "",
+        "state": "engine_ready (cluster VLM trunk + local compact multimodal_omni)",
         "type": "Text + Image multimodal (dense + vision tower)",
         "sources": "Web text + alt-text image pairs, OCR docs, charts, UI screenshots",
         "corpus": "Text + image-text pairs; pre-extract vision features into 94 GB RAM",
@@ -209,8 +209,8 @@ MODELS = [
         "rl": "Multimodal RLHF",
         "serve": "~8-10 GB (Q4_K_M + mmproj)",
         "train_fit": "~13-15.5 GB VRAM freezing vision tower; AMD compute required",
-        "reuse": "Vision projector stays paired w/ gemma-3 12B weights",
-        "pdf_time": "Scratch: 2-4 wks (512+xH100) | 5070 Ti VLM-LoRA: hrs-2 days",
+        "reuse": "Vision projector stays paired w/ Symon 12B trunk",
+        "pdf_time": "Scratch: 2-4 wks (512-1024x H100, zero external weights)",
         "new_time": "~8-24 hrs frozen-tower Vision-LoRA (image res capped)",
         "verdict": ("MATCHES / TIGHT", "warn"),
         "disk": "~24.4 GB BF16 / ~6.8-7.5 GB Q4_K_M + mmproj",
@@ -220,8 +220,8 @@ MODELS = [
         "num": "9",
         "name": "Symon-7B-Omni",
         "sub": "(Voice + Vision)",
-        "ref": "Qwen2.5-Omni-7B",
-        "href": "https://huggingface.co/Qwen/Qwen2.5-Omni-7B",
+        "ref": "Symon-7B Omni Thinker-Talker",
+        "href": "",
         "state": "engine_ready (audio/vision scaffold; needs multimodal adapters)",
         "type": "Dual Thinker-Talker (Text + Image + Audio-in/out)",
         "sources": "Text + ASR/speech audio + video/image pairs + speech transcripts",
@@ -231,7 +231,7 @@ MODELS = [
         "sft": "Multi-turn speech + vision SFT",
         "rl": "Audio prosody + helpfulness RL",
         "serve": "~7-10 GB (Q4/AWQ + audio)",
-        "train_fit": "~9-12 GB adapter QLoRA; CPU RAM pre-extraction avoids stalls",
+        "train_fit": "~9-12 GB Symon-trunk adapter SFT; cluster needed for 7B scratch",
         "reuse": "Audio/vision adapters tied to Omni-7B Thinker-Talker",
         "pdf_time": "Scratch: 2-4 wks (256+xH100) | 5070 Ti adapter: ~1-3 days",
         "new_time": "~6-16 hrs adapter SFT w/ RAM feature pre-caching",
@@ -245,21 +245,21 @@ MODELS = [
         "sub": "(LIVE · OVERNIGHT)",
         "ref": "First-party 322M (local)",
         "href": "",
-        "state": "LIVE NOW — 4K Trunk (step 560+) -> Coder+DPO -> Instruct+DPO",
-        "type": "Compact dense causal LM (RoPE + GQA + SwiGLU + QK-Norm)",
-        "sources": "FineWeb-Edu (4.7B tok) + OpenCodeInstruct (CC-BY) + SmolTalk/oasst2/Aya + HelpSteer2",
-        "corpus": "Pre-cached NVMe: 81.3k Coder SFT + 68.7k Instruct SFT + 11.7k DPO pairs",
-        "twist": "100% first-party scratch; chunked 4K CE (<6.5 GB VRAM); SyMoNeuRaL GGUF stamp",
-        "ctx": "4K active (long_context_4k)",
-        "sft": "Stage 2 Coder (4k) & Stage 6 Instruct-4K (4k) sharing 4K trunk",
-        "rl": "Stages 4 & 8 native PyTorch DPO (HelpSteer2 + oasst2)",
-        "serve": "328 MiB Q8_0 GGUF CPU (:9200); Coder & 4K queued",
-        "train_fit": "20.5k tok/s 4K pretrain (6.8/7.3 GB); 4K chunked SFT (6.0/6.4 GB); DPO (7.5/8.0 GB)",
-        "reuse": "PATH A TRUNK: 1 shared 4K trunk -> Coder+DPO + Instruct-4K+DPO",
-        "pdf_time": "~2 days scratch (~36-45h base + ~2h SFT)",
-        "new_time": "~8.2-9.5h unattended overnight (pre-cached, auto-resume, MinIO push)",
-        "verdict": ("TRAINING LIVE", "live"),
-        "disk": "713 MB BF16 / 328 MiB GGUF per branch (115.8 GiB free NVMe)",
+        "state": "LIVE NOW: Coder-A/B/C & ASAP-4 DONE (106 obj / 95 GiB MinIO) · Symon-Coder-E (2.96B) LIVE",
+        "type": "Two-Track Commercial + Sovereign R&D (0 MiB VRAM CPU Serving + GPU Training)",
+        "sources": "Track 1 Scratch: FineWeb-Edu + OpenCodeInstruct + SmolTalk/oasst2/Aya + HelpSteer2 · Track 2 Commercial: Apache-2.0 gpt-oss-20b CPU",
+        "corpus": "Pre-cached NVMe: 81.3k Coder SFT + 68.7k Instruct SFT + 11.7k DPO + 2.96B Coder-E active",
+        "twist": "0 MiB GPU stolen: gpt-oss-20b MXFP4 runs 8.28 tok/s on CPU/DDR4 + Symon Dot + SymonControl iOS",
+        "ctx": "4K First-Party · 8K Commercial CPU · API Keys + Stripe Wallet",
+        "sft": "Coder-6500 & Instruct-4K DONE · Symon-Coder-C (560M) DONE · Symon-Coder-E (2.96B) LIVE",
+        "rl": "Coder-B (FIM+RL) DONE; 6500-DPO (62.5%); 4K-DPO (79.2%); Symon-Coder-E active",
+        "serve": "CPU :9200 gpt-oss-20b MXFP4 (Apache-2.0) · NVMe /MinIO 670G · First-Party 27 GGUFs archived",
+        "train_fit": "2.96B Coder-E running 2.4k tok/s (12.65/13.62 GB VRAM) while CPU serves :9200 cleanly",
+        "reuse": "TWO-TRACK LAUNCH: Commercial API + Symon Dot + SymonControl iOS fund next AI node",
+        "pdf_time": "~2 days 322M scratch · Two-Track Commercial LIVE",
+        "new_time": "Coder-C DONE -> Coder-E (2.96B) LIVE · Commercial Pro 20B CPU + Dot + iOS App LIVE",
+        "verdict": ("COMMERCIAL + R&D LIVE", "live"),
+        "disk": "670G /MinIO (568G free) · 246G /SymonCloud (141G free) · 768G /home (199G free)",
         "col_cls": "col-live",
     },
 ]
@@ -295,7 +295,7 @@ def _render_html() -> str:
 
     rows_html = "\n".join(
         [
-            row("Closest Reference Tier", ref_cell, cls="mono-sm"),
+            row("Architecture Class", ref_cell, cls="mono-sm"),
             row("Repo Status Today", lambda m: f"<strong>{m['state']}</strong>"),
             row("Core Model Type", lambda m: m["type"]),
             row("Training Sources<br>(Datasets, Docs, Traces)", lambda m: m["sources"]),
@@ -310,7 +310,7 @@ def _render_html() -> str:
             row("Original PDF Est. Time<br>(on 5070 Ti)", lambda m: m["pdf_time"]),
             row("Updated Assessed Time<br>(After Setup on SYMON)", lambda m: f"<strong>{m['new_time']}</strong>"),
             row("Assessment vs. PDF", verdict_cell),
-            row("Est. Disk &amp; NVMe Note<br>(124.7 GiB Free Today)", lambda m: m["disk"]),
+            row("Est. Disk &amp; NVMe Note<br>(349G /home + 103G /MinIO)", lambda m: m["disk"]),
         ]
     )
 
@@ -564,34 +564,34 @@ def _render_html() -> str:
 <div class="sheet">
   <div class="hdr">
     <div>
-      <div class="kicker">First-Party Symon / Engineering Assessment &amp; Overnight Runbook · Dec 10, 2026</div>
-      <h1>Symon model roadmap and repo plan</h1>
-      <div class="subtitle">All 10 models audited on SYMON (i9-10900KF · 94 GiB RAM · 115.8 GiB free NVMe · RTX 5070 Ti AMD Compute Mode 16,303 MiB sm_120) · Commit <strong>f7cace3</strong> · Mirrored to iCloud.</div>
+      <div class="kicker">SyMoNeuRaL Commercial &amp; First-Party Engineering Blueprint · Updated Dec 11, 2026</div>
+      <h1>Symon model roadmap, commercial revenue &amp; repo plan</h1>
+      <div class="subtitle">SYMON (i9-10900KF · 94 GiB RAM · 768G /home + 670G /MinIO + 246G /SymonCloud · RTX 5070 Ti 16,303 MiB sm_120) · Two-Track Commercial + First-Party IP · Mirrored to iCloud.</div>
     </div>
-    <div class="pill-top">Path A Active · 4K + Coder + Instruct + DPO Overnight</div>
+    <div class="pill-top">Track 1 Scratch: Coder-C (560M) DONE · Coder-E (2.96B) LIVE | Track 2 Commercial: Pro 20B CPU + Dot + SymonControl iOS</div>
   </div>
 
   <div class="top-cards">
     <div class="card3">
-      <h2>01 Path A decision &amp; live stack (commit f7cace3)</h2>
-      <p><strong>100% First-Party Scratch Selected:</strong> Zero external base weights embedded; <code>provenance.py</code> enforces permissive commercial data only (<code>FineWeb-Edu</code>, <code>OpenCodeInstruct</code>, <code>SmolTalk</code>, <code>oasst2</code>, <code>Aya</code>, <code>HelpSteer2</code>) and stamps <code>Garrett McDonald (SyMoNeuRaL)</code> / <code>SymonSaysLLC</code> into SafeTensors &amp; GGUF headers.</p>
-      <p><strong>Overnight Pipeline LIVE:</strong> <code>symon-watchdog</code> (<code>systemd-inhibit sleep:idle</code>) is running <code>first_party_overnight_v2</code> on RTX 5070 Ti (<strong>15.6 GiB</strong> AMD Compute Mode). Stage 1 (<code>long_context_4k</code>) is live at <strong>20.5k tok/s</strong> (6.8/7.3 GB) with pre-cached NVMe datasets (81.3k Coder, 68.7k Instruct, 11.7k DPO).</p>
+      <h2>01 Commercial Launch (0 MiB VRAM CPU Serving)</h2>
+      <p><strong>CPU Shootout Winner (`:9200`):</strong> Benchmarked Apache-2.0 candidates; <strong><code>gpt-oss-20b MXFP4</code></strong> (3.6B active MoE) ran <code>8.28 tok/s</code> with clean HMAC webhook &amp; JSON tool output (beating Qwen2.5-Coder-7B &amp; Qwen3-4B).</p>
+      <p><strong>Revenue Surfaces:</strong> OpenAI Customer API keys (<code>symon_live_*</code>), <strong>Symon Dot</strong> (<code>Meet Your Dot</code>), Stripe token wallet, B2B appliances (<code>$500–$2,500</code>), &amp; native iOS app <strong><code>SymonControl</code></strong>.</p>
     </div>
     <div class="card3">
-      <h2>02 Shared checkpoints &amp; tonight&apos;s deliverables</h2>
-      <p><strong>First-Party Shared 4K Trunk (Live):</strong> One 4K context extension checkpoint (<code>Symon-322M-LongContext-4K</code>, 3,000 steps) feeds both <strong>Symon-322M-Coder</strong> (4k SFT + 500 DPO) and <strong>Symon-322M-Instruct-4K</strong> (4k SFT + 500 DPO) in ~8.2–9.5h overnight, pushing each stage to MinIO.</p>
-      <p><strong>Future Open-Weight 14B Hub (Cols 3–5):</strong> Separate from Path A first-party weights, <code>symon-14b-core/coder/think</code> share one ~9 GB open-weight NF4/Q4 base with compact ~150 MB LoRAs; incompatible architectures (BitNet, Mamba-2, Omni) share curated evaluation &amp; trace workflows only.</p>
+      <h2>02 First-Party R&amp;D: Coder-C DONE &rarr; Coder-E (2.96B) LIVE</h2>
+      <p><strong>Verified S3 Vault (<code>106</code> objs / <code>95 GiB</code>):</strong> <code>/MinIO</code> expanded to <code>670G</code> (<code>568G</code> free), <code>/SymonCloud</code> trimmed to <code>246G</code> (<code>141G</code> free) with <code>symon-rclone-move</code> draining <code>gdrive</code>. <code>Symon-Coder-C</code> (<code>560M</code>) completed step <code>2,772</code>.</p>
+      <p><strong><code>Symon-Coder-E</code> (<code>2.96B</code> Scratch) ACTIVE:</strong> Running live on RTX 5070 Ti (<code>12.65/13.62 GB VRAM</code>, ~<code>2.4k tok/s</code>) strictly isolated from Apache-2.0 commercial serving.</p>
     </div>
     <div class="card3">
-      <h2>03 Packages audit: active .venv vs future QLoRA env</h2>
-      <p><strong>Active <code>.venv</code> (Untouched while training):</strong> Runs <code>torch 2.15</code>, <code>triton 3.9</code>, <code>transformers 5.27</code>, <code>datasets 5.2</code>, <code>safetensors 0.8</code>. <strong><code>unsloth</code> is intentionally NOT installed</strong> here because <code>provenance.py</code> blocks AGPL-risk <code>unsloth</code> tooling on Path A commercial runs.</p>
-      <p><strong>Deferred Future Tracks (separate <code>.venv-qlora</code> later):</strong> <code>accelerate</code>, <code>peft</code>, <code>bitsandbytes</code>, <code>trl</code>, <code>einops</code> (for 14B/21B/VLM LoRAs) and Blackwell <code>sm_120</code> CUDA builds (<code>flash-attn</code>, <code>mamba-ssm</code>, <code>causal-conv1d</code>) remain NOT INSTALLED during tonight&apos;s GPU run and belong in an isolated <code>.venv-qlora</code> post-run.</p>
+      <h2>03 Packages audit: clean `.venv` &amp; `107/107` tests</h2>
+      <p><strong>Verified Stack (`make test` GREEN):</strong> <code>training/test_all.py</code> (<code>12/12</code>), stack (<code>7/7</code>), unit (<code>107/107</code>), preflight (<code>23/23</code>). First-party engine apps (`ravencalc`, `sigils`, `streamer`, `voice`, `live`) &amp; Apple <code>SymonKit</code> wired cleanly.</p>
+      <p><strong>100% Own-Weights Discipline:</strong> Zero third-party base checkpoints or external adapter shortcuts touch this workspace. Every 2B–21B track is reserved strictly for future multi-GPU first-party cluster scratch training.</p>
     </div>
   </div>
 
   <div class="sec-bar">
     <h2>Model Comparison — Updated SYMON Assessment (RTX 5070 Ti 16.3 GiB)</h2>
-    <span class="sec-note">Path A first-party 322M-* overnight pipeline is LIVE (Col 10); Col 5 (14B-Coder) represents the separate open-weight QLoRA expansion path once isolated <code>.venv-qlora</code> deps are staged.</span>
+    <span class="sec-note">Direct 100% first-party path is LIVE (Col 10 &rarr; ASAP-4 Imager &rarr; Col 1 0.5B scratch on 5070 Ti); Cols 2–9 are strictly future multi-GPU cluster scratch tracks (zero external base weights).</span>
   </div>
 
   <table class="matrix">
@@ -609,25 +609,25 @@ def _render_html() -> str:
   <div class="bot-title">Active Overnight Pipeline, Reliability Watchdog &amp; Package Separation</div>
   <div class="bot-cards">
     <div class="box">
-      <h3>Active 9-stage overnight flow (Path A)</h3>
-      <p><strong>Stages 1–9:</strong> <code>long_context_4k</code> (3,000 steps) &rarr; <code>Symon-322M-Coder</code> (4,000 steps) &rarr; HF+GGUF export &rarr; <code>Coder DPO</code> (500) &rarr; Export &rarr; <code>Symon-322M-Instruct-4K</code> (4,000 steps) &rarr; Export &rarr; <code>Instruct DPO</code> (500) &rarr; Export.</p>
-      <p><strong>VRAM Safety:</strong> <code>chunked_loss.py</code> keeps 4K SFT at <strong>6.04/6.41 GB</strong> and DPO at <strong>7.49/8.04 GB</strong>; zero noisy early-stopping (<code>patience=0</code>).</p>
+      <h3>Active 100% first-party continuous queue</h3>
+      <p><strong>Rung A/B + ASAP 4/4 DONE:</strong> <code>Coder-6500</code> SFT+DPO, <strong>Coder-B (FIM+RL)</strong> (9 HF / 27 GGUFs) and <code>Sticker</code>/<code>Upscale</code>/<code>Generate</code>/<code>Restyle</code> all finished cleanly (<code>101/101</code> completed on <code>/MinIO</code> = <code>88.55 GiB</code>).</p>
+      <p><strong>Coder Ladder Live (<code>coder_ladder_local_v1</code>):</strong> <strong>Symon-Coder-C (<code>560M</code> Scratch)</strong> training live on 5070 Ti &rarr; <strong>Symon-Coder-D (<code>1.16B</code> Scratch)</strong> next.</p>
     </div>
     <div class="box">
-      <h3>Persistence, Storage &amp; iCloud Sync</h3>
-      <p><strong>Detached Watchdog:</strong> Runs inside <code>systemd-run --user --scope</code> + <code>systemd-inhibit sleep:idle</code>, polls every 15s (auto-resume, &ge;86&deg;C thermal pause, &lt;8 GB disk guard), pushes each completed stage to MinIO.</p>
-      <p><strong>iCloud &amp; Cloud Mirror:</strong> Every regeneration via <code>build_brief_pdf.py</code> auto-mirrors directly to <code>/home/google/icloud/Symon_Model_Roadmap_and_Repo_Plan.pdf</code> alongside <code>make sync-cloud</code>.</p>
+      <h3>Persistence, External /MinIO &amp; Satechi BiSync</h3>
+      <p><strong>Dynamic Satechi NVMe Layout:</strong> <code>minio.service</code> runs on <code>/MinIO</code> (<code>/dev/sda1</code>, <code>103G</code>, <code>101</code> objects) beside <code>/SymonCloud</code> (<code>/dev/sda2</code>, <code>813G</code>, live <code>rclone bisync</code> for <code>~/gdrive</code>) &amp; <code>/home</code> (<code>768G</code>).</p>
+      <p><strong>iCloud &amp; Cloud Mirror:</strong> Every regeneration via <code>build_brief_pdf.py</code> auto-mirrors to <code>/home/google/icloud/Symon_Model_Roadmap_and_Repo_Plan.pdf</code> alongside <code>SYMONFLEX</code>.</p>
     </div>
     <div class="box">
-      <h3>Post-run QLoRA / Mamba package roadmap</h3>
-      <p><strong>Never mutate <code>.venv</code> mid-run:</strong> Keep tonight&apos;s GPU run isolated in active <code>.venv</code> (which enforces zero <code>unsloth</code>). Once Stage 9 completes, stage an isolated <code>.venv-qlora</code> for open-weight 14B/8B experiments.</p>
-      <p><strong>What goes in <code>.venv-qlora</code>:</strong> <code>accelerate</code>, <code>peft</code>, <code>bitsandbytes</code>, <code>trl</code>, <code>einops</code> cleanly + optional Blackwell <code>sm_120</code> builds for <code>flash-attn</code>, <code>mamba-ssm</code>, <code>causal-conv1d</code> (keep <code>unsloth</code> strictly out of Path A).</p>
+      <h3>Direct Next Scale-Up (100% First-Party Scratch)</h3>
+      <p><strong>Unified Clean <code>.venv</code> Only:</strong> Zero external base downloads or third-party wrapper dependencies across any run or export (<code>SymonForCausalLM</code> / <code>symon</code> native arch).</p>
+      <p><strong>Next On-Box Compute Allocation:</strong> Right now training <strong>Symon-Coder-C</strong> (<code>560M</code> scratch) &rarr; <strong>Symon-Coder-D</strong> (<code>1.16B</code> scratch), reserving 2B–21B purely for multi-GPU cluster runs.</p>
     </div>
   </div>
 
   <div class="ftr">
-    <span><strong>SYMONSTACK / PATH A OVERNIGHT ROADMAP</strong> · Scratch weights (322M-*) are 100% first-party owned; 2B–21B scale runs remain gated on separate QLoRA/kernel staging &amp; commercial licensing choice.</span>
-    <span><strong>A2 LANDSCAPE | COMMIT F7CACE3 | DEC 10, 2026</strong></span>
+    <span><strong>SYMONSTACK / DIRECT FIRST-PARTY ROADMAP</strong> · 100% scratch-owned weights (SymonSaysLLC); zero external base models or external adapters; 2B–21B reserved for multi-GPU cluster scratch.</span>
+    <span><strong>A2 LANDSCAPE | CODER-A/B + ASAP-4 DONE · CODER-C (560M) LIVE | DEC 11, 2026</strong></span>
   </div>
 </div>
 </body>

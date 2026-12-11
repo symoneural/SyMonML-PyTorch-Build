@@ -6,7 +6,7 @@
 - **Shared Symon Core:** `training/engines/vision_cnn/core/symon_vision_core.safetensors`
 - **Job:** Read exact characters (nameplate/doc crop -> literal text, confidence & bbox)
 - **Architecture Target:** 10-60M OCR detector + recognizer; not an LLM
-- **Closest Reference Tier:** [PP-OCRv5 mobile (Lightweight detect + read)](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_safetensors) *(reference weights not bundled)*
+- **Closest Reference Tier:** Symon First-Party Compact OCR Sequence CNN+BiGRU
 - **Training Sources:** Synthetic and owned labels with glare, rotation and wear; hold out label designs
 - **Held-Out Test:** Exact-string accuracy; flag uncertain digits instead of completing them
 - **Weights on Disk (FP16/BF16):** 20-120 MB FP16 / BF16 only

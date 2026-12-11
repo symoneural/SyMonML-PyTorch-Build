@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Export & local OpenAI API serving for symon-322m-instruct
 # Usage:
-#   bash run.sh export [args...]   # Export best.pt -> HF (Qwen3) & GGUF (F16/Q8_0/Q4_K_M)
+#   bash run.sh export [args...]   # Export best.pt -> Symon SafeTensors & GGUF (F16/Q8_0/Q4_K_M)
 #   bash run.sh serve  [args...]   # Serve local checkpoint via standalone OpenAI API
 set -euo pipefail
 DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

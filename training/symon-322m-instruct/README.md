@@ -3,7 +3,7 @@
 - **Status:** `active_local`
 - **Engine Family:** `training/engines/transformer_torch/`
 - **Core Type:** Compact dense causal LM (RoPE + GQA + SwiGLU + QK-Norm)
-- **Closest Reference Tier:** First-party 322M (local)
+- **Closest Reference Tier:** Symon First-Party 322M Compact Causal LM (RoPE + GQA + QK-Norm)
 - **Training Sources:** FineWeb-Edu (4.70B tok, 36k base) + oasst2 & aya Apache-2.0 split (24,384 train / 1,277 val)
 - **Context Stage:** 1k (4k planned in learn_by_bin/long_context_322m)
 - **Post-Train RL:** Planned (learn_by_interaction/dpo_align_322m)
