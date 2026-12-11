@@ -95,16 +95,20 @@ private struct NativePhotoPicker: UIViewControllerRepresentable {
 struct IdeBridgeView: View {
     @Bindable var store: SymonControlStore
     @State private var promptDraft = ""
-    @State private var mode = "accept-edits"
+    @State private var mode = "auto"
     @State private var continueThread = false
     @State private var isDispatching = false
     @State private var isUploadingAttachment = false
     @State private var showPhotoPicker = false
     @State private var showFileImporter = false
 
+    private var workspaceBusy: Bool {
+        store.ideStatus?.workspaceLock?.locked == true
+    }
+
     private var canDispatch: Bool {
         let hasText = !promptDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return (hasText || !store.pendingAttachments.isEmpty) && !isDispatching && !isUploadingAttachment
+        return (hasText || !store.pendingAttachments.isEmpty) && !isDispatching && !isUploadingAttachment && !workspaceBusy
     }
 
     var body: some View {
@@ -129,6 +133,26 @@ struct IdeBridgeView: View {
                         }
                     }
 
+                    if let lock = store.ideStatus?.workspaceLock {
+                        HStack(spacing: 8) {
+                            Image(systemName: lock.locked ? "lock.fill" : "lock.open.fill")
+                                .foregroundStyle(lock.locked ? .orange : .green)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(lock.locked ? "Workspace Mutex Active" : "Workspace Single-Agent Lock Ready")
+                                    .font(.caption.bold())
+                                if lock.locked, let activeId = lock.activeJobId, !activeId.isEmpty {
+                                    Text("Locked by \(activeId) (\(lock.mode ?? "running")) — concurrent dispatches blocked.")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    Text("Serializes mobile & CLI turns so two agents cannot collide on /home/google/SymonStack.")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+
                     if let convs = store.ideStatus?.conversations, !convs.isEmpty {
                         Picker("Conversation Transcript", selection: $store.selectedConversationId) {
                             ForEach(convs) { conv in
@@ -145,9 +169,14 @@ struct IdeBridgeView: View {
 
                 Section("Send Instruction to IDE Agent (`agy`)") {
                     Picker("Agent Mode", selection: $mode) {
-                        Text("Accept Edits (Recommended)").tag("accept-edits")
-                        Text("Plan / Read-Only").tag("plan")
-                        Text("Auto").tag("auto")
+                        Text("Auto · Edits + Commands (Recommended)").tag("auto")
+                        Text("Accept Edits · Files Only (Blocks Bash)").tag("accept-edits")
+                        Text("Plan · Read-Only").tag("plan")
+                    }
+                    if mode == "accept-edits" {
+                        Text("Note: Accept Edits auto-approves file edits in SymonStack, not shell commands. Use Auto for builds/git/checks.")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
                     }
                     Toggle("Resume selected agy thread", isOn: $continueThread)
 

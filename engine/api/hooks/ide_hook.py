@@ -14,6 +14,7 @@ Security boundaries:
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import mimetypes
@@ -45,6 +46,10 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+class IdeWorkspaceLockedError(RuntimeError):
+    """Raised when a second IDE bridge dispatch is attempted while another agent holds the workspace."""
+
+
 class IdeBridgeHook:
     """SQLite-backed bridge connecting SymonControl mobile/TV clients to local Antigravity sessions."""
 
@@ -65,6 +70,10 @@ class IdeBridgeHook:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.attachments_dir = self.db_path.parent / "ide_attachments"
         self.attachments_dir.mkdir(parents=True, exist_ok=True)
+        self.lock_file_path = self.db_path.with_suffix(".lock")
+        self.handoff_log_path = self.db_path.parent / "symon_handoff_log.jsonl"
+        self._dispatch_lock = threading.Lock()
+        self._active_job_id: str | None = None
         self._init_db()
 
     def _brain_roots(self) -> list[tuple[str, Path]]:
@@ -136,6 +145,17 @@ class IdeBridgeHook:
             cols = {row["name"] for row in conn.execute("PRAGMA table_info(ide_jobs)").fetchall()}
             if "attachments_json" not in cols:
                 conn.execute("ALTER TABLE ide_jobs ADD COLUMN attachments_json TEXT DEFAULT '[]'")
+            # Any job left 'running'/'queued' when a previous API process exited is no longer alive.
+            conn.execute(
+                """
+                UPDATE ide_jobs
+                SET status = 'interrupted',
+                    error_text = CASE WHEN error_text = '' THEN 'API process restarted before job completed.' ELSE error_text END,
+                    finished_utc = ?
+                WHERE status IN ('running', 'queued')
+                """,
+                (_utc_now(),),
+            )
             conn.commit()
 
     def remote_control_status(self) -> dict[str, Any]:
@@ -164,8 +184,63 @@ class IdeBridgeHook:
         except Exception as exc:
             return {"active": False, "detail": str(exc), "url": "https://antigravity.google.com"}
 
+    @staticmethod
+    def _is_subagent_transcript(tr_path: Path) -> bool:
+        """Return True when a transcript was spawned as an internal subagent child (source == SYSTEM)."""
+        try:
+            with tr_path.open("r", encoding="utf-8", errors="replace") as fh:
+                for raw_line in fh:
+                    stripped = raw_line.strip()
+                    if not stripped:
+                        continue
+                    obj = json.loads(stripped)
+                    return str(obj.get("source") or "").upper() == "SYSTEM"
+        except Exception:
+            return False
+        return False
+
+    def _append_handoff_event(self, payload: dict[str, Any]) -> None:
+        """Append a single mutual-awareness handoff record shared across mobile, CLI, and GUI."""
+        try:
+            line = json.dumps({"ts": _utc_now(), **payload}, ensure_ascii=True)
+            with self.handoff_log_path.open("a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+        except OSError:
+            pass
+
+    def workspace_lock_status(self) -> dict[str, Any]:
+        """Report whether any headless IDE bridge job currently holds the workstation lock."""
+        with self._tx() as conn:
+            row = conn.execute(
+                """
+                SELECT id, prompt, requested_conversation_id, conversation_id, mode, requested_by, created_utc
+                FROM ide_jobs
+                WHERE status IN ('running', 'queued')
+                ORDER BY created_utc DESC
+                LIMIT 1
+                """
+            ).fetchone()
+        if row:
+            rec = dict(row)
+            return {
+                "locked": True,
+                "active_job_id": rec["id"],
+                "mode": rec["mode"],
+                "conversation_id": rec["conversation_id"] or rec["requested_conversation_id"],
+                "requested_by": rec["requested_by"],
+                "started_utc": rec["created_utc"],
+            }
+        return {
+            "locked": bool(self._active_job_id),
+            "active_job_id": self._active_job_id or "",
+            "mode": "",
+            "conversation_id": "",
+            "requested_by": "",
+            "started_utc": "",
+        }
+
     def list_brain_conversations(self, limit: int = 12) -> list[dict[str, Any]]:
-        """List active brain conversation directories (GUI IDE + CLI) by newest transcript update."""
+        """List top-level brain conversation directories (main CLI + GUI IDE), filtering out subagents."""
         by_id: dict[str, tuple[float, dict[str, Any]]] = {}
         for source, brain_root in self._brain_roots():
             for child in brain_root.iterdir():
@@ -173,6 +248,8 @@ class IdeBridgeHook:
                     continue
                 tr_path = child / ".system_generated" / "logs" / "transcript.jsonl"
                 if not tr_path.is_file():
+                    continue
+                if source == "CLI" and self._is_subagent_transcript(tr_path):
                     continue
                 stat = tr_path.stat()
                 preview = ""
@@ -187,10 +264,12 @@ class IdeBridgeHook:
                             continue
                         txt = str(obj.get("content") or obj.get("text") or "").strip()
                         if txt and obj.get("type") in ("USER_REQUEST", "PLANNER_RESPONSE", "RESPONSE", "USER"):
-                            preview = f"[{source}] {txt[:132]}"
+                            tag = "CLI" if source == "CLI" else "IDE-GUI"
+                            preview = f"[{tag}] {txt[:132]}"
                             break
                 except Exception:
                     pass
+                tag = "CLI" if source == "CLI" else "IDE-GUI"
                 prev_entry = by_id.get(child.name)
                 if prev_entry is None or stat.st_mtime > prev_entry[0]:
                     by_id[child.name] = (
@@ -198,9 +277,10 @@ class IdeBridgeHook:
                         {
                             "id": child.name,
                             "source": source.lower(),
+                            "resumable": source == "CLI",
                             "updated_utc": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
                             "transcript_bytes": int(stat.st_size),
-                            "preview": preview or f"[{source}] {child.name[:8]}",
+                            "preview": preview or f"[{tag}] {child.name[:8]}",
                         },
                     )
         entries = sorted(by_id.values(), key=lambda pair: pair[0], reverse=True)
@@ -430,25 +510,51 @@ class IdeBridgeHook:
                 raise ValueError("Prompt cannot be empty.")
         if len(clean_prompt) > 4000:
             raise ValueError("Prompt exceeds 4,000 characters.")
-        clean_mode = mode if mode in ("plan", "accept-edits", "auto") else "accept-edits"
+        clean_mode = mode if mode in ("plan", "accept-edits", "auto") else "auto"
         req_conv = (conversation_id or "").strip()
         if req_conv and ("/" in req_conv or ".." in req_conv):
             raise ValueError("Invalid conversation ID.")
+        if req_conv:
+            tr = self._find_transcript_path(req_conv)
+            if tr is not None and self._is_subagent_transcript(tr):
+                raise ValueError(
+                    "Selected conversation is an internal read-only subagent; choose the main [CLI] or [IDE-GUI] session."
+                )
 
         agent_prompt = self._build_agent_prompt(clean_prompt, resolved_atts)
         job_id = f"ide_{uuid.uuid4().hex[:12]}"
         now = _utc_now()
-        with self._tx() as conn:
-            conn.execute(
-                """
-                INSERT INTO ide_jobs
-                    (id, prompt, requested_conversation_id, conversation_id, mode, status, requested_by, attachments_json, created_utc)
-                VALUES (?, ?, ?, '', ?, 'running', ?, ?, ?)
-                """,
-                (job_id, clean_prompt, req_conv, clean_mode, requested_by, json.dumps(resolved_atts), now),
-            )
-            conn.commit()
+        with self._dispatch_lock:
+            lock_state = self.workspace_lock_status()
+            if lock_state.get("locked"):
+                raise IdeWorkspaceLockedError(
+                    f"Workstation busy: active IDE job {lock_state.get('active_job_id')} "
+                    f"({lock_state.get('mode') or 'running'}) started at {lock_state.get('started_utc') or 'now'}. "
+                    "Only one agent runs on /home/google/SymonStack at a time."
+                )
+            with self._tx() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO ide_jobs
+                        (id, prompt, requested_conversation_id, conversation_id, mode, status, requested_by, attachments_json, created_utc)
+                    VALUES (?, ?, ?, '', ?, 'running', ?, ?, ?)
+                    """,
+                    (job_id, clean_prompt, req_conv, clean_mode, requested_by, json.dumps(resolved_atts), now),
+                )
+                conn.commit()
+            self._active_job_id = job_id
 
+        self._append_handoff_event(
+            {
+                "event": "dispatch_started",
+                "job_id": job_id,
+                "mode": clean_mode,
+                "requested_conversation_id": req_conv,
+                "requested_by": requested_by,
+                "attachment_count": len(resolved_atts),
+                "prompt": clean_prompt[:200],
+            }
+        )
         t = threading.Thread(
             target=self._run_agy_job,
             args=(job_id, agent_prompt, req_conv, clean_mode),
@@ -493,7 +599,14 @@ class IdeBridgeHook:
         response_text = ""
         error_text = ""
         duration = 0.0
+        lock_fh = None
         try:
+            try:
+                lock_fh = self.lock_file_path.open("a+", encoding="utf-8")
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as lock_exc:
+                raise IdeWorkspaceLockedError(f"Another process holds {self.lock_file_path.name}: {lock_exc}") from lock_exc
+
             env = {
                 k: v
                 for k, v in os.environ.items()
@@ -512,10 +625,31 @@ class IdeBridgeHook:
             if res.returncode == 0 and raw_out:
                 try:
                     data = json.loads(raw_out.splitlines()[-1])
-                    status = "completed"
                     resolved_conv = str(data.get("conversation_id") or conv_id)
-                    response_text = str(data.get("response") or raw_out)
+                    response_text = str(data.get("response") or "").strip()
                     duration = float(data.get("duration_seconds") or 0.0)
+                    denied = [d for d in (data.get("denied_actions") or []) if isinstance(d, dict)]
+                    agy_status = str(data.get("status") or "SUCCESS").upper()
+                    if denied:
+                        names = ", ".join(
+                            str(d.get("display_name") or d.get("action") or "action") for d in denied
+                        )
+                        status = "blocked_permissions"
+                        error_text = (
+                            f"Blocked permissions ({names}) under mode '{mode}'. "
+                            "Switch Agent Mode to 'auto' for edits + shell commands."
+                        )
+                        if not response_text:
+                            response_text = raw_out
+                    elif agy_status != "SUCCESS":
+                        status = "failed"
+                        error_text = str(data.get("error") or f"Agent status={agy_status}")[:2000]
+                        if not response_text:
+                            response_text = raw_out
+                    else:
+                        status = "completed"
+                        if not response_text:
+                            response_text = raw_out
                 except json.JSONDecodeError:
                     status = "completed"
                     response_text = raw_out
@@ -523,6 +657,19 @@ class IdeBridgeHook:
                 error_text = ((res.stderr or "") + "\n" + raw_out).strip()[:2000] or f"Exit code {res.returncode}"
         except Exception as exc:
             error_text = str(exc)[:2000]
+        finally:
+            if lock_fh is not None:
+                try:
+                    fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+                except OSError:
+                    pass
+                try:
+                    lock_fh.close()
+                except OSError:
+                    pass
+            with self._dispatch_lock:
+                if self._active_job_id == job_id:
+                    self._active_job_id = None
 
         with self._tx() as conn:
             conn.execute(
@@ -534,3 +681,12 @@ class IdeBridgeHook:
                 (status, resolved_conv, response_text[:12000], error_text, duration, _utc_now(), job_id),
             )
             conn.commit()
+        self._append_handoff_event(
+            {
+                "event": "dispatch_finished",
+                "job_id": job_id,
+                "status": status,
+                "conversation_id": resolved_conv,
+                "error_text": error_text[:200],
+            }
+        )

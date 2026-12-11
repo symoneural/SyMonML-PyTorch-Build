@@ -176,15 +176,37 @@ public struct IdeRemoteControlSummary: Codable, Sendable {
 
 public struct IdeConversationSummary: Codable, Sendable, Identifiable {
     public let id: String
+    public let source: String?
+    public let resumable: Bool?
     public let updatedUtc: String?
     public let transcriptBytes: Int?
     public let preview: String?
 
     enum CodingKeys: String, CodingKey {
         case id
+        case source
+        case resumable
         case updatedUtc = "updated_utc"
         case transcriptBytes = "transcript_bytes"
         case preview
+    }
+}
+
+public struct IdeWorkspaceLockSummary: Codable, Sendable {
+    public let locked: Bool
+    public let activeJobId: String?
+    public let mode: String?
+    public let conversationId: String?
+    public let requestedBy: String?
+    public let startedUtc: String?
+
+    enum CodingKeys: String, CodingKey {
+        case locked
+        case activeJobId = "active_job_id"
+        case mode
+        case conversationId = "conversation_id"
+        case requestedBy = "requested_by"
+        case startedUtc = "started_utc"
     }
 }
 
@@ -277,12 +299,14 @@ public struct IdeJobSummary: Codable, Sendable, Identifiable {
 
 public struct IdeOverviewSummary: Codable, Sendable {
     public let remoteControl: IdeRemoteControlSummary?
+    public let workspaceLock: IdeWorkspaceLockSummary?
     public let conversations: [IdeConversationSummary]?
     public let jobs: [IdeJobSummary]?
     public let attachments: [IdeAttachmentSummary]?
 
     enum CodingKeys: String, CodingKey {
         case remoteControl = "remote_control"
+        case workspaceLock = "workspace_lock"
         case conversations
         case jobs
         case attachments
@@ -292,6 +316,7 @@ public struct IdeOverviewSummary: Codable, Sendable {
 public struct IdeStatusResponse: Codable, Sendable {
     public let ok: Bool
     public let remoteControl: IdeRemoteControlSummary?
+    public let workspaceLock: IdeWorkspaceLockSummary?
     public let conversations: [IdeConversationSummary]
     public let jobs: [IdeJobSummary]
     public let attachments: [IdeAttachmentSummary]?
@@ -299,6 +324,7 @@ public struct IdeStatusResponse: Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case ok
         case remoteControl = "remote_control"
+        case workspaceLock = "workspace_lock"
         case conversations
         case jobs
         case attachments

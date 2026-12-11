@@ -96,13 +96,30 @@ final class SymonKitTests: XCTestCase {
         let sample = """
         {
           "ok": true,
-          "conversations": [],
+          "workspace_lock": {
+            "locked": false,
+            "active_job_id": "",
+            "mode": "",
+            "conversation_id": "",
+            "requested_by": "",
+            "started_utc": ""
+          },
+          "conversations": [
+            {
+              "id": "conv_9",
+              "source": "cli",
+              "resumable": true,
+              "updated_utc": "2026-12-11T22:30:00Z",
+              "transcript_bytes": 512,
+              "preview": "[CLI] Check status"
+            }
+          ],
           "jobs": [
             {
               "id": "ide_1234",
               "prompt": "Check attached log",
               "conversation_id": "conv_9",
-              "mode": "accept-edits",
+              "mode": "auto",
               "status": "completed",
               "attachments": [
                 {
@@ -129,6 +146,8 @@ final class SymonKitTests: XCTestCase {
         """.data(using: .utf8)!
         let decoded = try JSONDecoder().decode(IdeStatusResponse.self, from: sample)
         XCTAssertTrue(decoded.ok)
+        XCTAssertEqual(decoded.workspaceLock?.locked, false)
+        XCTAssertEqual(decoded.conversations.first?.resumable, true)
         XCTAssertEqual(decoded.attachments?.first?.id, "att_deadbeef1234")
         XCTAssertEqual(decoded.jobs.first?.attachments?.first?.filename, "iphone_shot.png")
     }

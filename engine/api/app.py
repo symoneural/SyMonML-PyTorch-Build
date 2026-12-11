@@ -58,7 +58,7 @@ from hooks.connector_hook import ConnectorRegistry
 from hooks.cpp_hook import cpp_health, cpp_models
 from hooks.cpp_openweight import cpp_chat_completion, cpp_chat_completion_stream
 from hooks.dot_hook import DotHook
-from hooks.ide_hook import IdeBridgeHook
+from hooks.ide_hook import IdeBridgeHook, IdeWorkspaceLockedError
 from hooks.minio_hook import list_artifacts, sync_action
 from hooks.model_hook import ModelRuntimeHook
 from hooks.teach_hook import TeachMemoryHook
@@ -2457,6 +2457,7 @@ def admin_ops_overview() -> dict[str, Any]:
         "ports": scan_stack_ports(),
         "ide": {
             "remote_control": ide_hook.remote_control_status(),
+            "workspace_lock": ide_hook.workspace_lock_status(),
             "conversations": ide_hook.list_brain_conversations(limit=10),
             "jobs": ide_hook.list_jobs(limit=10),
             "attachments": ide_hook.list_attachments(limit=15),
@@ -2469,6 +2470,7 @@ def admin_ide_status() -> dict[str, Any]:
     return {
         "ok": True,
         "remote_control": ide_hook.remote_control_status(),
+        "workspace_lock": ide_hook.workspace_lock_status(),
         "conversations": ide_hook.list_brain_conversations(limit=15),
         "jobs": ide_hook.list_jobs(limit=20),
         "attachments": ide_hook.list_attachments(limit=20),
@@ -2545,6 +2547,8 @@ def admin_ide_dispatch(
             attachment_ids=req.attachment_ids,
         )
         return {"ok": True, "job": job}
+    except IdeWorkspaceLockedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

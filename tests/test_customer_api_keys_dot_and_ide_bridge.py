@@ -461,6 +461,96 @@ class CustomerApiKeysDotAndIdeTests(unittest.TestCase):
         self.assertEqual(deleted.status_code, 200)
         self.assertFalse(Path(att["abs_path"]).exists())
 
+    def test_07_ide_audit_filters_subagents_blocks_concurrent_dispatch_and_flags_denied_actions(self) -> None:
+        import subprocess
+        import threading
+        import time
+        from unittest.mock import patch
+
+        # Create a main CLI transcript AND an internal SYSTEM subagent child transcript
+        main_dir = Path(self.ide.cli_app_data_dir) / "brain" / "cli-main-001" / ".system_generated" / "logs"
+        sub_dir = Path(self.ide.cli_app_data_dir) / "brain" / "cli-subagent-999" / ".system_generated" / "logs"
+        main_dir.mkdir(parents=True, exist_ok=True)
+        sub_dir.mkdir(parents=True, exist_ok=True)
+        (main_dir / "transcript.jsonl").write_text(
+            json.dumps({"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "Hello"}) + "\n",
+            encoding="utf-8",
+        )
+        (sub_dir / "transcript.jsonl").write_text(
+            json.dumps({"step_index": 0, "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "content": "Subagent task"}) + "\n",
+            encoding="utf-8",
+        )
+
+        convs = self.ide.list_brain_conversations(limit=15)
+        conv_ids = [c["id"] for c in convs]
+        self.assertIn("cli-main-001", conv_ids)
+        self.assertNotIn("cli-subagent-999", conv_ids)
+
+        self.auth.create_user("owner3@symoneural.test", role="owner", password="OwnerPassword!123")
+        own_sess, _ = self.auth.authenticate_and_create_session("owner3@symoneural.test", "OwnerPassword!123")
+        oc = TestClient(api_module.app)
+        oc.cookies.set("symon_session", own_sess)
+
+        # Direct dispatch into an internal subagent thread must be rejected
+        sub_reject = oc.post(
+            "/api/admin/ide/dispatch",
+            json={"prompt": "Audit setup", "conversation_id": "cli-subagent-999", "mode": "auto"},
+        )
+        self.assertEqual(sub_reject.status_code, 400)
+
+        # Hold first dispatch open to prove second concurrent dispatch returns 409 Conflict
+        started = threading.Event()
+        release = threading.Event()
+
+        def blocking_run(cmd: list[str], _env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+            started.set()
+            release.wait(timeout=5.0)
+            return subprocess.CompletedProcess(
+                args=cmd,
+                returncode=0,
+                stdout=json.dumps(
+                    {
+                        "conversation_id": "cli-main-001",
+                        "status": "SUCCESS",
+                        "response": "",
+                        "denied_actions": [{"action": "command", "display_name": "Bash"}],
+                    }
+                ),
+                stderr="",
+            )
+
+        with patch.object(self.ide, "_run_agy_subprocess", side_effect=blocking_run):
+            first = oc.post(
+                "/api/admin/ide/dispatch",
+                json={"prompt": "Run audit", "conversation_id": "cli-main-001", "mode": "accept-edits"},
+            )
+            self.assertEqual(first.status_code, 200, first.text)
+            self.assertTrue(started.wait(timeout=3.0))
+            job_id = first.json()["job"]["id"]
+
+            lock_view = oc.get("/api/admin/ide/status").json()["workspace_lock"]
+            self.assertTrue(lock_view["locked"])
+            self.assertEqual(lock_view["active_job_id"], job_id)
+
+            second = oc.post(
+                "/api/admin/ide/dispatch",
+                json={"prompt": "Second parallel task", "conversation_id": "cli-main-001", "mode": "auto"},
+            )
+            self.assertEqual(second.status_code, 409)
+            release.set()
+
+            deadline = time.time() + 5.0
+            final_job = first.json()["job"]
+            while time.time() < deadline:
+                final_job = oc.get(f"/api/admin/ide/jobs/{job_id}").json()["job"]
+                if final_job["status"] not in ("running", "queued"):
+                    break
+                time.sleep(0.05)
+
+        self.assertEqual(final_job["status"], "blocked_permissions")
+        self.assertIn("Bash", final_job["error_text"])
+        self.assertFalse(oc.get("/api/admin/ide/status").json()["workspace_lock"]["locked"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
