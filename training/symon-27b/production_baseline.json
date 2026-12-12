@@ -1,0 +1,171 @@
+{
+  "measured_utc": "2026-12-12T12:23:00Z",
+  "model_id": "symon-27b",
+  "gguf_artifact": "Symon-27B-IQ4_XS.gguf (Qwen3.8-27B Apache-2.0 derivative)",
+  "transport": "hybrid UDS (symon-api.sock) + stdio (symon-stdio)",
+  "direct_streaming_n5": {
+    "runs": [
+      {
+        "ttft_s": 0.217,
+        "total_s": 1.014,
+        "sse_events": 41,
+        "usage": {
+          "prompt_tokens": 31,
+          "completion_tokens": 40,
+          "total_tokens": 71,
+          "tok_per_sec": 49.36,
+          "billed_tokens": 71,
+          "reasoning_multiplier": 1.0,
+          "remaining_tokens": 24728
+        }
+      },
+      {
+        "ttft_s": 0.221,
+        "total_s": 0.614,
+        "sse_events": 21,
+        "usage": {
+          "prompt_tokens": 31,
+          "completion_tokens": 20,
+          "total_tokens": 51,
+          "tok_per_sec": 49.17,
+          "billed_tokens": 51,
+          "reasoning_multiplier": 1.0,
+          "remaining_tokens": 24677
+        }
+      },
+      {
+        "ttft_s": 0.219,
+        "total_s": 0.935,
+        "sse_events": 37,
+        "usage": {
+          "prompt_tokens": 31,
+          "completion_tokens": 36,
+          "total_tokens": 67,
+          "tok_per_sec": 49.33,
+          "billed_tokens": 67,
+          "reasoning_multiplier": 1.0,
+          "remaining_tokens": 24610
+        }
+      },
+      {
+        "ttft_s": 0.214,
+        "total_s": 0.949,
+        "sse_events": 38,
+        "usage": {
+          "prompt_tokens": 31,
+          "completion_tokens": 37,
+          "total_tokens": 68,
+          "tok_per_sec": 49.4,
+          "billed_tokens": 68,
+          "reasoning_multiplier": 1.0,
+          "remaining_tokens": 24542
+        }
+      },
+      {
+        "ttft_s": 0.227,
+        "total_s": 0.906,
+        "sse_events": 35,
+        "usage": {
+          "prompt_tokens": 31,
+          "completion_tokens": 34,
+          "total_tokens": 65,
+          "tok_per_sec": 49.07,
+          "billed_tokens": 65,
+          "reasoning_multiplier": 1.0,
+          "remaining_tokens": 24477
+        }
+      }
+    ],
+    "ttft_p50_s": 0.219,
+    "ttft_max_s": 0.227,
+    "total_p50_s": 0.935,
+    "total_max_s": 1.014,
+    "mean_tok_per_sec": 49.27
+  },
+  "reasoning_tiers": {
+    "moderate": {
+      "ttft_s": 0.665,
+      "total_s": 1.954,
+      "sse_events": 63,
+      "usage": {
+        "prompt_tokens": 445,
+        "completion_tokens": 68,
+        "total_tokens": 513,
+        "tok_per_sec": 49.16,
+        "billed_tokens": 513,
+        "reasoning_multiplier": 1.0,
+        "remaining_tokens": 23964
+      }
+    },
+    "high": {
+      "ttft_s": 0.304,
+      "total_s": 6.437,
+      "sse_events": 291,
+      "usage": {
+        "prompt_tokens": 22,
+        "completion_tokens": 304,
+        "total_tokens": 326,
+        "tok_per_sec": 49.46,
+        "billed_tokens": 326,
+        "reasoning_multiplier": 1.0,
+        "remaining_tokens": 23638
+      }
+    },
+    "ultra": {
+      "ttft_s": 2.852,
+      "total_s": 5.652,
+      "sse_events": 138,
+      "usage": {
+        "prompt_tokens": 480,
+        "completion_tokens": 248,
+        "total_tokens": 728,
+        "tok_per_sec": 49.41,
+        "billed_tokens": 1092,
+        "reasoning_multiplier": 1.5,
+        "remaining_tokens": 22546
+      }
+    }
+  },
+  "open_mcp_grounded": {
+    "status": 200,
+    "latency_s": 3.042,
+    "tool_executions": 1
+  },
+  "concurrency_3_users": {
+    "all_200": true,
+    "latencies_s": [
+      0.928,
+      0.48,
+      1.232
+    ]
+  },
+  "visual_pipelines": {
+    "image_ssd1b_768_8steps": {
+      "status": 200,
+      "wall_s": 4.842,
+      "render_s": 4.53,
+      "tokens_charged": 500
+    },
+    "sigil_512_4steps": {
+      "status": 200,
+      "wall_s": 3.822,
+      "render_s": 3.66
+    }
+  },
+  "hardware": {
+    "before": {
+      "nvidia_smi": "NVIDIA GeForce RTX 5070 Ti, 20 MiB, 16303 MiB, 0 %, 41, 4.43 W",
+      "free_m": [
+        "               total        used        free      shared  buff/cache   available",
+        "Mem:           96355       10210       56007         434       31318       86144"
+      ]
+    },
+    "after": {
+      "nvidia_smi": "NVIDIA GeForce RTX 5070 Ti, 20 MiB, 16303 MiB, 0 %, 51, 154.56 W",
+      "free_m": [
+        "               total        used        free      shared  buff/cache   available",
+        "Mem:           96355       11297       54916         435       31322       85057"
+      ]
+    }
+  }
+}

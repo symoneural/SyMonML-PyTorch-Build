@@ -1,0 +1,10 @@
+[Service]
+# Service isolation hardening drop-in template (validates on user systemd 256+)
+# Copy to ~/.config/systemd/user/symonstack.service.d/hardening.conf and restart cleanly.
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes

@@ -1,10 +1,12 @@
 """Online SQLite hot backups, SHA-256 verification, retention pruning & recovery manager."""
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import subprocess
@@ -89,7 +91,8 @@ class SqliteBackupManager:
         safe_label = re.sub(r"[^A-Za-z0-9_-]+", "_", (label or "snap").strip())[:24] or "snap"
         self._seq += 1
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        return f"{stamp}_{self._seq:03d}_{safe_label}"
+        nonce = secrets.token_hex(2)
+        return f"{stamp}_{self._seq:03d}_{os.getpid()}_{nonce}_{safe_label}"
 
     def _resolve_snapshot_dir(self, snapshot_id: str | None) -> Path:
         if snapshot_id is None:
@@ -130,6 +133,15 @@ class SqliteBackupManager:
         t0 = time.perf_counter()
         with self._lock:
             self.backup_dir.mkdir(parents=True, exist_ok=True)
+            lock_path = self.backup_dir / ".backup.lock"
+            with lock_path.open("a+") as lock_fh:
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+                try:
+                    return self._run_backup_locked(label=label, sync_minio=sync_minio, t0=t0)
+                finally:
+                    fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+
+    def _run_backup_locked(self, *, label: str, sync_minio: bool, t0: float) -> dict[str, Any]:
             snap_id = self._next_snapshot_id(label)
             snap_dir = self.backup_dir / snap_id
             tmp_dir = self.backup_dir / f".{snap_id}.tmp"
@@ -146,6 +158,8 @@ class SqliteBackupManager:
                     src_con = sqlite3.connect(str(src_db), timeout=15.0)
                     dst_con = sqlite3.connect(str(dst_db), timeout=15.0)
                     try:
+                        src_con.execute("PRAGMA busy_timeout = 15000")
+                        dst_con.execute("PRAGMA busy_timeout = 15000")
                         src_con.backup(dst_con, pages=256, sleep=0.005)
                     finally:
                         dst_con.close()
