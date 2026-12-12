@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "archetypes": [
+    {
+      "id": "web",
+      "name": "Web Application (React 19 + Vite)",
+      "shared_components": ["design_system", "auth_identity", "networking_sdks", "ai_inference_gateway", "accessibility_qa"],
+      "build_command": "node ./node_modules/vite/bin/vite.js build",
+      "test_command": "unittest / playwright multi-viewport QA",
+      "symoncloud_category": "apps/desktop",
+      "pilot_reference": "portal/web"
+    },
+    {
+      "id": "pwa",
+      "name": "Progressive Web Application (Offline Cache + Manifest + Service Worker)",
+      "shared_components": ["design_system", "auth_identity", "ai_inference_gateway", "accessibility_qa"],
+      "build_command": "vite build + Web App Manifest + Lighthouse PWA gate",
+      "test_command": "Playwright offline/viewport + Lighthouse PWA check",
+      "symoncloud_category": "apps/desktop",
+      "pilot_reference": "portal/web (upgradeable via manifest.webmanifest)"
+    },
+    {
+      "id": "ios-ipados",
+      "name": "Native iPhone & iPad Application (Swift 6.4 + SwiftUI + SymonKit)",
+      "shared_components": ["design_system", "networking_sdks", "ai_inference_gateway", "billing_metering", "packaging_distribution"],
+      "build_command": "xtool dev build --configuration release --sign --ipa",
+      "test_command": "swift test (SymonKitTests) + physical device verification",
+      "symoncloud_category": "apps/apple",
+      "pilot_reference": ".worktrees/dev-apps/portal/app/apple/{Symoneural,RavenCalc,SymonControl}"
+    },
+    {
+      "id": "android-tv",
+      "name": "Android & Android TV Application (Kotlin + Jetpack Compose + Gradle)",
+      "shared_components": ["design_system", "networking_sdks", "ai_inference_gateway", "packaging_distribution"],
+      "build_command": "./gradlew assembleRelease bundleRelease",
+      "test_command": "./gradlew test + adb / Compose UI test",
+      "symoncloud_category": "apps/android",
+      "pilot_reference": "portal/app/android/SymonTV"
+    },
+    {
+      "id": "windows-desktop",
+      "name": "Windows Desktop Application (Python 3.14 / Local CUDA or WebView2)",
+      "shared_components": ["design_system", "networking_sdks", "ai_inference_gateway", "security_provenance"],
+      "build_command": "Reuses SyMoNSaYsLLC/symon-studio studio.py + pinned PowerShell installer",
+      "test_command": "pytest + pinned archive SHA-256 verification",
+      "symoncloud_category": "apps/desktop",
+      "pilot_reference": "github.com/SyMoNSaYsLLC/symon-studio"
+    },
+    {
+      "id": "linux-desktop",
+      "name": "Linux Desktop / Workstation Application (Web App / Python / Rust `.deb`)",
+      "shared_components": ["design_system", "networking_sdks", "ai_inference_gateway", "packaging_distribution"],
+      "build_command": "dpkg-deb --build + systemd desktop launcher",
+      "test_command": "Isolated Podman/QEMU smoke test",
+      "symoncloud_category": "apps/desktop",
+      "pilot_reference": "portal/web + scripts packaging"
+    },
+    {
+      "id": "cli",
+      "name": "Command-Line Utility (Rust Cargo / Python Typer / SwiftPM)",
+      "shared_components": ["networking_sdks", "diagnostics_telemetry", "security_provenance"],
+      "build_command": "cargo build --release OR swift build -c release",
+      "test_command": "cargo test --release / unittest / swift test",
+      "symoncloud_category": "repos/sdks-and-sources",
+      "pilot_reference": "bridges/sdks/rs"
+    },
+    {
+      "id": "backend-service",
+      "name": "Backend API Module / Router (FastAPI App Router plugging into engine/app/)",
+      "shared_components": ["auth_identity", "data_persistence_cloud", "billing_metering", "diagnostics_telemetry"],
+      "build_command": "Python wheel / FastAPI router registration (`engine/app/__init__.py`)",
+      "test_command": "FastAPI TestClient + Schemathesis fuzz + billing test",
+      "symoncloud_category": "repos/sdks-and-sources",
+      "pilot_reference": "engine/app/ravencalc & engine/app/sigils"
+    },
+    {
+      "id": "ai-app",
+      "name": "AI-Powered Domain Application (Symon 27B + Deterministic Tool Offload + Open MCP)",
+      "shared_components": ["ai_inference_gateway", "auth_identity", "billing_metering", "design_system"],
+      "build_command": "engine/app/<domain> + UI view + Open MCP tool subset",
+      "test_command": "End-to-end tool-call accuracy + latency + zero-leak test",
+      "symoncloud_category": "repos/sdks-and-sources",
+      "pilot_reference": "engine/api + portal/web SymonChatPage"
+    },
+    {
+      "id": "mcp-server",
+      "name": "Model Context Protocol Server (`stdio` JSON-RPC / Streamable HTTP)",
+      "shared_components": ["security_provenance", "ai_inference_gateway", "diagnostics_telemetry"],
+      "build_command": "Python stdio_server.py / FastMCP manifest",
+      "test_command": "MCP initialize + tools/list + live SSRF/injection test",
+      "symoncloud_category": "repos/sdks-and-sources",
+      "pilot_reference": "bridges/mcp-inputs/symon-public-intel"
+    },
+    {
+      "id": "embedded-system",
+      "name": "Embedded Appliance / Linux Service Target (Yocto Scarthgap / Buildroot)",
+      "shared_components": ["linux-distro-build", "security_provenance", "diagnostics_telemetry"],
+      "build_command": "BitBake / Yocto recipe in isolated Podman container + QEMU smoke boot",
+      "test_command": "QEMU boot console verification + SPDX SBOM license gate",
+      "symoncloud_category": "os/custom-linux-iso",
+      "pilot_reference": "/SymonCloud/KEEP/symoneural-os-main & symonML-miner"
+    },
+    {
+      "id": "developer-sdk",
+      "name": "Developer SDK Package (Python / TypeScript / Rust / Swift / Kotlin)",
+      "shared_components": ["networking_sdks", "docs_and_reproducibility", "security_provenance"],
+      "build_command": "Language native build + OpenAPI contract alignment check",
+      "test_command": "Cross-transport stdio / UDS / HTTP contract tests",
+      "symoncloud_category": "repos/sdks-and-sources",
+      "pilot_reference": "bridges/sdks/"
+    }
+  ]
+}

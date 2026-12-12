@@ -1,0 +1,10 @@
+{
+  "name": "symonstack-engineering-tools",
+  "private": true,
+  "description": "Isolated optional JS/TS QA, API lint, and frontend workshop dependencies for SymonStack engineering workers.",
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
+    "@redocly/cli": "^1.28.4",
+    "lighthouse": "^12.4.0"
+  }
+}

@@ -743,13 +743,22 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                       overflow: document.documentElement.scrollWidth - window.innerWidth,
                       text: document.body.textContent || '',
                     }))()""")
-                    self.assertEqual(p_check["tabs"], ["readiness", "system", "advanced", "mcp"])
+                    self.assertEqual(p_check["tabs"], ["readiness", "system", "advanced", "mcp", "engineering"])
                     self.assertEqual(p_check["activeTab"], "readiness")
                     self.assertIn("Commercial Readiness", p_check["text"])
                     self.assertIn("Release Gate:", p_check["text"])
                     self.assertLessEqual(p_check["overflow"], 0, f"Portal Readiness overflow at {width}px")
                     if width in (320, 390, 1280):
                         await snap(cdp, f"05_portal_readiness_{width}px")
+
+                # Switch to Portal -> Engineering and verify engineering overview renders cleanly
+                await cdp.eval("document.querySelector('[data-portal-tab=\"engineering\"]').click()")
+                await cdp.wait_for("window.location.pathname === '/portal/engineering/' && document.querySelector('[data-portal-view=\"engineering\"]') !== null")
+                eng_text = await cdp.eval("document.querySelector('[data-portal-view=\"engineering\"]').textContent || ''")
+                self.assertIn("SymonStack Engineering Platform", eng_text)
+                self.assertIn("115 Capabilities", eng_text)
+                await cdp.eval("document.querySelector('[data-portal-tab=\"readiness\"]').click()")
+                await cdp.wait_for("window.location.pathname === '/portal/'")
 
                 # Switch to Portal -> Advanced and verify planned tracks are explicitly NOT runnable
                 await cdp.eval("document.querySelector('[data-portal-tab=\"advanced\"]').click()")

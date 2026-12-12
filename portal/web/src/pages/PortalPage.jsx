@@ -20,6 +20,7 @@ const TAB_TITLES = {
   advanced: "Training Monitor",
   model: "Model Monitor",
   mcp: "MCP Architecture",
+  engineering: "Engineering Platform",
 };
 
 const GATE_TONES = {
@@ -42,6 +43,7 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
   const [models, setModels] = useState([]);
   const [mcpHealth, setMcpHealth] = useState(null);
   const [mcpArch, setMcpArch] = useState(null);
+  const [engOverview, setEngOverview] = useState(null);
   const [apiArch, setApiArch] = useState(null);
   const [apiProbes, setApiProbes] = useState({});
   const [probingClient, setProbingClient] = useState("");
@@ -58,7 +60,7 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [rRes, oRes, mRes, modRes, sRes, archRes, apiRes] = await Promise.all([
+      const [rRes, oRes, mRes, modRes, sRes, archRes, apiRes, engRes] = await Promise.all([
         reqJson("/api/admin/readiness"),
         reqJson("/api/training/overview").catch(() => null),
         reqJson("/api/training/metrics").catch(() => null),
@@ -66,6 +68,7 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
         reqJson("/api/training/simplified").catch(() => null),
         reqJson("/api/mcp/architecture").catch(() => null),
         reqJson("/api/apis/architecture").catch(() => null),
+        reqJson("/api/admin/engineering/overview").catch(() => null),
       ]);
       setReadiness(rRes);
       if (oRes) {
@@ -80,6 +83,7 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
       if (sRes) setSimplified(sRes);
       if (archRes) setMcpArch(archRes);
       if (apiRes) setApiArch(apiRes);
+      if (engRes) setEngOverview(engRes);
       const mcp = await reqJson("/mcp/health").catch((err) => ({ ok: false, error: err.message }));
       setMcpHealth(mcp);
     } catch (err) {
@@ -758,6 +762,64 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
                         <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-secondary)" }}>
                           {(grp.endpoints || []).join(" · ")}
                         </span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ==================== TAB 5: ENGINEERING PLATFORM CONTROL PLANE ==================== */}
+        {tab === "engineering" && (
+          <div data-portal-view="engineering" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div className="section-head section-head-stack">
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+                <span className="badge up">{engOverview?.capabilities?.total || 0} Capabilities</span>
+                <span className="badge">{engOverview?.agents?.count || 0} Agents</span>
+                <span className="badge">{engOverview?.skills?.count || 0} Skills</span>
+                <span className="badge">{engOverview?.app_factory?.archetypes || 0} Factory Archetypes</span>
+              </div>
+              <h2>SymonStack Engineering Platform</h2>
+              <p style={{ marginBottom: 0 }}>
+                Read-only internal engineering inventory (<span className="mono">docs/CAPABILITY-REGISTRY.json</span>, App Factory pilots, signed mobile artifacts, and SymonCloud storage). Strictly separated from customer Open MCP &amp; live billing.
+              </p>
+            </div>
+
+            <div className="compact-card">
+              <div className="ts-card-head">
+                <div>
+                  <div className="kicker">Authorization Matrix (Classes A–E)</div>
+                  <h3 style={{ margin: 0 }}>Capabilities &amp; Separation Guard</h3>
+                </div>
+                <span className="badge up">AUTO-PUBLISH OFF</span>
+              </div>
+              <div className="admin-row-meta" style={{ marginTop: 10 }}>
+                {Object.entries(engOverview?.capabilities?.counts_by_class || {}).map(([cls, cnt]) => (
+                  <span key={cls} className="badge">Class {cls}: {cnt}</span>
+                ))}
+                <span className="badge">/home Free: {engOverview?.storage?.home_free_gb ?? "?"} GiB</span>
+                <span className="badge">SymonCloud Catalog: {engOverview?.storage?.symoncloud_catalog_count ?? 0}</span>
+              </div>
+            </div>
+
+            <div className="compact-card">
+              <div className="ts-card-head">
+                <div>
+                  <div className="kicker">Mobile &amp; App Factory Artifacts</div>
+                  <h3 style={{ margin: 0 }}>Staged Signed IPAs &amp; Model Registry ({engOverview?.models?.registry_tracks || 0} Tracks)</h3>
+                </div>
+                <span className="badge">Baseline: {engOverview?.models?.production_baseline || "symon-27b"}</span>
+              </div>
+              <div className="admin-list" style={{ marginTop: 10 }}>
+                {(engOverview?.storage?.signed_ipas || []).map((ipa) => (
+                  <div key={ipa.name} className="admin-row" style={{ padding: "8px 10px" }}>
+                    <div className="admin-row-main">
+                      <div className="admin-row-title mono">{ipa.name}</div>
+                      <div className="admin-row-meta">
+                        <span className="badge">{`${(Number(ipa.bytes || 0) / (1024 ** 2)).toFixed(2)} MiB`}</span>
+                        <span className="badge up">Signed Offline IPA</span>
                       </div>
                     </div>
                   </div>

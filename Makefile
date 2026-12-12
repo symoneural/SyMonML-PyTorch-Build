@@ -12,7 +12,7 @@ PNPM := $(shell if [ -x /usr/local/lib/node_modules/pnpm/bin/pnpm.mjs ] || [ -f 
         test test-stack test-training test-unit test-preflight \
         visual-check visual-asap-dry \
         sync-verify sync-push sync-pull sync-cloud sync-cloud-dryrun \
-        cloud-status cloud-guard cloud-verify cloud-catalog \
+        cloud-status cloud-guard cloud-verify cloud-catalog eng-preflight \
         train-sft-smoke train-sft-full train-overnight train-2day export-gguf \
         set-password stripe-setup
 
@@ -169,3 +169,6 @@ cloud-verify:
 
 cloud-catalog:
 	@bash "$(STACK_ROOT)/scripts/symoncloud_storage.sh" catalog
+
+eng-preflight:
+	@bash "$(STACK_ROOT)/scripts/engineering_preflight.sh"

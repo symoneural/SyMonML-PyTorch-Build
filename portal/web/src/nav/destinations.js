@@ -110,6 +110,7 @@ export const PORTAL_TABS = [
   { id: "system", label: "System", href: "/portal/system/", icon: "grid" },
   { id: "advanced", label: "Advanced", href: "/portal/advanced/", icon: "cpu" },
   { id: "mcp", label: "MCP", href: "/portal/mcp/", icon: "terminal" },
+  { id: "engineering", label: "Engineering", href: "/portal/engineering/", icon: "grid" },
 ];
 
 const BUILTIN_SLUGS = new Set([
@@ -205,6 +206,9 @@ export function parseRoute(rawPathname) {
   }
   if (norm === "/portal/mcp") {
     return { page: "portal", tab: "mcp", activeId: "portal" };
+  }
+  if (norm === "/portal/engineering") {
+    return { page: "portal", tab: "engineering", activeId: "portal" };
   }
   if (norm === "/portal/models") {
     return { page: "portal", tab: "model", modelId: "", activeId: "portal" };

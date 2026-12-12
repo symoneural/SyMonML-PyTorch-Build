@@ -1,0 +1,26 @@
+# SymonStack Path A: Debian 13 (Trixie) Workstation Package Manifest (Isolated ISO Builder Only)
+systemd
+systemd-sysv
+network-manager
+wireguard-tools
+openssh-server
+ufw
+fail2ban
+caddy
+podman
+kde-plasma-desktop
+sddm
+konsole
+python3
+python3-venv
+python3-pip
+git
+sqlite3
+curl
+jq
+rclone
+mokutil
+sbsigntool
+squashfs-tools
+xorriso
+# Symon proprietary tier added via signed internal APT package: symonstack-workstation

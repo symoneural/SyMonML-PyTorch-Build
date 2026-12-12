@@ -1,0 +1,13 @@
+{
+  "platform": "apple_ios_ipados",
+  "auto_publish": false,
+  "requires_approval": ["BRQ-01: Paid Apple Developer Program ($99/yr)", "macOS/Xcode Runner", "Founder Release Sign-Off"],
+  "release_gates": [
+    {"id": "swift_unit_tests", "check": "SymonKitTests pass (10/10+) on Linux before handoff", "status": "verified"},
+    {"id": "xtool_signed_ipa", "check": "SyMoNeuRaL, RavenCalc, SymonControl build in release via xtool", "status": "verified"},
+    {"id": "privacy_manifest", "check": "PrivacyInfo.xcprivacy present in Symoneural & SymonControl (add to RavenCalc pre-Store)", "status": "partial"},
+    {"id": "account_deletion", "check": "In-app account deletion flow implemented and tested before public App Store submit", "status": "pending_store_release"},
+    {"id": "storekit_reconciliation", "check": "StoreKit 2 JWS server receipt verification + billing_hook integration", "status": "pending_brq01"},
+    {"id": "xcode_archive_testflight", "check": "macOS xcarchive build -> TestFlight internal/external QA", "status": "pending_macos_runner"}
+  ]
+}

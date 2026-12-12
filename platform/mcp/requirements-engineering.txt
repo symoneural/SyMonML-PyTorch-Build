@@ -1,0 +1,10 @@
+# Optional Isolated Engineering Tooling Manifest (`platform/mcp/requirements-engineering.txt`)
+# Install ONLY inside an isolated engineering venv (NEVER pollute production /home/google/SymonStack/.venv unprompted).
+semgrep==1.102.0
+duckdb==1.2.1
+schemathesis==3.39.8
+locust==2.32.10
+trl==0.15.2
+mlflow==2.20.3
+qdrant-client==1.13.2
+mcp==1.6.0

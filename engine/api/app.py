@@ -2345,6 +2345,80 @@ def admin_commercial_readiness(_: dict[str, Any] = Depends(require_logged_in_adm
     }
 
 
+@app.get("/api/admin/engineering/overview")
+def admin_engineering_overview(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
+    """Read-only Engineering Platform overview across capabilities, agents, skills, factory, models, Linux, and mobile."""
+    stack_root = Path(_STACK_ROOT)
+    docs_dir = stack_root / "docs"
+    plat_dir = stack_root / "platform"
+
+    def _safe_json(p: Path) -> dict[str, Any]:
+        if not p.is_file():
+            return {}
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            return d if isinstance(d, dict) else {}
+        except Exception:
+            return {}
+
+    cap_doc = _safe_json(docs_dir / "CAPABILITY-REGISTRY.json")
+    comp_doc = _safe_json(plat_dir / "factory" / "component-registry.json")
+    arch_doc = _safe_json(plat_dir / "factory" / "archetypes.json")
+    bench_doc = _safe_json(plat_dir / "factory" / "pilot-benchmarks.json")
+    train_doc = _safe_json(stack_root / "training" / "registry.json")
+    cloud_cat = _safe_json(Path("/home/google/SymonBuilds/.symoncloud-catalog.json"))
+    apple_chk = _safe_json(plat_dir / "mobile" / "apple-appstore-checklist.json")
+    play_chk = _safe_json(plat_dir / "mobile" / "google-play-checklist.json")
+
+    agents = sorted(p.stem for p in (plat_dir / "agents").glob("*.md")) if (plat_dir / "agents").is_dir() else []
+    skills = sorted(p.parent.name for p in (plat_dir / "skills").glob("*/SKILL.md")) if (plat_dir / "skills").is_dir() else []
+    signed_ipas = []
+    signed_dir = Path("/home/google/SymonBuilds/signed")
+    if signed_dir.is_dir():
+        for fp in sorted(signed_dir.glob("*.ipa")):
+            signed_ipas.append({"name": fp.name, "bytes": fp.stat().st_size})
+
+    home_free_gb = round(shutil.disk_usage("/home").free / (1024 ** 3), 1)
+    root_free_gb = round(shutil.disk_usage("/").free / (1024 ** 3), 1)
+
+    return {
+        "ok": True,
+        "separation_policy": {
+            "customer_open_mcp": "engine/api/hooks/open_mcp_gateway.py",
+            "internal_engineering_mcp": "platform/mcp/engineering-mcp-config.json",
+            "live_production_isolated": True,
+            "auto_publish": False,
+        },
+        "capabilities": {
+            "total": cap_doc.get("total_capabilities", 0),
+            "counts_by_class": cap_doc.get("counts_by_class", {}),
+            "counts_by_division": cap_doc.get("counts_by_division", {}),
+        },
+        "agents": {"count": len(agents), "ids": agents},
+        "skills": {"count": len(skills), "ids": skills},
+        "app_factory": {
+            "archetypes": len(arch_doc.get("archetypes", [])),
+            "shared_components": len(comp_doc.get("shared_components", [])),
+            "measured_pilots": bench_doc.get("measured_pilots", []),
+        },
+        "models": {
+            "registry_tracks": len(train_doc.get("models", [])),
+            "production_baseline": "symon-27b",
+        },
+        "storage": {
+            "home_free_gb": home_free_gb,
+            "root_free_gb": root_free_gb,
+            "symoncloud_catalog_count": len(cloud_cat.get("artifacts", [])),
+            "symoncloud_updated_utc": cloud_cat.get("updated_utc", ""),
+            "signed_ipas": signed_ipas,
+        },
+        "distribution_gates": {
+            "apple": apple_chk.get("release_gates", []),
+            "android": play_chk.get("release_gates", []),
+        },
+    }
+
+
 @app.get("/api/chat/connectors")
 def chat_connectors_status(
     request: Request,

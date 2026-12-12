@@ -1,0 +1,68 @@
+{
+  "_comment": "Internal SyMoNeuRaL Engineering Workspace MCP Config Template. Strictly isolated from customer-facing Open MCP (engine/api/hooks/open_mcp_gateway.py). Replace ${VAR} from protected local env before activating remote authenticated servers.",
+  "mcpServers": {
+    "symon-git-ro": {
+      "command": "uvx",
+      "args": [
+        "mcp-server-git",
+        "--repository",
+        "/home/google/SymonStack"
+      ],
+      "_auth_class": "B",
+      "_activation": "Safe local read-only repo inspection"
+    },
+    "symon-builds-scratch": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "/home/google/SymonBuilds"
+      ],
+      "_auth_class": "B",
+      "_activation": "Scratch/build artifacts directory only (never mount /etc, ~/.config/symon, or live SQLite DBs)"
+    },
+    "context7-docs": {
+      "url": "https://mcp.context7.com/mcp",
+      "_auth_class": "A",
+      "_activation": "Public docs lookup (keyless anonymous rate-limited tier)"
+    },
+    "deepwiki-oss": {
+      "url": "https://mcp.deepwiki.com/mcp",
+      "_auth_class": "A",
+      "_activation": "Public OSS GitHub architecture lookup"
+    },
+    "huggingface-public": {
+      "url": "https://huggingface.co/mcp",
+      "_auth_class": "B",
+      "_activation": "Public Hugging Face models/datasets metadata"
+    },
+    "microsoft-learn": {
+      "url": "https://learn.microsoft.com/api/mcp",
+      "_auth_class": "A",
+      "_activation": "Public Windows/.NET/Azure docs"
+    },
+    "cloudflare-docs": {
+      "url": "https://docs.mcp.cloudflare.com/mcp",
+      "_auth_class": "A",
+      "_activation": "Public Cloudflare docs"
+    },
+    "linear-readonly-staged": {
+      "url": "https://mcp.linear.app/mcp/readonly",
+      "disabled": true,
+      "_auth_class": "C",
+      "_activation": "Enable via Antigravity Marketplace plugin `antigravity-plugins-partners/plugin/linear` after workspace OAuth"
+    },
+    "figma-staged": {
+      "url": "https://mcp.figma.com/mcp",
+      "disabled": true,
+      "_auth_class": "C",
+      "_activation": "Enable via Antigravity Marketplace plugin `antigravity-plugins-partners/plugin/figma` after OAuth"
+    },
+    "gitlab-staged": {
+      "url": "https://gitlab.com/api/v4/mcp",
+      "disabled": true,
+      "_auth_class": "E",
+      "_activation": "Enable only if SymonStack adds GitLab mirrors and GITLAB_TOKEN is provisioned"
+    }
+  }
+}

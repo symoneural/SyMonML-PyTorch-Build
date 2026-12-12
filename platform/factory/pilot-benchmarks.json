@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "measured_utc": "2026-12-12T22:05:00Z",
+  "hardware_baseline": {
+    "gpu": "NVIDIA GeForce RTX 5070 Ti (16,303 MiB VRAM)",
+    "host_ram": "96 GiB",
+    "nvme_home_free_gb": 252,
+    "symoncloud_free_tib": 29.277
+  },
+  "measured_pilots": [
+    {
+      "pilot": "web_react_vite_build",
+      "archetype": "web",
+      "duration_sec": 1.223,
+      "exit_code": 0,
+      "notes": "Isolated Vite production bundle (reused portal/web/node_modules)"
+    },
+    {
+      "pilot": "python_sdk_unit",
+      "archetype": "developer-sdk",
+      "duration_sec": 2.124,
+      "exit_code": 0,
+      "notes": "bridges/sdks/python/test_python_sdk.py"
+    },
+    {
+      "pilot": "typescript_sdk_native",
+      "archetype": "developer-sdk",
+      "duration_sec": 1.7,
+      "exit_code": 0,
+      "notes": "Node v24 native --experimental-strip-types SDK suite"
+    },
+    {
+      "pilot": "rust_sdk_release_test",
+      "archetype": "cli",
+      "duration_sec": 1.642,
+      "exit_code": 0,
+      "notes": "cargo test --release in bridges/sdks/rs"
+    },
+    {
+      "pilot": "swift_symonkit_tests",
+      "archetype": "ios-ipados",
+      "duration_sec": 2.838,
+      "exit_code": 0,
+      "notes": "Swift 6.4 SymonKitTests (10/10 passed, warm scratch cache)"
+    },
+    {
+      "pilot": "ios_ravencalc_release_validate",
+      "archetype": "ios-ipados",
+      "duration_sec": 0.24,
+      "artifact_bytes": 1071149,
+      "exit_code": 0,
+      "notes": "Clean RavenCalc.ipa compile time earlier: 2.14s build + provisioning/signing; SyMoNeuRaL.ipa 17.15s (3,054,655 B); SymonControl-candidate.ipa 22.08s (3,847,125 B)"
+    },
+    {
+      "pilot": "android_symontv_apk_existing",
+      "archetype": "android-tv",
+      "artifact_bytes": 2358489,
+      "exit_code": 0,
+      "notes": "Prebuilt SymonTV.apk verified and cataloged in SymonCloud SymonDev"
+    }
+  ],
+  "scale_estimates_note": "Estimates below extrapolate measured pilot artifact sizes assuming shared dependency caches and shared SymonStack core API/billing.",
+  "scale_estimates": {
+    "single_app_incremental_build_sec_est": "1.2s (web) to ~22s (native iOS release)",
+    "single_app_deduplicated_artifact_mb_est": "0.5 - 4.0 MB (without duplicating node_modules/.venv)",
+    "1m_project_metadata_plus_artifacts_storage_est": "~0.5 TB - 4.0 TB compressed/deduped on 30 TB SymonCloud vs ~300+ TB if node_modules/.venv were duplicated per project",
+    "local_nvme_constraint": "252 GB free /home cannot hold millions of raw working trees concurrently; SymonDev 30 TB + ephemereal temp worktrees + disk threshold guard (exit 75) are mandatory."
+  }
+}

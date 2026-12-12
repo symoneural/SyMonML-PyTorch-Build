@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "principle": "All generated factory applications consume SymonStack core platform services instead of creating duplicate auth, billing, DB, or inference backends.",
+  "shared_components": [
+    {
+      "id": "design_system",
+      "name": "SyMoNeuRaL Editorial Design Tokens & UI Components",
+      "web_sources": [
+        "portal/web/src/styles/apple-dark.css",
+        "portal/web/src/components/RichMessageRenderer.jsx"
+      ],
+      "apple_sources": [
+        ".worktrees/dev-apps/portal/app/apple/SymonKit/Sources/SymonInference/SymonInference.swift"
+      ],
+      "android_sources": [
+        "portal/app/android/SymonTV/app/src/main/java"
+      ]
+    },
+    {
+      "id": "auth_identity",
+      "name": "Unified User / Admin Session & API Token Auth",
+      "sources": [
+        "engine/api/hooks/auth_hook.py",
+        "portal/flask_app.py"
+      ]
+    },
+    {
+      "id": "networking_sdks",
+      "name": "SymonKit & Multi-Runtime UDS/stdio/HTTP SDKs",
+      "sources": [
+        "bridges/sdks/python/",
+        "bridges/sdks/ts/",
+        "bridges/sdks/rs/",
+        ".worktrees/dev-apps/portal/app/apple/SymonKit/"
+      ]
+    },
+    {
+      "id": "data_persistence_cloud",
+      "name": "SQLite WAL + MinIO + SymonCloud 30 TB Tier",
+      "sources": [
+        "engine/api/hooks/backup_hook.py",
+        "scripts/symon_host_backup.sh",
+        "scripts/symoncloud_storage.sh"
+      ]
+    },
+    {
+      "id": "ai_inference_gateway",
+      "name": "Symon 27B (sm_120a llama.cpp / stdio) & Open MCP",
+      "sources": [
+        "engine/api/hooks/cpp_openweight.py",
+        "engine/api/hooks/open_mcp_gateway.py",
+        "engine/api/hooks/queue_guard.py"
+      ]
+    },
+    {
+      "id": "accessibility_qa",
+      "name": "WCAG AA Multi-Viewport & Playwright Checkpoints",
+      "sources": [
+        "tests/test_commercial_quality_audit.py",
+        "tests/test_graphite_browser_checks.py"
+      ]
+    },
+    {
+      "id": "billing_metering",
+      "name": "Stripe Managed Payments & Atomic Token Reservation Ledger",
+      "sources": [
+        "engine/api/hooks/billing_hook.py",
+        "engine/api/stripe_setup.sh"
+      ]
+    },
+    {
+      "id": "diagnostics_telemetry",
+      "name": "Health, Telemetry, Watchdog & Preflight Monitors",
+      "sources": [
+        "scripts/symon_watchdog.py",
+        "scripts/ports.sh",
+        "scripts/engineering_preflight.py"
+      ]
+    },
+    {
+      "id": "security_provenance",
+      "name": "Placement Triage, Copyleft Trace, SSRF & Secret Hygiene",
+      "sources": [
+        "scripts/symoncloud_storage.sh",
+        "docs/SECURITY-AND-PERMISSIONS.md"
+      ]
+    },
+    {
+      "id": "packaging_distribution",
+      "name": "Release Deployment, xtool Signing, Gradle & SymonCloud Catalog",
+      "sources": [
+        "scripts/deploy-react-flask.sh",
+        "scripts/install_ios_portfolio.sh",
+        "scripts/symoncloud_storage.sh"
+      ]
+    }
+  ]
+}

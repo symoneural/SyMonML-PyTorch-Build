@@ -1,0 +1,27 @@
+---
+name: docs-and-reproducibility
+description: >-
+  Maintain accurate, non-duplicated documentation, runbooks, locked dependencies, and verified GitHub checkpoints.
+license: SymonSaysLLC Proprietary License 1.0
+---
+
+# docs-and-reproducibility
+
+## Permissions Required
+- **Classification:** Class A (docs & repo metadata)
+
+## Verified SymonStack References
+- `AGENTS.md`
+- `docs/EXECUTIVE-DASHBOARD.md`
+- `RELEASE-NOTES.md`
+- `PROJECT-MAP.md`
+
+## Procedure
+1. Update single authoritative specs (`EXECUTIVE-DASHBOARD.md`, `CAPABILITY-REGISTRY.json`) instead of spawning redundant summaries.
+2. Record only directly observed versions, SHA-256 hashes, timings, and test outputs; clearly mark `[Estimate]` and `[Proposal]` items.
+3. Commit cleanly with clear messages and push fast-forward verified checkpoints to GitHub.
+
+## Verification Step
+```bash
+python3 /home/google/SymonStack/platform/registry/build_platform_catalog.py
+```

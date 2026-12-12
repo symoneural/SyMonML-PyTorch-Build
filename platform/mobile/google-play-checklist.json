@@ -1,0 +1,12 @@
+{
+  "platform": "android_and_android_tv",
+  "auto_publish": false,
+  "requires_approval": ["Google Play Developer Registration ($25)", "Upload Keystore Creation (Local Protected)", "Founder Release Sign-Off"],
+  "release_gates": [
+    {"id": "sdk_installed", "check": "Android CLI 1.1+, JDK 21, Build-Tools 35/36, Platforms 35/36, ADB verified", "status": "verified"},
+    {"id": "symontv_apk_built", "check": "com.symonsays.tv SymonTV.apk (2.36 MB) built and verified in SymonDev", "status": "verified"},
+    {"id": "aab_release_signing", "check": "./gradlew bundleRelease with dedicated upload keystore outside Git/cloud", "status": "pending_keystore"},
+    {"id": "compose_emulator_device_qa", "check": "Physical ADB / KVM AVD Compose instrumentation & TV D-pad focus tests", "status": "pending_qa"},
+    {"id": "play_internal_track", "check": "Data Safety, Target API 35+, Play Billing check -> Internal Testing draft track", "status": "pending_play_account"}
+  ]
+}
