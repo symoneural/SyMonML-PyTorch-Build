@@ -360,6 +360,51 @@ class OpenMcpAdminApiTests(unittest.TestCase):
             cust.close()
             owner.close()
 
+    def test_intent_filtering_sigil_isolation_and_reasoning_budgets(self) -> None:
+        from hooks.cpp_openweight import _prepare_chat_body
+
+        gw = self.api_module.get_open_mcp_gateway()
+        # Prose slashes and ISO dates should NOT hijack casual chat into Open MCP tool passes
+        self.assertEqual(
+            select_candidate_tools(gw, "Compare Qwen/Symon behavior on 2026-12-12", category="chat"),
+            [],
+        )
+        # Creative Sigils prompts should run directly on Symon 27B rather than injecting a generic CPU monogram
+        self.assertEqual(
+            select_candidate_tools(gw, "Create a glowing emerald owl die-cut sticker", category="sigil"),
+            [],
+        )
+        # Streaming non-reasoning direct answer reuses Phase 1 without double inference
+        calls = []
+
+        def fake_direct(payload):
+            calls.append(payload)
+            return {
+                "id": "p1-direct",
+                "choices": [{"message": {"role": "assistant", "content": "Direct answer."}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 50, "completion_tokens": 5, "total_tokens": 55},
+            }
+
+        res = run_model_controlled_mcp(
+            {"messages": [{"role": "user", "content": "Search for Rust docs on ownership"}], "stream": True, "reasoning_enabled": False},
+            llm_complete_fn=fake_direct,
+            studio_mode="code",
+            gateway=gw,
+        )
+        self.assertEqual(len(calls), 1)
+        self.assertIsNotNone(res["direct_response"])
+
+        # Explicit per-tier reasoning_budget_tokens prevents global 192-token truncation in Ultra/High/Moderate
+        b_off = _prepare_chat_body({"messages": [{"role": "user", "content": "Hi"}], "reasoning_enabled": False}, stream=False)
+        b_mod = _prepare_chat_body({"messages": [{"role": "user", "content": "Hi"}], "reasoning_enabled": True, "reasoning_effort": "moderate", "studio_mode": "sigil"}, stream=False)
+        b_ultra = _prepare_chat_body({"messages": [{"role": "user", "content": "Hi"}], "reasoning_enabled": True, "reasoning_effort": "ultra", "studio_mode": "code"}, stream=False)
+        self.assertEqual(b_off["reasoning_budget_tokens"], 0)
+        self.assertEqual(b_mod["reasoning_budget_tokens"], 448)
+        self.assertEqual(b_ultra["reasoning_budget_tokens"], 1408)
+        self.assertGreater(b_ultra["max_tokens"], b_ultra["reasoning_budget_tokens"] + 1500)
+        self.assertIn("Sigil Studio Mode:", b_mod["messages"][0]["content"])
+        self.assertIn("Code Mode:", b_ultra["messages"][0]["content"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

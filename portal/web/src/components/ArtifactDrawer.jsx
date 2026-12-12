@@ -1,34 +1,40 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { IconClose } from "./Icons.jsx";
+import { sanitizeSvgMarkup } from "../utils/svgSigil.js";
 
 function createSafeSvgUrl(svgText) {
-  const raw = String(svgText || "").trim();
-  if (!raw.toLowerCase().includes("<svg")) return "";
-  // Strip any script tags or inline on* handlers before building Blob image URL
-  const cleaned = raw
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/\son[a-z]+\s*=\s*(['"]).*?\1/gi, "");
+  const { svg: cleaned, valid } = sanitizeSvgMarkup(svgText, { autoClose: true });
+  if (!valid || !cleaned) return "";
   try {
     const blob = new Blob([cleaned], { type: "image/svg+xml;charset=utf-8" });
     return URL.createObjectURL(blob);
   } catch {
-    return "";
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(cleaned)}`;
   }
 }
 
-export function downloadSvgAsPng(svgText, fileName = "symon-sticker.png", size = 512) {
-  const url = createSafeSvgUrl(svgText);
-  if (!url) return;
+export function downloadSvgAsPng(svgText, fileName = "symon-sticker.png", size = 1024) {
+  const { svg: cleaned, valid } = sanitizeSvgMarkup(svgText, { autoClose: true });
+  const url = valid ? createSafeSvgUrl(cleaned) : "";
+  if (!url) return false;
   const img = new Image();
   img.onload = () => {
     try {
+      const natW = img.naturalWidth || size;
+      const natH = img.naturalHeight || size;
+      const scale = Math.min(size / Math.max(natW, 1), size / Math.max(natH, 1));
+      const drawW = Math.max(1, Math.round(natW * scale));
+      const drawH = Math.max(1, Math.round(natH * scale));
+      const offsetX = Math.floor((size - drawW) / 2);
+      const offsetY = Math.floor((size - drawH) / 2);
+
       const canvas = document.createElement("canvas");
       canvas.width = size;
       canvas.height = size;
       const ctx = canvas.getContext("2d");
       if (ctx) {
         ctx.clearRect(0, 0, size, size);
-        ctx.drawImage(img, 0, 0, size, size);
+        ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
         canvas.toBlob((pngBlob) => {
           if (!pngBlob) return;
           const pngUrl = URL.createObjectURL(pngBlob);
@@ -40,25 +46,28 @@ export function downloadSvgAsPng(svgText, fileName = "symon-sticker.png", size =
         }, "image/png");
       }
     } finally {
-      URL.revokeObjectURL(url);
+      if (url.startsWith("blob:")) URL.revokeObjectURL(url);
     }
   };
-  img.onerror = () => URL.revokeObjectURL(url);
+  img.onerror = () => {
+    if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+  };
   img.src = url;
+  return true;
 }
 
-export function SvgPreviewImage({ svg, alt = "Generated SVG Sigil" }) {
+export function SvgPreviewImage({ svg, alt = "Generated SVG Sigil", onClick = undefined }) {
   const [url, setUrl] = useState("");
   useEffect(() => {
     const nextUrl = createSafeSvgUrl(svg);
     setUrl(nextUrl);
     return () => {
-      if (nextUrl) URL.revokeObjectURL(nextUrl);
+      if (nextUrl && nextUrl.startsWith("blob:")) URL.revokeObjectURL(nextUrl);
     };
   }, [svg]);
 
   if (!url) return null;
-  return <img src={url} alt={alt} />;
+  return <img src={url} alt={alt} onClick={onClick} />;
 }
 
 export default function ArtifactDrawer({ artifact, onClose }) {
@@ -106,15 +115,20 @@ export default function ArtifactDrawer({ artifact, onClose }) {
   return (
     <aside id="sc-artifact-pane" className="artifact-pane" aria-label="Live Artifact and Sigil Canvas">
       <div className="artifact-pane-head">
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 700, color: "#fff" }}>
-            {artifact.title || (isPng ? "Sticker / Symoji" : isSvg ? "Sigil Sticker" : isHtml ? "Live Preview" : "Artifact")}
+        <div className="artifact-pane-top">
+          <div className="artifact-pane-title-col">
+            <div className="artifact-pane-title">
+              {artifact.title || (isPng ? "Sticker / Symoji" : isSvg ? "Sigil Sticker" : isHtml ? "Live Preview" : "Artifact")}
+            </div>
+            <div className="mono artifact-pane-sub">
+              {isPng ? "PNG · Transparent Sticker" : `${(lang || "text").toUpperCase()} · ${content.length.toLocaleString()} chars`}
+            </div>
           </div>
-          <div className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>
-            {isPng ? "PNG · Transparent Sticker" : `${(lang || "text").toUpperCase()} · ${content.length.toLocaleString()} chars`}
-          </div>
+          <button type="button" className="bar-icon-btn artifact-close-btn" aria-label="Close Artifact Pane" onClick={onClose}>
+            <IconClose />
+          </button>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <div className="artifact-pane-actions">
           {canPreview && !isPng && (
             <div className="effort-seg-group" role="tablist">
               <button
@@ -153,9 +167,6 @@ export default function ArtifactDrawer({ artifact, onClose }) {
           )}
           <button type="button" className="btn btn-sm" onClick={handleDownload}>
             Save
-          </button>
-          <button type="button" className="bar-icon-btn" aria-label="Close Artifact Pane" onClick={onClose}>
-            <IconClose />
           </button>
         </div>
       </div>

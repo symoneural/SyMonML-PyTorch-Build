@@ -2,13 +2,17 @@ import React, { useEffect, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { SvgPreviewImage, downloadSvgAsPng } from "./ArtifactDrawer.jsx";
+import { downloadSvgFile, extractSvgTitle, sanitizeSvgMarkup } from "../utils/svgSigil.js";
 
 export function StickerAttachmentCard({ sticker, onOpenArtifact }) {
   if (!sticker || !sticker.url) return null;
   return (
-    <div className="code-card sticker-card">
+    <div className="sigil-card sticker-card">
       <div className="code-card-head">
-        <span>sigil · sticker png</span>
+        <div className="sigil-card-head-left">
+          <span className="sigil-card-title">{sticker.alt || "Symon Sticker"}</span>
+          <span className="asst-mode-tag">{sticker.matte || "PNG"}</span>
+        </div>
         <div className="code-card-actions">
           <a className="code-card-btn accent" href={sticker.url} download="symon-sticker.png">
             Download PNG
@@ -21,7 +25,7 @@ export function StickerAttachmentCard({ sticker, onOpenArtifact }) {
                 onOpenArtifact({
                   lang: "png",
                   code: sticker.url,
-                  title: "Sticker / Symoji",
+                  title: sticker.alt || "Sticker / Symoji",
                 })
               }
             >
@@ -400,55 +404,155 @@ function highlightCodeLines(code, lang) {
   return nodes;
 }
 
-function RichCodeBlock({ lang, code, onOpenArtifact, streamingBlock = false }) {
+function RichCodeBlock({ lang, code, onOpenArtifact, streamingBlock = false, messageStreaming = false }) {
   const [copied, setCopied] = useState(false);
+  const [pngSaved, setPngSaved] = useState(false);
+  const [showSource, setShowSource] = useState(false);
   const cleanLang = String(lang || "text").trim().toLowerCase() || "text";
-  const isSvg = cleanLang === "svg" || (code.trim().startsWith("<svg") && code.includes("</svg>"));
+  const trimmedCode = String(code || "").trim();
+  const isSvg =
+    cleanLang === "svg" ||
+    cleanLang === "sigil" ||
+    trimmedCode.toLowerCase().startsWith("<svg") ||
+    (cleanLang === "xml" && trimmedCode.toLowerCase().includes("<svg"));
+  const activelyStreaming = Boolean(messageStreaming && streamingBlock);
+  const svgInfo = isSvg && !activelyStreaming ? sanitizeSvgMarkup(trimmedCode, { autoClose: true }) : { svg: "", valid: false, autoClosed: false };
   const isHtml = !isSvg && (cleanLang === "html" || /<!doctype html|<html/i.test(code));
-  const previewable = !streamingBlock && (isSvg || isHtml || code.length > 180);
+  const previewable = !activelyStreaming && ((isSvg && svgInfo.valid) || isHtml || code.length > 180);
 
-  function downloadSvg() {
-    const blob = new Blob([code], { type: "image/svg+xml;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "symon-sigil.svg";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 400);
+  if (isSvg) {
+    const sigilTitle = extractSvgTitle(svgInfo.svg || trimmedCode) || "Symon Sigil";
+    const copyPayload = svgInfo.valid ? svgInfo.svg : trimmedCode;
+    return (
+      <div className={`sigil-card ${activelyStreaming ? "is-streaming" : ""}`} data-sigil-state={activelyStreaming ? "streaming" : "ready"}>
+        <div className="code-card-head">
+          <div className="sigil-card-head-left">
+            <span className="sigil-card-title">{activelyStreaming ? "Crafting Sigil…" : sigilTitle}</span>
+            {activelyStreaming ? (
+              <span className="asst-mode-tag">Live SVG</span>
+            ) : svgInfo.autoClosed ? (
+              <span className="asst-mode-tag" title="Auto-closed incomplete trailing SVG">Auto-closed</span>
+            ) : (
+              <span className="asst-mode-tag">Symoji</span>
+            )}
+          </div>
+          <div className="code-card-actions">
+            {!activelyStreaming && svgInfo.valid && (
+              <>
+                <button
+                  type="button"
+                  className="code-card-btn accent"
+                  onClick={() => {
+                    if (downloadSvgAsPng(svgInfo.svg, "symon-sticker.png")) {
+                      setPngSaved(true);
+                      setTimeout(() => setPngSaved(false), 1400);
+                    }
+                  }}
+                >
+                  {pngSaved ? "Saved PNG" : "Sticker PNG"}
+                </button>
+                <button
+                  type="button"
+                  className="code-card-btn"
+                  onClick={() => downloadSvgFile(svgInfo.svg, "symon-sigil.svg")}
+                >
+                  SVG
+                </button>
+              </>
+            )}
+            {previewable && onOpenArtifact && (
+              <button
+                type="button"
+                className="code-card-btn"
+                onClick={() =>
+                  onOpenArtifact({
+                    lang: "svg",
+                    code: svgInfo.svg,
+                    title: sigilTitle,
+                  })
+                }
+              >
+                Open in Canvas
+              </button>
+            )}
+            {!activelyStreaming && (
+              <button
+                type="button"
+                className="code-card-btn"
+                onClick={() => {
+                  navigator.clipboard?.writeText(copyPayload);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1400);
+                }}
+              >
+                {copied ? "Copied" : "Copy"}
+              </button>
+            )}
+            <button
+              type="button"
+              className="code-card-btn"
+              aria-expanded={String(showSource)}
+              onClick={() => setShowSource((v) => !v)}
+            >
+              {showSource ? "Hide Code" : "Code"}
+            </button>
+          </div>
+        </div>
+        <div className="sigil-inline-frame">
+          {activelyStreaming ? (
+            <div className="sigil-draft-placeholder" role="status">
+              <div className="sigil-draft-badge">
+                <span className="thinking-pulse" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+              </div>
+              <span>Rendering Symoji artwork…</span>
+            </div>
+          ) : svgInfo.valid ? (
+            <SvgPreviewImage
+              svg={svgInfo.svg}
+              alt={sigilTitle}
+              onClick={
+                onOpenArtifact
+                  ? () => onOpenArtifact({ lang: "svg", code: svgInfo.svg, title: sigilTitle })
+                  : undefined
+              }
+            />
+          ) : (
+            <div className="sigil-draft-placeholder" role="status">
+              <span>SVG markup incomplete — open Code to inspect or regenerate.</span>
+            </div>
+          )}
+        </div>
+        {showSource && (
+          <pre className="code-pre">
+            <code>{highlightCodeLines(trimmedCode, "svg")}</code>
+          </pre>
+        )}
+      </div>
+    );
   }
 
   return (
     <div className="code-card">
       <div className="code-card-head">
-        <span>{isSvg ? "sigil · svg" : cleanLang}</span>
+        <span>{cleanLang}</span>
         <div className="code-card-actions">
-          {isSvg && !streamingBlock && (
-            <>
-              <button
-                type="button"
-                className="code-card-btn accent"
-                onClick={() => downloadSvgAsPng(code, "symon-sticker.png")}
-              >
-                Sticker PNG
-              </button>
-              <button type="button" className="code-card-btn" onClick={downloadSvg}>
-                SVG
-              </button>
-            </>
-          )}
           {previewable && onOpenArtifact && (
             <button
               type="button"
               className="code-card-btn accent"
               onClick={() =>
                 onOpenArtifact({
-                  lang: isSvg ? "svg" : cleanLang,
+                  lang: cleanLang,
                   code,
-                  title: isSvg ? "Vector Sigil Preview" : isHtml ? "Live HTML Preview" : `${cleanLang.toUpperCase()} Artifact`,
+                  title: isHtml ? "Live HTML Preview" : `${cleanLang.toUpperCase()} Artifact`,
                 })
               }
             >
-              {isSvg ? "Open in Canvas" : isHtml ? "Live Preview" : "Open Artifact"}
+              {isHtml ? "Live Preview" : "Open Artifact"}
             </button>
           )}
           <button
@@ -464,11 +568,6 @@ function RichCodeBlock({ lang, code, onOpenArtifact, streamingBlock = false }) {
           </button>
         </div>
       </div>
-      {isSvg && !streamingBlock && (
-        <div className="sigil-inline-frame">
-          <SvgPreviewImage svg={code} alt="Symon SVG Sigil" />
-        </div>
-      )}
       <pre className="code-pre">
         <code>{highlightCodeLines(code, cleanLang)}</code>
       </pre>
@@ -750,11 +849,11 @@ function renderProseSegment(segment, keyPrefix) {
   return blocks;
 }
 
-export default function RichMarkdown({ content, onOpenArtifact }) {
+export default function RichMarkdown({ content, onOpenArtifact, streaming = false }) {
   const raw = String(content || "");
   if (!raw) return null;
 
-  // Extract fenced blocks, bare <svg>...</svg> sigils, AND trailing partial fenced block during live streaming
+  // Extract fenced blocks, bare <svg>...</svg> sigils, AND trailing partial fenced/SVG blocks
   const parts = [];
   const fenceRe = /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```|(<svg\b[\s\S]*?<\/svg>)/gi;
   let lastIdx = 0;
@@ -774,6 +873,7 @@ export default function RichMarkdown({ content, onOpenArtifact }) {
   if (lastIdx < raw.length) {
     const tail = raw.slice(lastIdx);
     const openFence = /(?:^|\n)```([a-zA-Z0-9_+-]*)\n([\s\S]*)$/.exec(tail);
+    const openSvg = !openFence ? /<svg\b[\s\S]*$/i.exec(tail) : null;
     if (openFence) {
       const before = tail.slice(0, openFence.index).trimEnd();
       if (before) parts.push({ type: "prose", text: before });
@@ -781,6 +881,15 @@ export default function RichMarkdown({ content, onOpenArtifact }) {
         type: "code",
         lang: openFence[1] || "text",
         code: openFence[2],
+        streamingBlock: true,
+      });
+    } else if (openSvg) {
+      const before = tail.slice(0, openSvg.index).trimEnd();
+      if (before) parts.push({ type: "prose", text: before });
+      parts.push({
+        type: "code",
+        lang: "svg",
+        code: openSvg[0],
         streamingBlock: true,
       });
     } else {
@@ -798,6 +907,7 @@ export default function RichMarkdown({ content, onOpenArtifact }) {
             code={part.code}
             onOpenArtifact={onOpenArtifact}
             streamingBlock={Boolean(part.streamingBlock)}
+            messageStreaming={Boolean(streaming)}
           />
         ) : (
           <React.Fragment key={`pr-${idx}`}>{renderProseSegment(part.text, `seg-${idx}`)}</React.Fragment>

@@ -146,35 +146,73 @@ def _prepare_chat_body(payload: dict[str, Any], *, stream: bool) -> dict[str, An
             messages.append({"role": str(m.get("role") or "user"), "content": c})
     if not messages:
         messages = [{"role": "user", "content": "Hello"}]
-    if os.environ.get("SYMON_INJECT_JSON_CONTEXT", "1") == "1" and not any(
-        str(m.get("role") or "").lower() == "system" for m in messages
-    ):
-        messages = [{"role": "system", "content": concise_system_context()}] + messages
-    req_max = int(payload.get("max_tokens") or 1024)
+    if os.environ.get("SYMON_INJECT_JSON_CONTEXT", "1") == "1":
+        sys_base = concise_system_context()
+        if messages and str(messages[0].get("role") or "").lower() == "system":
+            existing_sys = str(messages[0].get("content") or "").strip()
+            if "You are Symon 27B" not in existing_sys:
+                messages[0] = {
+                    "role": "system",
+                    "content": f"{sys_base}\n\n{existing_sys}" if existing_sys else sys_base,
+                }
+        else:
+            messages = [{"role": "system", "content": sys_base}] + messages
+
+    studio_mode = str(payload.get("studio_mode") or "chat").strip().lower()
+    if studio_mode == "sigil" and messages and str(messages[0].get("role") or "").lower() == "system":
+        sigil_guide = (
+            "Sigil Studio Mode: When creating a sticker or Symoji SVG, output ONE complete, clean, "
+            "self-contained ```svg``` block with `xmlns=\"http://www.w3.org/2000/svg\"` and explicit numeric "
+            "`viewBox=\"0 0 256 256\"` (or proportional bounds), transparent outer padding, crisp stroke "
+            "outline, and brief 1-sentence caption after the block. Keep closing `</svg>` valid."
+        )
+        cur_sys = str(messages[0].get("content") or "")
+        if "Sigil Studio Mode:" not in cur_sys:
+            messages[0] = {"role": "system", "content": f"{cur_sys}\n\n{sigil_guide}"}
+    elif studio_mode == "code" and messages and str(messages[0].get("role") or "").lower() == "system":
+        code_guide = (
+            "Code Mode: Prioritize production-ready, accurate code in properly fenced language blocks "
+            "with concise, directly verifiable explanations."
+        )
+        cur_sys = str(messages[0].get("content") or "")
+        if "Code Mode:" not in cur_sys:
+            messages[0] = {"role": "system", "content": f"{cur_sys}\n\n{code_guide}"}
+
+    req_max = int(payload.get("max_tokens") or 1536)
     r_on, r_effort, r_tier = _normalize_reasoning(payload)
+    mode_min = 2048 if studio_mode in ("code", "sigil") else 1536
     if r_on is True:
-        # Optimized floor keeps quality intact while preventing 3,584-token latency bloat on concise Ultra asks;
-        # callers explicitly requesting >2048 max_tokens still scale cleanly up to 4096.
-        floor = 2048 if r_tier == "ultra" else (1536 if r_tier == "high" else 1024)
+        # Leave generous headroom for final code/SVG/prose AFTER the bounded thinking pass.
+        floor = (
+            3584 if (r_tier == "ultra" and studio_mode in ("code", "sigil"))
+            else (3072 if r_tier == "ultra" else (2304 if r_tier == "high" else mode_min))
+        )
         req_max = min(4096, max(req_max, floor))
+    elif studio_mode in ("code", "sigil"):
+        req_max = min(4096, max(req_max, mode_min))
 
     body: dict[str, Any] = {
         "messages": messages,
         "max_tokens": req_max,
-        "temperature": float(payload.get("temperature") if payload.get("temperature") is not None else 0.2),
+        "temperature": float(payload.get("temperature") if payload.get("temperature") is not None else 0.5),
         "top_p": float(payload.get("top_p") if payload.get("top_p") is not None else 0.9),
         "stream": stream,
     }
     if r_on is False:
         body["reasoning_effort"] = "none"
+        body["reasoning_budget_tokens"] = 0
         body["chat_template_kwargs"] = {"enable_thinking": False}
     elif r_on is True:
+        think_budgets = {"moderate": 448, "high": 896, "ultra": 1408}
         body["reasoning_effort"] = r_effort or "medium"
+        body["reasoning_budget_tokens"] = think_budgets.get(r_tier, 512)
+        body["reasoning_budget_message"] = "\n\nEnough thinking; I will give the final answer cleanly now.\n"
         body["chat_template_kwargs"] = {"enable_thinking": True}
     else:
         effort = os.environ.get("SYMON_CPP_REASONING_EFFORT", "low").strip().lower()
         if effort in ("none", "minimal", "low", "medium", "high"):
             body["reasoning_effort"] = effort
+        body["reasoning_budget_tokens"] = 0 if effort == "none" else 512
     return body
 
 

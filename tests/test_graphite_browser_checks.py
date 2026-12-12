@@ -794,6 +794,90 @@ class GraphiteBrowserChecks(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_06_sigil_preview_collapsed_code_and_mobile_composer_ergonomics(self) -> None:
+        async def run() -> None:
+            ws, cdp, tid = await self._open_page(f"{self.portal_base}/symonchat/", 390, 844, True)
+            try:
+                await cdp.wait_for("!!document.getElementById('sc-in-email') || !!document.getElementById('sc-chat-view')")
+                if not await cdp.eval("!!document.getElementById('sc-chat-view')"):
+                    await cdp.eval("""(() => {
+                      const setVal = (el, val) => {
+                        const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                        s.call(el, val);
+                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                      };
+                      setVal(document.getElementById('sc-in-email'), 'qa-wallet@example.test');
+                      setVal(document.getElementById('sc-in-pw'), 'QaWalletPass!123');
+                      document.getElementById('sc-signin-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                    })()""")
+                    await cdp.wait_for("!!document.getElementById('sc-chat-view')")
+
+                # Seed a Sigil SVG turn cleanly without hitting GPU
+                await cdp.eval("""(() => {
+                  const key = 'symonchat_convs_v2_qa-wallet@example.test';
+                  const svg = '<svg viewBox="0 0 256 256" width="256" height="256"><circle cx="128" cy="128" r="96" fill="#171715" stroke="#2dbe60" stroke-width="8"/></svg>';
+                  const convs = [{
+                    id: 'c_qa_sigil_1',
+                    title: 'Symoji Test',
+                    messages: [
+                      { role: 'user', content: 'Draw a green emblem sticker' },
+                      { role: 'assistant', content: '```svg\\n' + svg + '\\n```', meta: '120 tok' },
+                    ],
+                  }];
+                  localStorage.setItem(key, JSON.stringify(convs));
+                  location.reload();
+                })()""")
+                await cdp.wait_for("!!document.querySelector('.conv-item')")
+                await cdp.eval("document.querySelector('.conv-item').click()")
+                await cdp.wait_for("!!document.querySelector('.sigil-card .sigil-inline-frame img')")
+
+                sigil_and_mob = await cdp.eval("""(() => {
+                  const img = document.querySelector('.sigil-card .sigil-inline-frame img');
+                  const hasPreBefore = !!document.querySelector('.sigil-card pre.code-pre');
+                  const cardBtns = [...document.querySelectorAll('.sigil-card .code-card-btn')];
+                  const modeBtns = [...document.querySelectorAll('.composer-mode-bar .composer-pill-btn')];
+                  const modeYs = new Set(modeBtns.map(b => Math.round(b.getBoundingClientRect().y)));
+                  const sendRect = document.getElementById('btn-sc-send').getBoundingClientRect();
+                  const reasonRect = document.getElementById('btn-reasoning-toggle').getBoundingClientRect();
+                  const plugRect = document.getElementById('btn-sc-plugins').getBoundingClientRect();
+                  return {
+                    overflow: document.documentElement.scrollWidth - window.innerWidth,
+                    imgComplete: Boolean(img && img.complete && img.naturalWidth > 0),
+                    hasPreBefore,
+                    btnMinH: cardBtns.length ? Math.min(...cardBtns.map(b => Math.round(b.getBoundingClientRect().height))) : 0,
+                    modeSingleRow: modeYs.size === 1,
+                    modeBtnH: modeBtns.length ? Math.min(...modeBtns.map(b => Math.round(b.getBoundingClientRect().height))) : 0,
+                    sendH: Math.round(sendRect.height),
+                    plugH: Math.round(plugRect.height),
+                    reasonH: Math.round(reasonRect.height),
+                  };
+                })()""")
+
+                self.assertLessEqual(sigil_and_mob["overflow"], 0)
+                self.assertTrue(sigil_and_mob["imgComplete"], "Sigil SVG blob preview must load (CSP must allow blob:)")
+                self.assertFalse(sigil_and_mob["hasPreBefore"], "Raw SVG XML must be collapsed by default in Sigil cards")
+                self.assertGreaterEqual(sigil_and_mob["btnMinH"], 32)
+                self.assertTrue(sigil_and_mob["modeSingleRow"], "Chat/Code/Sigils/Image tabs must stay on 1 row on 390px mobile")
+                self.assertGreaterEqual(sigil_and_mob["modeBtnH"], 34)
+                self.assertGreaterEqual(sigil_and_mob["sendH"], 44)
+                self.assertGreaterEqual(sigil_and_mob["plugH"], 36)
+                self.assertGreaterEqual(sigil_and_mob["reasonH"], 34)
+
+                # Clicking Code toggle reveals source; clicking Open in Canvas opens drawer cleanly
+                await cdp.eval("""(() => {
+                  [...document.querySelectorAll('.sigil-card .code-card-btn')].find(b => b.textContent.trim() === 'Code')?.click();
+                })()""")
+                await cdp.wait_for("!!document.querySelector('.sigil-card pre.code-pre')")
+                await cdp.eval("""(() => {
+                  [...document.querySelectorAll('.sigil-card .code-card-btn')].find(b => b.textContent.includes('Canvas'))?.click();
+                })()""")
+                await cdp.wait_for("!!document.getElementById('sc-artifact-pane')")
+                self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0)
+            finally:
+                await self._close_page(ws, cdp, tid)
+
+        asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

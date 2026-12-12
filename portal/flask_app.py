@@ -178,8 +178,10 @@ CLIENT_INJECTION_HEADERS = {
 
 CSP_HEADER = (
     "default-src 'self'; script-src 'self' https://*.stripe.com; "
-    "style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.stripe.com https://*.link.com; "
-    "frame-src 'self' https://*.stripe.com https://*.link.com; img-src 'self' data: https://*.stripe.com; "
+    "style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
+    "connect-src 'self' https://*.stripe.com https://*.link.com; "
+    "frame-src 'self' https://*.stripe.com https://*.link.com; "
+    "img-src 'self' data: blob: https://*.stripe.com; "
     "base-uri 'self'; frame-ancestors 'none';"
 )
 

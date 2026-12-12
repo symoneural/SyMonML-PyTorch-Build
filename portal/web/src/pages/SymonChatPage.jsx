@@ -182,8 +182,8 @@ export default function SymonChatPage({ homeMode = false }) {
   const [activeConvId, setActiveConvId] = useState(null);
   const [railOpen, setRailOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [maxTokens, setMaxTokens] = useState(1024);
-  const [temperature, setTemperature] = useState(0.7);
+  const [maxTokens, setMaxTokens] = useState(1536);
+  const [temperature, setTemperature] = useState(0.6);
   const [studioMode, setStudioMode] = useState("auto");
   const [reasoningEnabled, setReasoningEnabled] = useState(true);
   const [reasoningEffort, setReasoningEffort] = useState("moderate");
@@ -983,20 +983,26 @@ export default function SymonChatPage({ homeMode = false }) {
       : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const priorMessages = existing ? existing.messages : [];
     const userDisplayText = text || "Describe this image clearly.";
-    const modePromptPrefix =
-      studioMode === "sigil" && priorMessages.length === 0
-        ? "Create a bold die-cut Sticker / Symoji emblem as a self-contained ```svg``` block with transparent outer bounds and clean stroke outline.\n\n"
-        : studioMode === "code" && priorMessages.length === 0
-        ? "Focus on clean production code, syntax accuracy, and interactive HTML/SVG previews when helpful.\n\n"
-        : "";
+    // Mode guidance (Sigil / Code) is injected server-side in system prompt across all turns
+    // so multi-turn follow-ups preserve mode fidelity without cluttering user messages.
     const latestUserContent = imgUpload
       ? [
           { type: "image_url", image_url: { url: imgUpload.dataUrl } },
-          { type: "text", text: `${modePromptPrefix}${userDisplayText}` },
+          { type: "text", text: userDisplayText },
         ]
-      : `${modePromptPrefix}${userDisplayText}`;
+      : userDisplayText;
+    const cleanPrior = priorMessages.filter(
+      (m) =>
+        m &&
+        (m.role === "user" || m.role === "assistant") &&
+        m.tone !== "err" &&
+        !m.suggestState &&
+        !m.guestAuthPrompt &&
+        typeof m.content === "string" &&
+        m.content.trim().length > 0
+    );
     const reqMessages = [
-      ...priorMessages.map((m) => ({ role: m.role, content: m.content })),
+      ...cleanPrior.map((m) => ({ role: m.role, content: m.content })),
       { role: "user", content: latestUserContent },
     ].slice(-10);
     const reqStartedMs = Date.now();
@@ -1078,9 +1084,17 @@ export default function SymonChatPage({ homeMode = false }) {
     let fullReasoning = "";
     let usage = null;
     let toolExecutions = [];
+    const modeFloor = studioMode === "sigil" || studioMode === "code" ? 2048 : 1536;
     const reqMaxTokens = reasoningEnabled
-      ? Math.max(Number(maxTokens || 1024), reasoningEffort === "ultra" ? 2048 : reasoningEffort === "high" ? 1536 : 1280)
-      : Number(maxTokens || 1024);
+      ? Math.max(
+          Number(maxTokens || 1536),
+          reasoningEffort === "ultra"
+            ? (studioMode === "sigil" || studioMode === "code" ? 3584 : 3072)
+            : reasoningEffort === "high"
+            ? 2304
+            : modeFloor
+        )
+      : Math.max(Number(maxTokens || 1536), modeFloor);
     try {
       // /symonchat/ prefix guarantees Caddy flush_interval -1 applies to SSE chunks
       const res = await fetch("/symonchat/v1/chat/completions", {
@@ -1342,7 +1356,9 @@ export default function SymonChatPage({ homeMode = false }) {
                 showAdminPauseBanner
                   ? guestUi.placeholder
                   : studioMode === "sigil"
-                  ? "Describe a sticker / Symoji, or upload an image…"
+                  ? "Describe a sticker / Symoji, or attach a photo to cut out…"
+                  : studioMode === "image"
+                  ? "Describe an image to render (SSD-1B)…"
                   : studioMode === "code"
                   ? "Write, debug, or preview code…"
                   : "Message Symon…"
@@ -1902,7 +1918,9 @@ export default function SymonChatPage({ homeMode = false }) {
             placeholder={
               chatUi.placeholder ||
               (studioMode === "sigil"
-                ? "Describe a sticker / Symoji, or upload an image…"
+                ? "Describe a sticker / Symoji, or attach a photo to cut out…"
+                : studioMode === "image"
+                ? "Describe an image to render (SSD-1B)…"
                 : studioMode === "code"
                 ? "Write, debug, or preview code…"
                 : "Message Symon 27B…")
@@ -2036,7 +2054,17 @@ export default function SymonChatPage({ homeMode = false }) {
                                 onOpenArtifact={setActiveArtifact}
                               />
                             ))}
-                          <RichMarkdown content={m.content} onOpenArtifact={setActiveArtifact} />
+                          {m.streaming && !m.content && (!m.reasoningEffort || m.reasoningEffort === "off") && /image|sticker|sigil/i.test(m.meta || "") && (
+                            <div className="media-generating-card" role="status">
+                              <span className="thinking-pulse" aria-hidden="true">
+                                <span />
+                                <span />
+                                <span />
+                              </span>
+                              <span>{m.meta}</span>
+                            </div>
+                          )}
+                          <RichMarkdown content={m.content} streaming={Boolean(m.streaming)} onOpenArtifact={setActiveArtifact} />
                           {m.suggestState && (
                             <SuggestCard
                               suggestState={m.suggestState}

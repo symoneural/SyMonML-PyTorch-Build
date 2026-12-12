@@ -2576,6 +2576,9 @@ def chat_completions(
                                 tot = int(dr_u.get("total_tokens") or (prompt_est + max(1, len(dr_txt) // 4)))
                                 rem, billed_tok, r_mult = _record_debit(tot, f"{cpp_label}:mcp_direct")
                                 u_out = {**dr_u, "total_tokens": tot, "billed_tokens": billed_tok, "reasoning_multiplier": r_mult}
+                                if "tok_per_sec" not in u_out:
+                                    c_tok = int(u_out.get("completion_tokens") or max(1, len(dr_txt) // 4))
+                                    u_out["tok_per_sec"] = round(c_tok / max(time.perf_counter() - stream_t0, 1e-3), 1)
                                 if rem is not None:
                                     u_out["remaining_tokens"] = rem
                                 yield f"data: {json.dumps({'id': dr.get('id', f'chatcmpl-{uuid.uuid4().hex[:10]}'), 'object': 'chat.completion.chunk', 'created': int(time.time()), 'model': cpp_label, 'choices': [{'index': 0, 'delta': {'content': dr_txt}, 'finish_reason': 'stop'}], 'usage': u_out})}\n\n"

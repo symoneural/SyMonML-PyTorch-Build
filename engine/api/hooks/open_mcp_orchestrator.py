@@ -35,9 +35,48 @@ _TOOL_CALL_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL 
 _FENCE_JSON_RE = re.compile(r"```json\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
 
 _URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
-_REPO_RE = re.compile(r"\b[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\b")
+_REPO_RE = re.compile(r"\b([A-Za-z0-9_.-]{2,40})/([A-Za-z0-9_.-]{2,60})\b")
 _CVE_RE = re.compile(r"\b(?:CVE-\d{4}-\d{4,}|GHSA-[A-Za-z0-9-]+)\b", re.IGNORECASE)
-_MATH_OP_RE = re.compile(r"\d+\s*[\+\-\*/\^]\s*\d+|\b(?:sqrt|calculate|compute|factorial)\b", re.IGNORECASE)
+_MATH_KW_RE = re.compile(
+    r"\b(?:sqrt|calculate|compute|evaluate|factorial|solve\s+for)\b",
+    re.IGNORECASE,
+)
+_MATH_EXPR_RE = re.compile(
+    r"(?:^|\s|\()(?:\d+(?:\.\d+)?\s*(?:[\+\*/\^]|×|÷)\s*\d+(?:\.\d+)?(?:\s*[=+\-*/^×÷]\s*\d+)*)"
+)
+_COMMON_SLASH_PAIRS = frozenset({
+    "and/or", "either/or", "yes/no", "true/false", "on/off", "in/out",
+    "chat/code", "code/sigil", "sigil/image", "svg/png", "html/css", "css/js",
+    "js/ts", "ts/js", "read/write", "http/https", "tcp/udp", "cpu/gpu",
+    "input/output", "desktop/mobile", "ios/macos", "macos/ios", "qwen/symon",
+    "symon/qwen", "km/h", "mi/h", "tok/s", "tokens/sec", "pros/cons",
+    "min/max", "start/stop", "send/stop", "light/dark", "sign/up",
+})
+
+
+def _has_github_repo_ref(txt: str) -> bool:
+    """Detect genuine owner/repo references while ignoring prose pairs like Chat/Code or Qwen/Symon."""
+    cleaned = _URL_RE.sub(" ", txt or "")
+    has_repo_context = bool(re.search(r"\b(?:github|repo|repository|crate|package|deepwiki|source)\b", cleaned, re.I))
+    for owner, repo in _REPO_RE.findall(cleaned):
+        pair = f"{owner}/{repo}".lower()
+        if pair in _COMMON_SLASH_PAIRS:
+            continue
+        if owner.isdigit() or repo.isdigit():
+            continue
+        if any(ch in owner or ch in repo for ch in ("-", "_", ".")) or has_repo_context:
+            return True
+    return False
+
+
+def _has_math_offload_signal(txt: str) -> bool:
+    """Trigger math offload on real arithmetic/equations, not ISO dates like 2026-12-12 or 24/7."""
+    s = (txt or "").strip()
+    if _MATH_KW_RE.search(s):
+        return True
+    if _MATH_EXPR_RE.search(s):
+        return True
+    return False
 
 _INTENT_HINTS = re.compile(
     r"\b("
@@ -48,7 +87,7 @@ _INTENT_HINTS = re.compile(
     r"cve|vulnerability|security\s+advisory|nvd|osv|"
     r"noaa|earthquake|usgs|geocode|coordinates|openstreetmap|sec\s+edgar|edgar|cik|world\s+bank|gdp|"
     r"federal\s+register|government\s+record|archive\.org|openlibrary|rss|feed|pdf|"
-    r"wikimedia|openverse|nasa|exif|image\s+metadata|public\s+domain\s+image|svg|sigil|sticker|"
+    r"wikimedia|openverse|nasa|exif|image\s+metadata|public\s+domain\s+image|"
     r"ffmpeg|imagemagick|docs|documentation|version|latest\s+release|compare\s+libraries|timezone|what\s+time"
     r")\b",
     re.IGNORECASE,
@@ -292,9 +331,9 @@ _TOOL_CATALOG_DEFS: list[dict[str, Any]] = [
         "server_id": "symon_public_intel",
         "tool_name": "svg_sigil_compose",
         "categories": ["image", "code"],
-        "desc": "Generate a crisp SVG vector sigil/sticker deterministically on CPU.",
-        "args_hint": {"label": "short title", "subtitle": "tagline", "accent_hex": "#D97757"},
-        "tags": ["svg", "sigil", "sticker", "vector icon", "badge"],
+        "desc": "Generate a deterministic CPU geometric monogram badge (use only when requested explicitly; do not substitute for custom illustrated SVG stickers).",
+        "args_hint": {"label": "short title", "subtitle": "tagline", "accent_hex": "#2dbe60"},
+        "tags": ["svg_sigil_compose", "deterministic badge", "cpu sigil", "cpu badge"],
     },
     {
         "server_id": "symon_public_intel",
@@ -324,6 +363,8 @@ def normalize_studio_category(raw_mode: str | None) -> str:
     m = (raw_mode or "chat").strip().lower()
     if m == "code":
         return "code"
+    if m == "sigil":
+        return "sigil"
     if m == "image":
         return "image"
     return "chat"
@@ -347,10 +388,25 @@ def select_candidate_tools(
         return []
     low = txt.lower()
     has_url = bool(_URL_RE.search(txt))
-    has_repo = bool(_REPO_RE.search(txt))
+    has_repo = _has_github_repo_ref(txt)
     has_cve = bool(_CVE_RE.search(txt))
-    has_math = bool(_MATH_OP_RE.search(txt))
+    has_math = _has_math_offload_signal(txt)
     has_intent = bool(_INTENT_HINTS.search(txt))
+
+    # Creative SVG/Sigil illustration turns should run directly on Symon 27B unless
+    # the user explicitly asks to search external media, inspect a URL, or check metadata.
+    if category == "sigil" and not force_check:
+        explicit_media_lookup = bool(
+            has_url
+            or re.search(
+                r"\b(search|find\s+online|wikimedia|openverse|nasa|exif|metadata|ffmpeg|imagemagick)\b",
+                txt,
+                re.I,
+            )
+        )
+        if not explicit_media_lookup:
+            return []
+        category = "image"
 
     if not (force_check or has_url or has_repo or has_cve or has_math or has_intent or "?" in txt and len(txt) > 20):
         # Casual greeting or non-lookup prompt -> 0 extra schemas, 0 overhead!
@@ -449,7 +505,7 @@ def _format_tool_selection_system_block(candidates: list[dict[str, Any]], catego
         )
     lines.append(
         "To call 1 to 3 tools, output ONLY one `<tool_call>{\"name\":\"server_id::tool_name\",\"arguments\":{...}}</tool_call>` block per call (with valid JSON), and STOP. "
-        "If no tool is needed, answer the user directly and concisely without `<tool_call>`."
+        "For creative SVG/art, UI design, or general conceptual explanation that needs no external lookup, answer directly without `<tool_call>`."
     )
     return "\n".join(lines)
 
@@ -593,7 +649,12 @@ def run_model_controlled_mcp(
 
     parsed_calls = parse_model_tool_calls(p1_text)
     if not parsed_calls:
-        reuse_direct = (not req_payload.get("stream")) and (not req_payload.get("reasoning_enabled"))
+        p1_finish = str(((p1_res.get("choices") or [{}])[0]).get("finish_reason") or "stop").strip().lower()
+        reuse_direct = (
+            (not req_payload.get("reasoning_enabled"))
+            and bool(p1_text.strip())
+            and p1_finish != "length"
+        )
         return {
             "handled_by_mcp": reuse_direct,
             "tool_executions": [],

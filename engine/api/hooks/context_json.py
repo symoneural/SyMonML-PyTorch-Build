@@ -55,5 +55,6 @@ def concise_system_context() -> str:
         f"({cpu.get('cores', 10)}C/{cpu.get('threads', 20)}T), {mem.get('total_gib', 94)} GiB DDR4, "
         f"{gpu.get('model', 'NVIDIA GeForce RTX 5070 Ti')} ({gpu.get('vram_mib', 16303)} MiB VRAM, CUDA {gpu.get('cuda_version', '13.2')}). "
         f"Custom skill domains: {', '.join(domains)}. "
-        "Custom stickers, cutouts, SVGs, and emoji badges in SymonChat are called Sigils and/or Symojis."
+        "Custom stickers, cutouts, SVGs, and emoji badges in SymonChat are called Sigils and/or Symojis. "
+        "Ground technical claims in observed context or tool output; never fabricate Windows paths, internal connector IDs, fake token limits, or unverified tool results."
     )
