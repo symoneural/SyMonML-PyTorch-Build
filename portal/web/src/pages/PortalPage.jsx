@@ -826,6 +826,41 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
                 ))}
               </div>
             </div>
+
+            {engOverview?.apple_app_factory && (
+              <div className="compact-card" data-app-factory="1">
+                <div className="ts-card-head">
+                  <div>
+                    <div className="kicker">Continuous Apple App Factory (30-Min Loop)</div>
+                    <h3 style={{ margin: 0 }}>
+                      Completed: {engOverview.apple_app_factory?.counts?.completed ?? 0} · Queued: {engOverview.apple_app_factory?.counts?.queued ?? 0}
+                    </h3>
+                  </div>
+                  <span className={`badge ${engOverview.apple_app_factory?.timer?.timer_active === "active" ? "up" : ""}`}>
+                    Timer: {engOverview.apple_app_factory?.timer?.timer_active || "unknown"}
+                  </span>
+                </div>
+                <div className="admin-list" style={{ marginTop: 10 }}>
+                  {(engOverview.apple_app_factory?.apps || []).map((app) => (
+                    <div key={app.id} className="admin-row" style={{ padding: "8px 10px" }}>
+                      <div className="admin-row-main">
+                        <div className="admin-row-title">
+                          {app.name} <span className="mono" style={{ fontSize: 11.5 }}>({app.bundle_id})</span>
+                        </div>
+                        <div className="admin-row-meta">
+                          <span className={`badge ${app.status === "completed" ? "up" : ""}`}>{app.status}</span>
+                          {app.signing_status && <span className="badge">{app.signing_status}</span>}
+                          {app.test_summary && <span className="badge">{app.test_summary}</span>}
+                        </div>
+                        <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--fg-secondary)" }}>
+                          {app.monetization} — {app.remaining_work}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

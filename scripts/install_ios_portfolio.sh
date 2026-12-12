@@ -17,9 +17,12 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STACK_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+FACTORY_APPLE="${STACK_ROOT}/.worktrees/app-factory/portal/app/apple"
 WORKTREE_APPLE="${STACK_ROOT}/.worktrees/dev-apps/portal/app/apple"
 MAIN_APPLE="${STACK_ROOT}/portal/app/apple"
-if [[ -d "${WORKTREE_APPLE}/Symoneural" ]]; then
+if [[ -d "${FACTORY_APPLE}/Symoneural" ]]; then
+  APPLE_SRC_ROOT="${APPLE_SRC_ROOT:-${FACTORY_APPLE}}"
+elif [[ -d "${WORKTREE_APPLE}/Symoneural" ]]; then
   APPLE_SRC_ROOT="${APPLE_SRC_ROOT:-${WORKTREE_APPLE}}"
 else
   APPLE_SRC_ROOT="${APPLE_SRC_ROOT:-${MAIN_APPLE}}"
@@ -63,6 +66,25 @@ READY_APPS=(
   "Symoneural|SyMoNeuRaL.ipa|Symoneural.ipa|com.symonsays.symoneural|SyMoNeuRaL|v2.0-b1"
   "RavenCalc|RavenCalc.ipa|RavenCalc.ipa|com.symonsays.ravencalc|RavenCalc|v1.0-b1"
 )
+INSTALL_QUEUE_JSON="${STACK_ROOT}/platform/factory/ios-install-queue.json"
+if [[ -f "${INSTALL_QUEUE_JSON}" ]]; then
+  while IFS= read -r qrow; do
+    [[ -n "${qrow}" ]] || continue
+    q_pkg="${qrow%%|*}"
+    [[ "${q_pkg}" == "Symoneural" || "${q_pkg}" == "RavenCalc" || "${q_pkg}" == "SymonControl" ]] && continue
+    READY_APPS+=("${qrow}")
+  done < <(python3 - "${INSTALL_QUEUE_JSON}" <<'PY'
+import json, sys
+from pathlib import Path
+try:
+    doc = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    for a in doc.get("apps", []):
+        print(f"{a['pkg_dir']}|{a['signed_name']}|{a['raw_name']}|{a['bundle_id']}|{a['label']}|{a.get('version_tag','v1.0-b1')}")
+except Exception:
+    pass
+PY
+)
+fi
 if [[ "${SKIP_CONTROL}" -eq 0 ]]; then
   READY_APPS+=("SymonControl|SymonControl-candidate.ipa|SymonControl.ipa|com.symonsays.control|SymonControl|v1.0-b1-candidate")
 fi

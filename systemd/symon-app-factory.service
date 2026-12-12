@@ -1,0 +1,15 @@
+[Unit]
+Description=SyMoNeuRaL Autonomous Apple App Factory Worker (30-min bounded build cycle)
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/google/SymonStack
+Environment=PYTHONUNBUFFERED=1
+Environment=PATH=/home/google/.local/share/swiftly/toolchains/6.4.0/usr/bin:/home/google/.gemini/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/google/SymonStack/.venv/bin/python /home/google/SymonStack/scripts/symon_app_factory.py run-once
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=900
+Nice=10
+CPUQuota=80%

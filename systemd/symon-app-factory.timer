@@ -1,0 +1,12 @@
+[Unit]
+Description=SyMoNeuRaL Autonomous Apple App Factory 30-Minute Scheduler
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=30min
+AccuracySec=1min
+Persistent=true
+Unit=symon-app-factory.service
+
+[Install]
+WantedBy=timers.target

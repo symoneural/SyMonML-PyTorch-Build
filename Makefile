@@ -13,6 +13,7 @@ PNPM := $(shell if [ -x /usr/local/lib/node_modules/pnpm/bin/pnpm.mjs ] || [ -f 
         visual-check visual-asap-dry \
         sync-verify sync-push sync-pull sync-cloud sync-cloud-dryrun \
         cloud-status cloud-guard cloud-verify cloud-catalog eng-preflight \
+        factory-start factory-stop factory-pause factory-resume factory-status factory-run-once factory-queue factory-install \
         train-sft-smoke train-sft-full train-overnight train-2day export-gguf \
         set-password stripe-setup
 
@@ -172,3 +173,27 @@ cloud-catalog:
 
 eng-preflight:
 	@bash "$(STACK_ROOT)/scripts/engineering_preflight.sh"
+
+factory-start:
+	@bash "$(STACK_ROOT)/scripts/symon_app_factory.sh" start
+
+factory-stop:
+	@bash "$(STACK_ROOT)/scripts/symon_app_factory.sh" stop
+
+factory-pause:
+	@bash "$(STACK_ROOT)/scripts/symon_app_factory.sh" pause
+
+factory-resume:
+	@bash "$(STACK_ROOT)/scripts/symon_app_factory.sh" resume
+
+factory-status:
+	@bash "$(STACK_ROOT)/scripts/symon_app_factory.sh" status
+
+factory-run-once:
+	@bash "$(STACK_ROOT)/scripts/symon_app_factory.sh" run-once
+
+factory-queue:
+	@bash "$(STACK_ROOT)/scripts/symon_app_factory.sh" queue
+
+factory-install:
+	@bash "$(STACK_ROOT)/scripts/install_ios_portfolio.sh"

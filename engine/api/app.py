@@ -2369,6 +2369,8 @@ def admin_engineering_overview(_: dict[str, Any] = Depends(require_logged_in_adm
     cloud_cat = _safe_json(Path("/home/google/SymonBuilds/.symoncloud-catalog.json"))
     apple_chk = _safe_json(plat_dir / "mobile" / "apple-appstore-checklist.json")
     play_chk = _safe_json(plat_dir / "mobile" / "google-play-checklist.json")
+    factory_cat = _safe_json(docs_dir / "APP-FACTORY-CATALOG.json")
+    factory_runtime = _safe_json(Path("/home/google/SymonBuilds/app-factory/state/runtime-status.json"))
 
     agents = sorted(p.stem for p in (plat_dir / "agents").glob("*.md")) if (plat_dir / "agents").is_dir() else []
     skills = sorted(p.parent.name for p in (plat_dir / "skills").glob("*/SKILL.md")) if (plat_dir / "skills").is_dir() else []
@@ -2415,6 +2417,13 @@ def admin_engineering_overview(_: dict[str, Any] = Depends(require_logged_in_adm
         "distribution_gates": {
             "apple": apple_chk.get("release_gates", []),
             "android": play_chk.get("release_gates", []),
+        },
+        "apple_app_factory": {
+            "catalog_updated_utc": factory_cat.get("updated_utc", ""),
+            "counts": factory_runtime.get("counts", {}),
+            "timer": factory_runtime.get("timer", {}),
+            "control": factory_runtime.get("control", {}),
+            "apps": factory_cat.get("apps", []),
         },
     }
 
