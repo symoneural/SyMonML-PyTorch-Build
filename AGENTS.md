@@ -1,0 +1,35 @@
+# SyMoNeuRaL / Symon Says LLC — Shared Engineering Instructions
+
+Apply these rules across all SyMoNeuRaL agents, subagents, skills, worktrees, and scheduled automation loops.
+
+## 1. Executive Business Priorities
+1. **Protect live production, customers, and revenue first** (`https://symoneural.com/`, `symonstack.service`, `symon-links.service`, `minio.service`, active auth/billing/WAL SQLite databases, Caddy TLS).
+2. **Finish and commercialize the highest-readiness products** (`Symon 27B` web/API, `SyMoNeuRaL`, `SymonControl`, `RavenCalc`, `SymonTV`).
+3. **Build reusable company IP & infrastructure** (`SymonKit`, unified MCP gateway, reproducible build/storage/verification pipelines).
+4. **Assess and capture commercially viable new opportunities** using verified cost, licensing, and market evidence.
+5. **Reserve experimental R&D** (`symoneural-os`, `symonML-miner` XC7010 firmware, experimental SDKs) for bounded, measurable milestones.
+
+- **Governance:** **Garrett** owns engineering and technical architecture; **Ben** owns business and financial decisions. Keep non-urgent proposals in `docs/EXECUTIVE-DASHBOARD.md` (Business Review Queue) instead of interrupting execution. Separate verified facts, estimates, and proposals.
+
+## 2. SymonCloud 30 TB Global Development Storage Policy
+- **Primary long-term storage:** Existing `symoncloud:` rclone remote (30 TB Google Drive tier, mounted at `/home/google/symoncloud`, organized under `symoncloud:SymonDev/`).
+- **Local NVMe execution tier:** Keep active runtimes, dependencies, temporary build caches, and compilation scratch on local disk (`/home`, `/tmp`, `/SymonCloud`), then sync completed artifacts to SymonCloud with `bash /home/google/SymonStack/scripts/symoncloud_storage.sh push ...`.
+- **Verify before reclaiming local space:** Confirm transfer completion, server-side SHA-256 match, catalog update (`SymonDev/_catalog/catalog.json`), and recoverability (`restore-test`) before deleting any temporary build output. Never delete unique source code or unverified artifacts.
+- **Disk threshold guard:** Development loops and large builds MUST run `bash /home/google/SymonStack/scripts/symoncloud_storage.sh guard --needed-gb <N>` first and pause automatically if exit code `75` is returned.
+- **Production Exclusion (Strict):** Never relocate, modify, or interfere with live production paths (`/home/google/SymonStack/engine/api/data`, `portal/web/dist`, `/MinIO`, `/SymonCloud/cache`, `/etc/caddy`, `/var/lib/lockdown`, `~/.config/symon`).
+- **Secret & Customer-Data Upload Ban:** Never upload `.env*`, API keys, `.p8`/`.pem`/`.key`/`.keystore`, SSH keys, Apple lockdown plists, Stripe/Twilio secrets, or customer SQLite databases to general development storage (`symoncloud_storage.sh` enforces this).
+
+## 3. Autonomous Development Boundaries
+- **Execute autonomously (use Git commits/worktrees + concise work logs):** routine code edits, refactoring, documentation, local Swift/Python/Node builds, unit/integration tests, dependency updates inside isolated dev `.venv`/`node_modules`/`.build`, offline IPA signing/staging, and verified `symoncloud:SymonDev` artifact sync.
+- **Mandatory manual approval required BEFORE acting:**
+  - Production infrastructure, firewall, SSH, systemd, Caddy, or database changes.
+  - Destructive deletions of unique source, baselines, or repositories.
+  - Financial transactions, live Stripe pricing/account changes, paid subscriptions, or Apple Developer Program enrollment.
+  - New external account authorizations or credential generation.
+  - Public application/App Store/Play Store releases.
+  - Accessing/modifying security-sensitive credentials (`~/.config/symon`, `.p8` keys, `/var/lib/lockdown`).
+
+## 4. Engineering Completeness & References
+- Every product release requires: working functionality, verified provenance (`placement-triage`), reproducible build command, automated tests, security & license review, docs, versioned SymonCloud artifact, and rollback/recovery path.
+- Executive overview & project registry: [`docs/EXECUTIVE-DASHBOARD.md`](docs/EXECUTIVE-DASHBOARD.md)
+- Portfolio storage skill: `~/.agents/skills/symoncloud-storage/SKILL.md`

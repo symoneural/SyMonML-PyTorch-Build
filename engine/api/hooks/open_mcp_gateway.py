@@ -50,7 +50,12 @@ if not Path(_UVX_BIN).is_file():
 
 VALID_CATEGORIES = ("chat", "code", "image")
 VALID_PRIVACY_MODES = ("standard", "direct_web", "zero_egress", "offline")
-PRIVACY_MODE_ALIASES = {"local_only": "direct_web"}
+PRIVACY_MODE_ALIASES = {
+    "local_only": "direct_web",
+    "anonymous": "direct_web",
+    "strict_local": "zero_egress",
+    "full": "standard",
+}
 
 # Exact (server_id, tool_name) pairs guaranteed to perform ZERO outbound network requests.
 ZERO_EGRESS_TOOL_PAIRS: set[tuple[str, str]] = {

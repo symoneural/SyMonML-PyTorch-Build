@@ -405,6 +405,37 @@ class OpenMcpAdminApiTests(unittest.TestCase):
         self.assertIn("Sigil Studio Mode:", b_mod["messages"][0]["content"])
         self.assertIn("Code Mode:", b_ultra["messages"][0]["content"])
 
+    def test_ios_client_alias_and_privacy_mode_normalization(self) -> None:
+        from hooks.open_mcp_gateway import normalize_privacy_mode
+
+        self.assertEqual(normalize_privacy_mode("strict_local"), "zero_egress")
+        self.assertEqual(normalize_privacy_mode("anonymous"), "direct_web")
+        self.assertEqual(normalize_privacy_mode("full"), "standard")
+
+        ChatCompletionRequest = self.api_module.ChatCompletionRequest
+        ios_req = ChatCompletionRequest(
+            messages=[{"role": "user", "content": "hi"}],
+            reasoning=False,
+            open_mcp_enabled=True,
+            privacy_mode="strict_local",
+        )
+        self.assertIs(ios_req.reasoning_enabled, False)
+        self.assertIs(ios_req.use_open_mcp, True)
+        self.assertEqual(ios_req.mcp_privacy_mode, "zero_egress")
+
+        canonical_wins = ChatCompletionRequest(
+            messages=[{"role": "user", "content": "hi"}],
+            reasoning_enabled=True,
+            reasoning=False,
+            use_open_mcp=False,
+            open_mcp_enabled=True,
+            mcp_privacy_mode="offline",
+            privacy_mode="full",
+        )
+        self.assertIs(canonical_wins.reasoning_enabled, True)
+        self.assertIs(canonical_wins.use_open_mcp, False)
+        self.assertEqual(canonical_wins.mcp_privacy_mode, "offline")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

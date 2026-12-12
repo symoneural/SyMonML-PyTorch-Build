@@ -12,6 +12,7 @@ PNPM := $(shell if [ -x /usr/local/lib/node_modules/pnpm/bin/pnpm.mjs ] || [ -f 
         test test-stack test-training test-unit test-preflight \
         visual-check visual-asap-dry \
         sync-verify sync-push sync-pull sync-cloud sync-cloud-dryrun \
+        cloud-status cloud-guard cloud-verify cloud-catalog \
         train-sft-smoke train-sft-full train-overnight train-2day export-gguf \
         set-password stripe-setup
 
@@ -156,3 +157,15 @@ set-password:
 
 stripe-setup:
 	@bash "$(STACK_ROOT)/engine/api/stripe_setup.sh" --sandbox
+
+cloud-status:
+	@bash "$(STACK_ROOT)/scripts/symoncloud_storage.sh" status
+
+cloud-guard:
+	@bash "$(STACK_ROOT)/scripts/symoncloud_storage.sh" guard --require-cloud
+
+cloud-verify:
+	@bash "$(STACK_ROOT)/scripts/symoncloud_storage.sh" verify
+
+cloud-catalog:
+	@bash "$(STACK_ROOT)/scripts/symoncloud_storage.sh" catalog

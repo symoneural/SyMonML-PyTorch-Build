@@ -43,7 +43,7 @@ for _p in (_STACK_ROOT, _API_DIR):
 from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from engine.app import apps_status, register_app_routers
 from hooks.auth_hook import (
@@ -515,9 +515,27 @@ class ChatCompletionRequest(BaseModel):
     reasoning_effort: str | None = Field(default=None, description="off | moderate | high | ultra")
     studio_mode: str | None = Field(default="chat", description="chat | code | image | sigil | auto")
     use_open_mcp: bool | None = Field(default=None, description="Enable/disable keyless Open MCP Gateway (None=auto)")
-    mcp_privacy_mode: str = Field(default="standard", description="standard | direct_web | zero_egress | offline")
+    mcp_privacy_mode: str | None = Field(default=None, description="standard | direct_web | zero_egress | offline")
     open_mcp_approved: bool = Field(default=False, description="Explicit user approval for gated write/heavy operations")
     idempotency_key: str | None = Field(default=None, max_length=120, description="Optional idempotency key to prevent duplicate charges")
+    # Native/mobile SDK compatibility aliases (SymonKit iOS/macOS)
+    reasoning: bool | None = Field(default=None, description="Alias for reasoning_enabled")
+    open_mcp_enabled: bool | None = Field(default=None, description="Alias for use_open_mcp")
+    privacy_mode: str | None = Field(default=None, description="Alias for mcp_privacy_mode")
+
+    @model_validator(mode="after")
+    def _normalize_client_aliases(self) -> "ChatCompletionRequest":
+        if self.reasoning_enabled is None and self.reasoning is not None:
+            self.reasoning_enabled = self.reasoning
+        if self.use_open_mcp is None and self.open_mcp_enabled is not None:
+            self.use_open_mcp = self.open_mcp_enabled
+        if self.mcp_privacy_mode and str(self.mcp_privacy_mode).strip():
+            self.mcp_privacy_mode = normalize_privacy_mode(self.mcp_privacy_mode)
+        elif self.privacy_mode and str(self.privacy_mode).strip():
+            self.mcp_privacy_mode = normalize_privacy_mode(self.privacy_mode)
+        else:
+            self.mcp_privacy_mode = None
+        return self
 
 
 class LoadModelRequest(BaseModel):
