@@ -638,7 +638,9 @@ def run_model_controlled_mcp(
         "stream": False,
         "reasoning_enabled": False,
         "reasoning_effort": "off",
-        "max_tokens": min(int(req_payload.get("max_tokens") or 1024), 480),
+        # When reasoning is disabled, allow direct non-tool answers to finish without truncation
+        # so reuse_direct succeeds on the first pass instead of discarding tokens at 480.
+        "max_tokens": 320 if req_payload.get("reasoning_enabled") else min(int(req_payload.get("max_tokens") or 1536), 1536),
         "temperature": 0.2 if req_payload.get("temperature") is None else min(float(req_payload.get("temperature") or 0.2), 0.35),
     }
 

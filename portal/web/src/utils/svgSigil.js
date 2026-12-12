@@ -24,12 +24,13 @@ export function sanitizeSvgMarkup(rawSvg, { autoClose = true } = {}) {
     return { svg: "", valid: false, autoClosed: false };
   }
 
-  // Strip unsafe active content
+  // Strip unsafe active content, external active tags, and executable URI schemes
   body = body
-    .replace(/<script\b[\s\S]*?<\/script>/gi, "")
-    .replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/gi, "")
+    .replace(/<script\b[\s\S]*?(?:<\/script>|\/>)/gi, "")
+    .replace(/<foreignObject\b[\s\S]*?(?:<\/foreignObject>|\/>)/gi, "")
+    .replace(/<(?:iframe|object|embed)\b[\s\S]*?(?:<\/(?:iframe|object|embed)>|\/>)/gi, "")
     .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/(?:xlink:)?href\s*=\s*("|\')\s*javascript:[^"']*\1/gi, "");
+    .replace(/(?:xlink:)?href\s*=\s*("|\')\s*(?:javascript|data\s*:\s*text\/html|vbscript):[^"']*\1/gi, "");
 
   // Ensure standard XML namespace + viewBox so Chromium/Safari render <img> cleanly
   body = body.replace(/<svg\b([^>]*)>/i, (full, attrs) => {

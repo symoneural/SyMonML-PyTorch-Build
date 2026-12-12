@@ -249,6 +249,26 @@ class TestMatte(unittest.TestCase):
         with self.assertRaises(ValueError):
             matte.cut(2, 2, [b"\x00" * 4] * 3, "chartreuse")
 
+    def test_shaded_field_edges_key_cleanly(self) -> None:
+        """Top-to-bottom lighting gradient on a painted field (>80 counts on blue) still keys at all borders."""
+        w = h = 24
+        planes = [bytearray(w * h) for _ in range(3)]
+        for y in range(h):
+            # Smooth realistic lighting gradient across green field: (30,204,88) top -> (0,138,7) bottom
+            t = y / (h - 1)
+            bg = (int(30 * (1 - t)), int(204 - 66 * t), int(88 - 81 * t))
+            for x in range(w):
+                c = (240, 240, 240) if (7 <= x < 17 and 7 <= y < 17) else bg
+                for ch in range(3):
+                    planes[ch][y * w + x] = c[ch]
+        rgba, stats = matte.cut(w, h, [bytes(p) for p in planes], "green")
+        self.assertFalse(stats["degenerate"])
+        # Bottom border pixels outside subject must be fully transparent (not orphaned as opaque bottom bar)
+        self.assertEqual(rgba[3][(h - 1) * w + 2], 0)
+        self.assertEqual(rgba[3][(h - 1) * w + w // 2], 0)
+        # Interior subject remains solid opaque
+        self.assertEqual(rgba[3][(h // 2) * w + (w // 2)], 255)
+
 
 class TestGovernor(unittest.TestCase):
     def test_release_always_names_the_surface(self) -> None:
