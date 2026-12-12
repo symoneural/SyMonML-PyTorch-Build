@@ -1,0 +1,12 @@
+[Unit]
+Description=Symon Mining Systems Autonomous ASIC R&D 30-Minute Scheduler
+
+[Timer]
+OnBootSec=4min
+OnUnitActiveSec=30min
+AccuracySec=1min
+Persistent=true
+Unit=symon-mining-rd.service
+
+[Install]
+WantedBy=timers.target

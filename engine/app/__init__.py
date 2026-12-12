@@ -9,7 +9,7 @@ from typing import Any
 
 from fastapi import APIRouter, FastAPI
 
-from . import live, ravencalc, remix, sigils, streamer, voice
+from . import live, mining, ravencalc, remix, sigils, streamer, voice
 
 apps_router = APIRouter(tags=["apps"])
 
@@ -47,12 +47,14 @@ def register_app_routers(app: FastAPI) -> None:
     app.include_router(voice.router, prefix="/api/voice", tags=["voice"])
     app.include_router(live.router, prefix="/api/live", tags=["live"])
     app.include_router(remix.router, prefix="/api/remix", tags=["remix"])
+    app.include_router(mining.router, prefix="/api/mining", tags=["mining"])
 
 
 __all__ = [
     "apps_router",
     "apps_status",
     "live",
+    "mining",
     "ravencalc",
     "register_app_routers",
     "remix",

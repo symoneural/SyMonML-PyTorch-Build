@@ -14,6 +14,7 @@ PNPM := $(shell if [ -x /usr/local/lib/node_modules/pnpm/bin/pnpm.mjs ] || [ -f 
         sync-verify sync-push sync-pull sync-cloud sync-cloud-dryrun \
         cloud-status cloud-guard cloud-verify cloud-catalog eng-preflight \
         factory-start factory-stop factory-pause factory-resume factory-status factory-run-once factory-queue factory-install \
+        mining-start mining-stop mining-pause mining-resume mining-status mining-run-once mining-queue mining-profitability \
         train-sft-smoke train-sft-full train-overnight train-2day export-gguf \
         set-password stripe-setup
 
@@ -197,3 +198,27 @@ factory-queue:
 
 factory-install:
 	@bash "$(STACK_ROOT)/scripts/install_ios_portfolio.sh"
+
+mining-start:
+	@bash "$(STACK_ROOT)/scripts/symon_mining_rd.sh" start
+
+mining-stop:
+	@bash "$(STACK_ROOT)/scripts/symon_mining_rd.sh" stop
+
+mining-pause:
+	@bash "$(STACK_ROOT)/scripts/symon_mining_rd.sh" pause
+
+mining-resume:
+	@bash "$(STACK_ROOT)/scripts/symon_mining_rd.sh" resume
+
+mining-status:
+	@bash "$(STACK_ROOT)/scripts/symon_mining_rd.sh" status
+
+mining-run-once:
+	@bash "$(STACK_ROOT)/scripts/symon_mining_rd.sh" run-once
+
+mining-queue:
+	@bash "$(STACK_ROOT)/scripts/symon_mining_rd.sh" queue
+
+mining-profitability:
+	@bash "$(STACK_ROOT)/scripts/symon_mining_rd.sh" profitability

@@ -1,0 +1,141 @@
+{
+  "schema_version": 2,
+  "updated_utc": "2026-12-12T22:49:42Z",
+  "build_root": "/home/google/SymonBuilds/mining-systems/builds",
+  "c_tests_passed": true,
+  "qemu_verified": true,
+  "physical_hardware_verified": false,
+  "cloud_archived": true,
+  "cloud_archive_ref": "symoncloud:SymonDev/firmware/asic-mining/symon-mining-os/v1.0.0/symon-mining-os-v1.0.0.tar.gz",
+  "cloud_status": "RESTORE TEST OK: SymonDev/firmware/asic-mining/symon-mining-os/1.0.0/symon-mining-os-v1.0.0.tar.gz (sha256=aaea96377037854da7bbca12f6f46d07944e0c7d82bf9ca29c738f6c44fedc80)",
+  "artifacts": [
+    {
+      "name": "symon-minerd-ctl-aarch64",
+      "size_bytes": 71224,
+      "sha256": "7111a097633811f3d9617a8eeb816002d5e5c4dfe13409addf710b0a1b2dd651",
+      "validation_stage": "cross_compiled_host_tested",
+      "physical_hardware_verified": false
+    },
+    {
+      "name": "symon-minerd-ctl-armv7",
+      "size_bytes": 70084,
+      "sha256": "621cc6eb6533ff3f0b43798e102b86b4c804375380da57f1cb3c3f7098f6edca",
+      "validation_stage": "cross_compiled_host_tested",
+      "physical_hardware_verified": false
+    },
+    {
+      "name": "symon-minerd-ctl-static",
+      "size_bytes": 773152,
+      "sha256": "59443b64084e150d93fc21906b6789a54f90fdeb8224059eba746abddb6cbc6f",
+      "validation_stage": "emulator_verified",
+      "physical_hardware_verified": false
+    },
+    {
+      "name": "symon-minerd-ctl-x86_64",
+      "size_bytes": 16624,
+      "sha256": "1e0b8eafd4e71bbaf1af4521bf3b9dd2cff626e6fc2d20601bbd53b7a8b1cfa0",
+      "validation_stage": "emulator_verified",
+      "physical_hardware_verified": false
+    },
+    {
+      "name": "am335x-symon-s19k-bbb.dtb",
+      "size_bytes": 433,
+      "sha256": "407d840383caa649db0905ae884849b5202e851a94fa1c8dcc9c03b6d458d6a4",
+      "validation_stage": "dtb_compiled_pending_hardware",
+      "physical_hardware_verified": false
+    },
+    {
+      "name": "sun50i-h616-whatsminer-cb6.dtb",
+      "size_bytes": 365,
+      "sha256": "3ea1012b50dbd122b4f4273c8e0b6695db50cdfcf63702ae5a5cf73f838023b7",
+      "validation_stage": "dtb_compiled_pending_hardware",
+      "physical_hardware_verified": false
+    },
+    {
+      "name": "zynq-symon-xc7010-antminer.dtb",
+      "size_bytes": 2775,
+      "sha256": "5ad98749dc97f0dffef66ac7c3671256ee4be9bd3038f3dfa48e365aaebb634e",
+      "validation_stage": "host_compiled_uimage_fit_pending_hardware",
+      "physical_hardware_verified": false
+    },
+    {
+      "name": "boot.scr",
+      "size_bytes": 960,
+      "sha256": "afc7f9bddb6aa33783f68debd1207c97fa764ca524ca0b75c74f13d72b452399",
+      "validation_stage": "host_compiled_uimage_fit_pending_hardware",
+      "physical_hardware_verified": false
+    },
+    {
+      "name": "symon-mining-xc7010.itb",
+      "size_bytes": 74732,
+      "sha256": "1e1528b67bfb3dd8cd616e8282117bfda279beb3354adbc7a14a574e677ae756",
+      "validation_stage": "host_compiled_uimage_fit_pending_hardware",
+      "physical_hardware_verified": false
+    }
+  ],
+  "builds": [
+    {
+      "name": "symon-minerd-ctl-aarch64",
+      "size_bytes": 71224,
+      "sha256": "7111a097633811f3d9617a8eeb816002d5e5c4dfe13409addf710b0a1b2dd651",
+      "validation_stage": "cross_compiled_host_tested",
+      "physical_hardware_verified": false
+    },
+    {
+      "name": "symon-minerd-ctl-armv7",
+      "size_bytes": 70084,
+      "sha256": "621cc6eb6533ff3f0b43798e102b86b4c804375380da57f1cb3c3f7098f6edca",
+      "validation_stage": "cross_compiled_host_tested",
+      "physical_hardware_verified": false
+    },
+    {
+      "name": "symon-minerd-ctl-static",
+      "size_bytes": 773152,
+      "sha256": "59443b64084e150d93fc21906b6789a54f90fdeb8224059eba746abddb6cbc6f",
+      "validation_stage": "emulator_verified",
+      "physical_hardware_verified": false
+    },
+    {
+      "name": "symon-minerd-ctl-x86_64",
+      "size_bytes": 16624,
+      "sha256": "1e0b8eafd4e71bbaf1af4521bf3b9dd2cff626e6fc2d20601bbd53b7a8b1cfa0",
+      "validation_stage": "emulator_verified",
+      "physical_hardware_verified": false
+    },
+    {
+      "name": "am335x-symon-s19k-bbb.dtb",
+      "size_bytes": 433,
+      "sha256": "407d840383caa649db0905ae884849b5202e851a94fa1c8dcc9c03b6d458d6a4",
+      "validation_stage": "dtb_compiled_pending_hardware",
+      "physical_hardware_verified": false
+    },
+    {
+      "name": "sun50i-h616-whatsminer-cb6.dtb",
+      "size_bytes": 365,
+      "sha256": "3ea1012b50dbd122b4f4273c8e0b6695db50cdfcf63702ae5a5cf73f838023b7",
+      "validation_stage": "dtb_compiled_pending_hardware",
+      "physical_hardware_verified": false
+    },
+    {
+      "name": "zynq-symon-xc7010-antminer.dtb",
+      "size_bytes": 2775,
+      "sha256": "5ad98749dc97f0dffef66ac7c3671256ee4be9bd3038f3dfa48e365aaebb634e",
+      "validation_stage": "host_compiled_uimage_fit_pending_hardware",
+      "physical_hardware_verified": false
+    },
+    {
+      "name": "boot.scr",
+      "size_bytes": 960,
+      "sha256": "afc7f9bddb6aa33783f68debd1207c97fa764ca524ca0b75c74f13d72b452399",
+      "validation_stage": "host_compiled_uimage_fit_pending_hardware",
+      "physical_hardware_verified": false
+    },
+    {
+      "name": "symon-mining-xc7010.itb",
+      "size_bytes": 74732,
+      "sha256": "1e1528b67bfb3dd8cd616e8282117bfda279beb3354adbc7a14a574e677ae756",
+      "validation_stage": "host_compiled_uimage_fit_pending_hardware",
+      "physical_hardware_verified": false
+    }
+  ]
+}

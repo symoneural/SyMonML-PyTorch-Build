@@ -13,6 +13,7 @@ import {
 } from "../nav/destinations.js";
 import { reqJson } from "../utils/api.js";
 import OpenMcpAdminSection from "../components/OpenMcpAdminSection.jsx";
+import MiningControlSection from "../components/MiningControlSection.jsx";
 
 const TAB_TITLES = {
   readiness: "Commercial Readiness",
@@ -44,6 +45,7 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
   const [mcpHealth, setMcpHealth] = useState(null);
   const [mcpArch, setMcpArch] = useState(null);
   const [engOverview, setEngOverview] = useState(null);
+  const [miningOverview, setMiningOverview] = useState(null);
   const [apiArch, setApiArch] = useState(null);
   const [apiProbes, setApiProbes] = useState({});
   const [probingClient, setProbingClient] = useState("");
@@ -60,7 +62,7 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [rRes, oRes, mRes, modRes, sRes, archRes, apiRes, engRes] = await Promise.all([
+      const [rRes, oRes, mRes, modRes, sRes, archRes, apiRes, engRes, miningRes] = await Promise.all([
         reqJson("/api/admin/readiness"),
         reqJson("/api/training/overview").catch(() => null),
         reqJson("/api/training/metrics").catch(() => null),
@@ -69,6 +71,7 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
         reqJson("/api/mcp/architecture").catch(() => null),
         reqJson("/api/apis/architecture").catch(() => null),
         reqJson("/api/admin/engineering/overview").catch(() => null),
+        reqJson("/api/admin/mining/overview").catch(() => null),
       ]);
       setReadiness(rRes);
       if (oRes) {
@@ -84,6 +87,7 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
       if (archRes) setMcpArch(archRes);
       if (apiRes) setApiArch(apiRes);
       if (engRes) setEngOverview(engRes);
+      if (typeof miningRes !== "undefined" && miningRes) setMiningOverview(miningRes);
       const mcp = await reqJson("/mcp/health").catch((err) => ({ ok: false, error: err.message }));
       setMcpHealth(mcp);
     } catch (err) {
@@ -861,6 +865,15 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
                 </div>
               </div>
             )}
+
+            <MiningControlSection
+              miningOverview={miningOverview}
+              onNotice={setNotice}
+              onRefresh={async (tariffVal) => {
+                const m = await reqJson(`/api/admin/mining/overview?electricity_kwh=${encodeURIComponent(tariffVal)}`).catch(() => null);
+                if (m) setMiningOverview(m);
+              }}
+            />
           </div>
         )}
       </div>

@@ -2428,6 +2428,111 @@ def admin_engineering_overview(_: dict[str, Any] = Depends(require_logged_in_adm
     }
 
 
+@app.get("/api/admin/mining/overview")
+def admin_mining_overview(
+    electricity_kwh: float = Query(default=0.045, ge=0.0, le=1.0),
+    admin: dict[str, Any] = Depends(require_logged_in_admin),
+):
+    """Admin-only Symon Mining Control overview (fleet, builds, profitability, scheduler, devfee gate)."""
+    _ = admin
+    from engine.app import mining
+
+    return mining.fleet.admin_overview(electricity_usd_per_kwh=electricity_kwh)
+
+
+@app.post("/api/admin/mining/fleet")
+async def admin_mining_add_miner(
+    request: Request,
+    admin: dict[str, Any] = Depends(require_logged_in_admin),
+):
+    """Register and probe a LAN ASIC miner using documented vendor APIs (no auto-flashing)."""
+    _ = admin
+    from engine.app import mining
+
+    body = await request.json()
+    host = str(body.get("host") or "").strip()
+    label = str(body.get("label") or host or "LAN Miner").strip()[:80]
+    protocol = str(body.get("protocol") or "auto").strip()
+    port_raw = body.get("port")
+    port = int(port_raw) if port_raw not in (None, "") else None
+    miner_id = str(body.get("id") or re.sub(r"[^a-zA-Z0-9_-]+", "-", f"{label}-{host}").strip("-").lower()[:48] or uuid.uuid4().hex[:10])
+    try:
+        miner = mining.fleet.upsert_miner(
+            miner_id=miner_id,
+            label=label,
+            host=host,
+            protocol=protocol,
+            port=port,
+            simulated=bool(body.get("simulated", False)),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "miner": miner}
+
+
+@app.post("/api/admin/mining/fleet/{miner_id}/probe")
+def admin_mining_probe_miner(
+    miner_id: str,
+    admin: dict[str, Any] = Depends(require_logged_in_admin),
+):
+    """Re-probe a registered miner cleanly via read-only vendor API."""
+    _ = admin
+    from engine.app import mining
+
+    miner = mining.fleet.probe_existing_miner(miner_id)
+    if miner is None:
+        raise HTTPException(status_code=404, detail="Miner not found in fleet")
+    return {"ok": True, "miner": miner}
+
+
+@app.delete("/api/admin/mining/fleet/{miner_id}")
+def admin_mining_remove_miner(
+    miner_id: str,
+    admin: dict[str, Any] = Depends(require_logged_in_admin),
+):
+    """Remove a miner entry from Symon Mining Control inventory."""
+    _ = admin
+    from engine.app import mining
+
+    if not mining.fleet.remove_miner(miner_id):
+        raise HTTPException(status_code=404, detail="Miner not found in fleet")
+    return {"ok": True, "deleted": miner_id}
+
+
+@app.post("/api/admin/mining/profitability")
+async def admin_mining_profitability(
+    request: Request,
+    admin: dict[str, Any] = Depends(require_logged_in_admin),
+):
+    """Compute live ASIC profitability, break-even power tariff, and triple-gated devfee preview."""
+    _ = admin
+    from engine.app import mining
+
+    body = await request.json()
+    hashrate_ths = float(body.get("hashrate_ths", 100.0))
+    power_w = float(body.get("power_w", 1950.0))
+    elec = float(body.get("electricity_usd_per_kwh", 0.045))
+    hp = float(body.get("hashprice_usd_per_th_day", mining.profitability.DEFAULT_NETWORK_BASELINE["sha256_hashprice_usd_per_th_day"]))
+    hw_cost = float(body.get("hardware_cost_usd", 1100.0))
+    stock_j_per_th = float(body.get("stock_j_per_th", 23.0))
+    symon_j_per_th = (power_w / hashrate_ths) if hashrate_ths > 0 else 0.0
+    policy = mining.devfee.evaluate_devfee_policy(
+        stock_j_per_th=stock_j_per_th,
+        symon_j_per_th=symon_j_per_th,
+        customer_accepted=bool(body.get("customer_accepted", False)),
+        admin_approved=bool(body.get("admin_approved", False)),
+    )
+    econ = mining.profitability.compute_miner_economics(
+        hashrate_ths=hashrate_ths,
+        power_w=power_w,
+        electricity_usd_per_kwh=elec,
+        hashprice_usd_per_th_day=hp,
+        devfee_bps=int(policy["effective_bps"]),
+        hardware_cost_usd=hw_cost,
+    )
+    return {"ok": True, "economics": econ, "devfee_policy": policy}
+
+
 @app.get("/api/chat/connectors")
 def chat_connectors_status(
     request: Request,

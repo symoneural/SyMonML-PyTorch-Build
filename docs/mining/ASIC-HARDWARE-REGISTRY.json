@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "updated_utc": "2026-12-12T22:48:00Z",
+  "miners": [
+    {
+      "id": "antminer_t17_s19_zynq7010",
+      "manufacturer": "Bitmain",
+      "model": "Antminer T17 / S19 / S19j (Zynq Control Board Variants)",
+      "hardware_revisions": ["XC7010 V1.01 (T17/S17/S9)", "XC7007-1CLG400 / C55 / C71 (S19/S19j)"],
+      "algorithm": "SHA-256",
+      "control_board": "Bitmain CTRL_BD_XC7Z010 / XC7Z007 (Xilinx Zynq-7000 Dual-Core ARM Cortex-A9 + Artix FPGA)",
+      "hashboard_revision": "HB_T17_V1.x / HB_S19_BHB42801 / HB_S19J_BHB42601",
+      "asic_chipset": "BM1397 (7nm, T17) / BM1398 (7nm, S19/S19j)",
+      "bootloader": "Xilinx BootROM -> FSBL -> U-Boot (SPL + u-boot.img) loading FIT / uImage + DTB from NAND or SD0",
+      "kernel_and_dts": "Linux ARMv7 (xilinx-linux 5.x/6.x LTS) + zynq-symon-xc7010-antminer.dtb (MIO UART1 48..49, ENET0 16..27, MDIO 52..53, QSPI, NAND, SD0)",
+      "storage_partitions": "512MB SLC NAND (mtd0: BOOT.bin 8MB, mtd1: u-boot-env 2MB, mtd2: devicetree+kernel 16MB, mtd3: rootfs SquashFS/UBI) + MicroSD Card (SD0 recovery boot via JP4/bootmode pins)",
+      "power_and_cooling": "APW9/APW12 PSU via I2C PIC16F1704 / PSU_EN (Bank 35 C20) + PSU_PGOOD (Bank 35 B20); 4x 12V PWM Fans (FAN_PWM L14, TACH L15/L16/L17); hard ceiling <= 85C chip / 95C cut",
+      "driver_source": "Reuses /SymonCloud/KEEP/apps_archive_src/symonML-miner/ (build_antminer.tcl, symonML_v101.xdc pinout, symonML_hw.xsa) + standard Xilinx/Linux GPIO/PWM/UART; proprietary hashboard register init documented partially via Braiins/OSMU OSS refs",
+      "install_recovery": "MicroSD Card boot image (FAT32 BOOT.bin + u-boot.img + image.ub / FIT) without voiding NAND, OR documented SD2NAND flash",
+      "signing_requirements": "Legacy Zynq boards (<2024 BootROM) unauthenticated SD boot; eFuse/RSA secure boot enabled on newer locked SKUs (block unapproved overwrite)",
+      "blockers": [
+        "Xilinx Vivado / Vitis 2023.2 not installed on current host (reusing prebuilt symonML_hw.xsa)",
+        "BM1397/BM1398 closed-loop hashboard ASIC frequency/PLL register docs require physical UART bench validation"
+      ]
+    },
+    {
+      "id": "antminer_s19k_pro_amlogic_cv1835_bbb",
+      "manufacturer": "Bitmain",
+      "model": "Antminer S19k Pro",
+      "hardware_revisions": ["BeagleBone AM335x (Internal SD)", "Amlogic S905D3 (MicroUSB)", "Cvitek CV1835 (Post-2024 Signed)"],
+      "algorithm": "SHA-256",
+      "control_board": "TI AM3358 BeagleBone Black / Amlogic S905 / Cvitek CV1835 (ARMv7 or ARM64/RISC-V)",
+      "hashboard_revision": "BHB56901 / BHB56902 / BHB56803 (77 chips per board, 3 boards)",
+      "asic_chipset": "BM1366 (5nm, ~120 TH/s @ 2760W = 23.0 J/TH)",
+      "bootloader": "BBB: AM335x ROM -> MLO -> u-boot.img; Amlogic: BL2/FIP + U-Boot; CV1835: Cvitek FSBL + signed FIP",
+      "kernel_and_dts": "ARMv7 am335x-boneblack-antminer.dtb OR ARM64 meson-g12a / cv1835-antminer.dtb",
+      "storage_partitions": "BBB: 4GB eMMC + internal microSD; Amlogic/CV1835: SPI-NAND / eMMC eFUSE verified partitions",
+      "power_and_cooling": "APW121215b PSU (12.0V–15.0V controllable over I2C bus); 4x 1.65A PWM cooling fans",
+      "driver_source": "OpenWrt/Braiins OS public BBB BSPs; proprietary Bitmain binary blobs on Amlogic/CV1835",
+      "install_recovery": "BBB: internal microSD image; Amlogic/CV1835: UART/USB vendor recovery or authorized signed upgrade ONLY",
+      "signing_requirements": "CRITICAL BLOCKER on post-March-2024 Amlogic & CV1835 stock firmware: ECDSA/RSA image signature validation enforced — DO NOT BYPASS",
+      "blockers": [
+        "Must detect control board SKU before flashing (never assume S19k Pro uses single SoC)",
+        "Signature-locked Amlogic/CV1835 requires vendor/OEM key cooperation; target BBB/Zynq + Symon Control API first"
+      ]
+    },
+    {
+      "id": "whatsminer_m60s_m50s_h616",
+      "manufacturer": "MicroBT",
+      "model": "Whatsminer M50S / M60 / M60S",
+      "hardware_revisions": ["CB4-V10 (H6)", "CB6-V7 / CB6-V10 (Allwinner H616 ARM64)", "CB6-V10P (Liquid/Hydro variants)"],
+      "algorithm": "SHA-256",
+      "control_board": "MicroBT CB6-V10 (Allwinner H616 Quad-Core ARM Cortex-A53 64-bit, DDR3L, Ethernet, MicroSD slot)",
+      "hashboard_revision": "M50: 3x 16nm/8nm Samsung/TSMC trays; M60S: 3x KF2xxx trays (~186 TH/s @ 3441W = 18.5 J/TH)",
+      "asic_chipset": "Custom MicroBT SHA-256 ASICs (Proprietary)",
+      "bootloader": "Allwinner H616 BROM -> SPL (boot0) -> U-Boot arm64 FIT",
+      "kernel_and_dts": "Linux arm64 sun50i-h616-whatsminer-cb6.dts (Proprietary vendor blobs)",
+      "storage_partitions": "SPI-NAND / eMMC + external MicroSD recovery card slot (Whatsminer SD card flasher)",
+      "power_and_cooling": "Integrated P221C/P222B PSU controlled over proprietary I2C/RS485; 2x high-CFM 140mm fans",
+      "driver_source": "Firmware proprietary & RSA signed by MicroBT; documented TCP Port 4433 JSON API v2/v3 (read-only + token-authenticated set.* power/mode control)",
+      "install_recovery": "Official MicroBT SD-card recovery utility + signed .bin UI upgrade",
+      "signing_requirements": "Strictly RSA-signed vendor images; MicroBT does not publish private signing keys",
+      "blockers": [
+        "Proprietary ASIC control protocol + signed H616 firmware -> treat as API-Managed Commercial Target via Port 4433 v3 rather than unapproved binary overwrite"
+      ]
+    },
+    {
+      "id": "bitaxe_gamma_601_esp32s3",
+      "manufacturer": "Open Source Miners United (OSMU)",
+      "model": "Bitaxe Gamma 601 (and Ultra 204 / Supra)",
+      "hardware_revisions": ["Gamma v601 / v602 (BM1370)", "Supra v401 (BM1368)", "Ultra v204 (BM1366)"],
+      "algorithm": "SHA-256",
+      "control_board": "Integrated PCB hosting Espressif ESP32-S3-WROOM-1 (Xtensa LX7 Dual-Core, Wi-Fi, 8MB Flash)",
+      "hashboard_revision": "Single-PCB integrated buck converter (TPS546D24A PMBus) + ASIC domain",
+      "asic_chipset": "Bitmain BM1370 (5nm single chip, 1.1-1.2 TH/s @ 17-18W = ~15 J/TH)",
+      "bootloader": "ESP-IDF 2nd-stage bootloader + partition table (nvs, otadata, ota_0, ota_1, spiffs)",
+      "kernel_and_dts": "FreeRTOS + ESP-IDF (no Linux kernel — bare RTOS MCU)",
+      "storage_partitions": "8MB SPI Flash: dual A/B OTA slots (ota_0 / ota_1) + SPIFFS AxeOS web assets + NVS config",
+      "power_and_cooling": "5V Barrel Jack (>= 4A-6A PSU), TPS546D24A programmable PMBus core voltage regulator, 40mm 5V PWM fan + EMC2101 thermal sensor",
+      "driver_source": "Fully Open Source Hardware & Software (OSMU ESP-Miner / AxeOS GNU GPL-3.0; must keep in SymonSayOSS if modifying/redistributing ESP-Miner itself!)",
+      "install_recovery": "USB-C serial/JTAG esptool.py flash OR Web HTTP OTA (/api/system/OTA)",
+      "signing_requirements": "Unsigned open developer hardware by default",
+      "blockers": [
+        "ESP-Miner upstream is GPL-3.0 -> clean isolation rule applies; host currently lacks esp-idf / xtensa-esp32s3-elf-gcc toolchain"
+      ]
+    },
+    {
+      "id": "antminer_s21_cv1835",
+      "manufacturer": "Bitmain",
+      "model": "Antminer S21 (Air-Cooled 200T)",
+      "hardware_revisions": ["CV1835 Rev A", "Amlogic Rev B"],
+      "algorithm": "SHA-256",
+      "control_board": "Cvitek CV1835 (RISC-V/ARM) or Amlogic S905 variant (200 TH/s @ 3500W = 17.5 J/TH)",
+      "hashboard_revision": "BHB68601 (108x BM1368/BM1370 class chips per board)",
+      "asic_chipset": "BM1368 / BM1370 family (5nm)",
+      "bootloader": "Signed vendor FIP + U-Boot",
+      "kernel_and_dts": "Linux 4.19 / 5.10 vendor kernel",
+      "storage_partitions": "eMMC / SPI-NAND (signed partitions, no external microSD slot)",
+      "power_and_cooling": "APW17 PSU (dual-phase 220-277V), 4x PWM fans",
+      "driver_source": "Closed proprietary Bitmain binary blobs; CGMiner API port 4028 exposed read-only + web REST",
+      "install_recovery": "USB recovery tool / signed vendor image",
+      "signing_requirements": "Strict cryptographic signature lock active on all recent Bitmain firmware",
+      "blockers": [
+        "No external SD boot + signature verification active -> manage via CGMiner/REST telemetry until authorized OEM/installer path"
+      ]
+    },
+    {
+      "id": "avalon_a1566_k210",
+      "manufacturer": "Canaan",
+      "model": "Avalon Made A1566 / A1466",
+      "hardware_revisions": ["A1566 185T", "A1466 150T"],
+      "algorithm": "SHA-256",
+      "control_board": "Canaan Kendryte K210 / MM3 controller (RISC-V dual-core + proprietary AUC UART bridge)",
+      "hashboard_revision": "Proprietary high-density boards",
+      "asic_chipset": "Canaan A320x / A3218 ASICs",
+      "bootloader": "Kendryte SPI flash bootloader",
+      "kernel_and_dts": "Linux / custom RTOS CGMiner fork",
+      "storage_partitions": "SPI Flash / microSD firmware package (.aup)",
+      "power_and_cooling": "3,230W - 3,420W integrated PSU, Dual 12038 fans",
+      "driver_source": "Closed firmware; CGMiner TCP 4028 API (summary, edevs, estats, ascset workmode low/normal/high)",
+      "install_recovery": "FMS (Fleet Management System) + .aup signed upgrade file",
+      "signing_requirements": "Canaan .aup header/CRC/signature verification",
+      "blockers": [
+        "Proprietary AUC/MM3 chip comms; support cleanly via CGMiner ascset workmode & telemetry in Symon Mining Control"
+      ]
+    }
+  ]
+}

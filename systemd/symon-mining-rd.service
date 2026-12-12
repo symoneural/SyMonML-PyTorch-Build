@@ -1,0 +1,15 @@
+[Unit]
+Description=Symon Mining Systems Autonomous ASIC R&D Worker (30-min bounded cycle)
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/google/SymonStack
+Environment=PYTHONUNBUFFERED=1
+Environment=PATH=/home/google/.gemini/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/google/SymonStack/.venv/bin/python /home/google/SymonStack/scripts/symon_mining_rd.py run-once
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=600
+Nice=12
+CPUQuota=60%
