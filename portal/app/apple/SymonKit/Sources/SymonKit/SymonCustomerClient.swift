@@ -143,7 +143,8 @@ extension SymonAPIClient {
         reasoning: Bool = true,
         reasoningEffort: ReasoningEffort = .moderate,
         openMcpEnabled: Bool = true,
-        privacyMode: McpPrivacyMode = .anonymous
+        privacyMode: McpPrivacyMode = .anonymous,
+        studioMode: String? = nil
     ) -> AsyncThrowingStream<SSEDeltaParser.RichEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
@@ -157,7 +158,8 @@ extension SymonAPIClient {
                         reasoning: reasoning,
                         reasoningEffort: reasoning ? reasoningEffort.rawValue : "off",
                         openMcpEnabled: openMcpEnabled,
-                        privacyMode: privacyMode.rawValue
+                        privacyMode: privacyMode.rawValue,
+                        studioMode: studioMode
                     )
                     let encoded = try JSONEncoder().encode(payload)
                     let req = makeURLRequest(

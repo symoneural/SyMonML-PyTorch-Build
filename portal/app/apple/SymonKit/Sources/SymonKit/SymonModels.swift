@@ -28,6 +28,7 @@ public struct ChatCompletionRequest: Codable, Sendable, Equatable {
     public let reasoningEffort: String?
     public let openMcpEnabled: Bool?
     public let privacyMode: String?
+    public let studioMode: String?
 
     enum CodingKeys: String, CodingKey {
         case model
@@ -39,6 +40,7 @@ public struct ChatCompletionRequest: Codable, Sendable, Equatable {
         case reasoningEffort = "reasoning_effort"
         case openMcpEnabled = "open_mcp_enabled"
         case privacyMode = "privacy_mode"
+        case studioMode = "studio_mode"
     }
 
     public init(
@@ -50,7 +52,8 @@ public struct ChatCompletionRequest: Codable, Sendable, Equatable {
         reasoning: Bool? = nil,
         reasoningEffort: String? = nil,
         openMcpEnabled: Bool? = nil,
-        privacyMode: String? = nil
+        privacyMode: String? = nil,
+        studioMode: String? = nil
     ) {
         self.model = model
         self.messages = messages
@@ -61,6 +64,7 @@ public struct ChatCompletionRequest: Codable, Sendable, Equatable {
         self.reasoningEffort = reasoningEffort
         self.openMcpEnabled = openMcpEnabled
         self.privacyMode = privacyMode
+        self.studioMode = studioMode
     }
 }
 

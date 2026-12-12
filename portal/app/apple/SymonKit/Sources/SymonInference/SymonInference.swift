@@ -197,7 +197,8 @@ public final class ChatModel {
                 reasoning: reasoningEnabled,
                 reasoningEffort: currentEffort,
                 openMcpEnabled: openMcpEnabled,
-                privacyMode: privacyMode
+                privacyMode: privacyMode,
+                studioMode: currentMode.rawValue
             ) {
                 guard let idx = messages.firstIndex(where: { $0.id == assistantMessageID }) else { continue }
                 switch ev {

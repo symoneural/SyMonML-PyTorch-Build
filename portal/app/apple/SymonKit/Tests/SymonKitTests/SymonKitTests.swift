@@ -370,10 +370,12 @@ final class SymonKitTests: XCTestCase {
             reasoning: true,
             reasoningEffort: "ultra",
             openMcpEnabled: true,
-            privacyMode: "anonymous"
+            privacyMode: "anonymous",
+            studioMode: "sigil"
         )
         let reqObj = try XCTUnwrap(JSONSerialization.jsonObject(with: try JSONEncoder().encode(req)) as? [String: Any])
         XCTAssertEqual(reqObj["reasoning_effort"] as? String, "ultra")
         XCTAssertEqual(reqObj["privacy_mode"] as? String, "anonymous")
+        XCTAssertEqual(reqObj["studio_mode"] as? String, "sigil")
     }
 }
