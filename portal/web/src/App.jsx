@@ -79,6 +79,9 @@ export default function App() {
   if (route.page === "landing" && route.view === "home") {
     return <SymonChatPage homeMode />;
   }
+  if (route.page === "suggest") {
+    return <SymonChatPage homeMode initialSuggest />;
+  }
 
   let viewNode = null;
   if (route.page === "administration") {

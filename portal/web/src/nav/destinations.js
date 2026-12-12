@@ -117,6 +117,7 @@ const BUILTIN_SLUGS = new Set([
   "/architecture",
   "/gallery",
   "/pricing",
+  "/suggest",
   "/symonchat",
   "/learn",
   "/symontraining",
@@ -177,6 +178,9 @@ export function parseRoute(rawPathname) {
   }
   if (norm === "/pricing") {
     return { page: "landing", view: "pricing", activeId: "pricing" };
+  }
+  if (norm === "/suggest") {
+    return { page: "suggest", view: "suggest", activeId: "suggest" };
   }
   if (norm === "/terms") {
     return { page: "landing", view: "terms", activeId: "pricing" };

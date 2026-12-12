@@ -229,6 +229,42 @@ def require_logged_in_admin(request: Request, symon_session: str | None = Cookie
     return user
 
 
+def _caller_is_admin(
+    request: Request,
+    authorization: str | None = None,
+    symon_session: str | None = None,
+) -> bool:
+    """Return True only when the caller holds owner/admin session or Bearer privileges."""
+    user = _extract_session_user(request, symon_session)
+    if user is not None:
+        return user.get("role") in ("owner", "admin")
+    if authorization and authorization.startswith("Bearer "):
+        provided = authorization.removeprefix("Bearer ").strip()
+        if ADMIN_TOKEN and provided == ADMIN_TOKEN:
+            return True
+        if auth_hook.verify_api_token(provided, required_scope="symontraining") is not None:
+            return True
+    return False
+
+
+def _active_context_window(cpp_state: dict[str, Any] | None = None) -> int:
+    """Resolve the active inference context window from live runtime state or env."""
+    if isinstance(cpp_state, dict):
+        try:
+            slot_ctx = int(cpp_state.get("slot_n_ctx") or 0)
+            if slot_ctx > 0:
+                return slot_ctx
+        except (TypeError, ValueError):
+            pass
+    try:
+        env_ctx = int(os.environ.get("CPP_CTX_SIZE", "8192") or 8192)
+        if env_ctx > 0:
+            return env_ctx
+    except (TypeError, ValueError):
+        pass
+    return 8192
+
+
 def require_admin_auth(
     request: Request,
     authorization: str | None = Header(default=None),
@@ -609,16 +645,65 @@ def _format_messages(messages: list[ChatMessage]) -> str:
 
 
 @app.get("/health")
-def health() -> dict[str, Any]:
-    return {
-        "status": "ok",
-        "service": "engine/api",
-        "port": APP_PORT,
-        "local_transport": get_local_transport(),
-        "model": model_hook.status(),
-        "cpp": cpp_health(),
-        "memory_count": teach_hook.count(),
+def health(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    symon_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    include_internal = _caller_is_admin(request, authorization, symon_session)
+    backend = CHAT_DEFAULT_BACKEND if CHAT_DEFAULT_BACKEND in ("pytorch", "cpp") else "pytorch"
+    cpp_state = cpp_health()
+    ctx_window = _active_context_window(cpp_state)
+    pytorch_status = dict(model_hook.status())
+    pytorch_loaded = bool(pytorch_status.get("loaded"))
+    cpp_ready = (backend == "cpp") and bool(cpp_state.get("up"))
+    inference_ready = pytorch_loaded or cpp_ready
+
+    if pytorch_loaded:
+        model_info: dict[str, Any] = {**pytorch_status, "context_window": ctx_window}
+        if not include_internal:
+            model_info.pop("checkpoint", None)
+    elif cpp_ready:
+        active_meta = _active_chat_meta()
+        model_info = {
+            "loaded": True,
+            "model_id": active_meta["active_model_label"],
+            "catalog_id": _infer_catalog_model_id(active_meta["active_model_label"]),
+            "backend": "cpp",
+            "standby": bool(cpp_state.get("standby", False)),
+            "device": "cuda",
+            "quantization": "IQ4_XS",
+            "context_window": ctx_window,
+            "vision": bool(cpp_state.get("has_mtmd", False)),
+        }
+    else:
+        model_info = {
+            "loaded": False,
+            "model_id": "unloaded",
+            "device": pytorch_status.get("device", "cuda"),
+            "context_window": ctx_window,
+        }
+
+    public_cpp = {
+        "up": bool(cpp_state.get("up")),
+        "standby": bool(cpp_state.get("standby", False)),
+        "has_mtmd": bool(cpp_state.get("has_mtmd", False)),
+        "context_window": ctx_window,
     }
+    payload: dict[str, Any] = {
+        "status": "ok",
+        "service": "symoneural-api",
+        "inference_ready": inference_ready,
+        "context_window": ctx_window,
+        "model": model_info,
+        "cpp": public_cpp,
+    }
+    if include_internal:
+        payload["port"] = APP_PORT
+        payload["local_transport"] = get_local_transport()
+        payload["memory_count"] = teach_hook.count()
+        payload["cpp"] = {**cpp_state, "context_window": ctx_window}
+    return payload
 
 
 @app.get("/api/context/profile")
@@ -629,14 +714,7 @@ def public_context_profile(
 ) -> dict[str, Any]:
     """Return verified SyMoNeuRaL JSON identity, hardware, custom skills, and Sigils taxonomy."""
     bundle = load_context_bundle()
-    user = _extract_session_user(request, symon_session)
-    is_admin = bool(user and user.get("role") in ("owner", "admin"))
-    if not is_admin and authorization and authorization.startswith("Bearer "):
-        provided = authorization.removeprefix("Bearer ").strip()
-        if (ADMIN_TOKEN and provided == ADMIN_TOKEN) or (
-            auth_hook.verify_api_token(provided, required_scope="symontraining") is not None
-        ):
-            is_admin = True
+    is_admin = _caller_is_admin(request, authorization, symon_session)
     if not is_admin:
         # Redact private emails for unauthenticated callers while keeping skills/hardware/brand facts.
         ident = dict(bundle.get("identity") or {})
@@ -771,7 +849,15 @@ async def generate_raster_image(
 
 
 @app.get("/v1/models")
-def list_models() -> dict[str, Any]:
+def list_models(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    symon_session: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    is_admin = _caller_is_admin(request, authorization, symon_session)
+    backend = CHAT_DEFAULT_BACKEND if CHAT_DEFAULT_BACKEND in ("pytorch", "cpp") else "pytorch"
+    cpp_state = cpp_health() if backend == "cpp" else {}
+    ctx_window = _active_context_window(cpp_state)
     merged = _merged_models_with_activations()
     enabled_map = {m["id"]: bool(m.get("enabled", False)) for m in merged}
     local_ckpts = [
@@ -783,16 +869,34 @@ def list_models() -> dict[str, Any]:
     data = []
     for c in local_ckpts:
         inferred_mid = _infer_catalog_model_id(c.get("rel_path") or c.get("id"))
+        entry: dict[str, Any] = {
+            "id": c["id"],
+            "object": "model",
+            "size_mb": c["size_mb"],
+            "active": c["active"],
+            "model_id": inferred_mid,
+            "enabled": bool(merged_by_id.get(inferred_mid, {}).get("enabled")),
+            "context_window": ctx_window,
+        }
+        if is_admin:
+            entry["path"] = c["path"]
+            entry["rel_path"] = c["rel_path"]
+        data.append(entry)
+    active_meta = _active_chat_meta()
+    active_mid = _infer_catalog_model_id(active_meta["active_model_label"])
+    active_enabled = bool(merged_by_id.get(active_mid, {}).get("enabled", True))
+    if not data and backend == "cpp" and bool(cpp_state.get("up")) and active_enabled:
         data.append(
             {
-                "id": c["id"],
+                "id": active_mid,
+                "name": active_meta["active_model_label"],
                 "object": "model",
-                "path": c["path"],
-                "rel_path": c["rel_path"],
-                "size_mb": c["size_mb"],
-                "active": c["active"],
-                "model_id": inferred_mid,
-                "enabled": bool(merged_by_id.get(inferred_mid, {}).get("enabled")),
+                "owned_by": "symoneural",
+                "active": True,
+                "model_id": active_mid,
+                "enabled": True,
+                "context_window": ctx_window,
+                "vision": bool(cpp_state.get("has_mtmd", False)),
             }
         )
     commissioned = [
@@ -806,9 +910,15 @@ def list_models() -> dict[str, Any]:
         for m in merged
         if m.get("enabled")
     ]
+    if model_hook.model is not None:
+        reported_active_model = model_hook.model_id
+    elif backend == "cpp" and bool(cpp_state.get("up")) and active_enabled:
+        reported_active_model = active_mid
+    else:
+        reported_active_model = model_hook.model_id
     return {
         "object": "list",
-        "active_model": model_hook.model_id,
+        "active_model": reported_active_model,
         "data": data,
         "commissioned_models": commissioned,
         "enabled_models": [m["id"] for m in commissioned],
@@ -1735,7 +1845,9 @@ def _customer_chat_status_payload() -> dict[str, Any]:
     enabled = _customer_chat_enabled()
     active_meta = _active_chat_meta()
     backend = active_meta["active_backend"]
-    backend_ready = bool(cpp_health().get("up")) if backend == "cpp" else (model_hook.model is not None)
+    cpp_state = cpp_health() if backend == "cpp" else {}
+    backend_ready = bool(cpp_state.get("up")) if backend == "cpp" else (model_hook.model is not None)
+    context_window = _active_context_window(cpp_state)
 
     merged = _merged_models_with_activations()
     merged_by_id = {m["id"]: m for m in merged}
@@ -1771,6 +1883,7 @@ def _customer_chat_status_payload() -> dict[str, Any]:
         "dispatch, or token debit; an already accepted stream finishes normally.",
         "active_backend": backend,
         "backend_ready": backend_ready,
+        "context_window": context_window,
         "active_model_id": active_mid,
         "active_model_label": active_meta["active_model_label"],
         "active_model_enabled": active_model_enabled,

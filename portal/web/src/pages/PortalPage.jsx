@@ -399,7 +399,10 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
                     <div className="admin-row-main">
                       <div className="admin-row-title">Symon 27B Target</div>
                       <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-secondary)", overflowWrap: "anywhere" }}>
-                        Params: 27B · IQ4_XS · Context: 262K<br />
+                        Params: 27B · IQ4_XS · Live Context:{" "}
+                        {readiness?.active_chat?.context_window
+                          ? `${Number(readiness.active_chat.context_window).toLocaleString()} tok`
+                          : "8,192 tok"}<br />
                         Target: {readiness.recommended_next_action.spec?.target_artifact || `${readiness.recommended_next_action.spec?.gen_tok_per_s || "51.55"} tok/s · ${readiness.recommended_next_action.spec?.serving_vram_mib || 14084} MiB VRAM`}
                       </div>
                     </div>

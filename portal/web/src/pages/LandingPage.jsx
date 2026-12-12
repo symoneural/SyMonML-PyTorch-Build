@@ -278,7 +278,7 @@ export default function LandingPage({ view = "overview" }) {
             authenticated={Boolean(user)}
             onStartSuggest={() =>
               navigateTo(
-                user ? "/?view=suggest" : "/symonchat/?auth=signin&next=/%3Fview%3Dsuggest",
+                "/suggest/",
                 { spa: true }
               )
             }

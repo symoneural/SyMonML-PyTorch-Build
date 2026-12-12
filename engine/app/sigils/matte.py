@@ -59,7 +59,7 @@ FAR = 200
 
 #: How far the edge band reaches into the subject, in pixels. Despill and feather apply
 #: here and nowhere else, which is what stops a magenta hat being desaturated.
-BAND = 2
+BAND = 4
 
 #: Pixels of subject thrown away at the boundary before anything else happens -- a
 #: "choke", in the compositing sense.
@@ -129,6 +129,41 @@ def sample_field(planes: list[bytes], width: int, height: int) -> tuple[int, int
     best = max(buckets.values(), key=lambda acc: acc[3])
     count = best[3]
     return (best[0] // count, best[1] // count, best[2] // count)
+
+
+def sample_border_modes(planes: list[bytes], width: int, height: int) -> list[tuple[int, int, int]]:
+    """Measure dominant colour per frame edge so subtle top-to-bottom shading gradients key cleanly."""
+    r, g, b = planes[0], planes[1], planes[2]
+    edges: list[list[int]] = [
+        list(range(0, width)),
+        list(range((height - 1) * width, height * width)),
+        [y * width for y in range(height)],
+        [y * width + width - 1 for y in range(height)],
+    ]
+    modes: list[tuple[int, int, int]] = []
+    for edge_idx in edges:
+        if not edge_idx:
+            continue
+        buckets: dict[tuple[int, int, int], list[int]] = {}
+        for i in edge_idx:
+            bucket = (r[i] >> 4, g[i] >> 4, b[i] >> 4)
+            acc = buckets.get(bucket)
+            if acc is None:
+                buckets[bucket] = [r[i], g[i], b[i], 1]
+            else:
+                acc[0] += r[i]
+                acc[1] += g[i]
+                acc[2] += b[i]
+                acc[3] += 1
+        best = max(buckets.values(), key=lambda acc: acc[3])
+        # Accept edge mode when it dominates >= 35% of that frame edge.
+        if best[3] * 100 >= len(edge_idx) * 35:
+            rgb = (best[0] // best[3], best[1] // best[3], best[2] // best[3])
+            if rgb not in modes:
+                modes.append(rgb)
+    if not modes:
+        modes.append(sample_field(planes, width, height))
+    return modes
 
 
 def border_components(mask: bytes, width: int, height: int) -> bytearray:
@@ -244,6 +279,16 @@ def cut(width: int, height: int, planes: list[bytes], key_name: str = "magenta",
     key = field if field is not None else sample_field(planes, width, height)
 
     mask = key_mask(planes, key, n)
+    if field is None:
+        # Union edge-specific modes only when close enough in hue to the global key field
+        # so multi-edge gradient lighting on a backdrop keys completely without eating subject.
+        hi, lo = channel_split(key)
+        acc_mask = int.from_bytes(mask, "big")
+        for em in sample_border_modes(planes, width, height):
+            e_hi, _ = channel_split(em)
+            if e_hi == hi or sum(abs(em[c] - key[c]) for c in range(3)) <= 180:
+                acc_mask |= int.from_bytes(key_mask(planes, em, n), "big")
+        mask = acc_mask.to_bytes(n, "big")
     background = border_components(mask, width, height)
     limit = (1 << (n * 8)) - 1
 

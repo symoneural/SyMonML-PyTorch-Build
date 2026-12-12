@@ -100,6 +100,7 @@ MOUNT_PREFIXES = (
     "/architecture",
     "/gallery",
     "/pricing",
+    "/suggest",
     "/terms",
     "/privacy",
     "/learn",
@@ -128,6 +129,7 @@ REACT_MOUNT_PATHS: tuple[str, ...] = (
     "/architecture",
     "/gallery",
     "/pricing",
+    "/suggest",
     "/terms",
     "/privacy",
     "/symonchat",
@@ -635,7 +637,9 @@ def dispatch(subpath: str) -> Response:
         return _serve_react_entry()
 
     # Static assets bundled in portal/web/dist/ (e.g. gallery images, favicons)
-    if Path(stripped).suffix in (".png", ".svg", ".ico", ".jpg", ".webp", ".woff2", ".map"):
+    if Path(raw_path).suffix.lower() in (".png", ".svg", ".ico", ".jpg", ".jpeg", ".webp", ".woff2", ".map"):
+        if (WEB_DIST_DIR / raw_path.lstrip("/")).is_file():
+            return _serve_static_file(WEB_DIST_DIR, raw_path)
         return _serve_static_file(WEB_DIST_DIR, stripped)
 
     # Unknown browser path -> honest 404 Not Found

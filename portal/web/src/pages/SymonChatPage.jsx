@@ -139,7 +139,7 @@ function MarkdownContent({ content }) {
   return <>{nodes.length ? nodes : <p />}</>;
 }
 
-export default function SymonChatPage({ homeMode = false }) {
+export default function SymonChatPage({ homeMode = false, initialSuggest = false }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState(null);
   const [authMode, setAuthMode] = useState("signin");
@@ -200,7 +200,8 @@ export default function SymonChatPage({ homeMode = false }) {
   const [copiedIdx, setCopiedIdx] = useState(-1);
   const [guestFeed, setGuestFeed] = useState([]);
   const [myFeedback, setMyFeedback] = useState([]);
-  const [pendingSuggestOnBoot, setPendingSuggestOnBoot] = useState(false);
+  const [pendingSuggestOnBoot, setPendingSuggestOnBoot] = useState(Boolean(initialSuggest));
+  const guestSuggestBootedRef = useRef(false);
   // Customer Chat switch & runtime readiness (Administration-controlled server-side).
   // We read from GET /api/chat/status and /v1/models on boot, focus, and poll.
   const [chatStatus, setChatStatus] = useState({
@@ -374,9 +375,11 @@ export default function SymonChatPage({ homeMode = false }) {
       }).catch(() => {});
       if (params.get("packs") === "1") {
         openPacksModal();
-      } else if (params.get("view") === "suggest") {
+      } else if (initialSuggest || params.get("view") === "suggest") {
         setPendingSuggestOnBoot(true);
-        window.history.replaceState({}, "", homeMode ? "/" : "/symonchat/");
+        if (params.get("view") === "suggest") {
+          window.history.replaceState({}, "", homeMode ? "/" : "/symonchat/");
+        }
       }
 
       try {
@@ -415,6 +418,15 @@ export default function SymonChatPage({ homeMode = false }) {
     if (pendingSuggestOnBoot && authReady && user) {
       setPendingSuggestOnBoot(false);
       startSuggestFlow("");
+    } else if (
+      initialSuggest &&
+      authReady &&
+      !user &&
+      !guestSuggestBootedRef.current &&
+      guestFeed.length === 0
+    ) {
+      guestSuggestBootedRef.current = true;
+      submitGuestPrompt("/suggest");
     }
   });
 
@@ -1435,11 +1447,11 @@ export default function SymonChatPage({ homeMode = false }) {
                               <a
                                 id="guest-signin-cta"
                                 className="btn btn-primary btn-sm"
-                                href={m.suggestAuthPrompt ? "/symonchat/?auth=signin&next=/%3Fview%3Dsuggest" : "/symonchat/?auth=signin&next=/"}
+                                href={m.suggestAuthPrompt ? "/symonchat/?auth=signin&next=%2Fsuggest%2F" : "/symonchat/?auth=signin&next=/"}
                                 onClick={(e) =>
                                   handleLinkClick(
                                     e,
-                                    m.suggestAuthPrompt ? "/symonchat/?auth=signin&next=/%3Fview%3Dsuggest" : "/symonchat/?auth=signin&next=/",
+                                    m.suggestAuthPrompt ? "/symonchat/?auth=signin&next=%2Fsuggest%2F" : "/symonchat/?auth=signin&next=/",
                                     true
                                   )
                                 }
@@ -1448,11 +1460,11 @@ export default function SymonChatPage({ homeMode = false }) {
                               </a>
                               <a
                                 className="btn btn-sm"
-                                href={m.suggestAuthPrompt ? "/symonchat/?auth=signup&next=/%3Fview%3Dsuggest" : "/symonchat/?auth=signup&next=/"}
+                                href={m.suggestAuthPrompt ? "/symonchat/?auth=signup&next=%2Fsuggest%2F" : "/symonchat/?auth=signup&next=/"}
                                 onClick={(e) =>
                                   handleLinkClick(
                                     e,
-                                    m.suggestAuthPrompt ? "/symonchat/?auth=signup&next=/%3Fview%3Dsuggest" : "/symonchat/?auth=signup&next=/",
+                                    m.suggestAuthPrompt ? "/symonchat/?auth=signup&next=%2Fsuggest%2F" : "/symonchat/?auth=signup&next=/",
                                     true
                                   )
                                 }
@@ -1521,7 +1533,7 @@ export default function SymonChatPage({ homeMode = false }) {
               onNavigate={() => setRailOpen(false)}
               onOpenSuggest={() => {
                 setRailOpen(false);
-                navigateTo("/symonchat/?auth=signin&next=/%3Fview%3Dsuggest", { spa: true });
+                navigateTo("/symonchat/?auth=signin&next=%2Fsuggest%2F", { spa: true });
                 setAuthMode("signin");
                 setAuthMsg({ text: "Sign in to submit /suggest feedback (0 tokens).", kind: "ok" });
               }}

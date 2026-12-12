@@ -177,10 +177,7 @@ export default function SiteDrawerNav({
                 onOpenSuggest(e);
                 return;
               }
-              const target = user
-                ? "/?view=suggest"
-                : "/symonchat/?auth=signin&next=/%3Fview%3Dsuggest";
-              handleLinkClick(e, target, true, onNavigate);
+              handleLinkClick(e, "/suggest/", true, onNavigate);
             }}
           >
             <span className="drawer-item-icon">
