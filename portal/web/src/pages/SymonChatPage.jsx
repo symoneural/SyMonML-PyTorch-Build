@@ -17,8 +17,10 @@ import {
   IconChat,
   IconClock,
   IconNewChat,
+  IconRefresh,
   IconShield,
   IconSliders,
+  IconUsers,
 } from "../components/Icons.jsx";
 import { handleLinkClick, isAdminOnlyPath, isAdminUser, NAV_EVENT, navigateTo, sanitizeNextPath } from "../nav/destinations.js";
 import { formatApiError, reqJson } from "../utils/api.js";
@@ -139,6 +141,90 @@ function MarkdownContent({ content }) {
   return <>{nodes.length ? nodes : <p />}</>;
 }
 
+const PRIVACY_BADGE_LABELS = {
+  standard: "Web + MCP",
+  direct_web: "Direct Web",
+  zero_egress: "Local Only",
+  offline: "Tools Off",
+};
+
+const STARTER_PROMPTS = [
+  {
+    id: "chat",
+    tag: "Chat",
+    label: "Compare Raft vs Paxos consensus",
+    mode: "auto",
+    prompt: "Summarize the practical trade-offs between Raft and Paxos consensus in a concise comparison table.",
+  },
+  {
+    id: "code",
+    tag: "Code",
+    label: "Interactive compound interest widget",
+    mode: "code",
+    prompt: "Build a clean single-file HTML/JS interactive compound interest calculator in dark charcoal styling.",
+  },
+  {
+    id: "sigil",
+    tag: "Sigils",
+    label: "Geometric emerald badge SVG",
+    mode: "sigil",
+    prompt: "Create a minimalist geometric raven badge SVG Sigil in dark obsidian, off-white, and subtle emerald.",
+  },
+  {
+    id: "web",
+    tag: "Open MCP",
+    label: "Python 3.13 typing highlights",
+    mode: "auto",
+    prompt: "Look up notable typing additions in Python 3.13 with verified source links.",
+  },
+];
+
+function WelcomeStarterGrid({ onPick }) {
+  return (
+    <div className="welcome-chips" role="list" aria-label="Starter prompts">
+      {STARTER_PROMPTS.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          className="welcome-chip"
+          onClick={() => onPick(item)}
+        >
+          <span className="welcome-chip-tag">{item.tag}</span>
+          <span className="welcome-chip-text">{item.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function exportConversationMarkdown(conv, modelLabel) {
+  if (!conv || !Array.isArray(conv.messages) || conv.messages.length === 0) return;
+  const lines = [`# ${conv.title || "SymonChat Conversation"}`, ""];
+  for (const m of conv.messages) {
+    if (!m || m.suggestState || m.guestAuthPrompt) continue;
+    const roleTitle = m.role === "user" ? "User" : modelLabel || "Symon 27B";
+    lines.push(`## ${roleTitle}`);
+    if (m.reasoning) {
+      lines.push(`<details><summary>Reasoning</summary>\n\n${m.reasoning}\n\n</details>`, "");
+    }
+    if (m.content) lines.push(m.content, "");
+  }
+  const slug = String(conv.title || "symonchat")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 48) || "symonchat";
+  const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+  const href = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = `${slug}.md`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
 export default function SymonChatPage({ homeMode = false, initialSuggest = false }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState(null);
@@ -148,7 +234,22 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
   const [upEmail, setUpEmail] = useState("");
   const [upPw1, setUpPw1] = useState("");
   const [upPw2, setUpPw2] = useState("");
+  const [recoverToken, setRecoverToken] = useState("");
+  const [recoverPw1, setRecoverPw1] = useState("");
+  const [recoverPw2, setRecoverPw2] = useState("");
   const [authMsg, setAuthMsg] = useState({ text: "", kind: "" });
+
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [pwCurrent, setPwCurrent] = useState("");
+  const [pwNew1, setPwNew1] = useState("");
+  const [pwNew2, setPwNew2] = useState("");
+  const [pwMsg, setPwMsg] = useState({ text: "", kind: "" });
+
+  const [convSearch, setConvSearch] = useState("");
+  const [renamingConvId, setRenamingConvId] = useState(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [editingMsgIdx, setEditingMsgIdx] = useState(-1);
+  const [editDraftText, setEditDraftText] = useState("");
 
   const [wallet, setWallet] = useState({
     unlimited: false,
@@ -521,6 +622,50 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     }
   }
 
+  async function handleRecoverSetup(e) {
+    e.preventDefault();
+    setAuthMsg({ text: "", kind: "" });
+    if (recoverPw1 !== recoverPw2) {
+      setAuthMsg({ text: "Passwords do not match.", kind: "err" });
+      return;
+    }
+    try {
+      const res = await reqJson("/api/auth/setup-password", {
+        method: "POST",
+        body: JSON.stringify({ token: recoverToken.trim(), new_password: recoverPw1 }),
+      });
+      setRecoverToken("");
+      setRecoverPw1("");
+      setRecoverPw2("");
+      setAuthMode("signin");
+      if (res?.email) setInEmail(res.email);
+      setAuthMsg({ text: "Password updated. Sign in with your new password.", kind: "ok" });
+    } catch (err) {
+      setAuthMsg({ text: err.message, kind: "err" });
+    }
+  }
+
+  async function handleChangePassword(e) {
+    e.preventDefault();
+    setPwMsg({ text: "", kind: "" });
+    if (pwNew1 !== pwNew2) {
+      setPwMsg({ text: "New passwords do not match.", kind: "err" });
+      return;
+    }
+    try {
+      await reqJson("/api/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({ current_password: pwCurrent, new_password: pwNew1 }),
+      });
+      setPwCurrent("");
+      setPwNew1("");
+      setPwNew2("");
+      setPwMsg({ text: "Password changed cleanly.", kind: "ok" });
+    } catch (err) {
+      setPwMsg({ text: err.message, kind: "err" });
+    }
+  }
+
   async function handleLogout() {
     await reqJson("/api/auth/logout", { method: "POST" }).catch(() => {});
     setUser(null);
@@ -530,12 +675,26 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     setPacksOpen(false);
     setLedgerOpen(false);
     setSettingsOpen(false);
+    setAccountOpen(false);
   }
 
   function handleNewChat() {
     setActiveConvId(null);
+    setEditingMsgIdx(-1);
     setRailOpen(false);
     textareaRef.current?.focus();
+  }
+
+  function handleSaveRename(id) {
+    const clean = renameDraft.trim().slice(0, 64);
+    setRenamingConvId(null);
+    setRenameDraft("");
+    if (!clean) return;
+    setConvs((prev) => {
+      const next = prev.map((c) => (c.id === id ? { ...c, title: clean } : c));
+      if (user) saveConvs(user.email, next);
+      return next;
+    });
   }
 
   function handleDeleteConv(id) {
@@ -744,15 +903,17 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     setTimeout(() => scrollToBottom(true), 25);
   }
 
-  async function sendMessage(overrideText = null) {
+  async function sendMessage(overrideText = null, sendOpts = {}) {
     if (!user) return;
-    if (abortRef.current) {
+    const { truncateAtIdx = null, forceMode = null, skipAbortToggle = false } = sendOpts || {};
+    if (abortRef.current && !skipAbortToggle) {
       abortRef.current.abort();
       abortRef.current = null;
       setStreaming(false);
       return;
     }
 
+    const effMode = forceMode || studioMode || "auto";
     const imgUpload = overrideText === null ? attachedImage : null;
     const text = (overrideText !== null ? overrideText : inputText).trim();
     if (!text && !imgUpload) return;
@@ -899,11 +1060,12 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
 
     // Image mode: raster generation via SSD-1B unless user asks for public imagery/EXIF/SVG/media intelligence
     const isImageIntelQuery =
-      studioMode === "image" &&
+      effMode === "image" &&
       (/\b(search|find|wikimedia|openverse|nasa|exif|metadata|inspect|ffmpeg|imagemagick|svg|sigil)\b/i.test(text) ||
         /https?:\/\//i.test(text));
-    if (studioMode === "image" && !imgUpload && !isImageIntelQuery) {
+    if (effMode === "image" && !imgUpload && !isImageIntelQuery) {
       setInputText("");
+      setEditingMsgIdx(-1);
       const existingImgConv = convs.find((c) => c.id === activeConvId) || null;
       const imgConvId = existingImgConv
         ? existingImgConv.id
@@ -919,22 +1081,29 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
             reasoningEffort: "off",
             startedAtMs: Date.now(),
             meta: "rendering image (SSD-1B GPU)...",
+            retryMode: "image",
+            retryPrompt: text,
             streaming: true,
           },
         ];
         if (idx === -1) {
           list.unshift({ id: imgConvId, title: text.slice(0, 44), messages: newMsgs });
         } else {
-          list[idx] = { ...list[idx], messages: [...list[idx].messages, ...newMsgs] };
+          const baseMsgs = truncateAtIdx !== null ? list[idx].messages.slice(0, truncateAtIdx) : list[idx].messages;
+          list[idx] = { ...list[idx], messages: [...baseMsgs, ...newMsgs] };
         }
         saveConvs(user.email, list);
         return list;
       });
       setActiveConvId(imgConvId);
       setTimeout(() => scrollToBottom(true), 20);
+      const imgCtrl = new AbortController();
+      abortRef.current = imgCtrl;
+      setStreaming(true);
       try {
         const imgRes = await reqJson("/api/images/generate", {
           method: "POST",
+          signal: imgCtrl.signal,
           body: JSON.stringify({ prompt: text, size: 768, steps: 10 }),
         });
         const imgObj = {
@@ -956,6 +1125,8 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
               content: `Image generated (${imgRes.width}×${imgRes.height} PNG · ${imgRes.render_seconds}s · ${imgRes.model}).`,
               stickers: [imgObj],
               reasoningEffort: "off",
+              retryMode: "image",
+              retryPrompt: text,
               meta: `SSD-1B · ${imgRes.render_seconds}s`,
               streaming: false,
             };
@@ -966,15 +1137,20 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         });
         setActiveArtifact({ lang: "png", code: imgRes.url, title: "Symon Imager" });
       } catch (err) {
+        const isStopped = err?.name === "AbortError";
         setConvs((prev) => {
           const next = prev.map((c) => {
             if (c.id !== imgConvId) return c;
             const msgs = [...c.messages];
             msgs[msgs.length - 1] = {
               role: "assistant",
-              content: `[error: ${err?.message || "image generation failed"}]`,
-              tone: "err",
-              meta: "failed",
+              content: isStopped
+                ? "Image generation stopped."
+                : `[error: ${err?.message || "image generation failed"}]`,
+              tone: isStopped ? "warn" : "err",
+              retryMode: "image",
+              retryPrompt: text,
+              meta: isStopped ? "stopped" : "failed",
               streaming: false,
             };
             return { ...c, messages: msgs };
@@ -982,18 +1158,23 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
           saveConvs(user.email, next);
           return next;
         });
+      } finally {
+        abortRef.current = null;
+        setStreaming(false);
       }
       setTimeout(scrollToBottom, 40);
       return;
     }
 
     setInputText("");
+    setEditingMsgIdx(-1);
     if (imgUpload) setAttachedImage(null);
     const existing = convs.find((c) => c.id === activeConvId) || null;
     const convId = existing
       ? existing.id
       : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const priorMessages = existing ? existing.messages : [];
+    const rawPrior = existing ? existing.messages : [];
+    const priorMessages = truncateAtIdx !== null ? rawPrior.slice(0, truncateAtIdx) : rawPrior;
     const userDisplayText = text || "Describe this image clearly.";
     // Mode guidance (Sigil / Code) is injected server-side in system prompt across all turns
     // so multi-turn follow-ups preserve mode fidelity without cluttering user messages.
@@ -1019,6 +1200,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     ].slice(-10);
     const reqStartedMs = Date.now();
     const effortLabel = reasoningEnabled ? reasoningEffort : "off";
+    const privacyLabel = PRIVACY_BADGE_LABELS[mcpPrivacyMode] || "Web + MCP";
     const userBubbleMsg = imgUpload
       ? { role: "user", content: userDisplayText, uploadPreview: imgUpload.dataUrl }
       : { role: "user", content: userDisplayText };
@@ -1026,39 +1208,27 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     setConvs((prev) => {
       const list = [...prev];
       const idx = list.findIndex((c) => c.id === convId);
+      const pendingTurn = {
+        role: "assistant",
+        content: "",
+        reasoning: "",
+        reasoningEffort: effortLabel,
+        privacyLabel,
+        startedAtMs: reqStartedMs,
+        meta: reasoningEnabled ? `thinking (${reasoningEffort})...` : "generating...",
+        streaming: true,
+      };
       if (idx === -1) {
         list.unshift({
           id: convId,
           title: userDisplayText.slice(0, 44),
-          messages: [
-            userBubbleMsg,
-            {
-              role: "assistant",
-              content: "",
-              reasoning: "",
-              reasoningEffort: effortLabel,
-              startedAtMs: reqStartedMs,
-              meta: reasoningEnabled ? `thinking (${reasoningEffort})...` : "generating...",
-              streaming: true,
-            },
-          ],
+          messages: [userBubbleMsg, pendingTurn],
         });
       } else {
+        const baseMsgs = truncateAtIdx !== null ? list[idx].messages.slice(0, truncateAtIdx) : list[idx].messages;
         list[idx] = {
           ...list[idx],
-          messages: [
-            ...list[idx].messages,
-            userBubbleMsg,
-            {
-              role: "assistant",
-              content: "",
-              reasoning: "",
-              reasoningEffort: effortLabel,
-              startedAtMs: reqStartedMs,
-              meta: reasoningEnabled ? `thinking (${reasoningEffort})...` : "generating...",
-              streaming: true,
-            },
-          ],
+          messages: [...baseMsgs, userBubbleMsg, pendingTurn],
         };
       }
       saveConvs(user.email, list);
@@ -1121,7 +1291,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
           temperature: Number(temperature ?? 0.7),
           reasoning_enabled: Boolean(reasoningEnabled),
           reasoning_effort: reasoningEnabled ? reasoningEffort : "off",
-          studio_mode: studioMode || "chat",
+          studio_mode: effMode === "auto" ? "chat" : effMode,
           mcp_privacy_mode: mcpPrivacyMode || "standard",
           stream: true,
         }),
@@ -1416,6 +1586,12 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                   ) : (
                     <span data-public-chat-state={publicChatState} hidden />
                   )}
+                  <WelcomeStarterGrid
+                    onPick={(item) => {
+                      setStudioMode(item.mode);
+                      submitGuestPrompt(item.prompt);
+                    }}
+                  />
                 </div>
               ) : (
                 <div id="sc-log" className="thread">
@@ -1640,6 +1816,77 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                     <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
                       Continue to SymonChat
                     </button>
+                    <button
+                      id="btn-auth-recover-open"
+                      type="button"
+                      className="auth-recover-link"
+                      onClick={() => {
+                        setAuthMode("recover");
+                        setAuthMsg({ text: "", kind: "" });
+                      }}
+                    >
+                      Have a setup or password-reset token?
+                    </button>
+                  </form>
+                ) : authMode === "recover" ? (
+                  <form id="sc-recover-form" onSubmit={handleRecoverSetup}>
+                    <label className="field">
+                      <span>Recovery / Invite Token</span>
+                      <input
+                        id="sc-rec-token"
+                        name="token"
+                        type="text"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        placeholder="Paste one-time token"
+                        required
+                        value={recoverToken}
+                        onChange={(e) => setRecoverToken(e.target.value)}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>New Password (min 8 characters)</span>
+                      <input
+                        id="sc-rec-pw1"
+                        name="new_password"
+                        type="password"
+                        minLength={8}
+                        autoComplete="new-password"
+                        required
+                        value={recoverPw1}
+                        onChange={(e) => setRecoverPw1(e.target.value)}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Confirm Password</span>
+                      <input
+                        id="sc-rec-pw2"
+                        name="new_password2"
+                        type="password"
+                        minLength={8}
+                        autoComplete="new-password"
+                        required
+                        value={recoverPw2}
+                        onChange={(e) => setRecoverPw2(e.target.value)}
+                      />
+                    </label>
+                    <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
+                      Set New Password
+                    </button>
+                    <p className="auth-note" style={{ marginTop: 10 }}>
+                      Need a recovery token? Email <a href="mailto:gmcdonald@symoneural.com">gmcdonald@symoneural.com</a> from your account address.
+                    </p>
+                    <button
+                      type="button"
+                      className="auth-recover-link"
+                      onClick={() => {
+                        setAuthMode("signin");
+                        setAuthMsg({ text: "", kind: "" });
+                      }}
+                    >
+                      Back to Sign In
+                    </button>
                   </form>
                 ) : (
                   <form id="sc-signup-form" onSubmit={handleSignUp}>
@@ -1781,38 +2028,137 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         <span className="drawer-item-icon"><IconSliders /></span>
         <span>Parameters</span>
       </button>
+      <button
+        id="btn-toggle-account"
+        type="button"
+        className="drawer-item"
+        aria-controls="account-pop"
+        aria-expanded={String(accountOpen)}
+        onClick={() => {
+          setRailOpen(false);
+          setPwMsg({ text: "", kind: "" });
+          setAccountOpen(true);
+        }}
+      >
+        <span className="drawer-item-icon"><IconUsers /></span>
+        <span>Account</span>
+      </button>
+      {activeConv && activeConv.messages.length > 0 && (
+        <button
+          id="btn-export-conv"
+          type="button"
+          className="drawer-item"
+          onClick={() => {
+            setRailOpen(false);
+            exportConversationMarkdown(activeConv, activeModelLabel);
+          }}
+        >
+          <span className="drawer-item-icon"><IconChat /></span>
+          <span>Export .md</span>
+        </button>
+      )}
     </div>
   );
+
+  const searchLower = convSearch.trim().toLowerCase();
+  const filteredConvs = searchLower
+    ? convs.filter((c) => {
+        if (String(c.title || "").toLowerCase().includes(searchLower)) return true;
+        return Array.isArray(c.messages) && c.messages.some((m) => String(m?.content || "").toLowerCase().includes(searchLower));
+      })
+    : convs;
 
   const recentConvsSlot = (
     <div className="drawer-section">
       <div className="drawer-section-label">Recent</div>
+      {convs.length > 0 && (
+        <div className="conv-search-wrap">
+          <input
+            id="conv-search-input"
+            type="search"
+            className="conv-search-input"
+            placeholder="Search chats..."
+            aria-label="Search conversations"
+            value={convSearch}
+            onChange={(e) => setConvSearch(e.target.value)}
+          />
+          {convSearch && (
+            <button
+              type="button"
+              className="conv-search-clear"
+              aria-label="Clear search"
+              onClick={() => setConvSearch("")}
+            >
+              ×
+            </button>
+          )}
+        </div>
+      )}
       <div id="conv-list">
-        {convs.length === 0 ? (
-          <div className="conv-empty">No conversations yet.</div>
+        {filteredConvs.length === 0 ? (
+          <div className="conv-empty">{convs.length === 0 ? "No conversations yet." : "No matching chats."}</div>
         ) : (
-          convs.map((c) => (
+          filteredConvs.map((c) => (
             <div
               key={c.id}
               className={`conv-item ${c.id === activeConvId ? "active" : ""}`}
               onClick={() => {
+                if (renamingConvId === c.id) return;
                 setActiveConvId(c.id);
+                setEditingMsgIdx(-1);
                 setRailOpen(false);
               }}
             >
-              <span className="conv-title">{c.title || "New Chat"}</span>
-              <button
-                type="button"
-                className="conv-del"
-                title="Delete chat"
-                aria-label={`Delete ${c.title || "New Chat"}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleDeleteConv(c.id);
-                }}
-              >
-                ×
-              </button>
+              {renamingConvId === c.id ? (
+                <input
+                  type="text"
+                  className="conv-rename-input"
+                  value={renameDraft}
+                  autoFocus
+                  aria-label="Rename conversation"
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  onBlur={() => handleSaveRename(c.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleSaveRename(c.id);
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      setRenamingConvId(null);
+                    }
+                  }}
+                />
+              ) : (
+                <span className="conv-title">{c.title || "New Chat"}</span>
+              )}
+              <div className="conv-actions">
+                <button
+                  type="button"
+                  className="conv-rename"
+                  title="Rename chat"
+                  aria-label={`Rename ${c.title || "New Chat"}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRenamingConvId(c.id);
+                    setRenameDraft(c.title || "New Chat");
+                  }}
+                >
+                  ✎
+                </button>
+                <button
+                  type="button"
+                  className="conv-del"
+                  title="Delete chat"
+                  aria-label={`Delete ${c.title || "New Chat"}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDeleteConv(c.id);
+                  }}
+                >
+                  ×
+                </button>
+              </div>
             </div>
           ))
         )}
@@ -1975,6 +2321,12 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                     <strong>{chatUi.bannerTitle}</strong> {chatUi.bannerDetail}
                   </div>
                 )}
+                <WelcomeStarterGrid
+                  onPick={(item) => {
+                    setStudioMode(item.mode);
+                    sendMessage(item.prompt, { forceMode: item.mode, skipAbortToggle: true });
+                  }}
+                />
               </div>
             ) : (
               <div id="sc-log" className="thread">
@@ -1985,8 +2337,57 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                         {m.uploadPreview && (
                           <img className="user-upload-thumb" src={m.uploadPreview} alt="Uploaded source" />
                         )}
-                        <div>{m.content}</div>
+                        {editingMsgIdx === i ? (
+                          <div className="user-edit-box">
+                            <textarea
+                              className="user-edit-textarea"
+                              aria-label="Edit message"
+                              value={editDraftText}
+                              onChange={(e) => setEditDraftText(e.target.value)}
+                            />
+                            <div className="user-edit-bar">
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={() => {
+                                  setEditingMsgIdx(-1);
+                                  setEditDraftText("");
+                                }}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={() => {
+                                  const nextText = editDraftText.trim();
+                                  setEditingMsgIdx(-1);
+                                  if (!nextText) return;
+                                  sendMessage(nextText, { truncateAtIdx: i, skipAbortToggle: true });
+                                }}
+                              >
+                                Save &amp; Send
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div>{m.content}</div>
+                        )}
                       </div>
+                      {!streaming && editingMsgIdx !== i && !m.uploadPreview && (
+                        <div className="user-turn-actions">
+                          <button
+                            type="button"
+                            className="meta-copy"
+                            onClick={() => {
+                              setEditingMsgIdx(i);
+                              setEditDraftText(m.content || "");
+                            }}
+                          >
+                            Edit
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div key={`a-${i}`} className="turn assistant">
@@ -2002,6 +2403,11 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                                 ? `Reasoning · ${m.reasoningEffort}`
                                 : "Direct"}
                             </span>
+                            {m.privacyLabel && (
+                              <span className="asst-privacy-tag" title="Privacy & data egress tier used for this turn">
+                                {m.privacyLabel}
+                              </span>
+                            )}
                           </div>
                         </div>
                         {(m.reasoning || (m.streaming && m.reasoningEffort && m.reasoningEffort !== "off" && !m.content && !m.queue)) && (
@@ -2017,36 +2423,43 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                           <WaitingLoungeCard queue={m.queue} />
                         )}
                         {Array.isArray(m.toolExecutions) && m.toolExecutions.length > 0 && (
-                          <div className="tool-attr-list" data-tool-executions="true" aria-label="Verified server tool executions">
-                            {m.toolExecutions.map((rec) => (
-                              <div
-                                key={rec.execution_id}
-                                className="tool-attr-chip"
-                                data-tool-execution-id={rec.execution_id}
-                                data-connector-id={rec.connector_id}
-                                data-connector-state={rec.connector_state}
-                                data-tool-name={rec.tool_name}
-                                data-tool-status={rec.status}
-                              >
-                                <span
-                                  className={`status-dot ${
-                                    rec.status === "ok" && rec.connector_state === "connected"
-                                      ? "ok"
-                                      : rec.status === "error" || rec.connector_state === "unavailable"
-                                      ? "err"
-                                      : "warn"
-                                  }`}
-                                />
-                                <strong>{rec.connector_label || rec.connector_id}</strong>
-                                <span className="mono">{rec.tool_name}</span>
-                                <span className="badge">{String(rec.connector_state || rec.status).replace(/_/g, " ")}</span>
-                                <span className="mono tool-attr-meta">
-                                  {rec.read_only ? "read-only" : ""} · {rec.execution_id}
-                                  {rec.latency_ms !== undefined ? ` · ${rec.latency_ms}ms` : ""}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
+                          <details className="tool-disclosure" open={m.toolExecutions.length <= 2}>
+                            <summary>
+                              <span>
+                                Verified tools · {m.toolExecutions.length} run{m.toolExecutions.length > 1 ? "s" : ""}
+                              </span>
+                            </summary>
+                            <div className="tool-attr-list" data-tool-executions="true" aria-label="Verified server tool executions">
+                              {m.toolExecutions.map((rec) => (
+                                <div
+                                  key={rec.execution_id}
+                                  className="tool-attr-chip"
+                                  data-tool-execution-id={rec.execution_id}
+                                  data-connector-id={rec.connector_id}
+                                  data-connector-state={rec.connector_state}
+                                  data-tool-name={rec.tool_name}
+                                  data-tool-status={rec.status}
+                                >
+                                  <span
+                                    className={`status-dot ${
+                                      rec.status === "ok" && rec.connector_state === "connected"
+                                        ? "ok"
+                                        : rec.status === "error" || rec.connector_state === "unavailable"
+                                        ? "err"
+                                        : "warn"
+                                    }`}
+                                  />
+                                  <strong>{rec.connector_label || rec.connector_id}</strong>
+                                  <span className="mono">{rec.tool_name}</span>
+                                  <span className="badge">{String(rec.connector_state || rec.status).replace(/_/g, " ")}</span>
+                                  <span className="mono tool-attr-meta">
+                                    {rec.read_only ? "read-only" : ""} · {rec.execution_id}
+                                    {rec.latency_ms !== undefined ? ` · ${rec.latency_ms}ms` : ""}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </details>
                         )}
                         <div
                           className={`asst-body ${m.streaming ? "cursor-blink" : ""}`}
@@ -2110,26 +2523,47 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                         </div>
                         <div className="asst-meta">
                           <span>{m.meta || ""}</span>
-                          {!m.streaming && m.content && (
-                            <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                              <button
-                                type="button"
-                                className="meta-copy"
-                                onClick={() => setFeedbackMap((prev) => ({ ...prev, [i]: prev[i] === "up" ? "" : "up" }))}
-                              >
-                                {feedbackMap[i] === "up" ? "Helpful ✓" : "Good"}
-                              </button>
-                              <button
-                                type="button"
-                                className="meta-copy"
-                                onClick={() => {
-                                  navigator.clipboard?.writeText(m.content);
-                                  setCopiedIdx(i);
-                                  setTimeout(() => setCopiedIdx(-1), 1200);
-                                }}
-                              >
-                                {copiedIdx === i ? "Copied" : "Copy"}
-                              </button>
+                          {!m.streaming && (m.content || m.tone === "err" || m.tone === "warn") && (
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                              {i > 0 && activeConv.messages[i - 1]?.role === "user" && !activeConv.messages[i - 1]?.uploadPreview && (
+                                <button
+                                  type="button"
+                                  className="meta-copy"
+                                  onClick={() => {
+                                    const prevPrompt = m.retryPrompt || activeConv.messages[i - 1]?.content || "";
+                                    if (!prevPrompt) return;
+                                    sendMessage(prevPrompt, {
+                                      truncateAtIdx: i - 1,
+                                      forceMode: m.retryMode || null,
+                                      skipAbortToggle: true,
+                                    });
+                                  }}
+                                >
+                                  {m.retryMode === "image" ? "Retry Render" : "Retry"}
+                                </button>
+                              )}
+                              {m.content && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="meta-copy"
+                                    onClick={() => setFeedbackMap((prev) => ({ ...prev, [i]: prev[i] === "up" ? "" : "up" }))}
+                                  >
+                                    {feedbackMap[i] === "up" ? "Helpful ✓" : "Good"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="meta-copy"
+                                    onClick={() => {
+                                      navigator.clipboard?.writeText(m.content);
+                                      setCopiedIdx(i);
+                                      setTimeout(() => setCopiedIdx(-1), 1200);
+                                    }}
+                                  >
+                                    {copiedIdx === i ? "Copied" : "Copy"}
+                                  </button>
+                                </>
+                              )}
                             </div>
                           )}
                         </div>
@@ -2210,6 +2644,82 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
               onChange={(e) => setTemperature(e.target.value)}
             />
           </label>
+        </div>
+      </div>
+
+      {/* Account & Security Modal */}
+      <div
+        id="account-pop"
+        className={`modal-backdrop ${accountOpen ? "open" : ""}`}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setAccountOpen(false);
+        }}
+      >
+        <div className="modal-card" style={{ maxWidth: 420 }} role="dialog" aria-modal="true" aria-labelledby="account-label">
+          <div className="modal-head">
+            <div>
+              <h2 id="account-label">Account &amp; Security</h2>
+              <span className="modal-sub">{user?.email || ""}</span>
+            </div>
+            <button type="button" className="btn btn-sm" onClick={() => setAccountOpen(false)}>
+              Done
+            </button>
+          </div>
+          <div className="suggest-meta-row" style={{ marginBottom: 14 }}>
+            <span className="badge">{user?.role || "customer"}</span>
+            <span>Default egress: {PRIVACY_BADGE_LABELS[mcpPrivacyMode] || "Web + MCP"}</span>
+            <a href="/terms/" onClick={(e) => handleLinkClick(e, "/terms/", true)}>
+              Terms
+            </a>
+            <a href="/privacy/" onClick={(e) => handleLinkClick(e, "/privacy/", true)}>
+              Privacy
+            </a>
+          </div>
+          <form id="sc-change-pw-form" onSubmit={handleChangePassword}>
+            <label className="field">
+              <span>Current Password</span>
+              <input
+                id="sc-cur-pw"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={pwCurrent}
+                onChange={(e) => setPwCurrent(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>New Password (min 8 characters)</span>
+              <input
+                id="sc-new-pw1"
+                type="password"
+                minLength={8}
+                autoComplete="new-password"
+                required
+                value={pwNew1}
+                onChange={(e) => setPwNew1(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Confirm New Password</span>
+              <input
+                id="sc-new-pw2"
+                type="password"
+                minLength={8}
+                autoComplete="new-password"
+                required
+                value={pwNew2}
+                onChange={(e) => setPwNew2(e.target.value)}
+              />
+            </label>
+            {pwMsg.text && (
+              <div className={`notice ${pwMsg.kind}`} role="alert" style={{ marginBottom: 10 }}>
+                {pwMsg.text}
+              </div>
+            )}
+            <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 42 }}>
+              Update Password
+            </button>
+          </form>
         </div>
       </div>
 

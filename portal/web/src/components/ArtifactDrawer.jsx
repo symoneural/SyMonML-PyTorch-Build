@@ -192,7 +192,15 @@ export default function ArtifactDrawer({ artifact, onClose }) {
               className="artifact-frame"
               title={artifact.title || "Symon Live HTML Preview"}
               sandbox="allow-scripts"
-              srcDoc={content}
+              srcDoc={
+                /<head\b[^>]*>/i.test(content)
+                  ? content.replace(
+                      /<head\b[^>]*>/i,
+                      (m) =>
+                        `${m}<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:;">`
+                    )
+                  : `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:;"></head><body>${content}</body></html>`
+              }
             />
           )
         ) : (
