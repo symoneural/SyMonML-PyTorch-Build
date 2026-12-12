@@ -1,0 +1,6 @@
+version: 1
+bundleID: com.symonsays.promptvault
+product: PromptVault
+iconPath: Sources/PromptVault/Resources/promptvaulticon.png
+infoPath: Info.plist
+skipLSP: true
