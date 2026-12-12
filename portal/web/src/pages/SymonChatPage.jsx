@@ -1356,9 +1356,9 @@ export default function SymonChatPage({ homeMode = false }) {
                 showAdminPauseBanner
                   ? guestUi.placeholder
                   : studioMode === "sigil"
-                  ? "Describe a sticker / Symoji, or attach a photo to cut out…"
+                  ? "Describe a Symoji sticker, or attach a photo…"
                   : studioMode === "image"
-                  ? "Describe an image to render (SSD-1B)…"
+                  ? "Describe an image to render…"
                   : studioMode === "code"
                   ? "Write, debug, or preview code…"
                   : "Message Symon…"
@@ -1918,9 +1918,9 @@ export default function SymonChatPage({ homeMode = false }) {
             placeholder={
               chatUi.placeholder ||
               (studioMode === "sigil"
-                ? "Describe a sticker / Symoji, or attach a photo to cut out…"
+                ? "Describe a Symoji sticker, or attach a photo…"
                 : studioMode === "image"
-                ? "Describe an image to render (SSD-1B)…"
+                ? "Describe an image to render…"
                 : studioMode === "code"
                 ? "Write, debug, or preview code…"
                 : "Message Symon 27B…")
