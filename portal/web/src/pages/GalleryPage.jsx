@@ -93,31 +93,29 @@ const APPROVED_MEDIA = [
     mode: "code",
     prompt:
       "Write a concise Python async token-bucket rate limiter helper with clean type annotations and docstring.",
-    code: `import asyncio
-import time
+    code: `import asyncio, time
 
 class TokenBucket:
-    """Async token-bucket rate limiter for request throttling."""
+    """Async rate limiter."""
 
-    def __init__(self, rate: float, capacity: int) -> None:
+    def __init__(self, rate: float, cap: int):
         self.rate = rate
-        self.capacity = capacity
-        self.tokens = float(capacity)
+        self.cap = cap
+        self.tokens = float(cap)
         self.last = time.monotonic()
 
-    async def acquire(self, tokens: int = 1) -> None:
-        """Block until requested tokens are available."""
+    async def acquire(self, n: int = 1):
         while True:
             now = time.monotonic()
             self.tokens = min(
-                self.capacity,
+                self.cap,
                 self.tokens + (now - self.last) * self.rate,
             )
             self.last = now
-            if self.tokens >= tokens:
-                self.tokens -= tokens
+            if self.tokens >= n:
+                self.tokens -= n
                 return
-            await asyncio.sleep((tokens - self.tokens) / self.rate)`,
+            await asyncio.sleep((n - self.tokens) / self.rate)`,
   },
 ];
 

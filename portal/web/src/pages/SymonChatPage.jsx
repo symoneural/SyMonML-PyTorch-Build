@@ -350,13 +350,16 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
   }, []);
 
   useEffect(() => {
-    if (!settingsOpen) return;
+    if (!settingsOpen && !accountOpen) return;
     const onKey = (e) => {
-      if (e.key === "Escape") setSettingsOpen(false);
+      if (e.key === "Escape") {
+        setSettingsOpen(false);
+        setAccountOpen(false);
+      }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [settingsOpen]);
+  }, [settingsOpen, accountOpen]);
 
   const refreshBalance = useCallback(async () => {
     const data = await reqJson("/api/billing/balance");
@@ -438,11 +441,32 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     // Public: load live Customer Chat switch, model activation, and runtime state immediately.
     await refreshAvailability();
 
+    // Hydrate non-autoSend prompt handoff for guests (e.g. Gallery -> Try prompt on /),
+    // while keeping autoSend handoffs stored until user completes authentication.
+    const applyHandoffIfReady = (isAuthed) => {
+      try {
+        const rawHandoff = sessionStorage.getItem("symon_handoff_v1");
+        if (!rawHandoff) return;
+        const hd = JSON.parse(rawHandoff);
+        if (!isAuthed && hd.autoSend) return;
+        sessionStorage.removeItem("symon_handoff_v1");
+        if (hd.mode) setStudioMode(hd.mode);
+        if (typeof hd.reasoningEnabled === "boolean") setReasoningEnabled(hd.reasoningEnabled);
+        if (hd.reasoningEffort) setReasoningEffort(hd.reasoningEffort);
+        if (hd.selectedModel) setSelectedModel(hd.selectedModel);
+        if (hd.attachedImage) setAttachedImage(hd.attachedImage);
+        if (hd.text) setInputText(hd.text);
+      } catch {
+        // ignore handoff parse issues
+      }
+    };
+
     try {
       const me = await reqJson("/api/auth/me");
       if (!me.authenticated || !me.user) {
         setUser(null);
         setAuthReady(true);
+        applyHandoffIfReady(false);
         return;
       }
 
@@ -483,21 +507,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         }
       }
 
-      try {
-        const rawHandoff = sessionStorage.getItem("symon_handoff_v1");
-        if (rawHandoff) {
-          sessionStorage.removeItem("symon_handoff_v1");
-          const hd = JSON.parse(rawHandoff);
-          if (hd.mode) setStudioMode(hd.mode);
-          if (typeof hd.reasoningEnabled === "boolean") setReasoningEnabled(hd.reasoningEnabled);
-          if (hd.reasoningEffort) setReasoningEffort(hd.reasoningEffort);
-          if (hd.selectedModel) setSelectedModel(hd.selectedModel);
-          if (hd.attachedImage) setAttachedImage(hd.attachedImage);
-          if (hd.text) setInputText(hd.text);
-        }
-      } catch {
-        // ignore handoff parse issues
-      }
+      applyHandoffIfReady(true);
     } catch {
       setUser(null);
       setAuthReady(true);
