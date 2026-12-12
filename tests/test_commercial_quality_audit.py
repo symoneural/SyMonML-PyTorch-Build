@@ -139,6 +139,12 @@ class TestCommercialApiSecurityAndRouting(unittest.TestCase):
         from hooks.billing_hook import BillingLedgerHook
         from portal import flask_app
 
+        cls._prev_backend = api_app.CHAT_DEFAULT_BACKEND
+        cls._prev_label = api_app.CHAT_MODEL_LABEL
+        cls._prev_auth_hook = api_app.auth_hook
+        cls._prev_billing_hook = api_app.billing_hook
+        api_app.CHAT_DEFAULT_BACKEND = "cpp"
+        api_app.CHAT_MODEL_LABEL = "Symon 27B"
         api_app.auth_hook = AuthAccessHook(db_path=pathlib.Path(os.environ["SYMON_AUTH_DB"]))
         api_app.billing_hook = BillingLedgerHook(db_path=pathlib.Path(os.environ["SYMON_BILLING_DB"]))
         cls.orig_cpp_health = api_app.cpp_health
@@ -155,6 +161,10 @@ class TestCommercialApiSecurityAndRouting(unittest.TestCase):
     @classmethod
     def tearDownClass(cls) -> None:
         cls.api_app.cpp_health = cls.orig_cpp_health
+        cls.api_app.CHAT_DEFAULT_BACKEND = cls._prev_backend
+        cls.api_app.CHAT_MODEL_LABEL = cls._prev_label
+        cls.api_app.auth_hook = cls._prev_auth_hook
+        cls.api_app.billing_hook = cls._prev_billing_hook
         for k, v in cls._prev_env.items():
             if v is None:
                 os.environ.pop(k, None)
