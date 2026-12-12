@@ -115,13 +115,18 @@ export default function ArtifactDrawer({ artifact, onClose }) {
   return (
     <aside id="sc-artifact-pane" className="artifact-pane" aria-label="Live Artifact and Sigil Canvas">
       <div className="artifact-pane-head">
-        <div className="artifact-pane-title-col">
-          <div className="artifact-pane-title">
-            {artifact.title || (isPng ? "Sticker / Symoji" : isSvg ? "Sigil Sticker" : isHtml ? "Live Preview" : "Artifact")}
+        <div className="artifact-pane-top">
+          <div className="artifact-pane-title-col">
+            <div className="artifact-pane-title">
+              {artifact.title || (isPng ? "Sticker / Symoji" : isSvg ? "Sigil Sticker" : isHtml ? "Live Preview" : "Artifact")}
+            </div>
+            <div className="mono artifact-pane-sub">
+              {isPng ? "PNG · Transparent Sticker" : `${(lang || "text").toUpperCase()} · ${content.length.toLocaleString()} chars`}
+            </div>
           </div>
-          <div className="mono artifact-pane-sub">
-            {isPng ? "PNG · Transparent Sticker" : `${(lang || "text").toUpperCase()} · ${content.length.toLocaleString()} chars`}
-          </div>
+          <button type="button" className="bar-icon-btn artifact-close-btn" aria-label="Close Artifact Pane" onClick={onClose}>
+            <IconClose />
+          </button>
         </div>
         <div className="artifact-pane-actions">
           {canPreview && !isPng && (
@@ -162,9 +167,6 @@ export default function ArtifactDrawer({ artifact, onClose }) {
           )}
           <button type="button" className="btn btn-sm" onClick={handleDownload}>
             Save
-          </button>
-          <button type="button" className="bar-icon-btn" aria-label="Close Artifact Pane" onClick={onClose}>
-            <IconClose />
           </button>
         </div>
       </div>

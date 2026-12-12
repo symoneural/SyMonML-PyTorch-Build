@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { IconClose, IconImage, IconPlus, IconSend, IconStop } from "./Icons.jsx";
 
 const SLASH_COMMANDS = [
@@ -66,6 +66,8 @@ export default function ChatComposer({
   onPrivacyModeChange,
 }) {
   const fileInputRef = useRef(null);
+  const localInputRef = useRef(null);
+  const resolvedInputRef = inputRef || localInputRef;
   const [slashDismissed, setSlashDismissed] = useState(false);
 
   const slashMatch = !disabled ? /^\/([a-z0-9_-]*)$/i.exec(String(value || "")) : null;
@@ -75,10 +77,20 @@ export default function ChatComposer({
       ? SLASH_COMMANDS.filter((c) => c.cmd.slice(1).startsWith(slashQuery))
       : [];
 
+  // Smooth auto-resize so multiline prompts expand seamlessly without tiny fixed scrollboxes
+  useEffect(() => {
+    const el = resolvedInputRef?.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const nextH = Math.min(Math.max(el.scrollHeight, 36), 168);
+    el.style.height = `${nextH}px`;
+    el.style.overflowY = el.scrollHeight > 168 ? "auto" : "hidden";
+  }, [value, resolvedInputRef]);
+
   function acceptSlash(cmd) {
     setSlashDismissed(false);
     onChange?.(`${cmd} `);
-    setTimeout(() => inputRef?.current?.focus(), 0);
+    setTimeout(() => resolvedInputRef?.current?.focus(), 0);
   }
 
   function handleKeyDown(e) {
@@ -146,6 +158,33 @@ export default function ChatComposer({
           </div>
         )}
 
+        <div className="composer-mode-bar" aria-label="Studio workspace mode">
+          <div className={`composer-seg-group ${disabled ? "disabled" : ""}`} role="group" aria-label="Mode">
+            {WORKSPACE_MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className={`composer-pill-btn ${mode === m.id ? "active" : ""}`}
+                data-studio-mode={m.id}
+                aria-pressed={String(mode === m.id)}
+                disabled={disabled}
+                onClick={() => onModeChange?.(m.id)}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          {mode !== "auto" && (
+            <span className="composer-mode-hint hide-sm">
+              {mode === "sigil"
+                ? "Vector Symoji SVG or photo cutout"
+                : mode === "image"
+                ? "SSD-1B image generation"
+                : "Code generation & live preview"}
+            </span>
+          )}
+        </div>
+
         <div className={`composer composer-claude ${disabled ? "composer-disabled" : ""}`}>
           {matchedSlash.length > 0 && (
             <div id="sc-slash-menu" className="slash-menu" role="listbox" aria-label="Slash commands">
@@ -173,7 +212,7 @@ export default function ChatComposer({
           )}
           <textarea
             id="sc-input"
-            ref={inputRef}
+            ref={resolvedInputRef}
             rows={1}
             value={value}
             onChange={(e) => {
@@ -187,11 +226,14 @@ export default function ChatComposer({
           />
 
           <div className="composer-toolbar">
-            <div className={`composer-toolbar-left ${disabled ? "disabled" : ""}`} aria-label="Model, mode, tools, and reasoning controls">
+            <div
+              className={`composer-toolbar-left composer-action-rail ${disabled ? "disabled" : ""}`}
+              aria-label="Tools, attachments, reasoning, and model controls"
+            >
               <button
                 id="btn-sc-plugins"
                 type="button"
-                className="plugin-trigger"
+                className="plugin-trigger composer-icon-btn"
                 title="Tools (Web search, Code, Sigils, Connectors)"
                 aria-label="Open Tools"
                 onClick={onOpenPlugins}
@@ -209,8 +251,8 @@ export default function ChatComposer({
               <button
                 id="btn-sc-upload"
                 type="button"
-                className="plugin-trigger"
-                title="Upload photo / sticker"
+                className="plugin-trigger composer-icon-btn"
+                title={mode === "sigil" ? "Upload photo for instant CPU sticker cutout" : "Attach image for Symon 27B vision"}
                 aria-label="Upload image for sticker"
                 disabled={disabled}
                 onClick={() => fileInputRef.current?.click()}
@@ -218,58 +260,7 @@ export default function ChatComposer({
                 <IconImage />
               </button>
 
-              {onSelectModel && (
-                <select
-                  id="composer-model-select"
-                  className="composer-model-select"
-                  aria-label="Model"
-                  disabled={disabled}
-                  value={selectedModel}
-                  onChange={(e) => onSelectModel(e.target.value)}
-                >
-                  <option value="">{defaultModelLabel}</option>
-                  {modelOptions
-                    .filter((cm) => cm && cm.id && cm.name !== defaultModelLabel)
-                    .map((cm) => (
-                      <option key={cm.id} value={cm.id}>
-                        {cm.name}
-                      </option>
-                    ))}
-                </select>
-              )}
-
-              {onPrivacyModeChange && (
-                <select
-                  id="composer-privacy-select"
-                  className="composer-model-select"
-                  aria-label="Tool privacy & data egress mode"
-                  disabled={disabled}
-                  value={mcpPrivacyMode}
-                  onChange={(e) => onPrivacyModeChange(e.target.value)}
-                  title="Data egress tier: Web + Remote MCP (all tools), Direct Fetch Only (local stdio fetchers; no 3rd-party AI MCPs), Offline CPU (zero external network), or Off (model only)"
-                >
-                  <option value="standard">Tools: Web + MCP</option>
-                  <option value="direct_web">Tools: Direct Web</option>
-                  <option value="zero_egress">Tools: Local Only</option>
-                  <option value="offline">Tools: Off</option>
-                </select>
-              )}
-
-              <div className="composer-seg-group" role="group" aria-label="Mode">
-                {WORKSPACE_MODES.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className={`composer-pill-btn ${mode === m.id ? "active" : ""}`}
-                    data-studio-mode={m.id}
-                    aria-pressed={String(mode === m.id)}
-                    disabled={disabled}
-                    onClick={() => onModeChange?.(m.id)}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
+              <span className="composer-rail-sep" aria-hidden="true" />
 
               <div className="composer-reasoning-cluster" role="group" aria-label="Reasoning control">
                 <button
@@ -287,7 +278,7 @@ export default function ChatComposer({
                   }
                 >
                   <span className="reasoning-switch-dot" aria-hidden="true" />
-                  <span>{reasoningEnabled ? "Reason On" : "Direct"}</span>
+                  <span>{reasoningEnabled ? "Reason" : "Direct"}</span>
                 </button>
 
                 {reasoningEnabled && (
@@ -310,12 +301,53 @@ export default function ChatComposer({
                   </div>
                 )}
               </div>
+
+              {(onPrivacyModeChange || onSelectModel) && (
+                <div className="composer-selectors">
+                  {onPrivacyModeChange && (
+                    <select
+                      id="composer-privacy-select"
+                      className="composer-model-select"
+                      aria-label="Tool privacy & data egress mode"
+                      disabled={disabled}
+                      value={mcpPrivacyMode}
+                      onChange={(e) => onPrivacyModeChange(e.target.value)}
+                      title="Data egress tier: Web + Remote MCP (all tools), Direct Fetch Only (local stdio fetchers; no 3rd-party AI MCPs), Offline CPU (zero external network), or Off (model only)"
+                    >
+                      <option value="standard">Web + MCP</option>
+                      <option value="direct_web">Direct Web</option>
+                      <option value="zero_egress">Local Only</option>
+                      <option value="offline">Tools Off</option>
+                    </select>
+                  )}
+
+                  {onSelectModel && (
+                    <select
+                      id="composer-model-select"
+                      className="composer-model-select"
+                      aria-label="Model"
+                      disabled={disabled}
+                      value={selectedModel}
+                      onChange={(e) => onSelectModel(e.target.value)}
+                    >
+                      <option value="">{defaultModelLabel}</option>
+                      {modelOptions
+                        .filter((cm) => cm && cm.id && cm.name !== defaultModelLabel)
+                        .map((cm) => (
+                          <option key={cm.id} value={cm.id}>
+                            {cm.name}
+                          </option>
+                        ))}
+                    </select>
+                  )}
+                </div>
+              )}
             </div>
 
             <button
               id="btn-sc-send"
               type="button"
-              className={`send-circle ${streaming ? "stop" : ""}`}
+              className={`send-circle ${streaming ? "stop" : ""} ${!streaming && !String(value || "").trim() && !attachedImage ? "is-empty" : ""}`}
               title={disabled ? "Chat disabled" : streaming ? "Stop generating" : "Send message"}
               aria-label={disabled ? "Chat disabled" : streaming ? "Stop" : "Send"}
               disabled={disabled && !streaming}
@@ -326,7 +358,7 @@ export default function ChatComposer({
           </div>
         </div>
 
-        <div className="composer-foot">
+        <div className={`composer-foot ${!streaming && !disabled && statusTone === "ok" ? "is-idle" : ""}`}>
           <div id="sc-build-note" className="composer-build-note">
             <span>{disabled && disabledNote ? disabledNote : buildNote}</span>
           </div>
