@@ -1,20 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
-import SiteDrawerNav, { PublicBottomBar } from "../components/SiteDrawerNav.jsx";
+import SiteDrawerNav, { PublicBottomBar, PublicTopRight } from "../components/SiteDrawerNav.jsx";
 import { Toolbar } from "../components/TopBar.jsx";
 import ChatComposer from "../components/ChatComposer.jsx";
+import ArtifactDrawer from "../components/ArtifactDrawer.jsx";
+import RichMarkdown, { StickerAttachmentCard, ThinkingTrace } from "../components/RichMessageRenderer.jsx";
+import SuggestCard from "../components/SuggestCard.jsx";
+import WaitingLoungeCard from "../components/WaitingLoungeCard.jsx";
 import CreditsDialog from "../components/CreditsDialog.jsx";
 import HistoryDialog from "../components/HistoryDialog.jsx";
 import ApiKeysDialog from "../components/ApiKeysDialog.jsx";
 import SymonDotDialog from "../components/SymonDotDialog.jsx";
 import PluginPickerDialog from "../components/PluginPickerDialog.jsx";
 import {
+  IconBrandGlyph,
+  IconChat,
   IconClock,
   IconNewChat,
   IconShield,
   IconSliders,
 } from "../components/Icons.jsx";
-import { handleLinkClick, isAdminOnlyPath, isAdminUser, navigateTo, sanitizeNextPath } from "../nav/destinations.js";
+import { handleLinkClick, isAdminOnlyPath, isAdminUser, NAV_EVENT, navigateTo, sanitizeNextPath } from "../nav/destinations.js";
 import { formatApiError, reqJson } from "../utils/api.js";
 import { deriveChatUiState } from "../utils/chatStatus.js";
 
@@ -133,7 +139,7 @@ function MarkdownContent({ content }) {
   return <>{nodes.length ? nodes : <p />}</>;
 }
 
-export default function SymonChatPage() {
+export default function SymonChatPage({ homeMode = false }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState(null);
   const [authMode, setAuthMode] = useState("signin");
@@ -148,8 +154,8 @@ export default function SymonChatPage() {
     unlimited: false,
     balance_tokens: 0,
     ledger: [],
-    active_model_label: "Symon 322M",
-    build_note: "Symon 322M · Dedicated local compute",
+    active_model_label: "Symon 27B",
+    build_note: "Symon 27B · Chat · Code · Sigils · Tools",
   });
   const [packsData, setPacksData] = useState({ stripe: null, packs: [] });
   const [packsOpen, setPacksOpen] = useState(false);
@@ -176,8 +182,15 @@ export default function SymonChatPage() {
   const [activeConvId, setActiveConvId] = useState(null);
   const [railOpen, setRailOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [maxTokens, setMaxTokens] = useState(512);
+  const [maxTokens, setMaxTokens] = useState(1024);
   const [temperature, setTemperature] = useState(0.7);
+  const [studioMode, setStudioMode] = useState("auto");
+  const [reasoningEnabled, setReasoningEnabled] = useState(true);
+  const [reasoningEffort, setReasoningEffort] = useState("moderate");
+  const [mcpPrivacyMode, setMcpPrivacyMode] = useState("standard");
+  const [activeArtifact, setActiveArtifact] = useState(null);
+  const [attachedImage, setAttachedImage] = useState(null);
+  const [feedbackMap, setFeedbackMap] = useState({});
   const [commissionedModels, setCommissionedModels] = useState([]);
   const [modelsLoaded, setModelsLoaded] = useState(false);
   const [selectedModel, setSelectedModel] = useState("");
@@ -185,6 +198,9 @@ export default function SymonChatPage() {
   const [streaming, setStreaming] = useState(false);
   const [checkoutBanner, setCheckoutBanner] = useState({ text: "", kind: "ok" });
   const [copiedIdx, setCopiedIdx] = useState(-1);
+  const [guestFeed, setGuestFeed] = useState([]);
+  const [myFeedback, setMyFeedback] = useState([]);
+  const [pendingSuggestOnBoot, setPendingSuggestOnBoot] = useState(false);
   // Customer Chat switch & runtime readiness (Administration-controlled server-side).
   // We read from GET /api/chat/status and /v1/models on boot, focus, and poll.
   const [chatStatus, setChatStatus] = useState({
@@ -346,15 +362,37 @@ export default function SymonChatPage() {
               kind: "ok",
             });
           }
-          window.history.replaceState({}, "", window.location.pathname);
+          window.history.replaceState({}, "", homeMode ? "/" : "/symonchat/");
         } catch {
           // keep neutral redirect notice
         }
       }
 
       const bal = await refreshBalance();
-      if (!bal.unlimited && Number(bal.balance_tokens || 0) <= 0) {
+      reqJson("/api/feedback/mine").then((d) => {
+        if (Array.isArray(d?.items)) setMyFeedback(d.items);
+      }).catch(() => {});
+      if (params.get("packs") === "1") {
         openPacksModal();
+      } else if (params.get("view") === "suggest") {
+        setPendingSuggestOnBoot(true);
+        window.history.replaceState({}, "", homeMode ? "/" : "/symonchat/");
+      }
+
+      try {
+        const rawHandoff = sessionStorage.getItem("symon_handoff_v1");
+        if (rawHandoff) {
+          sessionStorage.removeItem("symon_handoff_v1");
+          const hd = JSON.parse(rawHandoff);
+          if (hd.mode) setStudioMode(hd.mode);
+          if (typeof hd.reasoningEnabled === "boolean") setReasoningEnabled(hd.reasoningEnabled);
+          if (hd.reasoningEffort) setReasoningEffort(hd.reasoningEffort);
+          if (hd.selectedModel) setSelectedModel(hd.selectedModel);
+          if (hd.attachedImage) setAttachedImage(hd.attachedImage);
+          if (hd.text) setInputText(hd.text);
+        }
+      } catch {
+        // ignore handoff parse issues
       }
     } catch {
       setUser(null);
@@ -364,7 +402,21 @@ export default function SymonChatPage() {
 
   useEffect(() => {
     boot();
+    const syncNav = () => boot();
+    window.addEventListener("popstate", syncNav);
+    window.addEventListener(NAV_EVENT, syncNav);
+    return () => {
+      window.removeEventListener("popstate", syncNav);
+      window.removeEventListener(NAV_EVENT, syncNav);
+    };
   }, [boot]);
+
+  useEffect(() => {
+    if (pendingSuggestOnBoot && authReady && user) {
+      setPendingSuggestOnBoot(false);
+      startSuggestFlow("");
+    }
+  });
 
   // Re-fetch Customer Chat switch, model activation, and backend health on focus and periodic tick
   // so stale tabs reflect admin toggles promptly without a full page reload.
@@ -389,9 +441,12 @@ export default function SymonChatPage() {
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
   }, [inputText]);
 
-  const scrollToBottom = useCallback(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+  const scrollToBottom = useCallback((force = false) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+    if (force || nearBottom) {
+      el.scrollTop = el.scrollHeight;
     }
   }, []);
 
@@ -434,12 +489,17 @@ export default function SymonChatPage() {
       return;
     }
     try {
-      await reqJson("/api/auth/register", {
+      const regRes = await reqJson("/api/auth/register", {
         method: "POST",
         body: JSON.stringify({ email, password: pw1 }),
       });
       setUpPw1("");
       setUpPw2("");
+      const nextParam = sanitizeNextPath(new URLSearchParams(window.location.search).get("next"));
+      if (nextParam && regRes.user && (isAdminUser(regRes.user) || !isAdminOnlyPath(nextParam))) {
+        navigateTo(nextParam, { spa: true, replace: true });
+        return;
+      }
       if (window.location.search) {
         window.history.replaceState({}, "", "/symonchat/");
       }
@@ -490,12 +550,190 @@ export default function SymonChatPage() {
     }
   }
 
-  async function sendMessage(overrideText = null) {
-    if (!user) return;
-    if (chatUi.composerDisabled) {
-      await refreshAvailability();
+  function handlePickImage(file) {
+    if (!file || !file.type.startsWith("image/")) return;
+    if (file.size > 15 * 1024 * 1024) {
+      setPacksMsg({ text: "Image must be under 15 MB.", kind: "err" });
       return;
     }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setAttachedImage({ name: file.name, dataUrl: reader.result });
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function buildConversationExcerpt(msgs) {
+    return (msgs || [])
+      .filter((m) => m && !m.suggestState && typeof m.content === "string" && m.content.trim())
+      .slice(-6)
+      .map((m) => `${m.role === "user" ? "User" : "Symon"}: ${String(m.content).trim().slice(0, 320)}`)
+      .join("\n\n");
+  }
+
+  function updateSuggestTurnState(convId, msgIndex, nextSuggestState, nextContent = null, nextMeta = null) {
+    setConvs((prev) => {
+      const next = prev.map((c) => {
+        if (c.id !== convId) return c;
+        const msgs = [...c.messages];
+        const cur = msgs[msgIndex];
+        if (!cur) return c;
+        msgs[msgIndex] = {
+          ...cur,
+          ...(nextContent !== null ? { content: nextContent } : {}),
+          ...(nextMeta !== null ? { meta: nextMeta } : {}),
+          suggestState: nextSuggestState,
+        };
+        return { ...c, messages: msgs };
+      });
+      if (user) saveConvs(user.email, next);
+      return next;
+    });
+  }
+
+  async function submitOrganizedSuggestion(convId, msgIndex, payload, idemKey) {
+    const targetConv = convs.find((c) => c.id === convId) || null;
+    const refMessages = (targetConv?.messages || []).filter((m) => m && !m.suggestState);
+    const res = await reqJson("/api/feedback", {
+      method: "POST",
+      body: JSON.stringify({
+        category: payload.category,
+        title: payload.title,
+        description: payload.description,
+        conversation_consent: Boolean(payload.conversationConsent),
+        conversation_id: payload.conversationConsent && targetConv ? targetConv.id : "",
+        conversation_title: payload.conversationConsent && targetConv ? (targetConv.title || "SymonChat") : "",
+        conversation_excerpt: payload.conversationConsent ? buildConversationExcerpt(refMessages) : "",
+        source: "chat_suggest",
+        idempotency_key: idemKey,
+      }),
+    });
+    const ticket = res?.feedback;
+    if (ticket) {
+      setMyFeedback((prev) => [ticket, ...prev.filter((x) => x.id !== ticket.id)]);
+      updateSuggestTurnState(
+        convId,
+        msgIndex,
+        { mode: "submitted", ticket },
+        `Thanks — I submitted **${ticket.ticket_ref}** (${ticket.category_label}) to Ben & Garrett's inbox.`,
+        "0 tokens · feedback submitted"
+      );
+    }
+    return res;
+  }
+
+  function startSuggestFlow(categoryHint = "") {
+    if (!user) {
+      setInputText("/suggest ");
+      textareaRef.current?.focus();
+      return;
+    }
+    reqJson("/api/feedback/mine").then((d) => {
+      if (Array.isArray(d?.items)) setMyFeedback(d.items);
+    }).catch(() => {});
+
+    const existing = convs.find((c) => c.id === activeConvId) || null;
+    const convId = existing
+      ? existing.id
+      : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const promptTurn = {
+      role: "assistant",
+      content: "What would you like to suggest or report? I'll organize it for your confirmation before sending it to Garrett & Ben.",
+      reasoningEffort: "off",
+      meta: "0 tokens · /suggest",
+      streaming: false,
+      suggestState: {
+        mode: "prompt",
+        categoryHint: categoryHint || "",
+      },
+    };
+    setConvs((prev) => {
+      const list = [...prev];
+      const idx = list.findIndex((c) => c.id === convId);
+      if (idx === -1) {
+        list.unshift({ id: convId, title: "Feedback (/suggest)", messages: [promptTurn] });
+      } else {
+        list[idx] = { ...list[idx], messages: [...list[idx].messages, promptTurn] };
+      }
+      saveConvs(user.email, list);
+      return list;
+    });
+    setActiveConvId(convId);
+    setTimeout(() => {
+      scrollToBottom(true);
+      textareaRef.current?.focus();
+    }, 30);
+  }
+
+  async function runSuggestOrganizeTurn(rawText, categoryHint = "") {
+    const existing = convs.find((c) => c.id === activeConvId) || null;
+    const convId = existing
+      ? existing.id
+      : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const nonSuggestCount = (existing?.messages || []).filter((m) => m && !m.suggestState).length;
+    const draftIdem = `sug_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    const orgRes = await reqJson("/api/feedback/organize", {
+      method: "POST",
+      body: JSON.stringify({
+        text: rawText,
+        category_hint: categoryHint,
+        conversation_title: existing?.title || "",
+      }),
+    });
+    const draft = orgRes?.draft || {};
+
+    if (draft.needs_details) {
+      startSuggestFlow(categoryHint);
+      return;
+    }
+
+    const userMsg = { role: "user", content: rawText };
+    const asstMsg = {
+      role: "assistant",
+      content: `I've organized this as **${draft.category_label}**. Review or adjust any field below, choose whether to share a reference to this conversation, and confirm to send (0 tokens).`,
+      reasoningEffort: "off",
+      meta: "0 tokens · awaiting confirmation",
+      streaming: false,
+      suggestState: {
+        mode: "confirm",
+        category: draft.category || "feature_request",
+        title: draft.title || "",
+        description: draft.description || "",
+        conversationConsent: false,
+        convTitle: existing?.title || "",
+        convMessageCount: nonSuggestCount,
+        idempotencyKey: draftIdem,
+      },
+    };
+    setConvs((prev) => {
+      const list = [...prev];
+      const idx = list.findIndex((c) => c.id === convId);
+      if (idx === -1) {
+        list.unshift({
+          id: convId,
+          title: `Suggest: ${(draft.title || rawText).slice(0, 34)}`,
+          messages: [userMsg, asstMsg],
+        });
+      } else {
+        const cleanedMsgs = list[idx].messages.map((m) =>
+          m?.suggestState?.mode === "prompt"
+            ? { ...m, suggestState: undefined }
+            : m
+        );
+        list[idx] = { ...list[idx], messages: [...cleanedMsgs, userMsg, asstMsg] };
+      }
+      saveConvs(user.email, list);
+      return list;
+    });
+    setActiveConvId(convId);
+    setTimeout(() => scrollToBottom(true), 25);
+  }
+
+  async function sendMessage(overrideText = null) {
+    if (!user) return;
     if (abortRef.current) {
       abortRef.current.abort();
       abortRef.current = null;
@@ -503,23 +741,269 @@ export default function SymonChatPage() {
       return;
     }
 
+    const imgUpload = overrideText === null ? attachedImage : null;
     const text = (overrideText !== null ? overrideText : inputText).trim();
-    if (!text) return;
+    if (!text && !imgUpload) return;
+
+    // First-party /suggest feedback command (NEVER gated by wallet balance & NEVER consumes tokens)
+    const activeLastMsg = activeConv?.messages?.[activeConv.messages.length - 1] || null;
+    const activeSuggest = activeLastMsg?.suggestState || null;
+    if (/^\/suggest(?:\s+|$)/i.test(text)) {
+      setInputText("");
+      await runSuggestOrganizeTurn(text);
+      return;
+    }
+    if (activeSuggest?.mode === "prompt" && !imgUpload) {
+      setInputText("");
+      await runSuggestOrganizeTurn(text, activeSuggest.categoryHint || "");
+      return;
+    }
+    if (
+      activeSuggest?.mode === "confirm" &&
+      /^(?:confirm|yes|submit|send\s+it|looks\s+good)[.!]?$/i.test(text)
+    ) {
+      setInputText("");
+      try {
+        await submitOrganizedSuggestion(
+          activeConv.id,
+          activeConv.messages.length - 1,
+          {
+            category: activeSuggest.category,
+            title: activeSuggest.title,
+            description: activeSuggest.description,
+            conversationConsent: Boolean(activeSuggest.conversationConsent),
+          },
+          activeSuggest.idempotencyKey || ""
+        );
+      } catch (err) {
+        updateSuggestTurnState(
+          activeConv.id,
+          activeConv.messages.length - 1,
+          activeSuggest,
+          `Could not submit suggestion: ${err?.message || "request failed"}`,
+          "0 tokens · feedback error"
+        );
+      }
+      return;
+    }
+
+    // Uploaded image inside Sigils mode -> instant CPU transparent Sticker / Symoji cutout via /api/sigils/from-image
+    if (imgUpload && studioMode === "sigil") {
+      setInputText("");
+      setAttachedImage(null);
+      const userLabel = text || `Sticker / Symoji: ${imgUpload.name}`;
+      const existing = convs.find((c) => c.id === activeConvId) || null;
+      const convId = existing
+        ? existing.id
+        : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const startedMs = Date.now();
+      setConvs((prev) => {
+        const list = [...prev];
+        const idx = list.findIndex((c) => c.id === convId);
+        const newMsgs = [
+          { role: "user", content: userLabel, uploadPreview: imgUpload.dataUrl },
+          {
+            role: "assistant",
+            content: "",
+            reasoningEffort: "off",
+            startedAtMs: startedMs,
+            meta: "cutting sticker...",
+            streaming: true,
+          },
+        ];
+        if (idx === -1) {
+          list.unshift({ id: convId, title: userLabel.slice(0, 44), messages: newMsgs });
+        } else {
+          list[idx] = { ...list[idx], messages: [...list[idx].messages, ...newMsgs] };
+        }
+        saveConvs(user.email, list);
+        return list;
+      });
+      setActiveConvId(convId);
+      setTimeout(() => scrollToBottom(true), 20);
+      try {
+        const sigilRes = await reqJson("/api/sigils/from-image", {
+          method: "POST",
+          body: JSON.stringify({ image_base64: imgUpload.dataUrl, mode: "cutout", size: 512 }),
+        });
+        const stickerObj = {
+          url: sigilRes.url,
+          width: sigilRes.width,
+          height: sigilRes.height,
+          matte: sigilRes.matte,
+          alt: userLabel,
+        };
+        const msgText = `Sticker ready (${sigilRes.width}×${sigilRes.height} PNG · ${sigilRes.matte}).`;
+        setConvs((prev) => {
+          const next = prev.map((c) => {
+            if (c.id !== convId) return c;
+            const msgs = [...c.messages];
+            msgs[msgs.length - 1] = {
+              role: "assistant",
+              content: msgText,
+              stickers: [stickerObj],
+              reasoningEffort: "off",
+              meta: `sticker cutout · ${sigilRes.matte_seconds ?? 0}s`,
+              streaming: false,
+            };
+            return { ...c, messages: msgs };
+          });
+          saveConvs(user.email, next);
+          return next;
+        });
+        setActiveArtifact({ lang: "png", code: sigilRes.url, title: "Sticker / Symoji" });
+        await refreshBalance();
+      } catch (err) {
+        setConvs((prev) => {
+          const next = prev.map((c) => {
+            if (c.id !== convId) return c;
+            const msgs = [...c.messages];
+            msgs[msgs.length - 1] = {
+              role: "assistant",
+              content: `[error: ${err?.message || "sticker failed"}]`,
+              tone: "err",
+              meta: "failed",
+              streaming: false,
+            };
+            return { ...c, messages: msgs };
+          });
+          saveConvs(user.email, next);
+          return next;
+        });
+      }
+      setTimeout(scrollToBottom, 40);
+      return;
+    }
+
+    if (chatUi.composerDisabled) {
+      await refreshAvailability();
+      return;
+    }
 
     if (!wallet.unlimited && Number(wallet.balance_tokens || 0) <= 0) {
       openPacksModal();
       return;
     }
 
+    // Image mode: raster generation via SSD-1B unless user asks for public imagery/EXIF/SVG/media intelligence
+    const isImageIntelQuery =
+      studioMode === "image" &&
+      (/\b(search|find|wikimedia|openverse|nasa|exif|metadata|inspect|ffmpeg|imagemagick|svg|sigil)\b/i.test(text) ||
+        /https?:\/\//i.test(text));
+    if (studioMode === "image" && !imgUpload && !isImageIntelQuery) {
+      setInputText("");
+      const existingImgConv = convs.find((c) => c.id === activeConvId) || null;
+      const imgConvId = existingImgConv
+        ? existingImgConv.id
+        : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      setConvs((prev) => {
+        const list = [...prev];
+        const idx = list.findIndex((c) => c.id === imgConvId);
+        const newMsgs = [
+          { role: "user", content: text },
+          {
+            role: "assistant",
+            content: "",
+            reasoningEffort: "off",
+            startedAtMs: Date.now(),
+            meta: "rendering image (SSD-1B GPU)...",
+            streaming: true,
+          },
+        ];
+        if (idx === -1) {
+          list.unshift({ id: imgConvId, title: text.slice(0, 44), messages: newMsgs });
+        } else {
+          list[idx] = { ...list[idx], messages: [...list[idx].messages, ...newMsgs] };
+        }
+        saveConvs(user.email, list);
+        return list;
+      });
+      setActiveConvId(imgConvId);
+      setTimeout(() => scrollToBottom(true), 20);
+      try {
+        const imgRes = await reqJson("/api/images/generate", {
+          method: "POST",
+          body: JSON.stringify({ prompt: text, size: 768, steps: 10 }),
+        });
+        const imgObj = {
+          url: imgRes.url,
+          width: imgRes.width,
+          height: imgRes.height,
+          matte: imgRes.model || "Symon Imager",
+          alt: text,
+        };
+        if (imgRes.remaining_tokens !== undefined && imgRes.remaining_tokens !== null) {
+          setWallet((prev) => ({ ...prev, balance_tokens: imgRes.remaining_tokens }));
+        }
+        setConvs((prev) => {
+          const next = prev.map((c) => {
+            if (c.id !== imgConvId) return c;
+            const msgs = [...c.messages];
+            msgs[msgs.length - 1] = {
+              role: "assistant",
+              content: `Image generated (${imgRes.width}×${imgRes.height} PNG · ${imgRes.render_seconds}s · ${imgRes.model}).`,
+              stickers: [imgObj],
+              reasoningEffort: "off",
+              meta: `SSD-1B · ${imgRes.render_seconds}s`,
+              streaming: false,
+            };
+            return { ...c, messages: msgs };
+          });
+          saveConvs(user.email, next);
+          return next;
+        });
+        setActiveArtifact({ lang: "png", code: imgRes.url, title: "Symon Imager" });
+      } catch (err) {
+        setConvs((prev) => {
+          const next = prev.map((c) => {
+            if (c.id !== imgConvId) return c;
+            const msgs = [...c.messages];
+            msgs[msgs.length - 1] = {
+              role: "assistant",
+              content: `[error: ${err?.message || "image generation failed"}]`,
+              tone: "err",
+              meta: "failed",
+              streaming: false,
+            };
+            return { ...c, messages: msgs };
+          });
+          saveConvs(user.email, next);
+          return next;
+        });
+      }
+      setTimeout(scrollToBottom, 40);
+      return;
+    }
+
     setInputText("");
+    if (imgUpload) setAttachedImage(null);
     const existing = convs.find((c) => c.id === activeConvId) || null;
     const convId = existing
       ? existing.id
       : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const priorMessages = existing ? existing.messages : [];
-    const nextHistory = [...priorMessages, { role: "user", content: text }]
-      .slice(-10)
-      .map((m) => ({ role: m.role, content: m.content }));
+    const userDisplayText = text || "Describe this image clearly.";
+    const modePromptPrefix =
+      studioMode === "sigil" && priorMessages.length === 0
+        ? "Create a bold die-cut Sticker / Symoji emblem as a self-contained ```svg``` block with transparent outer bounds and clean stroke outline.\n\n"
+        : studioMode === "code" && priorMessages.length === 0
+        ? "Focus on clean production code, syntax accuracy, and interactive HTML/SVG previews when helpful.\n\n"
+        : "";
+    const latestUserContent = imgUpload
+      ? [
+          { type: "image_url", image_url: { url: imgUpload.dataUrl } },
+          { type: "text", text: `${modePromptPrefix}${userDisplayText}` },
+        ]
+      : `${modePromptPrefix}${userDisplayText}`;
+    const reqMessages = [
+      ...priorMessages.map((m) => ({ role: m.role, content: m.content })),
+      { role: "user", content: latestUserContent },
+    ].slice(-10);
+    const reqStartedMs = Date.now();
+    const effortLabel = reasoningEnabled ? reasoningEffort : "off";
+    const userBubbleMsg = imgUpload
+      ? { role: "user", content: userDisplayText, uploadPreview: imgUpload.dataUrl }
+      : { role: "user", content: userDisplayText };
 
     setConvs((prev) => {
       const list = [...prev];
@@ -527,10 +1011,18 @@ export default function SymonChatPage() {
       if (idx === -1) {
         list.unshift({
           id: convId,
-          title: text.slice(0, 44),
+          title: userDisplayText.slice(0, 44),
           messages: [
-            { role: "user", content: text },
-            { role: "assistant", content: "", meta: "generating...", streaming: true },
+            userBubbleMsg,
+            {
+              role: "assistant",
+              content: "",
+              reasoning: "",
+              reasoningEffort: effortLabel,
+              startedAtMs: reqStartedMs,
+              meta: reasoningEnabled ? `thinking (${reasoningEffort})...` : "generating...",
+              streaming: true,
+            },
           ],
         });
       } else {
@@ -538,8 +1030,16 @@ export default function SymonChatPage() {
           ...list[idx],
           messages: [
             ...list[idx].messages,
-            { role: "user", content: text },
-            { role: "assistant", content: "", meta: "generating...", streaming: true },
+            userBubbleMsg,
+            {
+              role: "assistant",
+              content: "",
+              reasoning: "",
+              reasoningEffort: effortLabel,
+              startedAtMs: reqStartedMs,
+              meta: reasoningEnabled ? `thinking (${reasoningEffort})...` : "generating...",
+              streaming: true,
+            },
           ],
         };
       }
@@ -547,7 +1047,7 @@ export default function SymonChatPage() {
       return list;
     });
     setActiveConvId(convId);
-    setTimeout(scrollToBottom, 20);
+    setTimeout(() => scrollToBottom(true), 20);
 
     const updateLastAssistant = (patch, removeUserOn402 = false) => {
       setConvs((prev) => {
@@ -563,7 +1063,9 @@ export default function SymonChatPage() {
           }
           return { ...c, messages: msgs };
         });
-        saveConvs(user.email, next);
+        if (!patch.streaming) {
+          saveConvs(user.email, next);
+        }
         return next;
       });
     };
@@ -573,8 +1075,12 @@ export default function SymonChatPage() {
     setStreaming(true);
 
     let fullReply = "";
+    let fullReasoning = "";
     let usage = null;
     let toolExecutions = [];
+    const reqMaxTokens = reasoningEnabled
+      ? Math.max(Number(maxTokens || 1024), reasoningEffort === "ultra" ? 2048 : reasoningEffort === "high" ? 1536 : 1280)
+      : Number(maxTokens || 1024);
     try {
       // /symonchat/ prefix guarantees Caddy flush_interval -1 applies to SSE chunks
       const res = await fetch("/symonchat/v1/chat/completions", {
@@ -584,9 +1090,13 @@ export default function SymonChatPage() {
         signal: ctrl.signal,
         body: JSON.stringify({
           ...(selectedModel ? { model: selectedModel } : {}),
-          messages: nextHistory,
-          max_tokens: Number(maxTokens || 256),
+          messages: reqMessages,
+          max_tokens: reqMaxTokens,
           temperature: Number(temperature ?? 0.7),
+          reasoning_enabled: Boolean(reasoningEnabled),
+          reasoning_effort: reasoningEnabled ? reasoningEffort : "off",
+          studio_mode: studioMode || "chat",
+          mcp_privacy_mode: mcpPrivacyMode || "standard",
           stream: true,
         }),
       });
@@ -641,10 +1151,26 @@ export default function SymonChatPage() {
           if (payload === "[DONE]") continue;
           try {
             const chunk = JSON.parse(payload);
+            if (chunk.queue) {
+              updateLastAssistant({ queue: chunk.queue, streaming: true });
+            }
+            if (chunk.mcp_status) {
+              const phase = chunk.mcp_status.phase;
+              updateLastAssistant({
+                meta: phase === "executing_tools" ? "running tools..." : "selecting tools...",
+                streaming: true,
+              });
+            }
+            const rDelta = chunk.choices?.[0]?.delta?.reasoning_content;
+            if (rDelta) {
+              fullReasoning += rDelta;
+              updateLastAssistant({ reasoning: fullReasoning, streaming: true });
+              scrollToBottom();
+            }
             const delta = chunk.choices?.[0]?.delta?.content;
             if (delta) {
               fullReply += delta;
-              updateLastAssistant({ content: fullReply, streaming: true });
+              updateLastAssistant({ content: fullReply, reasoning: fullReasoning, queue: null, streaming: true });
               scrollToBottom();
             }
             if (chunk.usage) usage = chunk.usage;
@@ -673,13 +1199,17 @@ export default function SymonChatPage() {
           usage.tok_per_sec !== undefined && usage.tok_per_sec !== null
             ? ` · ${usage.tok_per_sec} tok/s`
             : "";
-        metaText = `${usage.total_tokens} tok${tps}${rem}`;
+        const displayTok = usage.billed_tokens ?? usage.total_tokens;
+        const multNote = Number(usage.reasoning_multiplier || 1) > 1 ? ` (${usage.reasoning_multiplier}× Ultra)` : "";
+        metaText = `${displayTok} tok${multNote}${tps}${rem}`;
         if (usage.remaining_tokens !== undefined) {
           setWallet((prev) => ({ ...prev, balance_tokens: usage.remaining_tokens }));
         }
       }
       updateLastAssistant({
         content: fullReply,
+        reasoning: fullReasoning,
+        queue: null,
         meta: metaText,
         streaming: false,
         ...(toolExecutions.length > 0 ? { toolExecutions } : {}),
@@ -704,8 +1234,8 @@ export default function SymonChatPage() {
 
   const balanceNum = Number(wallet.balance_tokens || 0);
   const stripeMode = packsData.stripe?.mode || "unconfigured";
-  const activeModelLabel = wallet.active_model_label || chatStatus.active_model_label || "Symon 322M";
-  const activeBuildNote = wallet.build_note || "Symon 322M · Dedicated local compute";
+  const activeModelLabel = wallet.active_model_label || chatStatus.active_model_label || "Symon 27B";
+  const activeBuildNote = wallet.build_note || "Symon 27B";
   const chatUi = deriveChatUiState(chatStatus, {
     isAdmin: isAdminUser(user),
     selectedModel,
@@ -716,7 +1246,242 @@ export default function SymonChatPage() {
     balanceNum,
   });
 
-  // Signed-out state: clear, finished Design Preview sign-in card inside shared AppShell (ZERO guest trial)
+  function submitGuestPrompt(overrideText = null) {
+    const imgUpload = overrideText === null ? attachedImage : null;
+    const text = (overrideText !== null ? overrideText : inputText).trim();
+    const label = text || (imgUpload ? `Sticker / Symoji: ${imgUpload.name}` : "Message Symon");
+    try {
+      if (text || imgUpload) {
+        sessionStorage.setItem(
+          "symon_handoff_v1",
+          JSON.stringify({
+            text,
+            mode: studioMode,
+            reasoningEnabled,
+            reasoningEffort,
+            selectedModel,
+            attachedImage: imgUpload,
+          })
+        );
+      }
+    } catch {
+      // ignore quota error
+    }
+    setInputText("");
+    setAttachedImage(null);
+    const isSuggestGuest = /^\/suggest(?:\s+|$)/i.test(label);
+    setGuestFeed((prev) => [
+      ...prev,
+      { role: "user", content: label, ...(imgUpload ? { uploadPreview: imgUpload.dataUrl } : {}) },
+      {
+        role: "assistant",
+        guestAuthPrompt: true,
+        suggestAuthPrompt: isSuggestGuest,
+        content: isSuggestGuest
+          ? "Sign in or create a free account to send `/suggest` feedback directly to Garrett & Ben (**0 tokens** required — no credit card needed)."
+          : "Sign in, create an account, or purchase tokens in the **top right** to continue — your session will bring you right back here.",
+      },
+    ]);
+    setTimeout(() => scrollToBottom(true), 20);
+  }
+
+  if (!user && homeMode) {
+    const guestUi = deriveChatUiState(chatStatus, {
+      isAdmin: false,
+      selectedModel,
+      commissionedModels,
+      modelsLoaded,
+      unlimited: true,
+    });
+    const publicChatState = guestUi.bannerDataAttr === "1"
+      ? "Chat disabled"
+      : guestUi.bannerDataAttr === "model-disabled"
+      ? "Model disabled"
+      : "Chat Ready";
+    const showAdminPauseBanner = publicChatState === "Chat disabled" || publicChatState === "Model disabled";
+    const navActiveId = "overview";
+
+    return (
+      <div ref={viewportRef} className="chat-viewport">
+        <AppShell
+          id="sc-home-chat"
+          title="SyMoNeuRaL"
+          subtitle=""
+          drawerOpen={railOpen}
+          onToggleDrawer={() => setRailOpen((v) => !v)}
+          onCloseDrawer={() => setRailOpen(false)}
+          sidebarHeader={
+            <a className="brand" href="/" onClick={(e) => handleLinkClick(e, "/", true, () => setRailOpen(false))}>
+              <span className="brand-mark">
+                <IconBrandGlyph size={20} />
+              </span>
+              <span>SyMoNeuRaL</span>
+            </a>
+          }
+          sidebarBody={
+            <SiteDrawerNav
+              user={null}
+              activeId={navActiveId}
+              onNavigate={() => setRailOpen(false)}
+              onOpenSuggest={() => {
+                setRailOpen(false);
+                setInputText("/suggest ");
+                submitGuestPrompt("/suggest");
+              }}
+            />
+          }
+          sidebarFooter={<DrawerSessionFooter user={null} />}
+          topRight={<PublicTopRight user={null} />}
+          bottomBar={
+            <ChatComposer
+              value={inputText}
+              onChange={setInputText}
+              onSend={() => submitGuestPrompt()}
+              onOpenPlugins={() => setPluginsOpen(true)}
+              placeholder={
+                showAdminPauseBanner
+                  ? guestUi.placeholder
+                  : studioMode === "sigil"
+                  ? "Describe a sticker / Symoji, or upload an image…"
+                  : studioMode === "code"
+                  ? "Write, debug, or preview code…"
+                  : "Message Symon…"
+              }
+              buildNote={activeModelLabel}
+              inputRef={textareaRef}
+              disabled={showAdminPauseBanner}
+              disabledPlaceholder={guestUi.placeholder || "Chat is temporarily unavailable."}
+              disabledNote={publicChatState}
+              statusLabel={showAdminPauseBanner ? publicChatState : "Ready"}
+              statusTone={showAdminPauseBanner ? guestUi.tone : "ok"}
+              mode={studioMode}
+              onModeChange={setStudioMode}
+              reasoningEnabled={reasoningEnabled}
+              onToggleReasoning={setReasoningEnabled}
+              reasoningEffort={reasoningEffort}
+              onEffortChange={setReasoningEffort}
+              attachedImage={attachedImage}
+              onPickImage={handlePickImage}
+              onClearImage={() => setAttachedImage(null)}
+              modelOptions={commissionedModels}
+              selectedModel={selectedModel}
+              onSelectModel={setSelectedModel}
+              defaultModelLabel={activeModelLabel}
+              mcpPrivacyMode={mcpPrivacyMode}
+              onPrivacyModeChange={setMcpPrivacyMode}
+            />
+          }
+        >
+          <div className="chat-workspace-row">
+            <div ref={scrollRef} id="sc-scroll" className="thread-scroll">
+              {guestFeed.length === 0 ? (
+                <div id="sc-welcome" className="welcome">
+                  <div className="welcome-logo" style={{ background: "transparent", border: "none", width: 72, height: 72 }}>
+                    <IconBrandGlyph size={72} />
+                  </div>
+                  <h2>Symon 27B</h2>
+                  {showAdminPauseBanner ? (
+                    <span className={`status-pill tone-${guestUi.tone}`} data-public-chat-state={publicChatState}>
+                      <span className={`status-dot ${guestUi.tone}`} />
+                      <span>{publicChatState}</span>
+                    </span>
+                  ) : (
+                    <span data-public-chat-state={publicChatState} hidden />
+                  )}
+                </div>
+              ) : (
+                <div id="sc-log" className="thread">
+                  <span data-public-chat-state={publicChatState} hidden />
+                  {guestFeed.map((m, i) =>
+                    m.role === "user" ? (
+                      <div key={`gu-${i}`} className="turn user">
+                        <div className="bubble">
+                          {m.uploadPreview && (
+                            <img className="user-upload-thumb" src={m.uploadPreview} alt="Uploaded source" />
+                          )}
+                          <div>{m.content}</div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div key={`ga-${i}`} className="turn assistant" data-guest-auth-prompt="1">
+                        <div className="asst-col">
+                          <div className="asst-header-bar">
+                            <div className="asst-header-left">
+                              <div className="avatar" aria-hidden="true">
+                                <IconBrandGlyph size={16} alt="" />
+                              </div>
+                              <span className="asst-model-title">{activeModelLabel}</span>
+                            </div>
+                          </div>
+                          <div className="asst-body">
+                            <RichMarkdown content={m.content} />
+                            <div className="guest-feed-cta-row">
+                              <a
+                                id="guest-signin-cta"
+                                className="btn btn-primary btn-sm"
+                                href={m.suggestAuthPrompt ? "/symonchat/?auth=signin&next=/%3Fview%3Dsuggest" : "/symonchat/?auth=signin&next=/"}
+                                onClick={(e) =>
+                                  handleLinkClick(
+                                    e,
+                                    m.suggestAuthPrompt ? "/symonchat/?auth=signin&next=/%3Fview%3Dsuggest" : "/symonchat/?auth=signin&next=/",
+                                    true
+                                  )
+                                }
+                              >
+                                Sign in
+                              </a>
+                              <a
+                                className="btn btn-sm"
+                                href={m.suggestAuthPrompt ? "/symonchat/?auth=signup&next=/%3Fview%3Dsuggest" : "/symonchat/?auth=signup&next=/"}
+                                onClick={(e) =>
+                                  handleLinkClick(
+                                    e,
+                                    m.suggestAuthPrompt ? "/symonchat/?auth=signup&next=/%3Fview%3Dsuggest" : "/symonchat/?auth=signup&next=/",
+                                    true
+                                  )
+                                }
+                              >
+                                Create account
+                              </a>
+                              {!m.suggestAuthPrompt && (
+                                <a
+                                  className="btn btn-sm"
+                                  href="/pricing/?next=/"
+                                  onClick={(e) => handleLinkClick(e, "/pricing/?next=/", true)}
+                                >
+                                  Buy Tokens
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </AppShell>
+
+        <PluginPickerDialog
+          open={pluginsOpen}
+          onClose={() => setPluginsOpen(false)}
+          authenticated={false}
+          onStartSuggest={() => {
+            setInputText("/suggest ");
+            submitGuestPrompt("/suggest");
+          }}
+          onQuickPrompt={(p) => {
+            setStudioMode("sigil");
+            submitGuestPrompt(p);
+          }}
+        />
+      </div>
+    );
+  }
+
+  // Signed-out state on /symonchat/: clear sign-in card inside shared AppShell (ZERO guest trial)
   if (!user) {
     const publicSignInUi = deriveChatUiState(chatStatus, {
       isAdmin: false,
@@ -734,7 +1499,17 @@ export default function SymonChatPage() {
           onToggleDrawer={() => setRailOpen((v) => !v)}
           onCloseDrawer={() => setRailOpen(false)}
           sidebarBody={
-            <SiteDrawerNav user={null} activeId="symonchat" onNavigate={() => setRailOpen(false)} />
+            <SiteDrawerNav
+              user={null}
+              activeId="symonchat"
+              onNavigate={() => setRailOpen(false)}
+              onOpenSuggest={() => {
+                setRailOpen(false);
+                navigateTo("/symonchat/?auth=signin&next=/%3Fview%3Dsuggest", { spa: true });
+                setAuthMode("signin");
+                setAuthMsg({ text: "Sign in to submit /suggest feedback (0 tokens).", kind: "ok" });
+              }}
+            />
           }
           sidebarFooter={<DrawerSessionFooter user={null} />}
           bottomBar={<PublicBottomBar activeId="symonchat" onSelect={() => setRailOpen(false)} />}
@@ -882,10 +1657,19 @@ export default function SymonChatPage() {
                         onChange={(e) => setUpPw2(e.target.value)}
                       />
                     </label>
-                    <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
+                    <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 42 }}>
                       Create Account
                     </button>
-                    <p className="auth-note">Prepaid token packs starting at $5 via Stripe Checkout.</p>
+                    <p className="auth-note">
+                      Prepaid token packs start at $9 via Stripe Checkout. Accounts activate immediately without email verification. By creating an account you agree to our{" "}
+                      <a href="/terms/" onClick={(e) => handleLinkClick(e, "/terms/", true)}>
+                        Terms
+                      </a>{" "}
+                      and{" "}
+                      <a href="/privacy/" onClick={(e) => handleLinkClick(e, "/privacy/", true)}>
+                        Privacy Policy
+                      </a>.
+                    </p>
                   </form>
                 )}
 
@@ -911,11 +1695,25 @@ export default function SymonChatPage() {
         className="drawer-item"
         onClick={() => {
           setRailOpen(false);
-          setDotOpen(true);
+          setPluginsOpen(true);
         }}
       >
         <span className="drawer-item-icon"><IconSliders /></span>
-        <span className="drawer-item-label">Meet Your Dot</span>
+        <span className="drawer-item-label">Tools</span>
+      </button>
+      <button
+        id="btn-toggle-feedback"
+        type="button"
+        className="drawer-item"
+        title="Suggest a feature, report a bug, or share feedback (/suggest · 0 tokens)"
+        onClick={() => {
+          setRailOpen(false);
+          startSuggestFlow("");
+        }}
+      >
+        <span className="drawer-item-icon"><IconChat /></span>
+        <span className="drawer-item-label">/suggest</span>
+        <span className="drawer-item-hint">0t</span>
       </button>
       <button
         id="btn-toggle-apikeys"
@@ -1009,17 +1807,20 @@ export default function SymonChatPage() {
         onCloseDrawer={() => setRailOpen(false)}
         sidebarHeader={
           <a className="brand" href="/" onClick={(e) => handleLinkClick(e, "/", true, () => setRailOpen(false))}>
-            <span className="brand-mark">S</span>
+            <span className="brand-mark">
+              <IconBrandGlyph size={20} />
+            </span>
             <span>SyMoNeuRaL</span>
           </a>
         }
         sidebarBody={
           <SiteDrawerNav
             user={user}
-            activeId="symonchat"
+            activeId={homeMode ? "overview" : "symonchat"}
             onNavigate={() => setRailOpen(false)}
             topSlot={chatActionsSlot}
             bottomSlot={recentConvsSlot}
+            showSuggest={false}
           />
         }
         sidebarFooter={
@@ -1066,13 +1867,13 @@ export default function SymonChatPage() {
             <Toolbar
               id="sc-zero-banner"
               tone="warn"
-              className="toolbar-fluid"
+              className="toolbar-fluid toolbar-zero"
               style={{ display: !wallet.unlimited && balanceNum <= 0 ? "block" : "none" }}
             >
               <span className="toolbar-msg">
-                <strong>0 tokens remaining.</strong> Add a token pack to continue.
+                <strong>0 tokens remaining.</strong> Top up to continue.
               </span>
-              <button id="btn-zero-buy" type="button" className="btn btn-primary btn-sm" onClick={openPacksModal}>
+              <button id="btn-zero-buy" type="button" className="btn btn-zero-buy btn-sm" onClick={openPacksModal}>
                 Add Credits
               </button>
             </Toolbar>
@@ -1087,15 +1888,6 @@ export default function SymonChatPage() {
                 <span className="toolbar-msg" data-chat-paused={chatUi.bannerDataAttr}>
                   <strong>{chatUi.bannerTitle}</strong> {chatUi.bannerDetail}
                 </span>
-                {isAdminUser(user) && chatUi.adminFixHref && (
-                  <a
-                    className="btn btn-sm"
-                    href={chatUi.adminFixHref}
-                    onClick={(e) => handleLinkClick(e, chatUi.adminFixHref, true)}
-                  >
-                    {chatUi.adminFixLabel}
-                  </a>
-                )}
               </Toolbar>
             )}
           </>
@@ -1107,7 +1899,14 @@ export default function SymonChatPage() {
             onSend={() => sendMessage()}
             onOpenPlugins={() => setPluginsOpen(true)}
             streaming={streaming}
-            placeholder={chatUi.placeholder || "Message Symon…"}
+            placeholder={
+              chatUi.placeholder ||
+              (studioMode === "sigil"
+                ? "Describe a sticker / Symoji, or upload an image…"
+                : studioMode === "code"
+                ? "Write, debug, or preview code…"
+                : "Message Symon 27B…")
+            }
             buildNote={chatUi.composerNote || activeBuildNote}
             inputRef={textareaRef}
             disabled={chatUi.composerDisabled}
@@ -1115,98 +1914,193 @@ export default function SymonChatPage() {
             disabledNote={chatUi.composerNote || "Administrator paused new chat generations · server-enforced"}
             statusLabel={chatUi.badgeText}
             statusTone={chatUi.tone}
+            mode={studioMode}
+            onModeChange={setStudioMode}
+            reasoningEnabled={reasoningEnabled}
+            onToggleReasoning={setReasoningEnabled}
+            reasoningEffort={reasoningEffort}
+            onEffortChange={setReasoningEffort}
+            attachedImage={attachedImage}
+            onPickImage={handlePickImage}
+            onClearImage={() => setAttachedImage(null)}
+            modelOptions={commissionedModels}
+            selectedModel={selectedModel}
+            onSelectModel={setSelectedModel}
+            defaultModelLabel={activeModelLabel}
+            mcpPrivacyMode={mcpPrivacyMode}
+            onPrivacyModeChange={setMcpPrivacyMode}
           />
         }
       >
-        <div ref={scrollRef} id="sc-scroll" className="thread-scroll">
-          {!activeConv || activeConv.messages.length === 0 ? (
-            <div id="sc-welcome" className="welcome">
-              <div className="welcome-logo">S</div>
-              <h2>Ask Symon</h2>
-              <p>Dedicated local inference on SyMoNeuRaL hardware.</p>
-              {chatUi.bannerTitle && (
-                <div className={`notice ${chatUi.tone}`} style={{ maxWidth: 440, marginTop: 12 }} role="status">
-                  <strong>{chatUi.bannerTitle}</strong> {chatUi.bannerDetail}
+        <div className="chat-workspace-row">
+          <div ref={scrollRef} id="sc-scroll" className="thread-scroll">
+            {!activeConv || activeConv.messages.length === 0 ? (
+              <div id="sc-welcome" className="welcome">
+                <div className="welcome-logo" style={{ background: "transparent", border: "none", width: 48, height: 48 }}>
+                  <IconBrandGlyph size={44} />
                 </div>
-              )}
-            </div>
-          ) : (
-            <div id="sc-log" className="thread">
-              {activeConv.messages.map((m, i) =>
-                m.role === "user" ? (
-                  <div key={`u-${i}`} className="turn user">
-                    <div className="bubble">{m.content}</div>
+                <h2>Symon 27B</h2>
+                {chatUi.bannerTitle && (
+                  <div className={`notice ${chatUi.tone}`} style={{ maxWidth: 440, marginTop: 12 }} role="status">
+                    <strong>{chatUi.bannerTitle}</strong> {chatUi.bannerDetail}
                   </div>
-                ) : (
-                  <div key={`a-${i}`} className="turn assistant">
-                    <div className="avatar">S</div>
-                    <div className="asst-col">
-                      {Array.isArray(m.toolExecutions) && m.toolExecutions.length > 0 && (
-                        <div className="tool-attr-list" data-tool-executions="true" aria-label="Verified server tool executions">
-                          {m.toolExecutions.map((rec) => (
-                            <div
-                              key={rec.execution_id}
-                              className="tool-attr-chip"
-                              data-tool-execution-id={rec.execution_id}
-                              data-connector-id={rec.connector_id}
-                              data-connector-state={rec.connector_state}
-                              data-tool-name={rec.tool_name}
-                              data-tool-status={rec.status}
-                            >
-                              <span
-                                className={`status-dot ${
-                                  rec.status === "ok" && rec.connector_state === "connected"
-                                    ? "ok"
-                                    : rec.status === "error" || rec.connector_state === "unavailable"
-                                    ? "err"
-                                    : "warn"
-                                }`}
-                              />
-                              <strong>{rec.connector_label || rec.connector_id}</strong>
-                              <span className="mono">{rec.tool_name}</span>
-                              <span className="badge">{String(rec.connector_state || rec.status).replace(/_/g, " ")}</span>
-                              <span className="mono tool-attr-meta">
-                                {rec.read_only ? "read-only" : ""} · {rec.execution_id}
-                                {rec.latency_ms !== undefined ? ` · ${rec.latency_ms}ms` : ""}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      <div
-                        className={`asst-body ${m.streaming ? "cursor-blink" : ""}`}
-                        style={
-                          m.tone === "warn"
-                            ? { color: "var(--amber)" }
-                            : m.tone === "err"
-                            ? { color: "var(--red)" }
-                            : undefined
-                        }
-                      >
-                        <MarkdownContent content={m.content} />
-                      </div>
-                      <div className="asst-meta">
-                        <span>{m.meta || ""}</span>
-                        {!m.streaming && m.content && (
-                          <button
-                            type="button"
-                            className="meta-copy"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(m.content);
-                              setCopiedIdx(i);
-                              setTimeout(() => setCopiedIdx(-1), 1200);
-                            }}
-                          >
-                            {copiedIdx === i ? "Copied" : "Copy"}
-                          </button>
+                )}
+              </div>
+            ) : (
+              <div id="sc-log" className="thread">
+                {activeConv.messages.map((m, i) =>
+                  m.role === "user" ? (
+                    <div key={`u-${i}`} className="turn user">
+                      <div className="bubble">
+                        {m.uploadPreview && (
+                          <img className="user-upload-thumb" src={m.uploadPreview} alt="Uploaded source" />
                         )}
+                        <div>{m.content}</div>
                       </div>
                     </div>
-                  </div>
-                )
-              )}
-            </div>
-          )}
+                  ) : (
+                    <div key={`a-${i}`} className="turn assistant">
+                      <div className="asst-col">
+                        <div className="asst-header-bar">
+                          <div className="asst-header-left">
+                            <div className="avatar" aria-hidden="true">
+                              <IconBrandGlyph size={16} alt="" />
+                            </div>
+                            <span className="asst-model-title">{activeModelLabel}</span>
+                            <span className="asst-mode-tag">
+                              {m.reasoningEffort && m.reasoningEffort !== "off"
+                                ? `Reasoning · ${m.reasoningEffort}`
+                                : "Direct"}
+                            </span>
+                          </div>
+                        </div>
+                        {(m.reasoning || (m.streaming && m.reasoningEffort && m.reasoningEffort !== "off" && !m.content && !m.queue)) && (
+                          <ThinkingTrace
+                            reasoning={m.reasoning}
+                            streaming={Boolean(m.streaming)}
+                            hasAnswer={Boolean(m.content)}
+                            effort={m.reasoningEffort || "moderate"}
+                            startedAtMs={m.startedAtMs}
+                          />
+                        )}
+                        {m.queue && m.streaming && !m.content && (
+                          <WaitingLoungeCard queue={m.queue} />
+                        )}
+                        {Array.isArray(m.toolExecutions) && m.toolExecutions.length > 0 && (
+                          <div className="tool-attr-list" data-tool-executions="true" aria-label="Verified server tool executions">
+                            {m.toolExecutions.map((rec) => (
+                              <div
+                                key={rec.execution_id}
+                                className="tool-attr-chip"
+                                data-tool-execution-id={rec.execution_id}
+                                data-connector-id={rec.connector_id}
+                                data-connector-state={rec.connector_state}
+                                data-tool-name={rec.tool_name}
+                                data-tool-status={rec.status}
+                              >
+                                <span
+                                  className={`status-dot ${
+                                    rec.status === "ok" && rec.connector_state === "connected"
+                                      ? "ok"
+                                      : rec.status === "error" || rec.connector_state === "unavailable"
+                                      ? "err"
+                                      : "warn"
+                                  }`}
+                                />
+                                <strong>{rec.connector_label || rec.connector_id}</strong>
+                                <span className="mono">{rec.tool_name}</span>
+                                <span className="badge">{String(rec.connector_state || rec.status).replace(/_/g, " ")}</span>
+                                <span className="mono tool-attr-meta">
+                                  {rec.read_only ? "read-only" : ""} · {rec.execution_id}
+                                  {rec.latency_ms !== undefined ? ` · ${rec.latency_ms}ms` : ""}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <div
+                          className={`asst-body ${m.streaming ? "cursor-blink" : ""}`}
+                          style={
+                            m.tone === "warn"
+                              ? { color: "var(--amber)" }
+                              : m.tone === "err"
+                              ? { color: "var(--red)" }
+                              : undefined
+                          }
+                        >
+                          {Array.isArray(m.stickers) &&
+                            m.stickers.map((st, si) => (
+                              <StickerAttachmentCard
+                                key={`stk-${si}`}
+                                sticker={st}
+                                onOpenArtifact={setActiveArtifact}
+                              />
+                            ))}
+                          <RichMarkdown content={m.content} onOpenArtifact={setActiveArtifact} />
+                          {m.suggestState && (
+                            <SuggestCard
+                              suggestState={m.suggestState}
+                              recentSubmissions={myFeedback}
+                              onPickPromptCategory={(catId) => {
+                                updateSuggestTurnState(activeConv.id, i, {
+                                  ...m.suggestState,
+                                  categoryHint: catId,
+                                });
+                                textareaRef.current?.focus();
+                              }}
+                              onSubmitDraft={(payload) =>
+                                submitOrganizedSuggestion(
+                                  activeConv.id,
+                                  i,
+                                  payload,
+                                  m.suggestState.idempotencyKey || `sug_${Date.now()}`
+                                )
+                              }
+                              onCancelDraft={() =>
+                                updateSuggestTurnState(
+                                  activeConv.id,
+                                  i,
+                                  { mode: "cancelled" },
+                                  "Suggestion cancelled — feel free to keep chatting.",
+                                  "0 tokens · cancelled"
+                                )
+                              }
+                            />
+                          )}
+                        </div>
+                        <div className="asst-meta">
+                          <span>{m.meta || ""}</span>
+                          {!m.streaming && m.content && (
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                              <button
+                                type="button"
+                                className="meta-copy"
+                                onClick={() => setFeedbackMap((prev) => ({ ...prev, [i]: prev[i] === "up" ? "" : "up" }))}
+                              >
+                                {feedbackMap[i] === "up" ? "Helpful ✓" : "Good"}
+                              </button>
+                              <button
+                                type="button"
+                                className="meta-copy"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(m.content);
+                                  setCopiedIdx(i);
+                                  setTimeout(() => setCopiedIdx(-1), 1200);
+                                }}
+                              >
+                                {copiedIdx === i ? "Copied" : "Copy"}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )
+                )}
+              </div>
+            )}
+          </div>
+          <ArtifactDrawer artifact={activeArtifact} onClose={() => setActiveArtifact(null)} />
         </div>
       </AppShell>
 
@@ -1230,7 +2124,7 @@ export default function SymonChatPage() {
           </div>
           {(commissionedModels.length > 0 || modelsLoaded) && (
             <label className="field">
-              <span>Commissioned Model</span>
+              <span>Model</span>
               <select
                 id="sc-model-select"
                 className="select-field"
@@ -1259,7 +2153,7 @@ export default function SymonChatPage() {
               id="sc-max-tokens"
               type="number"
               min={16}
-              max={1024}
+              max={4096}
               value={maxTokens}
               onChange={(e) => setMaxTokens(e.target.value)}
             />
@@ -1297,7 +2191,17 @@ export default function SymonChatPage() {
         onBalanceChange={(bal) => setWallet((prev) => ({ ...prev, balance_tokens: bal }))}
       />
 
-      <PluginPickerDialog open={pluginsOpen} onClose={() => setPluginsOpen(false)} authenticated={Boolean(user)} />
+      <PluginPickerDialog
+        open={pluginsOpen}
+        onClose={() => setPluginsOpen(false)}
+        authenticated={Boolean(user)}
+        onOpenDot={() => setDotOpen(true)}
+        onStartSuggest={() => startSuggestFlow("")}
+        onQuickPrompt={(p) => {
+          setStudioMode("sigil");
+          sendMessage(p);
+        }}
+      />
     </div>
   );
 }

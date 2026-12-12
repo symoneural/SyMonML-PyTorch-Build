@@ -56,7 +56,7 @@ SymonStack/
 ## 3. Step-by-Step Build, Controlled Speedups & Core Reuse
 
 ### Step 1 — GPU, Engine & Environment Preflight
-Switch to AMD-only X11 compute mode (`bash scripts/gpu_compute_mode.sh compute`) when claiming full NVIDIA 16 GB VRAM, and ensure no competing LLM trainer holds the GPU before launching CUDA runs:
+Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when claiming full NVIDIA 16 GB VRAM, and ensure no competing LLM trainer holds the GPU before launching CUDA runs:
 
 ```bash
 bash scripts/symon-inspect/01_preflight.sh

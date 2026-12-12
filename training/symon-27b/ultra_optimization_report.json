@@ -1,0 +1,88 @@
+{
+  "timestamp_utc": "2026-12-12T11:15:25Z",
+  "ultra_quality_3w": {
+    "wall_sec": 37.859,
+    "latency_p50_sec": 30.597,
+    "latency_p95_sec": 37.858,
+    "quality_passed": "3/3",
+    "results": [
+      {
+        "label": "mod_arith",
+        "status": 200,
+        "total_sec": 8.921,
+        "ttft_ms": 342.41,
+        "finish_reason": "stop",
+        "reasoning_chars": 386,
+        "raw_tokens": 689,
+        "completion_tokens": 424,
+        "billed_tokens": 1034,
+        "reasoning_multiplier": 1.5,
+        "quality_passed": true,
+        "reply_preview": "By **Fermat's Little Theorem**, since \\(13\\) is prime and \\(\\gcd(7,13)=1\\),\n\n\\[\n7^{12} \\equiv 1 \\pmod{13}.\n\\]\n\nNow divide the exponent:\n\n\\[\n"
+      },
+      {
+        "label": "lock_invariant",
+        "status": 200,
+        "total_sec": 30.597,
+        "ttft_ms": 9162.11,
+        "finish_reason": "stop",
+        "reasoning_chars": 4390,
+        "raw_tokens": 1108,
+        "completion_tokens": 1055,
+        "billed_tokens": 1662,
+        "reasoning_multiplier": 1.5,
+        "quality_passed": true,
+        "reply_preview": "Because Python decides variable scope at compile time: any assignment to `reservation_id` inside the generator makes `reservation_id` local "
+      },
+      {
+        "label": "comb_logic",
+        "status": 200,
+        "total_sec": 37.858,
+        "ttft_ms": 30833.98,
+        "finish_reason": "stop",
+        "reasoning_chars": 353,
+        "raw_tokens": 385,
+        "completion_tokens": 348,
+        "billed_tokens": 578,
+        "reasoning_multiplier": 1.5,
+        "quality_passed": true,
+        "reply_preview": "The word **MISSISSIPPI** has 11 letters with counts:\n\n- \\(M = 1\\)\n- \\(I = 4\\)\n- \\(S = 4\\)\n- \\(P = 2\\)\n\nThe number of distinct permutations i"
+      }
+    ]
+  },
+  "fair_queue_mix_2ultra_2std": {
+    "wall_sec": 35.762,
+    "standard_latencies_sec": [
+      5.731,
+      3.052
+    ],
+    "ultra_latencies_sec": [
+      35.761,
+      23.249
+    ],
+    "queue_snapshot": {
+      "ok": true,
+      "active": 0,
+      "active_ultra": 0,
+      "queued": 0,
+      "queued_ultra": 0,
+      "paused": false,
+      "max_concurrent": 2,
+      "max_ultra_concurrent": 1,
+      "max_queue_depth": 24,
+      "est_wait_sec": 0,
+      "avg_turn_sec": 16.29,
+      "completed_turns": 8,
+      "rejected_burst": 0,
+      "rejected_full": 0,
+      "peak_active": 2,
+      "peak_waiting": 2,
+      "busy": false
+    }
+  },
+  "billing_audit": {
+    "client_billed_sum": 6404,
+    "db_debits_sum": 6404,
+    "exact_match": true
+  }
+}

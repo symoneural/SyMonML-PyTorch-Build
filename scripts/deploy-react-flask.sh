@@ -239,8 +239,6 @@ PORTAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STACK_ROOT="$(cd "${PORTAL_DIR}/.." && pwd)"
 export PORTAL_PORT="$(tr -d '[:space:]' < "${PORTAL_DIR}/PORT")"
 export PORTAL_HOST="${PORTAL_HOST:-127.0.0.1}"
-export PORTAL_API_UPSTREAM="${PORTAL_API_UPSTREAM:-http://127.0.0.1:9100}"
-export PORTAL_MCP_UPSTREAM="${PORTAL_MCP_UPSTREAM:-http://127.0.0.1:9300}"
 if [[ -x "${PORTAL_DIR}/.venv/bin/python" ]]; then
     PY="${PORTAL_DIR}/.venv/bin/python"
 elif [[ -x "${STACK_ROOT}/.venv/bin/python" ]]; then
@@ -304,7 +302,7 @@ if ! curl -sS --max-time 8 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/
 fi
 echo "   /health 200 OK"
 
-GUEST_ROUTES=$(curl -sS --max-time 5 http://127.0.0.1:9100/openapi.json \
+GUEST_ROUTES=$(curl -sS --max-time 5 http://127.0.0.1:8000/openapi.json \
     | python3 -c 'import sys,json; d=json.load(sys.stdin); print(len([p for p in d.get("paths",{}) if "guest" in p]))')
 if [[ "${GUEST_ROUTES}" != "0" ]]; then
     echo "FATAL: engine still exposes ${GUEST_ROUTES} guest routes (expected 0); roll back NOW."

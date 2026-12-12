@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
 import SiteDrawerNav from "../components/SiteDrawerNav.jsx";
-import { IconBook, IconRefresh, IconSearch } from "../components/Icons.jsx";
+import { IconBook, IconBrandGlyph, IconRefresh, IconSearch } from "../components/Icons.jsx";
 import { handleLinkClick, isAdminUser, navigateTo } from "../nav/destinations.js";
 import { reqJson } from "../utils/api.js";
 
@@ -106,13 +106,15 @@ export default function LearnPage() {
 
   const sidebarHeader = (
     <a className="brand" href="/" onClick={(e) => handleLinkClick(e, "/", true, () => setDrawerOpen(false))}>
-      <span className="brand-mark">S</span>
+      <span className="brand-mark">
+        <IconBrandGlyph size={22} />
+      </span>
       <span>SyMoNeuRaL</span>
     </a>
   );
 
   const sidebarBody = (
-    <SiteDrawerNav user={user} activeId="learn" onNavigate={() => setDrawerOpen(false)} />
+    <SiteDrawerNav user={user} showAdminNav activeId="learn" onNavigate={() => setDrawerOpen(false)} />
   );
 
   if (!authReady) {

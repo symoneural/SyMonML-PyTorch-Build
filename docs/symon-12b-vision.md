@@ -52,7 +52,7 @@ SymonStack/
 ## 3. Step-by-Step Build & Setup
 
 ### Step 1 — GPU, Engine & Environment Preflight
-Switch to AMD-only X11 compute mode (`bash scripts/gpu_compute_mode.sh compute`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `training/engines/multimodal_omni/`:
+Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `training/engines/multimodal_omni/`:
 
 ```bash
 bash scripts/symon-12b-vision/01_preflight.sh

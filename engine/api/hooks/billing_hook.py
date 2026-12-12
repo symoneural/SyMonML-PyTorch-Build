@@ -6,13 +6,14 @@ Zero third-party SDK bloat: talks directly to Stripe REST API v1 via HTTPS, veri
 every customer's token balance atomically in SQLite (`engine/api/data/symon_billing.sqlite3`).
 
 Token Packs (Commercial Pricing):
-  - starter : $5.00  ->   250,000 tokens
-  - pro     : $15.00 -> 1,000,000 tokens
-  - power   : $40.00 -> 3,000,000 tokens
+  - starter : $9.00  ->   350,000 tokens  ($25.71 / 1M)
+  - pro     : $24.00 -> 1,200,000 tokens  ($20.00 / 1M)
+  - power   : $59.00 -> 3,500,000 tokens  ($16.86 / 1M)
 
 Environment / Secrets (stored outside git in ~/.config/symon/stripe.env):
   - STRIPE_API_KEY          (Recommended: Restricted API Key rk_test_... / rk_live_..., falls back to STRIPE_SECRET_KEY)
   - STRIPE_WEBHOOK_SECRET   (whsec_... from `stripe listen` or Stripe Dashboard)
+  - STRIPE_PRICE_SCHEMA     (set to "v2" when STRIPE_PRICE_* reflect $9/$24/$59 packs)
   - STRIPE_PRICE_STARTER    (optional price_... from `stripe_setup.sh`)
   - STRIPE_PRICE_PRO        (optional price_... from `stripe_setup.sh`)
   - STRIPE_PRICE_POWER      (optional price_... from `stripe_setup.sh`)
@@ -30,10 +31,20 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+class InsufficientTokensError(Exception):
+    """Raised cleanly when a wallet lacks enough available tokens for atomic reservation."""
+
+    def __init__(self, balance: int, required: int) -> None:
+        self.balance = int(balance)
+        self.required = int(required)
+        super().__init__(f"Insufficient tokens (balance={self.balance}, required={self.required})")
+
 
 API_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 BILLING_DB_PATH = Path(os.environ.get("SYMON_BILLING_DB", str(API_DATA_DIR / "symon_billing.sqlite3")))
@@ -46,35 +57,62 @@ CHECKOUT_INTEGRATION_SHAPE: dict[str, str] = {
     "origin_context": "web",
 }
 
+STANDARD_IMAGE_TOKENS = 500
+HD_IMAGE_TOKENS = 750
+ULTRA_TOKEN_MULTIPLIER = 1.5
+STRIPE_DEFAULT_TAX_CODE = os.environ.get("STRIPE_PRODUCT_TAX_CODE", "txcd_10105001").strip() or "txcd_10105001"
+
 TOKEN_PACKS: dict[str, dict[str, Any]] = {
     "starter": {
         "id": "starter",
         "name": "Starter Pack",
-        "price_cents": 500,
-        "price_display": "$5",
-        "tokens": 250_000,
+        "price_cents": 900,
+        "price_display": "$9",
+        "tokens": 350_000,
+        "rate_display": "$25.71 / 1M",
         "price_env": "STRIPE_PRICE_STARTER",
-        "description": "250,000 SymonChat tokens (~180,000 words).",
+        "description": "350,000 SymonChat tokens (~$25.71 / 1M · low payment fee drag).",
     },
     "pro": {
         "id": "pro",
         "name": "Pro Pack",
-        "price_cents": 1500,
-        "price_display": "$15",
-        "tokens": 1_000_000,
+        "price_cents": 2400,
+        "price_display": "$24",
+        "tokens": 1_200_000,
+        "rate_display": "$20.00 / 1M",
         "price_env": "STRIPE_PRICE_PRO",
-        "description": "1,000,000 SymonChat tokens — best everyday value.",
+        "description": "1,200,000 SymonChat tokens ($20.00 / 1M) — best everyday value.",
     },
     "power": {
         "id": "power",
-        "name": "Power Pack",
-        "price_cents": 4000,
-        "price_display": "$40",
-        "tokens": 3_000_000,
+        "name": "Studio Pack",
+        "price_cents": 5900,
+        "price_display": "$59",
+        "tokens": 3_500_000,
+        "rate_display": "$16.86 / 1M",
         "price_env": "STRIPE_PRICE_POWER",
-        "description": "3,000,000 SymonChat tokens for heavy commercial usage.",
+        "description": "3,500,000 SymonChat tokens ($16.86 / 1M) for heavy commercial & team workloads.",
     },
 }
+
+
+def image_token_cost(size: int = 768, steps: int = 10) -> int:
+    """Meter CUDA diffusion renders proportionally to GPU time + disc-swap cost."""
+    return HD_IMAGE_TOKENS if (int(size or 768) > 768 or int(steps or 10) > 12) else STANDARD_IMAGE_TOKENS
+
+
+def apply_reasoning_multiplier(
+    raw_tokens: int,
+    *,
+    reasoning_enabled: bool | None = None,
+    reasoning_effort: str | None = None,
+) -> tuple[int, float]:
+    """Apply 1.5x billing weight for Ultra reasoning lanes due to GPU occupancy."""
+    raw = max(1, int(raw_tokens))
+    effort = str(reasoning_effort or "").strip().lower()
+    if reasoning_enabled is not False and effort in ("ultra", "xhigh"):
+        return max(1, int(round(raw * ULTRA_TOKEN_MULTIPLIER))), ULTRA_TOKEN_MULTIPLIER
+    return raw, 1.0
 
 
 def _load_stripe_env() -> dict[str, str]:
@@ -94,6 +132,8 @@ def _load_stripe_env() -> dict[str, str]:
         "STRIPE_PRICE_STARTER",
         "STRIPE_PRICE_PRO",
         "STRIPE_PRICE_POWER",
+        "STRIPE_PRICE_SCHEMA",
+        "STRIPE_AUTOMATIC_TAX",
     ):
         if os.environ.get(key):
             cfg[key] = os.environ[key].strip()
@@ -215,8 +255,44 @@ class BillingLedgerHook:
 
                 CREATE INDEX IF NOT EXISTS idx_stripe_events_session_id
                     ON stripe_events(session_id);
+
+                CREATE TABLE IF NOT EXISTS token_reservations (
+                    reservation_id TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL,
+                    email TEXT NOT NULL DEFAULT '',
+                    reserved_tokens INTEGER NOT NULL,
+                    actual_tokens INTEGER NOT NULL DEFAULT 0,
+                    status TEXT NOT NULL DEFAULT 'held',
+                    kind TEXT NOT NULL DEFAULT 'chat_usage',
+                    idempotency_key TEXT NOT NULL DEFAULT '',
+                    note TEXT NOT NULL DEFAULT '',
+                    expires_epoch REAL NOT NULL,
+                    created_utc TEXT NOT NULL,
+                    updated_utc TEXT NOT NULL
+                );
+
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_reservations_user_idem
+                    ON token_reservations(user_id, idempotency_key)
+                    WHERE idempotency_key != '';
                 """
             )
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(token_ledger)").fetchall()}
+            if "idempotency_key" not in cols:
+                conn.execute("ALTER TABLE token_ledger ADD COLUMN idempotency_key TEXT DEFAULT ''")
+            if "payment_intent" not in cols:
+                conn.execute("ALTER TABLE token_ledger ADD COLUMN payment_intent TEXT NOT NULL DEFAULT ''")
+            ev_cols = {r[1] for r in conn.execute("PRAGMA table_info(stripe_events)").fetchall()}
+            if "payment_intent" not in ev_cols:
+                conn.execute("ALTER TABLE stripe_events ADD COLUMN payment_intent TEXT NOT NULL DEFAULT ''")
+            conn.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_ledger_usage_idem
+                    ON token_ledger(user_id, idempotency_key)
+                    WHERE idempotency_key != '';
+                """
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_ledger_pi ON token_ledger(payment_intent);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_stripe_events_pi ON stripe_events(payment_intent);")
             conn.commit()
 
     def stripe_status(self) -> dict[str, Any]:
@@ -238,8 +314,52 @@ class BillingLedgerHook:
             "env_file": str(STRIPE_ENV_FILE),
         }
 
+    def stripe_readiness_audit(self) -> dict[str, Any]:
+        """Return concrete production Stripe live-switch readiness status and blockers."""
+        cfg = _load_stripe_env()
+        st = self.stripe_status()
+        public_origins = [
+            o.strip()
+            for o in os.environ.get(
+                "SYMON_PUBLIC_ORIGINS",
+                "https://symoneural.com,https://www.symoneural.com,http://127.0.0.1:8000",
+            ).split(",")
+            if o.strip()
+        ]
+        https_origin_pinned = any(o.startswith("https://") for o in public_origins) and "*" not in public_origins
+        v2_prices = cfg.get("STRIPE_PRICE_SCHEMA") == "v2" and all(cfg.get(p["price_env"]) for p in TOKEN_PACKS.values())
+        auto_tax = cfg.get("STRIPE_AUTOMATIC_TAX") == "1"
+        blockers: list[str] = []
+        if st["mode"] != "live":
+            blockers.append("STRIPE_API_KEY is currently in test/sandbox mode (needs rk_live_... restricted key).")
+        if not st["webhook_configured"]:
+            blockers.append("STRIPE_WEBHOOK_SECRET missing (needs live webhook endpoint signing secret whsec_...).")
+        if not https_origin_pinned:
+            blockers.append("SYMON_PUBLIC_ORIGINS must explicitly pin https://symoneural.com without wildcards.")
+        return {
+            "ok": True,
+            "ready_for_live": len(blockers) == 0,
+            "mode": st["mode"],
+            "key_kind": st["key_kind"],
+            "webhook_configured": st["webhook_configured"],
+            "price_schema_v2_configured": v2_prices,
+            "dynamic_price_data_fallback": not v2_prices,
+            "automatic_tax_enabled": auto_tax,
+            "https_origin_pinned": https_origin_pinned,
+            "refund_dispute_clawback_supported": True,
+            "blocking_prerequisites": blockers,
+            "recommended_checklist": [
+                "Complete Stripe business verification, payout bank account, and statement descriptor (SYMONEURAL).",
+                "Create a live webhook destination in Stripe Dashboard pointing to https://symoneural.com/api/billing/webhook for checkout.session.completed, checkout.session.async_payment_succeeded, charge.refunded, and charge.dispute.created.",
+                "Run `bash ~/SymonStack/engine/api/stripe_setup.sh --live` (or set STRIPE_API_KEY=rk_live_... + STRIPE_WEBHOOK_SECRET=whsec_... in ~/.config/symon/stripe.env chmod 600).",
+                "Enable Stripe Tax registrations + set STRIPE_AUTOMATIC_TAX=1 once tax nexus is configured.",
+                "Publish public /terms/ and /privacy/ pages linked from checkout/footer and execute one real $9 Starter live smoke purchase + refund test.",
+            ],
+        }
+
     def list_packs(self) -> list[dict[str, Any]]:
         cfg = _load_stripe_env()
+        use_v2_ids = cfg.get("STRIPE_PRICE_SCHEMA") == "v2"
         out = []
         for p in TOKEN_PACKS.values():
             out.append(
@@ -249,8 +369,9 @@ class BillingLedgerHook:
                     "price_cents": p["price_cents"],
                     "price_display": p["price_display"],
                     "tokens": p["tokens"],
+                    "rate_display": p.get("rate_display", ""),
                     "description": p["description"],
-                    "stripe_price_configured": bool(cfg.get(p["price_env"])),
+                    "stripe_price_configured": bool(use_v2_ids and cfg.get(p["price_env"])),
                 }
             )
         return out
@@ -324,6 +445,228 @@ class BillingLedgerHook:
             conn.commit()
             return dict(row)
 
+    def _expire_stale_holds_locked(self, conn: sqlite3.Connection) -> int:
+        now_ep = time.time()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        stale = conn.execute(
+            """
+            SELECT reservation_id, user_id, reserved_tokens
+            FROM token_reservations
+            WHERE status = 'held' AND expires_epoch <= ?
+            """,
+            (now_ep,),
+        ).fetchall()
+        for r in stale:
+            conn.execute(
+                """
+                UPDATE token_wallets
+                SET balance_tokens = balance_tokens + ?, updated_utc = ?
+                WHERE user_id = ?
+                """,
+                (int(r["reserved_tokens"]), now_iso, int(r["user_id"])),
+            )
+            conn.execute(
+                """
+                UPDATE token_reservations
+                SET status = 'expired_refunded', updated_utc = ?
+                WHERE reservation_id = ?
+                """,
+                (now_iso, r["reservation_id"]),
+            )
+        return len(stale)
+
+    def reserve_tokens(
+        self,
+        *,
+        user_id: int,
+        email: str,
+        tokens: int,
+        kind: str = "chat_usage",
+        note: str = "",
+        idempotency_key: str = "",
+        allow_partial: bool = False,
+        ttl_sec: int = 900,
+    ) -> dict[str, Any]:
+        """Atomically verify & lock tokens BEFORE running GPU inference or image generation."""
+        req_tok = max(1, int(tokens))
+        idem = (idempotency_key or "").strip()[:120]
+        now_iso = datetime.now(timezone.utc).isoformat()
+        exp_ep = time.time() + max(60, int(ttl_sec))
+        with self._tx() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO token_wallets
+                    (user_id, email, balance_tokens, lifetime_purchased, lifetime_spent, updated_utc)
+                VALUES (?, ?, 0, 0, 0, ?)
+                """,
+                (user_id, email, now_iso),
+            )
+            self._expire_stale_holds_locked(conn)
+            if idem:
+                prev = conn.execute(
+                    "SELECT * FROM token_reservations WHERE user_id = ? AND idempotency_key = ?",
+                    (user_id, idem),
+                ).fetchone()
+                if prev is not None:
+                    w_row = conn.execute("SELECT * FROM token_wallets WHERE user_id = ?", (user_id,)).fetchone()
+                    conn.commit()
+                    return {
+                        **dict(prev),
+                        "held_tokens": int(prev["reserved_tokens"]),
+                        "balance_after_hold": int(w_row["balance_tokens"]),
+                        "duplicate": True,
+                    }
+
+            row = conn.execute("SELECT * FROM token_wallets WHERE user_id = ?", (user_id,)).fetchone()
+            cur_bal = int(row["balance_tokens"])
+            if cur_bal <= 0 or (not allow_partial and cur_bal < req_tok):
+                conn.commit()
+                raise InsufficientTokensError(cur_bal, req_tok)
+            hold = min(cur_bal, req_tok) if allow_partial else req_tok
+            new_bal = cur_bal - hold
+            rid = f"res_{uuid.uuid4().hex[:14]}"
+            conn.execute(
+                """
+                UPDATE token_wallets
+                SET email = COALESCE(NULLIF(?, ''), email),
+                    balance_tokens = ?,
+                    updated_utc = ?
+                WHERE user_id = ?
+                """,
+                (email, new_bal, now_iso, user_id),
+            )
+            conn.execute(
+                """
+                INSERT INTO token_reservations
+                    (reservation_id, user_id, email, reserved_tokens, actual_tokens, status, kind, idempotency_key, note, expires_epoch, created_utc, updated_utc)
+                VALUES (?, ?, ?, ?, 0, 'held', ?, ?, ?, ?, ?, ?)
+                """,
+                (rid, user_id, row["email"], hold, kind, idem, note, exp_ep, now_iso, now_iso),
+            )
+            conn.commit()
+            return {
+                "reservation_id": rid,
+                "user_id": user_id,
+                "held_tokens": hold,
+                "balance_after_hold": new_bal,
+                "status": "held",
+                "duplicate": False,
+            }
+
+    def settle_reservation(
+        self,
+        *,
+        reservation_id: str,
+        actual_tokens: int,
+        note: str = "",
+    ) -> dict[str, Any]:
+        """Settle a held token reservation into ONE immutable net ledger entry, refunding any surplus."""
+        spend = max(1, int(actual_tokens))
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._tx() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            res = conn.execute(
+                "SELECT * FROM token_reservations WHERE reservation_id = ?",
+                (reservation_id,),
+            ).fetchone()
+            if res is None:
+                raise KeyError(f"Unknown reservation {reservation_id}")
+            uid = int(res["user_id"])
+            if res["status"] != "held":
+                w_row = conn.execute("SELECT * FROM token_wallets WHERE user_id = ?", (uid,)).fetchone()
+                conn.commit()
+                return dict(w_row)
+
+            w_row = conn.execute("SELECT * FROM token_wallets WHERE user_id = ?", (uid,)).fetchone()
+            cur_bal = int(w_row["balance_tokens"])
+            held = int(res["reserved_tokens"])
+            if spend <= held:
+                refund = held - spend
+                new_bal = cur_bal + refund
+                final_spend = spend
+            else:
+                extra = min(cur_bal, spend - held)
+                new_bal = cur_bal - extra
+                final_spend = held + extra
+
+            conn.execute(
+                """
+                UPDATE token_wallets
+                SET balance_tokens = ?,
+                    lifetime_spent = lifetime_spent + ?,
+                    updated_utc = ?
+                WHERE user_id = ?
+                """,
+                (new_bal, final_spend, now_iso, uid),
+            )
+            conn.execute(
+                """
+                INSERT INTO token_ledger
+                    (user_id, email, delta_tokens, balance_after, kind, idempotency_key, note, created_utc)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    uid,
+                    w_row["email"],
+                    -final_spend,
+                    new_bal,
+                    res["kind"] or "chat_usage",
+                    res["idempotency_key"] or "",
+                    note or res["note"] or "symonchat",
+                    now_iso,
+                ),
+            )
+            conn.execute(
+                """
+                UPDATE token_reservations
+                SET actual_tokens = ?, status = 'settled', note = COALESCE(NULLIF(?, ''), note), updated_utc = ?
+                WHERE reservation_id = ?
+                """,
+                (final_spend, note, now_iso, reservation_id),
+            )
+            conn.commit()
+            updated = conn.execute("SELECT * FROM token_wallets WHERE user_id = ?", (uid,)).fetchone()
+            return dict(updated)
+
+    def release_reservation(self, *, reservation_id: str, reason: str = "aborted") -> dict[str, Any]:
+        """Refund a held token reservation completely when GPU work fails before producing output."""
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._tx() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            res = conn.execute(
+                "SELECT * FROM token_reservations WHERE reservation_id = ?",
+                (reservation_id,),
+            ).fetchone()
+            if res is None:
+                return {"ok": False, "reason": "not_found"}
+            uid = int(res["user_id"])
+            if res["status"] != "held":
+                w_row = conn.execute("SELECT * FROM token_wallets WHERE user_id = ?", (uid,)).fetchone()
+                conn.commit()
+                return dict(w_row)
+
+            held = int(res["reserved_tokens"])
+            conn.execute(
+                """
+                UPDATE token_wallets
+                SET balance_tokens = balance_tokens + ?, updated_utc = ?
+                WHERE user_id = ?
+                """,
+                (held, now_iso, uid),
+            )
+            conn.execute(
+                """
+                UPDATE token_reservations
+                SET status = 'released', note = ?, updated_utc = ?
+                WHERE reservation_id = ?
+                """,
+                (f"released:{reason}"[:160], now_iso, reservation_id),
+            )
+            conn.commit()
+            updated = conn.execute("SELECT * FROM token_wallets WHERE user_id = ?", (uid,)).fetchone()
+            return dict(updated)
+
     def deduct_tokens(
         self,
         *,
@@ -331,8 +674,10 @@ class BillingLedgerHook:
         email: str,
         tokens: int,
         note: str = "symonchat",
+        idempotency_key: str = "",
     ) -> dict[str, Any]:
         spend = max(1, int(tokens))
+        idem = (idempotency_key or "").strip()[:120]
         now = datetime.now(timezone.utc).isoformat()
         with self._tx() as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -344,6 +689,15 @@ class BillingLedgerHook:
                 """,
                 (user_id, email, now),
             )
+            if idem:
+                existing = conn.execute(
+                    "SELECT 1 FROM token_ledger WHERE user_id = ? AND idempotency_key = ?",
+                    (user_id, idem),
+                ).fetchone()
+                if existing is not None:
+                    updated = conn.execute("SELECT * FROM token_wallets WHERE user_id = ?", (user_id,)).fetchone()
+                    conn.commit()
+                    return dict(updated)
             row = conn.execute("SELECT * FROM token_wallets WHERE user_id = ?", (user_id,)).fetchone()
             cur_bal = int(row["balance_tokens"])
             new_bal = max(0, cur_bal - spend)
@@ -363,10 +717,10 @@ class BillingLedgerHook:
             conn.execute(
                 """
                 INSERT INTO token_ledger
-                    (user_id, email, delta_tokens, balance_after, kind, note, created_utc)
-                VALUES (?, ?, ?, ?, 'chat_usage', ?, ?)
+                    (user_id, email, delta_tokens, balance_after, kind, idempotency_key, note, created_utc)
+                VALUES (?, ?, ?, ?, 'chat_usage', ?, ?, ?)
                 """,
-                (user_id, row["email"], actual_delta, new_bal, note, now),
+                (user_id, row["email"], actual_delta, new_bal, idem, note, now),
             )
             conn.commit()
             updated = conn.execute("SELECT * FROM token_wallets WHERE user_id = ?", (user_id,)).fetchone()
@@ -506,7 +860,7 @@ class BillingLedgerHook:
             "metadata[tokens]": str(pack["tokens"]),
             "line_items[0][quantity]": "1",
         }
-        configured_price = cfg.get(pack["price_env"], "")
+        configured_price = cfg.get(pack["price_env"], "") if cfg.get("STRIPE_PRICE_SCHEMA") == "v2" else ""
         if configured_price:
             form["line_items[0][price]"] = configured_price
         else:
@@ -514,6 +868,11 @@ class BillingLedgerHook:
             form["line_items[0][price_data][unit_amount]"] = str(pack["price_cents"])
             form["line_items[0][price_data][product_data][name]"] = f"SyMoNeuRaL {pack['name']} ({pack['tokens']:,} tokens)"
             form["line_items[0][price_data][product_data][description]"] = pack["description"]
+            form["line_items[0][price_data][product_data][tax_code]"] = (
+                cfg.get("STRIPE_PRODUCT_TAX_CODE") or STRIPE_DEFAULT_TAX_CODE
+            )
+        if cfg.get("STRIPE_AUTOMATIC_TAX") == "1":
+            form["automatic_tax[enabled]"] = "true"
 
         encoded = urllib.parse.urlencode(form).encode("utf-8")
         auth_b64 = base64.b64encode(f"{api_key}:".encode("utf-8")).decode("ascii")
@@ -551,6 +910,7 @@ class BillingLedgerHook:
         event_type: str = "checkout.session.completed",
     ) -> dict[str, Any]:
         session_id = str(obj.get("id") or "").strip()
+        pi_id = str(obj.get("payment_intent") or "").strip()
         stripe_ref = session_id or event_id
         now = datetime.now(timezone.utc).isoformat()
         payment_status = str(obj.get("payment_status") or "").strip().lower()
@@ -576,8 +936,8 @@ class BillingLedgerHook:
                 if fulfilled:
                     if event_id:
                         conn.execute(
-                            "INSERT OR IGNORE INTO stripe_events (event_id, session_id, event_type, processed_utc) VALUES (?, ?, ?, ?)",
-                            (event_id, session_id, event_type, now),
+                            "INSERT OR IGNORE INTO stripe_events (event_id, session_id, event_type, processed_utc, payment_intent) VALUES (?, ?, ?, ?, ?)",
+                            (event_id, session_id, event_type, now, pi_id),
                         )
                     conn.commit()
                     return {"ok": True, "duplicate": True, "event_id": event_id, "session_id": session_id, "credited": None}
@@ -615,8 +975,8 @@ class BillingLedgerHook:
                     conn.execute(
                         """
                         INSERT INTO token_ledger
-                            (user_id, email, delta_tokens, balance_after, kind, pack_id, amount_cents, stripe_ref, note, created_utc)
-                        VALUES (?, ?, ?, ?, 'purchase', ?, ?, ?, ?, ?)
+                            (user_id, email, delta_tokens, balance_after, kind, pack_id, amount_cents, stripe_ref, payment_intent, note, created_utc)
+                        VALUES (?, ?, ?, ?, 'purchase', ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             user_id,
@@ -626,6 +986,7 @@ class BillingLedgerHook:
                             pack_id,
                             amount_cents,
                             stripe_ref,
+                            pi_id,
                             f"Stripe Checkout {pack_id or 'pack'} ({session_id or event_id})",
                             now,
                         ),
@@ -635,10 +996,10 @@ class BillingLedgerHook:
             if event_id:
                 conn.execute(
                     """
-                    INSERT OR IGNORE INTO stripe_events (event_id, session_id, event_type, processed_utc)
-                    VALUES (?, ?, ?, ?)
+                    INSERT OR IGNORE INTO stripe_events (event_id, session_id, event_type, processed_utc, payment_intent)
+                    VALUES (?, ?, ?, ?, ?)
                     """,
-                    (event_id, session_id, event_type, now),
+                    (event_id, session_id, event_type, now, pi_id),
                 )
             conn.commit()
 
@@ -695,6 +1056,77 @@ class BillingLedgerHook:
             "wallet": wallet,
         }
 
+    def _process_refund_or_dispute(
+        self,
+        obj: dict[str, Any],
+        *,
+        event_id: str,
+        event_type: str,
+    ) -> dict[str, Any]:
+        """Idempotently claw back unused tokens on charge.refunded or charge.dispute.created."""
+        pi_id = str(obj.get("payment_intent") or "").strip()
+        charge_id = str(obj.get("charge") or obj.get("id") or "").strip()
+        now = datetime.now(timezone.utc).isoformat()
+        with self._tx() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if event_id:
+                seen = conn.execute("SELECT event_id FROM stripe_events WHERE event_id = ?", (event_id,)).fetchone()
+                if seen:
+                    conn.commit()
+                    return {"ok": True, "duplicate": True, "event_id": event_id, "event_type": event_type, "clawed_back": 0}
+            orig = None
+            if pi_id:
+                orig = conn.execute(
+                    "SELECT * FROM token_ledger WHERE kind = 'purchase' AND payment_intent = ? ORDER BY id DESC LIMIT 1",
+                    (pi_id,),
+                ).fetchone()
+            clawed = 0
+            if orig is not None:
+                uid = int(orig["user_id"])
+                orig_tokens = int(orig["delta_tokens"])
+                orig_cents = int(orig["amount_cents"] or 0)
+                refunded_cents = int(obj.get("amount_refunded") or obj.get("amount") or orig_cents)
+                ratio = min(1.0, refunded_cents / orig_cents) if (orig_cents > 0 and event_type == "charge.refunded") else 1.0
+                target_claw = max(0, int(round(orig_tokens * ratio)))
+                w_row = conn.execute("SELECT * FROM token_wallets WHERE user_id = ?", (uid,)).fetchone()
+                if w_row is not None and target_claw > 0:
+                    cur_bal = int(w_row["balance_tokens"])
+                    clawed = min(cur_bal, target_claw)
+                    new_bal = cur_bal - clawed
+                    if clawed > 0:
+                        conn.execute(
+                            "UPDATE token_wallets SET balance_tokens = ?, updated_utc = ? WHERE user_id = ?",
+                            (new_bal, now, uid),
+                        )
+                    kind_label = "dispute_clawback" if "dispute" in event_type else "refund_clawback"
+                    conn.execute(
+                        """
+                        INSERT INTO token_ledger
+                            (user_id, email, delta_tokens, balance_after, kind, pack_id, amount_cents, stripe_ref, payment_intent, note, created_utc)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            uid,
+                            w_row["email"],
+                            -clawed,
+                            new_bal,
+                            kind_label,
+                            orig["pack_id"] or "",
+                            -refunded_cents,
+                            charge_id or pi_id,
+                            pi_id,
+                            f"{event_type} ({pi_id or charge_id})",
+                            now,
+                        ),
+                    )
+            if event_id:
+                conn.execute(
+                    "INSERT OR IGNORE INTO stripe_events (event_id, session_id, event_type, processed_utc, payment_intent) VALUES (?, ?, ?, ?, ?)",
+                    (event_id, charge_id, event_type, now, pi_id),
+                )
+            conn.commit()
+            return {"ok": True, "duplicate": False, "event_id": event_id, "event_type": event_type, "clawed_back": clawed}
+
     # --- Stripe Webhook Handler (Idempotent, Atomic, HMAC-SHA256 Verified) ---
     def process_webhook_event(self, payload: bytes, sig_header: str | None) -> dict[str, Any]:
         cfg = _load_stripe_env()
@@ -705,10 +1137,16 @@ class BillingLedgerHook:
             raise PermissionError("Invalid Stripe-Signature header.")
 
         event = json.loads(payload.decode("utf-8"))
+        api_key = _resolve_api_key(cfg)
+        if api_key.startswith(("rk_live_", "sk_live_")) and ("livemode" in event) and event.get("livemode") is False:
+            raise PermissionError("Test-mode webhook event rejected while live Stripe key is active.")
+
         event_id = str(event.get("id", "")).strip()
         event_type = str(event.get("type", "")).strip()
         if not event_id:
             raise ValueError("Missing Stripe event id.")
 
         obj = (event.get("data") or {}).get("object") or {}
+        if event_type in ("charge.refunded", "charge.dispute.created"):
+            return self._process_refund_or_dispute(obj, event_id=event_id, event_type=event_type)
         return self.fulfill_checkout_session_object(obj, event_id=event_id, event_type=event_type)

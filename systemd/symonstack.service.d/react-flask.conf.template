@@ -33,7 +33,12 @@
 # of those belong in EnvironmentFile= (stripe.env), not in a committed file.
 
 [Service]
+# Leave SYMON_LOCAL_TRANSPORT unset here so engine/api/data/local_transport.json & Admin UI toggle take effect cleanly (defaults to uds hybrid).
 Environment=SYMON_CHAT_DEFAULT_BACKEND=cpp
 Environment=SYMON_AUTOLOAD=0
-Environment=SYMON_CHAT_MODEL_LABEL=sft_chat_322m (Symon SFT Step-3040 · Q8_0 CPU)
-Environment=SYMON_CHAT_BUILD_NOTE=SyMoNeuRaL SFT Chat 322M Step-3040 (Q8_0 CPU) · Stripe Sandbox
+Environment=CPP_GPU_LAYERS=999
+Environment=SYMON_DISABLE_MMPROJ=0
+Environment=SYMON_IMAGE_MAX_TOKENS=1024
+Environment="SYMON_CHAT_MODEL_LABEL=Symon 27B"
+Environment="SYMON_CHAT_BUILD_NOTE=Symon 27B · Chat · Code · Sigils · Tools"
+Environment=SYMON_OPEN_MCP_ENABLED=1

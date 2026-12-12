@@ -11,22 +11,22 @@ const APPROVED_MEDIA = [];
 
 const SYSTEM_SNAPSHOTS = [
   {
-    id: "inference",
-    tag: "Runtime",
-    title: "Native C++ & PyTorch Inference",
-    summary: "Dedicated Linux host running local C++ GGUF serving and PyTorch inference behind same-origin HTTPS.",
+    id: "speed",
+    tag: "Speed",
+    title: "51.5 tok/s",
+    summary: "0.16s first token.",
   },
   {
-    id: "training",
-    tag: "Training",
-    title: "Reproducible 322M Pipeline",
-    summary: "Deterministic offline SFT baselines verified bit-for-bit across paired runs with SHA-256 checkpoint provenance.",
+    id: "model",
+    tag: "Model",
+    title: "Symon 27B",
+    summary: "262K context · 12/12 coding.",
   },
   {
-    id: "storage",
-    tag: "Storage",
-    title: "Self-Hosted S3 Artifacts",
-    summary: "All model checkpoints, binary shards, and exports checksum-verified in local MinIO storage.",
+    id: "modes",
+    tag: "Studio",
+    title: "Chat · Code · Sigils",
+    summary: "Tools + SVG export.",
   },
 ];
 
@@ -73,10 +73,7 @@ export default function GalleryPage() {
       <div className="screen-pane screen-pane-top" data-page-state="gallery">
         <div className="section-head section-head-stack">
           <h2>Product Gallery</h2>
-          <p style={{ marginBottom: 0 }}>
-            Approved SyMoNeuRaL hardware, training, and interface captures live here — separate
-            from the homepage and free of internal developer mockups.
-          </p>
+          <p style={{ marginBottom: 0 }}>Hardware and interface captures.</p>
         </div>
 
         {APPROVED_MEDIA.length > 0 ? (
@@ -93,19 +90,14 @@ export default function GalleryPage() {
           </div>
         ) : (
           <div className="compact-card" style={{ marginTop: 16 }} data-gallery-empty="true">
-            <div className="kicker">Media Status</div>
-            <h3>No approved raster screenshots published yet</h3>
-            <p style={{ marginBottom: 0 }}>
-              Approved product captures of Symon hardware, training metrics, and chat interfaces
-              will be published here once cleared. Private workspace captures and retired design
-              mockups are deliberately excluded.
-            </p>
+            <div className="kicker">Media</div>
+            <h3>No captures published yet</h3>
+            <p style={{ marginBottom: 0 }}>Screenshots appear here once cleared.</p>
           </div>
         )}
 
         <div className="section-head section-head-stack" style={{ marginTop: 24 }}>
-          <h3 style={{ margin: "0 0 4px", fontSize: 16 }}>Platform Highlights</h3>
-          <p style={{ marginBottom: 0 }}>Verified subsystems running on SYMON.</p>
+          <h3 style={{ margin: "0 0 4px", fontSize: 16 }}>System</h3>
         </div>
 
         <div className="compact-grid-4" style={{ marginTop: 12 }}>

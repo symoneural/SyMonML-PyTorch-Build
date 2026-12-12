@@ -112,6 +112,42 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "description": "Return private sysadmin RTX 5070 Ti GPU/VRAM telemetry, capacity advisories, C++ runtime status, and live port map.",
         "inputSchema": {"type": "object", "properties": {}},
     },
+    {
+        "name": "list_models",
+        "description": "List active SyMoNeuRaL models led by Symon 27B (Qwen3.8-27B Apache-2.0 fine-tune) with runtime & hardware specs.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "readiness_summary",
+        "description": "Inspect Symon 27B commercial commissioning gates, QLoRA benchmark status, and release verification.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "check_python_ast",
+        "description": "Validate Python syntax deterministically via AST parsing (read-only code workbench tool).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"code": {"type": "string", "description": "Python source snippet to validate."}},
+            "required": ["code"],
+        },
+    },
+    {
+        "name": "validate_json",
+        "description": "Validate strict JSON formatting and return key counts cleanly.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"text": {"type": "string", "description": "JSON string to validate."}},
+            "required": ["text"],
+        },
+    },
+    {
+        "name": "generate_sigil",
+        "description": "Render a clean SyMoNeuRaL vector SVG Sigil mark with crisp monochrome/emerald geometry.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"title": {"type": "string", "default": "Symon 27B"}},
+        },
+    },
 ]
 
 
@@ -171,6 +207,39 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
         except Exception as exc:
             data = {"api_error": str(exc), "cpp": cpp_hook.cpp_health(), "minio": minio_hook.list_minio_artifacts()}
         return data
+    if name == "list_models":
+        reg = Path(_MCP_DIR).resolve().parents[2] / "training" / "registry.json"
+        if reg.is_file():
+            raw = json.loads(reg.read_text(encoding="utf-8"))
+            return {"ok": True, "models": raw.get("models", [])}
+        return {"ok": False, "error": "registry.json not found"}
+    if name == "readiness_summary":
+        rpt = Path(_MCP_DIR).resolve().parents[2] / "training" / "symon-27b" / "commissioning_report.json"
+        if rpt.is_file():
+            return {"ok": True, "commissioning": json.loads(rpt.read_text(encoding="utf-8"))}
+        return {"ok": True, "commissioning": {"status": "in_progress", "model": "symon-27b"}}
+    if name == "check_python_ast":
+        import ast as _ast
+
+        src = str(args.get("code") or "")
+        _ast.parse(src)
+        return {"ok": True, "valid": True, "lines": len(src.splitlines())}
+    if name == "validate_json":
+        parsed = json.loads(str(args.get("text") or ""))
+        return {"ok": True, "valid": True, "type": type(parsed).__name__}
+    if name == "generate_sigil":
+        title = str(args.get("title") or "Symon 27B").strip()[:36] or "Symon 27B"
+        svg = (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="{title} Sigil">\n'
+            '  <rect width="240" height="240" rx="28" fill="#0b0d12"/>\n'
+            '  <circle cx="120" cy="120" r="88" fill="none" stroke="#30d158" stroke-width="2" stroke-opacity="0.45"/>\n'
+            '  <polygon points="120,38 191,79 191,161 120,202 49,161 49,79" fill="none" stroke="#f5f5f7" stroke-width="2.5"/>\n'
+            '  <circle cx="120" cy="120" r="46" fill="none" stroke="#64d2ff" stroke-width="1.75" stroke-dasharray="6 4"/>\n'
+            '  <path d="M96 102 L120 88 L144 102 L120 120 L96 138 L120 152 L144 138" fill="none" stroke="#30d158" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>\n'
+            f'  <text x="120" y="224" text-anchor="middle" fill="#a1a1aa" font-family="monospace" font-size="11">{title.upper()}</text>\n'
+            '</svg>'
+        )
+        return {"ok": True, "title": title, "svg": svg}
     raise KeyError(f"Unknown MCP tool: {name}")
 
 

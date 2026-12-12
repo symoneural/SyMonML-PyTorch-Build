@@ -551,6 +551,79 @@ class CustomerApiKeysDotAndIdeTests(unittest.TestCase):
         self.assertIn("Bash", final_job["error_text"])
         self.assertFalse(oc.get("/api/admin/ide/status").json()["workspace_lock"]["locked"])
 
+    def test_08_ops_overview_includes_mobile_telemetry_vram_and_specs(self) -> None:
+        from unittest.mock import patch
+
+        self.auth.create_user("owner8@symoneural.test", role="owner", password="OwnerPassword!123")
+        own_sess, _ = self.auth.authenticate_and_create_session("owner8@symoneural.test", "OwnerPassword!123")
+        oc = TestClient(api_module.app)
+        oc.cookies.set("symon_session", own_sess)
+
+        fake_gpu = {
+            "available": True,
+            "name": "NVIDIA GeForce RTX 5070 Ti",
+            "gpu_name": "NVIDIA GeForce RTX 5070 Ti",
+            "utilization_pct": 98.0,
+            "gpu_util_pct": 98.0,
+            "memory_used_mb": 14336.0,
+            "vram_used_mb": 14336.0,
+            "memory_total_mb": 16303.0,
+            "vram_total_mb": 16303.0,
+            "temperature_c": 74.0,
+            "temp_c": 74.0,
+            "power_draw_w": 285.4,
+            "power_w": 285.4,
+            "driver_version": "615.71.10",
+            "cuda_version": "13.2",
+        }
+        fake_host = {
+            "ram_used_gb": 80.2,
+            "ram_total_gb": 94.1,
+            "ram_available_gb": 13.9,
+            "cpu_percent": 24.5,
+            "cpu_load_pct": 24.5,
+            "cpu_model": "Intel Core i9-10900KF",
+            "cpu_cores": 20,
+        }
+        with patch.object(api_module, "gpu_telemetry", return_value=fake_gpu), patch.object(
+            api_module, "host_compute_telemetry", return_value=fake_host
+        ):
+            ov = oc.get("/api/admin/ops/overview")
+        self.assertEqual(ov.status_code, 200, ov.text)
+        data = ov.json()
+        self.assertEqual(data["gpu"]["name"], "NVIDIA GeForce RTX 5070 Ti")
+        self.assertEqual(data["gpu"]["memory_used_mb"], 14336.0)
+        self.assertEqual(data["gpu"]["memory_total_mb"], 16303.0)
+        self.assertEqual(data["gpu"]["power_draw_w"], 285.4)
+        self.assertEqual(data["host"]["ram_available_gb"], 13.9)
+        self.assertEqual(data["host"]["cpu_percent"], 24.5)
+        self.assertIn("backend", data["active_chat_model"])
+        self.assertIn("label", data["active_chat_model"])
+
+        from hooks.telemetry_hook import _attach_mobile_gpu_aliases, host_compute_telemetry
+
+        synced = _attach_mobile_gpu_aliases(
+            {
+                "cuda_available": True,
+                "gpu_name": "RTX 5070 Ti",
+                "gpu_util_pct": 91.0,
+                "vram_used_mb": 14000.0,
+                "vram_total_mb": 16303.0,
+                "temp_c": 72.0,
+                "power_w": 270.0,
+            }
+        )
+        self.assertTrue(synced["available"])
+        self.assertEqual(synced["name"], "RTX 5070 Ti")
+        self.assertEqual(synced["memory_used_mb"], 14000.0)
+        self.assertEqual(synced["memory_total_mb"], 16303.0)
+        self.assertEqual(synced["temperature_c"], 72.0)
+        self.assertEqual(synced["power_draw_w"], 270.0)
+
+        live_host = host_compute_telemetry()
+        self.assertIn("ram_available_gb", live_host)
+        self.assertIn("cpu_percent", live_host)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

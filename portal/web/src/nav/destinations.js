@@ -56,24 +56,14 @@ export function sanitizeNextPath(raw) {
  * Design Preview is retired; all live pages share the Design Preview design system.
  */
 export const DESTINATIONS = [
-  // Explore (Public)
+  // Main Navigation
   {
     id: "overview",
     group: "explore",
-    label: "Overview",
-    shortLabel: "Home",
+    label: "Chat with Symon",
+    shortLabel: "Chat",
     href: "/",
-    icon: "home",
-    roles: "public",
-    spa: true,
-  },
-  {
-    id: "architecture",
-    group: "explore",
-    label: "Architecture",
-    shortLabel: "Stack",
-    href: "/architecture/",
-    icon: "layers",
+    icon: "chat",
     roles: "public",
     spa: true,
   },
@@ -90,87 +80,29 @@ export const DESTINATIONS = [
   {
     id: "pricing",
     group: "explore",
-    label: "Pricing",
-    shortLabel: "Billing",
+    label: "Tokens",
+    shortLabel: "Tokens",
     href: "/pricing/",
     icon: "card",
     roles: "public",
     spa: true,
   },
 
-  // Apps
-  {
-    id: "symonchat",
-    group: "apps",
-    label: "SymonChat",
-    shortLabel: "Chat",
-    href: "/symonchat/",
-    icon: "chat",
-    roles: "public",
-    spa: true,
-  },
-  {
-    id: "learn",
-    group: "apps",
-    label: "Learn",
-    shortLabel: "Learn",
-    href: "/learn/",
-    icon: "book",
-    roles: "admin",
-    spa: true,
-  },
-  {
-    id: "training",
-    group: "apps",
-    label: "Training",
-    shortLabel: "Training",
-    href: "/symontraining/",
-    icon: "cpu",
-    roles: "admin",
-    spa: true,
-  },
-  {
-    id: "portal",
-    group: "apps",
-    label: "Portal",
-    shortLabel: "Portal",
-    href: "/portal/",
-    icon: "grid",
-    roles: "admin",
-    spa: true,
-  },
+  // Admin (only User Management shown in UI drawer; direct routes remain auth-gated)
   {
     id: "administration",
-    group: "apps",
-    label: "Administration",
-    shortLabel: "Admin",
+    group: "admin",
+    label: "User Management",
+    shortLabel: "Users",
     href: "/administration/",
-    icon: "shield",
-    roles: "admin",
-    spa: true,
-  },
-  {
-    id: "minio",
-    group: "apps",
-    parentId: "administration",
-    label: "MinIO",
-    shortLabel: "MinIO",
-    href: "/administration/minio/",
-    icon: "database",
+    icon: "users",
     roles: "admin",
     spa: true,
   },
 ];
 
 export const ADMIN_TABS = [
-  { id: "settings", label: "Settings", href: "/administration/settings/", icon: "sliders" },
-  { id: "training", label: "Monitoring", href: "/administration/training/", icon: "cpu" },
-  { id: "models", label: "Models", href: "/administration/models/", icon: "layers" },
   { id: "users", label: "Users", href: "/administration/users/", icon: "users" },
-  { id: "billing", label: "Billing", href: "/administration/billing/", icon: "card" },
-  { id: "routes", label: "Routes", href: "/administration/routes/", icon: "route" },
-  { id: "sessions", label: "Sessions", href: "/administration/sessions/", icon: "clock" },
-  { id: "minio", label: "MinIO", href: "/administration/minio/", icon: "database" },
 ];
 
 export const PORTAL_TABS = [
@@ -196,7 +128,7 @@ const BUILTIN_SLUGS = new Set([
 /**
  * Compute visible drawer groups for the current user session.
  */
-export function getVisibleGroups(user) {
+export function getVisibleGroups(user, { includeAdmin = false } = {}) {
   const admin = isAdminUser(user);
   const canSee = (item) => {
     if (item.roles === "public") return true;
@@ -206,6 +138,7 @@ export function getVisibleGroups(user) {
 
   const explore = DESTINATIONS.filter((d) => d.group === "explore" && canSee(d));
   const apps = DESTINATIONS.filter((d) => d.group === "apps" && canSee(d));
+  const adminItems = admin && includeAdmin ? DESTINATIONS.filter((d) => d.group === "admin" && canSee(d)) : [];
 
   // Surface any additional explicitly granted non-admin custom routes for members/customers
   const customAccess = [];
@@ -225,7 +158,7 @@ export function getVisibleGroups(user) {
     }
   }
 
-  return { explore, apps, customAccess, tools: [] };
+  return { explore, apps, adminItems, customAccess, tools: [] };
 }
 
 /**
@@ -244,6 +177,12 @@ export function parseRoute(rawPathname) {
   }
   if (norm === "/pricing") {
     return { page: "landing", view: "pricing", activeId: "pricing" };
+  }
+  if (norm === "/terms") {
+    return { page: "landing", view: "terms", activeId: "pricing" };
+  }
+  if (norm === "/privacy") {
+    return { page: "landing", view: "privacy", activeId: "pricing" };
   }
   if (norm === "/symonchat") {
     return { page: "symonchat", view: "chat", activeId: "symonchat" };
@@ -276,7 +215,7 @@ export function parseRoute(rawPathname) {
     return { page: "portal", tab: "readiness", activeId: "training", isTrainingEntry: true };
   }
   if (norm === "/administration") {
-    return { page: "administration", tab: "settings", activeId: "administration" };
+    return { page: "administration", tab: "users", activeId: "administration" };
   }
   if (norm === "/administration/settings") {
     return { page: "administration", tab: "settings", activeId: "administration" };
@@ -298,6 +237,9 @@ export function parseRoute(rawPathname) {
   }
   if (norm === "/administration/sessions") {
     return { page: "administration", tab: "sessions", activeId: "administration" };
+  }
+  if (norm === "/administration/feedback") {
+    return { page: "administration", tab: "feedback", activeId: "administration" };
   }
   if (norm === "/administration/minio") {
     return { page: "administration", tab: "minio", activeId: "minio" };

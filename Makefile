@@ -5,7 +5,7 @@
 SHELL := /usr/bin/env bash
 STACK_ROOT := $(CURDIR)
 PY := $(if $(wildcard $(STACK_ROOT)/.venv/bin/python),$(STACK_ROOT)/.venv/bin/python,python3)
-PNPM := $(shell if command -v corepack >/dev/null 2>&1; then echo "corepack pnpm@10.15.0"; else echo "pnpm"; fi)
+PNPM := $(shell if [ -x /usr/local/lib/node_modules/pnpm/bin/pnpm.mjs ] || [ -f /usr/local/lib/node_modules/pnpm/bin/pnpm.mjs ]; then echo "/usr/local/bin/node /usr/local/lib/node_modules/pnpm/bin/pnpm.mjs"; elif command -v pnpm >/dev/null 2>&1; then echo "pnpm"; else echo "corepack pnpm@10.15.0"; fi)
 
 .PHONY: help status ports start restart stop logs gpu-status \
         build-web build-cpp install-deps \
@@ -86,14 +86,14 @@ logs:
 	@journalctl --user -u symonstack.service -n 60 --no-pager
 
 gpu-status:
-	@bash "$(STACK_ROOT)/scripts/gpu_compute_mode.sh" status
+	@gpu-compute status
 
 install-deps:
 	@"$(PY)" -m pip install -r "$(STACK_ROOT)/requirements.txt"
 
 build-web:
-	@$(PNPM) --dir "$(STACK_ROOT)/portal/web" install --frozen-lockfile
-	@$(PNPM) --dir "$(STACK_ROOT)/portal/web" build
+	@if [ ! -f "$(STACK_ROOT)/portal/web/node_modules/vite/bin/vite.js" ]; then $(PNPM) --dir "$(STACK_ROOT)/portal/web" install --frozen-lockfile; fi
+	@(cd "$(STACK_ROOT)/portal/web" && /usr/local/bin/node ./node_modules/vite/bin/vite.js build)
 
 build-cpp:
 	@bash "$(STACK_ROOT)/engine/cpp/build_llama_server.sh"

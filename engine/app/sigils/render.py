@@ -60,10 +60,20 @@ import os
 import pathlib
 import time
 
+_DEFAULT_SYMON_RENDER = pathlib.Path(
+    "/home/google/.symon_serve/Symon_Links/engines/stable-diffusion.cpp-symon/build/bin/symon-render"
+)
+_SYMON_SD_DIR = pathlib.Path(
+    os.environ.get("SYMON_SD_MODELS_DIR") or "/home/google/.cache/symon-preview-models/sd"
+)
+SSD1B_CKPT = _SYMON_SD_DIR / "SSD-1B-A1111.safetensors"
+SDXL_VAE = _SYMON_SD_DIR / "sdxl.vae.safetensors"
+
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 GOVERNOR = pathlib.Path(os.environ.get("SYMON_GOVERNOR_PATH") or (ROOT / "scripts" / "gpu-governor.sh"))
 DIFFUSE_ENGINE = pathlib.Path(
-    os.environ.get("SYMON_SIGIL_ENGINE") or (ROOT / "training" / "symon-sticker" / "run.sh")
+    os.environ.get("SYMON_SIGIL_ENGINE")
+    or (_DEFAULT_SYMON_RENDER if _DEFAULT_SYMON_RENDER.is_file() else (ROOT / "training" / "symon-sticker" / "run.sh"))
 )
 MODELS = pathlib.Path(
     os.environ.get("SYMON_SIGIL_MODELS_DIR") or (ROOT / "training" / "symon-sticker" / "checkpoints")
@@ -80,6 +90,14 @@ WEIGHTS = {
     "clip": MODELS / "best.pt",
     "t5": MODELS / "best.pt",
 }
+
+_GPU_HOOKS: dict[str, object] = {"before": None, "after": None}
+
+
+def set_gpu_hooks(before_fn=None, after_fn=None) -> None:
+    """Register optional GPU disc-changer callbacks without coupling packages."""
+    _GPU_HOOKS["before"] = before_fn
+    _GPU_HOOKS["after"] = after_fn
 
 MODEL_NAME = "Symon-Sticker (First-Party Alpha Vision CNN)"
 
@@ -126,7 +144,9 @@ def compose_redraw(subject: str) -> str:
 
 
 def weights_present() -> bool:
-    return DIFFUSE_ENGINE.is_file() and all(p.is_file() for p in WEIGHTS.values())
+    has_sd = SSD1B_CKPT.is_file() and SDXL_VAE.is_file()
+    has_legacy = all(p.is_file() for p in WEIGHTS.values())
+    return DIFFUSE_ENGINE.is_file() and (has_sd or has_legacy)
 
 
 def output_name(stamp_ms: int, seed: int) -> str:
@@ -174,13 +194,22 @@ def build_argv(prompt: str, out: pathlib.Path, seed: int, steps: int, size: int,
       produced byte-identical PNGs. `upload.MAX_STRENGTH` caps below that, and the cap
       exists to stop the surface claiming to use a picture it is ignoring.
     """
-    argv = [str(DIFFUSE_ENGINE),
-            "--diffusion-model", str(WEIGHTS["unet"]), "--vae", str(WEIGHTS["vae"]),
-            "--clip_l", str(WEIGHTS["clip"]), "--t5xxl", str(WEIGHTS["t5"]),
-            "-p", prompt, "--cfg-scale", "1.0", "--sampling-method", "euler",
-            "--steps", str(steps), "-W", str(size), "-H", str(size),
-            "--seed", str(seed), "-o", str(out),
-            "--backend", "te=cpu", "--vae-tiling", "--diffusion-fa"]
+    if SSD1B_CKPT.is_file() and SDXL_VAE.is_file():
+        eff_steps = max(steps, 10) if init is None else max(steps, 12)
+        argv = [str(DIFFUSE_ENGINE),
+                "-m", str(SSD1B_CKPT), "--vae", str(SDXL_VAE),
+                "-p", prompt, "--cfg-scale", "5.5", "--sampling-method", "euler_a",
+                "--steps", str(eff_steps), "-W", str(size), "-H", str(size),
+                "--seed", str(seed), "-o", str(out),
+                "--backend", "te=cpu", "--vae-tiling", "--diffusion-fa"]
+    else:
+        argv = [str(DIFFUSE_ENGINE),
+                "--diffusion-model", str(WEIGHTS["unet"]), "--vae", str(WEIGHTS["vae"]),
+                "--clip_l", str(WEIGHTS["clip"]), "--t5xxl", str(WEIGHTS["t5"]),
+                "-p", prompt, "--cfg-scale", "1.0", "--sampling-method", "euler",
+                "--steps", str(steps), "-W", str(size), "-H", str(size),
+                "--seed", str(seed), "-o", str(out),
+                "--backend", "te=cpu", "--vae-tiling", "--diffusion-fa"]
     if init is not None:
         argv += ["-i", str(init)]
         if strength is not None:
@@ -239,18 +268,26 @@ async def run(argv: list[str], timeout: float = RENDER_TIMEOUT_S,
     """
     RENDERS.mkdir(parents=True, exist_ok=True)
     waited = time.monotonic()
-    env = {**os.environ, "SYMONEURAL_OWNER_PID": str(os.getpid())}
-    rc, err = await _spawn(acquire_argv(acquire_timeout), acquire_timeout + 15, env)
-    wait_s = time.monotonic() - waited
-    if rc != 0:
-        raise Busy(err.decode("utf-8", "replace").strip()[-300:] or "the GPU is busy")
-    started = time.monotonic()
+    before_fn = _GPU_HOOKS.get("before")
+    after_fn = _GPU_HOOKS.get("after")
+    if callable(before_fn):
+        await asyncio.to_thread(before_fn)
+    acquired = False
     try:
+        env = {**os.environ, "SYMONEURAL_OWNER_PID": str(os.getpid())}
+        rc, err = await _spawn(acquire_argv(acquire_timeout), acquire_timeout + 15, env)
+        wait_s = time.monotonic() - waited
+        if rc != 0:
+            raise Busy(err.decode("utf-8", "replace").strip()[-300:] or "the GPU is busy")
+        acquired = True
+        started = time.monotonic()
         try:
             rc, err = await _spawn(argv, timeout)
         except asyncio.TimeoutError:
             return 124, b"the render exceeded its time budget", wait_s, time.monotonic() - started
+        return rc, err, wait_s, time.monotonic() - started
     finally:
-        # Named, and unconditional. The card is not left held because the engine failed.
-        await _spawn(release_argv(), 120)
-    return rc, err, wait_s, time.monotonic() - started
+        if acquired:
+            await _spawn(release_argv(), 120)
+        if callable(after_fn):
+            await asyncio.to_thread(after_fn)

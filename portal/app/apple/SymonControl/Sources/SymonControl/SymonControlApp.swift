@@ -22,6 +22,8 @@ public final class SymonControlStore {
     public var authUser: AuthUserSummary?
     public var ops: AdminOpsOverviewResponse?
     public var dot: DotOverviewResponse?
+    public var trainingMonitor: TrainingMonitorResponse?
+    public var trainingLastUpdated: Date?
     public var ideStatus: IdeStatusResponse?
     public var ideMessages: [IdeTranscriptMessage] = []
     public var ideAttachments: [IdeAttachmentSummary] = []
@@ -78,6 +80,11 @@ public final class SymonControlStore {
                 ops = try? await opsReq
                 dot = try? await dotReq
                 ideStatus = try? await ideReq
+                let targetModel = resolvedTrainingModelId()
+                if let mon = try? await client.fetchTrainingMonitor(modelId: targetModel, tail: 80) {
+                    trainingMonitor = mon
+                    trainingLastUpdated = Date()
+                }
                 if let atts = ideStatus?.attachments {
                     ideAttachments = atts
                 }
@@ -219,6 +226,31 @@ public final class SymonControlStore {
         }
     }
 
+    public func resolvedTrainingModelId() -> String {
+        if let mid = ops?.activeTrainingModelId, !mid.isEmpty {
+            return mid
+        }
+        if let mid = ops?.training?.activeTrainingModelId, !mid.isEmpty {
+            return mid
+        }
+        if let mid = ops?.training?.job?.modelId, !mid.isEmpty {
+            return mid
+        }
+        return "symon-14b-coder"
+    }
+
+    public func refreshTrainingMonitor() async {
+        do {
+            let client = try makeClient()
+            let targetModel = resolvedTrainingModelId()
+            let mon = try await client.fetchTrainingMonitor(modelId: targetModel, tail: 80)
+            trainingMonitor = mon
+            trainingLastUpdated = Date()
+        } catch {
+            errorText = String(describing: error)
+        }
+    }
+
     public func runDotTick(prompt: String = "", taskId: Int? = nil) async {
         errorText = nil
         do {
@@ -259,9 +291,9 @@ struct RootTabView: View {
                     Label("Symon", systemImage: "bubble.left.and.bubble.right.fill")
                 }
 
-            DotCompanionView(store: store)
+            TrainingMonitorView(store: store)
                 .tabItem {
-                    Label("Dot", systemImage: "circle.inset.filled")
+                    Label("Train", systemImage: "waveform.path.ecg")
                 }
 
             IdeBridgeView(store: store)

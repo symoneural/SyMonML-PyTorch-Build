@@ -17,7 +17,7 @@ struct SymonChatTabView: View {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text("Symon Commercial & Ops Chat")
                                         .font(.headline)
-                                    Text("Streams directly from your workstation's CPU inference server (0 MiB VRAM stolen from training).")
+                                    Text("Streams directly from Symon 27B on your workstation (:9200 RTX 5070 Ti).")
                                         .font(.subheadline)
                                         .foregroundStyle(.secondary)
                                 }

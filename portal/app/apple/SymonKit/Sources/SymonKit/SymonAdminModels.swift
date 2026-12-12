@@ -46,6 +46,22 @@ public struct GpuTelemetrySummary: Codable, Sendable {
     public let memoryTotalMb: Double?
     public let temperatureC: Double?
     public let powerDrawW: Double?
+    public let powerLimitW: Double?
+    public let driverVersion: String?
+    public let cudaVersion: String?
+    public let pciBusId: String?
+    public let computeCapability: String?
+    public let smCount: Int?
+    public let smClockMhz: Int?
+    public let memClockMhz: Int?
+    public let fanPct: Int?
+    public let pcieGen: Int?
+    public let pcieWidth: Int?
+    public let vramFreeMb: Double?
+    public let vramUsedPct: Double?
+    public let memUtilPct: Double?
+    public let graphicsClockMhz: Int?
+    public let nvidiaSmiRaw: String?
 
     enum CodingKeys: String, CodingKey {
         case available
@@ -55,6 +71,22 @@ public struct GpuTelemetrySummary: Codable, Sendable {
         case memoryTotalMb = "memory_total_mb"
         case temperatureC = "temperature_c"
         case powerDrawW = "power_draw_w"
+        case powerLimitW = "power_limit_w"
+        case driverVersion = "driver_version"
+        case cudaVersion = "cuda_version"
+        case pciBusId = "pci_bus_id"
+        case computeCapability = "compute_capability"
+        case smCount = "sm_count"
+        case smClockMhz = "sm_clock_mhz"
+        case memClockMhz = "mem_clock_mhz"
+        case fanPct = "fan_pct"
+        case pcieGen = "pcie_gen"
+        case pcieWidth = "pcie_width"
+        case vramFreeMb = "vram_free_mb"
+        case vramUsedPct = "vram_used_pct"
+        case memUtilPct = "mem_util_pct"
+        case graphicsClockMhz = "graphics_clock_mhz"
+        case nvidiaSmiRaw = "nvidia_smi_raw"
     }
 }
 
@@ -62,14 +94,36 @@ public struct HostTelemetrySummary: Codable, Sendable {
     public let ramUsedGb: Double?
     public let ramTotalGb: Double?
     public let ramAvailableGb: Double?
+    public let ramUsedPct: Double?
     public let cpuPercent: Double?
+    public let cpuModel: String?
+    public let cpuCores: Int?
+    public let load1m: Double?
+    public let load5m: Double?
+    public let load15m: Double?
+    public let kernel: String?
+    public let uptimeHr: Double?
 
     enum CodingKeys: String, CodingKey {
         case ramUsedGb = "ram_used_gb"
         case ramTotalGb = "ram_total_gb"
         case ramAvailableGb = "ram_available_gb"
+        case ramUsedPct = "ram_used_pct"
         case cpuPercent = "cpu_percent"
+        case cpuModel = "cpu_model"
+        case cpuCores = "cpu_cores"
+        case load1m = "load_1m"
+        case load5m = "load_5m"
+        case load15m = "load_15m"
+        case kernel
+        case uptimeHr = "uptime_hr"
     }
+}
+
+public struct GpuComputeModeSummary: Codable, Sendable {
+    public let available: Bool?
+    public let ok: Bool?
+    public let summary: String?
 }
 
 public struct DriveUsageSummary: Codable, Sendable, Identifiable {
@@ -341,6 +395,9 @@ public struct AdminOpsOverviewResponse: Codable, Sendable {
     public let customerChatEnabled: Bool
     public let gpu: GpuTelemetrySummary?
     public let host: HostTelemetrySummary?
+    public let activeTrainingModelId: String?
+    public let training: TrainingActiveSnapshot?
+    public let gpuComputeMode: GpuComputeModeSummary?
     public let activeChatModel: ActiveModelMetaSummary?
     public let watchdog: WatchdogStatusSummary?
     public let drives: [DriveUsageSummary]?
@@ -353,6 +410,9 @@ public struct AdminOpsOverviewResponse: Codable, Sendable {
         case customerChatEnabled = "customer_chat_enabled"
         case gpu
         case host
+        case activeTrainingModelId = "active_training_model_id"
+        case training
+        case gpuComputeMode = "gpu_compute_mode"
         case activeChatModel = "active_chat_model"
         case watchdog
         case drives
@@ -474,4 +534,174 @@ public struct DotTickResponse: Codable, Sendable {
 
 public struct SimpleOkResponse: Codable, Sendable {
     public let ok: Bool
+}
+
+public struct TrainingLossPoint: Codable, Sendable, Identifiable {
+    public var id: Int { step }
+    public let step: Int
+    public let loss: Double
+}
+
+public struct TrainingEvalPoint: Codable, Sendable, Identifiable {
+    public var id: Int { step }
+    public let step: Int
+    public let valLoss: Double
+    public let ppl: Double?
+    public let tokensSeenM: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case step
+        case valLoss = "val_loss"
+        case ppl
+        case tokensSeenM = "tokens_seen_m"
+    }
+}
+
+public struct TrainingLiveMetricsSummary: Codable, Sendable {
+    public let stage: String?
+    public let step: Int?
+    public let maxSteps: Int?
+    public let progressPct: Double?
+    public let loss: Double?
+    public let reward: Double?
+    public let lr: String?
+    public let gnorm: Double?
+    public let tokPerSec: Int?
+    public let secPerStep: Double?
+    public let vramPeakGb: Double?
+    public let vramReservedGb: Double?
+    public let eta: String?
+    public let valLoss: Double?
+    public let ppl: Double?
+    public let tokensSeenM: Double?
+    public let adaptive: String?
+    public let lossHistory: [TrainingLossPoint]?
+    public let evalHistory: [TrainingEvalPoint]?
+
+    enum CodingKeys: String, CodingKey {
+        case stage
+        case step
+        case maxSteps = "max_steps"
+        case progressPct = "progress_pct"
+        case loss
+        case reward
+        case lr
+        case gnorm
+        case tokPerSec = "tok_per_sec"
+        case secPerStep = "sec_per_step"
+        case vramPeakGb = "vram_peak_gb"
+        case vramReservedGb = "vram_reserved_gb"
+        case eta
+        case valLoss = "val_loss"
+        case ppl
+        case tokensSeenM = "tokens_seen_m"
+        case adaptive
+        case lossHistory = "loss_history"
+        case evalHistory = "eval_history"
+    }
+}
+
+public struct TrainingLiveProcessSummary: Codable, Sendable, Identifiable {
+    public var id: Int { pid }
+    public let pid: Int
+    public let ppid: Int?
+    public let elapsedSec: Int?
+    public let cpuPct: Double?
+    public let memPct: Double?
+    public let stat: String?
+    public let modelId: String?
+    public let isWatchdog: Bool?
+    public let cmd: String?
+
+    enum CodingKeys: String, CodingKey {
+        case pid
+        case ppid
+        case elapsedSec = "elapsed_sec"
+        case cpuPct = "cpu_pct"
+        case memPct = "mem_pct"
+        case stat
+        case modelId = "model_id"
+        case isWatchdog = "is_watchdog"
+        case cmd
+    }
+}
+
+public struct TrainingActiveJobSummary: Codable, Sendable {
+    public let runId: String?
+    public let jobId: String?
+    public let modelId: String?
+    public let modelName: String?
+    public let name: String?
+    public let status: String?
+    public let logFile: String?
+    public let elapsedSec: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case runId = "run_id"
+        case jobId = "job_id"
+        case modelId = "model_id"
+        case modelName = "model_name"
+        case name
+        case status
+        case logFile = "log_file"
+        case elapsedSec = "elapsed_sec"
+    }
+}
+
+public struct TrainingActiveSnapshot: Codable, Sendable {
+    public let activeTrainingModelId: String?
+    public let job: TrainingActiveJobSummary?
+    public let metrics: TrainingLiveMetricsSummary?
+    public let logTail: String?
+    public let watchdog: WatchdogStatusSummary?
+
+    enum CodingKeys: String, CodingKey {
+        case activeTrainingModelId = "active_training_model_id"
+        case job
+        case metrics
+        case logTail = "log_tail"
+        case watchdog
+    }
+}
+
+public struct TrainingMonitorModelSummary: Codable, Sendable {
+    public let id: String
+    public let name: String?
+    public let family: String?
+    public let status: String?
+    public let enabled: Bool?
+}
+
+public struct TrainingMonitorResponse: Codable, Sendable {
+    public let ok: Bool
+    public let gpu: GpuTelemetrySummary?
+    public let host: HostTelemetrySummary?
+    public let gpuComputeMode: GpuComputeModeSummary?
+    public let model: TrainingMonitorModelSummary?
+    public let isTraining: Bool?
+    public let activeTrainingModelId: String?
+    public let activeTrainingModels: [String]?
+    public let watchdog: WatchdogStatusSummary?
+    public let liveProcesses: [TrainingLiveProcessSummary]?
+    public let metrics: TrainingLiveMetricsSummary?
+    public let logFile: String?
+    public let logTotalLines: Int?
+    public let logText: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok
+        case gpu
+        case host
+        case gpuComputeMode = "gpu_compute_mode"
+        case model
+        case isTraining = "is_training"
+        case activeTrainingModelId = "active_training_model_id"
+        case activeTrainingModels = "active_training_models"
+        case watchdog
+        case liveProcesses = "live_processes"
+        case metrics
+        case logFile = "log_file"
+        case logTotalLines = "log_total_lines"
+        case logText = "log_text"
+    }
 }

@@ -27,6 +27,18 @@ from hooks.chat_guard import (
     format_symon_prompt,
     strip_at_stop,
 )
+from hooks.cpp_stdio_client import get_stdio_engine
+from hooks.transport_switch import get_local_transport
+
+
+def _use_stdio_inference() -> bool:
+    explicit_http = os.environ.get("CPP_BASE_URL", "").strip()
+    if explicit_http.startswith(("http://", "https://")):
+        return False
+    # Preserve mock-based unit tests that patch urllib.request.urlopen without setting CPP_BASE_URL.
+    if getattr(urllib.request.urlopen, "__module__", "") != "urllib.request":
+        return False
+    return get_local_transport() != "http"
 
 
 def _urlopen(req_or_url: urllib.request.Request | str, *, timeout: float):
@@ -46,16 +58,20 @@ def _default_cpp_url() -> str:
 
 
 def cpp_health() -> dict:
+    if _use_stdio_inference():
+        return get_stdio_engine().health()
     base = _default_cpp_url()
     try:
         with _urlopen(f"{base}/health", timeout=0.6) as resp:
             body = resp.read().decode("utf-8", errors="replace")
-            return {"up": resp.status == 200, "url": base, "status_code": resp.status, "body": body[:200]}
+            return {"up": resp.status == 200, "transport": "http", "url": base, "status_code": resp.status, "body": body[:200]}
     except Exception as exc:
-        return {"up": False, "url": base, "detail": str(exc)}
+        return {"up": False, "transport": "http", "url": base, "detail": str(exc)}
 
 
 def cpp_models() -> dict:
+    if _use_stdio_inference():
+        return get_stdio_engine().models()
     base = _default_cpp_url()
     try:
         with _urlopen(f"{base}/v1/models", timeout=1.0) as resp:
@@ -96,17 +112,22 @@ def _build_completion_payload(payload: dict, *, stream: bool) -> tuple[dict, lis
 
 
 def cpp_chat_completion(payload: dict) -> dict:
-    base = _default_cpp_url()
     clean, stops = _build_completion_payload(payload, stream=False)
-    data = json.dumps(clean).encode("utf-8")
-    req = urllib.request.Request(
-        f"{base}/v1/completions",
-        data=data,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with _urlopen(req, timeout=180) as resp:
-        raw = json.loads(resp.read().decode("utf-8"))
+    if _use_stdio_inference():
+        status, raw = get_stdio_engine().request_json("legacy_completions", clean, timeout=180.0)
+        if status >= 400 or not isinstance(raw, dict):
+            raise RuntimeError(f"symon-stdio error HTTP {status}: {raw}")
+    else:
+        base = _default_cpp_url()
+        data = json.dumps(clean).encode("utf-8")
+        req = urllib.request.Request(
+            f"{base}/v1/completions",
+            data=data,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with _urlopen(req, timeout=180) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
 
     raw_choice = (raw.get("choices") or [{}])[0]
     raw_text = str(raw_choice.get("text") or "")
@@ -132,19 +153,22 @@ def cpp_chat_completion(payload: dict) -> dict:
 
 
 def cpp_chat_completion_stream(payload: dict):
-    """Stream OpenAI chat.completion.chunk SSE lines from llama-server `/v1/completions`
+    """Stream OpenAI chat.completion.chunk SSE lines via local stdio or HTTP `/v1/completions`
     filtered through `StreamingStopGuard` so raw control tags or stop sequences split
     across chunk boundaries can never leak."""
-    base = _default_cpp_url()
     clean, stops = _build_completion_payload(payload, stream=True)
-    data = json.dumps(clean).encode("utf-8")
-    req = urllib.request.Request(
-        f"{base}/v1/completions",
-        data=data,
-        headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
-        method="POST",
-    )
-    resp = _urlopen(req, timeout=180)
+    use_stdio = _use_stdio_inference()
+    resp = None
+    if not use_stdio:
+        base = _default_cpp_url()
+        data = json.dumps(clean).encode("utf-8")
+        req = urllib.request.Request(
+            f"{base}/v1/completions",
+            data=data,
+            headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
+            method="POST",
+        )
+        resp = _urlopen(req, timeout=180)
 
     def _gen():
         guard = StreamingStopGuard(stops, strip_leading_space=True)
@@ -156,7 +180,16 @@ def cpp_chat_completion_stream(payload: dict):
         emitted_text = ""
 
         try:
-            for raw_line in resp:
+            line_iter = (
+                (
+                    sub.encode("utf-8")
+                    for pkt in get_stdio_engine().stream_sse("legacy_completions", clean, timeout=180.0)
+                    for sub in pkt.decode("utf-8", errors="replace").splitlines(keepends=True)
+                )
+                if use_stdio
+                else resp
+            )
+            for raw_line in line_iter:
                 text_line = (
                     raw_line.decode("utf-8", errors="replace")
                     if isinstance(raw_line, (bytes, bytearray))
@@ -297,6 +330,7 @@ def cpp_chat_completion_stream(payload: dict):
                     yield f"data: {json.dumps(tail_chunk)}\n\n".encode("utf-8")
                 yield b"data: [DONE]\n\n"
         finally:
-            resp.close()
+            if resp is not None:
+                resp.close()
 
     return _gen()

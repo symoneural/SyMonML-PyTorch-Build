@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { IconClose, IconLogOut, IconMenu } from "./Icons.jsx";
+import { IconBrandGlyph, IconClose, IconLogOut, IconMenu } from "./Icons.jsx";
 import { handleLinkClick } from "../nav/destinations.js";
 
 /**
@@ -119,7 +119,9 @@ export default function AppShell({
         <div className="drawer-head">
           {sidebarHeader || (
             <a className="brand" href="/" onClick={(e) => handleLinkClick(e, "/", true, () => onCloseDrawer?.())}>
-              <span className="brand-mark">S</span>
+              <span className="brand-mark">
+                <IconBrandGlyph size={20} />
+              </span>
               <span>SyMoNeuRaL</span>
             </a>
           )}

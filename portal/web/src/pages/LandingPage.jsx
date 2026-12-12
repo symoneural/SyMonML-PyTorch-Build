@@ -1,290 +1,292 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
 import SiteDrawerNav, { PublicBottomBar, PublicTopRight } from "../components/SiteDrawerNav.jsx";
-import CommercialInquiryModal from "../components/CommercialInquiryModal.jsx";
-import { handleLinkClick } from "../nav/destinations.js";
+import ChatComposer from "../components/ChatComposer.jsx";
+import PluginPickerDialog from "../components/PluginPickerDialog.jsx";
+import { IconBrandGlyph } from "../components/Icons.jsx";
+import { handleLinkClick, navigateTo } from "../nav/destinations.js";
 import { reqJson } from "../utils/api.js";
 import { deriveChatUiState } from "../utils/chatStatus.js";
 
 const TIERS = [
-  {
-    name: "Starter",
-    price: "$5",
-    tokens: "250,000 tokens",
-    featured: false,
-    note: "Instant Stripe top-up · ~180k words",
-  },
-  {
-    name: "Pro",
-    price: "$15",
-    tokens: "1,000,000 tokens",
-    featured: true,
-    note: "4× tokens · no monthly subscription",
-  },
-  {
-    name: "Power",
-    price: "$40",
-    tokens: "3,000,000 tokens",
-    featured: false,
-    note: "Lowest rate for sustained workloads",
-  },
+  { id: "starter", name: "Starter", price: "$9", tokensLabel: "350K tokens", rate: "$25.71 / 1M", featured: false },
+  { id: "pro", name: "Pro", price: "$24", tokensLabel: "1.2M tokens", rate: "$20.00 / 1M", featured: true },
+  { id: "power", name: "Studio", price: "$59", tokensLabel: "3.5M tokens", rate: "$16.86 / 1M", featured: false },
 ];
 
-const PILLARS = [
-  {
-    tag: "01 · Core",
-    title: "Native Transformer Stack",
-    body: "Local Linux inference in Python, PyTorch, and CUDA C++. No third-party model lock-in.",
-  },
-  {
-    tag: "02 · Adaptation",
-    title: "Assistant-Masked SFT",
-    body: "Reproducible instruction tuning and live teaching with assistant-only loss masking.",
-  },
-  {
-    tag: "03 · Streaming",
-    title: "Unbuffered SSE Delivery",
-    body: "Token-by-token streaming from local compute with stop controls and strict tag guards.",
-  },
-  {
-    tag: "04 · Governance",
-    title: "Role-Gated Access & Metering",
-    body: "Server-side route permissions, self-hosted S3 checkpoints, and atomic prepaid token billing.",
-  },
-];
-
-const TITLES = {
-  home: "SyMoNeuRaL",
-  stack: "Architecture",
-  pricing: "Pricing",
-};
-
-const ACTIVE_IDS = {
-  home: "overview",
-  stack: "architecture",
-  pricing: "pricing",
-};
-
-export default function LandingPage({ view = "home" }) {
-  const [drawerOpen, setDrawerOpen] = useState(false);
+export default function LandingPage({ view = "overview" }) {
   const [user, setUser] = useState(null);
-  const [inquiryOpen, setInquiryOpen] = useState(false);
-  const [chatStatus, setChatStatus] = useState({
-    customer_chat_enabled: true,
-    backend_ready: true,
-    active_model_enabled: true,
-    active_model_servable: true,
-  });
+  const [chatStatus, setChatStatus] = useState(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const loadChatStatus = useCallback(async () => {
-    try {
-      const cs = await reqJson("/api/chat/status");
-      setChatStatus(cs);
-    } catch {
-      // keep safe neutral fallback if API unreachable in offline preview tests
-    }
-  }, []);
-
-  const loadSession = useCallback(async () => {
-    try {
-      const res = await fetch("/api/auth/me", { credentials: "same-origin" });
-      if (!res.ok) {
-        setUser(null);
-        return;
-      }
-      const me = await res.json();
-      setUser(me.authenticated && me.user ? me.user : null);
-    } catch {
-      setUser(null);
-    }
-  }, []);
+  const [inputText, setInputText] = useState("");
+  const [studioMode, setStudioMode] = useState("auto");
+  const [reasoningEnabled, setReasoningEnabled] = useState(true);
+  const [reasoningEffort, setReasoningEffort] = useState("moderate");
+  const [selectedModel, setSelectedModel] = useState("");
+  const [commissionedModels, setCommissionedModels] = useState([]);
+  const [attachedImage, setAttachedImage] = useState(null);
+  const [pluginsOpen, setPluginsOpen] = useState(false);
 
   useEffect(() => {
-    loadSession();
-    loadChatStatus();
-    const onVis = () => {
-      if (document.visibilityState === "visible") loadChatStatus();
-    };
-    document.addEventListener("visibilitychange", onVis);
-    window.addEventListener("focus", loadChatStatus);
+    let alive = true;
+    reqJson("/api/auth/me")
+      .then((res) => {
+        if (alive && res.authenticated && res.user) setUser(res.user);
+      })
+      .catch(() => {});
+    reqJson("/api/chat/status")
+      .then((res) => {
+        if (alive) setChatStatus(res);
+      })
+      .catch(() => {});
+    reqJson("/v1/models")
+      .then((res) => {
+        if (alive && Array.isArray(res.commissioned_models)) {
+          setCommissionedModels(res.commissioned_models);
+        }
+      })
+      .catch(() => {});
     return () => {
-      document.removeEventListener("visibilitychange", onVis);
-      window.removeEventListener("focus", loadChatStatus);
+      alive = false;
     };
-  }, [loadChatStatus, loadSession]);
+  }, []);
 
-  async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
+  function handleLogout() {
+    reqJson("/api/auth/logout", { method: "POST" }).catch(() => {});
     setUser(null);
-    setDrawerOpen(false);
   }
 
-  const activeId = ACTIVE_IDS[view] || "overview";
-  const publicChatUi = deriveChatUiState(chatStatus, { isAdmin: false, unlimited: true });
+  function handlePickImage(file) {
+    if (!file || !file.type.startsWith("image/")) return;
+    if (file.size > 15 * 1024 * 1024) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setAttachedImage({ name: file.name, dataUrl: reader.result });
+        setStudioMode("sigil");
+      }
+    };
+    reader.readAsDataURL(file);
+  }
 
-  const sidebarBody = (
-    <SiteDrawerNav user={user} activeId={activeId} onNavigate={() => setDrawerOpen(false)} />
+  function handleLaunchChat(overrideText = null) {
+    const text = (overrideText !== null ? overrideText : inputText).trim();
+    if (!text && !attachedImage) {
+      navigateTo(user ? "/symonchat/" : "/symonchat/?auth=signin", { spa: true });
+      return;
+    }
+    try {
+      sessionStorage.setItem(
+        "symon_handoff_v1",
+        JSON.stringify({
+          text,
+          mode: studioMode,
+          reasoningEnabled,
+          reasoningEffort,
+          selectedModel,
+          attachedImage,
+          autoSend: true,
+        })
+      );
+    } catch {
+      // ignore quota error
+    }
+    navigateTo(user ? "/symonchat/" : "/symonchat/?auth=signin", { spa: true });
+  }
+
+  const activeNavId = view === "pricing" || view === "terms" || view === "privacy" ? "pricing" : "overview";
+  const shellTitle =
+    view === "pricing"
+      ? "Tokens"
+      : view === "terms"
+      ? "Terms & Refunds"
+      : view === "privacy"
+      ? "Privacy & Egress"
+      : "SyMoNeuRaL";
+  const activeModelLabel = chatStatus?.active_model_label || "Symon 27B";
+  const chatUi = deriveChatUiState(chatStatus, { isAdmin: false, unlimited: true });
+
+  let publicChatState = "Chat Ready";
+  let publicStatusTone = "ok";
+  let showAdminPauseBanner = false;
+  if (chatStatus) {
+    if (chatStatus.active_model_enabled === false) {
+      publicChatState = "Model disabled";
+      publicStatusTone = "err";
+      showAdminPauseBanner = true;
+    } else if (chatStatus.customer_chat_enabled === false || chatStatus.unavailable_reason === "customer_chat_disabled") {
+      publicChatState = "Chat disabled";
+      publicStatusTone = "warn";
+      showAdminPauseBanner = true;
+    }
+  }
+
+  const pricingSection = (
+    <section id="pricing" style={{ marginTop: 8 }}>
+      <h2 style={{ fontSize: 22, margin: "0 0 14px", letterSpacing: "-0.02em" }}>Prepaid Token Packs</h2>
+      <div className="pricing-grid">
+        {TIERS.map((t) => (
+          <div className={`tier-card ${t.featured ? "featured" : ""}`} key={t.id}>
+            <h3>{t.name}</h3>
+            <div className="tier-price">{t.price}</div>
+            <div className="tier-sub" style={{ color: "var(--fg)", fontWeight: 600 }}>{t.tokensLabel}</div>
+            <div className="mono" style={{ fontSize: 12, color: "var(--fg-tertiary)", margin: "4px 0 14px" }}>{t.rate}</div>
+            <a
+              className={`btn ${t.featured ? "btn-primary" : ""}`}
+              style={{ width: "100%", minHeight: 44 }}
+              href={user ? "/?packs=1" : "/symonchat/?auth=signup&next=/"}
+              onClick={(e) => handleLinkClick(e, user ? "/?packs=1" : "/symonchat/?auth=signup&next=/", true)}
+            >
+              {user ? "Buy Credits" : "Get Started"}
+            </a>
+          </div>
+        ))}
+      </div>
+      <div style={{ marginTop: 14, display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12.5, color: "var(--fg-tertiary)" }}>
+        <span>Raster diffusion images: 500 tok (HD/1024px: 750 tok) · Ultra reasoning: 1.5× token weight</span>
+        <a href="/terms/" onClick={(e) => handleLinkClick(e, "/terms/", true)} style={{ color: "var(--fg-secondary)" }}>
+          Terms &amp; Refunds
+        </a>
+        <a href="/privacy/" onClick={(e) => handleLinkClick(e, "/privacy/", true)} style={{ color: "var(--fg-secondary)" }}>
+          Privacy &amp; Data Egress
+        </a>
+      </div>
+    </section>
   );
 
-  const sidebarFooter = <DrawerSessionFooter user={user} onLogout={handleLogout} />;
+  const termsSection = (
+    <section className="compact-card" style={{ maxWidth: 760 }}>
+      <div className="kicker">Commercial Billing Policy</div>
+      <h2 style={{ margin: "4px 0 12px" }}>SyMoNeuRaL Terms of Service &amp; Refund Policy</h2>
+      <p style={{ fontSize: 14, lineHeight: 1.6, color: "var(--fg-secondary)" }}>
+        Prepaid SymonChat token packs grant non-expiring usage credits for Chat, Code, SVG Sigils, and CUDA Raster
+        Diffusion inference on SyMoNeuRaL hardware (`$9` Starter / `350K`, `$24` Pro / `1.2M`, `$59` Studio / `3.5M`).
+      </p>
+      <ul style={{ fontSize: 13.5, lineHeight: 1.65, color: "var(--fg-secondary)", paddingLeft: 18 }}>
+        <li><strong>Billing Metering:</strong> Standard chat &amp; code bill raw prompt + completion tokens (including Open MCP selection). Ultra reasoning applies a 1.5× GPU-occupancy multiplier; raster images (`SSD-1B`) cost 500 tokens (750 tokens for 1024px or &gt;12 steps).</li>
+        <li><strong>Failed Jobs Never Charged:</strong> Pre-execution token holds release automatically if inference fails or the GPU is busy before output is delivered.</li>
+        <li><strong>Refunds &amp; Disputes:</strong> Unused token packs are eligible for a full refund within 7 days of purchase via support request (`gmcdonald@symoneural.com`). Tokens already consumed on GPU inference are non-refundable unless caused by verified platform malfunction.</li>
+      </ul>
+    </section>
+  );
+
+  const privacySection = (
+    <section className="compact-card" style={{ maxWidth: 760 }}>
+      <div className="kicker">Data Flow &amp; Tool Egress Disclosure</div>
+      <h2 style={{ margin: "4px 0 12px" }}>SyMoNeuRaL Privacy &amp; MCP Egress Policy</h2>
+      <p style={{ fontSize: 14, lineHeight: 1.6, color: "var(--fg-secondary)" }}>
+        Core inference (`Symon 27B` and `SSD-1B`) runs strictly on SyMoNeuRaL-controlled GPU hardware without sending
+        conversations to third-party foundation model APIs. Customers choose per-message where optional tool queries go:
+      </p>
+      <ul style={{ fontSize: 13.5, lineHeight: 1.65, color: "var(--fg-secondary)", paddingLeft: 18 }}>
+        <li><strong>Web + Remote MCP (`standard`):</strong> Uses curated third-party keyless MCP endpoints (e.g., Exa, DeepWiki, Context7, HF, Microsoft Learn) plus local public-source fetchers.</li>
+        <li><strong>Direct Fetch Only (`direct_web`):</strong> Blocks third-party hosted AI MCP services; local CPU `stdio` tools still contact public origin websites (Wikipedia, PyPI, arXiv, DuckDuckGo, SEC EDGAR) directly.</li>
+        <li><strong>Offline CPU (`zero_egress`):</strong> Restricts tools strictly to local CPU sandbox/SVG/time utilities (`network_egress=none`) with zero outbound network requests.</li>
+        <li><strong>Off (`offline`):</strong> Disables all external and local tools; pure model-only local inference.</li>
+      </ul>
+      <p style={{ fontSize: 13, color: "var(--fg-tertiary)", marginTop: 10 }}>
+        Payments are processed securely by Stripe; card numbers never touch SyMoNeuRaL servers.
+      </p>
+    </section>
+  );
 
   return (
     <AppShell
-      title={TITLES[view] || "SyMoNeuRaL"}
-      subtitle={user ? `${user.email} · ${user.role}` : "Sovereign Native AI"}
+      title={shellTitle}
+      subtitle=""
       drawerOpen={drawerOpen}
       onToggleDrawer={() => setDrawerOpen((v) => !v)}
       onCloseDrawer={() => setDrawerOpen(false)}
-      sidebarBody={sidebarBody}
-      sidebarFooter={sidebarFooter}
+      sidebarHeader={
+        <a className="brand" href="/" onClick={(e) => handleLinkClick(e, "/", true, () => setDrawerOpen(false))}>
+          <span className="brand-mark">
+            <IconBrandGlyph size={20} />
+          </span>
+          <span>SyMoNeuRaL</span>
+        </a>
+      }
+      sidebarBody={<SiteDrawerNav user={user} activeId={activeNavId} onNavigate={() => setDrawerOpen(false)} />}
+      sidebarFooter={<DrawerSessionFooter user={user} onLogout={handleLogout} />}
       topRight={<PublicTopRight user={user} />}
-      bottomBar={<PublicBottomBar activeId={activeId} onSelect={() => setDrawerOpen(false)} />}
+      bottomBar={<PublicBottomBar activeId={activeNavId} />}
     >
-      {view === "home" && (
-        <div className="screen-pane">
-          <section className="hero-block" style={{ marginBottom: 24 }}>
-            <div className="status-pill" data-public-chat-state={publicChatUi.publicUnavailable ? publicChatUi.publicShortLabel : "ready"}>
-              <span className={`status-dot ${publicChatUi.tone}`} />
-              <span>
-                {publicChatUi.publicUnavailable
-                  ? `Dedicated Local Compute · ${publicChatUi.bannerTitle.replace(/\.$/, "")}`
-                  : "Dedicated Local Compute"}
-              </span>
+      {view === "pricing" ? (
+        <div className="screen-pane screen-pane-top">{pricingSection}</div>
+      ) : view === "terms" ? (
+        <div className="screen-pane screen-pane-top">{termsSection}</div>
+      ) : view === "privacy" ? (
+        <div className="screen-pane screen-pane-top">{privacySection}</div>
+      ) : (
+        <div className="home-chat-stage">
+          <div className="home-chat-center">
+            <div className="home-logo-mark" aria-hidden="true">
+              <IconBrandGlyph size={72} />
             </div>
-            <h1>Private AI, built from the weights up.</h1>
-            <p style={{ marginBottom: 18 }}>
-              Native PyTorch training, local C++ serving, and prepaid token access on dedicated
-              hardware — no subscriptions, no third-party model lock-in.
-            </p>
-            <div className="hero-actions">
-              <a
-                id="btn-home-chat-symon"
-                className="btn btn-primary"
-                style={{ minHeight: 44, padding: "0 20px" }}
-                href="/symonchat/"
-                onClick={(e) => handleLinkClick(e, "/symonchat/", true)}
-              >
-                Chat with Symon
-              </a>
-              <a
-                id="btn-home-dot"
-                className="btn btn-ghost"
-                style={{ minHeight: 44, padding: "0 16px" }}
-                href="/symonchat/?view=dot"
-                onClick={(e) => handleLinkClick(e, "/symonchat/?view=dot", true)}
-              >
-                Meet Your Dot
-              </a>
-            </div>
-            {publicChatUi.publicUnavailable && (
-              <div className={`notice ${publicChatUi.tone}`} style={{ marginTop: 12 }} role="status">
-                <strong>{publicChatUi.bannerTitle}</strong> {publicChatUi.bannerDetail}
+            <h1 className="home-title">SyMoNeuRaL</h1>
+
+            {showAdminPauseBanner ? (
+              <div style={{ display: "flex", justifyContent: "center", marginBottom: 6 }}>
+                <span className={`status-pill tone-${publicStatusTone}`} data-public-chat-state={publicChatState}>
+                  <span className={`status-dot ${publicStatusTone}`} />
+                  <span>{publicChatState}</span>
+                </span>
               </div>
+            ) : (
+              <span data-public-chat-state={publicChatState} hidden />
             )}
-          </section>
 
-          <section className="preview-frame" style={{ marginBottom: 0 }} aria-label="SymonChat interface example">
-            <div className="preview-bar">
-              <span className="mono">symoneural.com/symonchat</span>
-              <span className="mono">{publicChatUi.publicShortLabel}</span>
+            <div className="home-composer-host">
+              <ChatComposer
+                value={inputText}
+                onChange={setInputText}
+                onSend={() => handleLaunchChat()}
+                onOpenPlugins={() => setPluginsOpen(true)}
+                placeholder={
+                  studioMode === "sigil"
+                    ? "Describe a sticker / Symoji, or upload an image…"
+                    : studioMode === "code"
+                    ? "Write, debug, or preview code…"
+                    : "Message Symon…"
+                }
+                buildNote={activeModelLabel}
+                disabled={showAdminPauseBanner}
+                disabledPlaceholder={chatUi.placeholder || "Chat is temporarily unavailable."}
+                disabledNote={publicChatState}
+                statusLabel={showAdminPauseBanner ? publicChatState : "Ready"}
+                statusTone={showAdminPauseBanner ? publicStatusTone : "ok"}
+                mode={studioMode}
+                onModeChange={setStudioMode}
+                reasoningEnabled={reasoningEnabled}
+                onToggleReasoning={setReasoningEnabled}
+                reasoningEffort={reasoningEffort}
+                onEffortChange={setReasoningEffort}
+                attachedImage={attachedImage}
+                onPickImage={handlePickImage}
+                onClearImage={() => setAttachedImage(null)}
+                modelOptions={commissionedModels}
+                selectedModel={selectedModel}
+                onSelectModel={setSelectedModel}
+                defaultModelLabel={activeModelLabel}
+              />
             </div>
-            <div className="preview-body">
-              <div className="turn user">
-                <div className="bubble">How is SyMoNeuRaL different from wrapper apps?</div>
-              </div>
-              <div className="turn assistant">
-                <div className="avatar">S</div>
-                <div className="asst-col">
-                  <div className="asst-body">
-                    <p>
-                      Every layer runs natively on dedicated hardware — custom PyTorch training,
-                      local C++ GGUF serving, atomic token accounting, and self-hosted artifact storage.
-                    </p>
-                  </div>
-                  <div className="asst-meta">
-                    <span>Dedicated hardware · Prepaid tokens</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {view === "stack" && (
-        <div className="screen-pane screen-pane-top">
-          <div className="section-head">
-            <h2>Native Architecture</h2>
-            <p style={{ marginBottom: 0 }}>
-              Every layer — training, export, C++ inference, billing, and storage — runs on
-              dedicated local hardware with auditable boundaries.
-            </p>
           </div>
 
-          <div className="compact-grid-4" style={{ marginTop: 16 }}>
-            {PILLARS.map((p) => (
-              <article className="compact-card" key={p.tag}>
-                <div className="kicker">{p.tag}</div>
-                <h3>{p.title}</h3>
-                <p style={{ marginBottom: 0 }}>{p.body}</p>
-              </article>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {view === "pricing" && (
-        <div className="screen-pane screen-pane-top">
-          <div className="section-head">
-            <h2>Prepaid Token Packs</h2>
-            <p>Sign in to SymonChat to purchase via Stripe Checkout. No monthly fee.</p>
-          </div>
-
-          <div className="pricing-tight" style={{ marginTop: 14 }}>
-            {TIERS.map((t) => (
-              <div className={`pricing-tight-row ${t.featured ? "featured" : ""}`} key={t.name}>
-                <div className="pricing-tight-left">
-                  <div className="pricing-tight-top">
-                    <span className="pricing-tight-name">{t.name}</span>
-                    {t.featured && <span className="tier-tag">Best value</span>}
-                  </div>
-                  <span className="pricing-tight-desc">{t.note}</span>
-                </div>
-                <div className="pricing-tight-right">
-                  <div className="pricing-tight-price">{t.price}</div>
-                  <div className="pricing-tight-tok">{t.tokens}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div style={{ marginTop: 18, display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <a
-              className="btn btn-primary"
-              style={{ minHeight: 44 }}
-              href={user ? "/symonchat/" : "/symonchat/?auth=signup"}
-              onClick={(e) => handleLinkClick(e, user ? "/symonchat/" : "/symonchat/?auth=signup", true)}
-            >
-              {user ? "Buy tokens in SymonChat" : "Sign in or create account"}
-            </a>
-            <a
-              className="btn btn-ghost"
-              style={{ minHeight: 44 }}
-              href="/symonchat/?view=keys"
-              onClick={(e) => handleLinkClick(e, "/symonchat/?view=keys", true)}
-            >
-              Developer API Keys
-            </a>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              style={{ minHeight: 44 }}
-              onClick={() => setInquiryOpen(true)}
-            >
-              Private B2B Setup ($500–$2,500)
-            </button>
-          </div>
-          <CommercialInquiryModal open={inquiryOpen} onClose={() => setInquiryOpen(false)} />
+          <PluginPickerDialog
+            open={pluginsOpen}
+            onClose={() => setPluginsOpen(false)}
+            authenticated={Boolean(user)}
+            onStartSuggest={() =>
+              navigateTo(
+                user ? "/?view=suggest" : "/symonchat/?auth=signin&next=/%3Fview%3Dsuggest",
+                { spa: true }
+              )
+            }
+            onQuickPrompt={(p) => {
+              setStudioMode("sigil");
+              handleLaunchChat(p);
+            }}
+          />
         </div>
       )}
     </AppShell>

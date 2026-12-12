@@ -1,26 +1,24 @@
-# SyMoNeuRaL Machine Port Registry (`~/SymonStack`)
+# SyMoNeuRaL Machine Port & Transport Registry
 
-Every application folder owns a single-line `PORT` file at its root.
-Run `bash ~/SymonStack/scripts/ports.sh` (or `make ports`) at any time to see every app, its role, its port, and whether it is `[UP]` or `[DOWN]`.
+Every application folder owns a single-line `PORT` file at its root when bound to TCP, while internal host IPC prefers Unix Domain Sockets (`0600`) and `stdio` pipes. Run `bash scripts/ports.sh` (or `make ports`) at any time for live status.
 
-## Memory-Friendly Port Blocks
+## Port Allocation Convention
 
 | Block | Role | Direction | Examples |
 | :--- | :--- | :--- | :--- |
-| **`8000–8099`** | **Web Portals / UIs** (`portal/`) | Client UI → talks to API/Bridges | `8000` Symon Portal · `8080` Reserved IPTV/Restream |
-| **`9000–9099`** | **Object Storage** (`engine/storage/`) | Headless S3 Server | `9000` MinIO S3 API · `9001` MinIO Console |
-| **`9100–9199`** | **FastAPI / App REST APIs** (`engine/api/`, future apps) | Headless Server | `9100` Symon Core API · `9101–9199` Next 20+ apps |
-| **`9200–9299`** | **Native C++ / GPU Inference** (`engine/cpp/`) | Headless Server | `9200` `llama-server` (CUDA GGUF) |
-| **`9300–9399`** | **Bridges / MCP Servers** (`bridges/`) | Client to upstream ↔ Server to local/HTTP | `9300` Symon MCP · `9301` Kalshi · `9302` Weather |
+| **`8000–8099`** | **Web Portals (`portal/`)** | Client UI -> UDS/API | `8000` Symon Portal (Waitress + React SPA) |
+| **`9000–9099`** | **Object Storage (`engine/storage/`)** | Headless S3 Server | `9000` MinIO S3 API · `9001` MinIO Console |
+| **`9100–9199`** | **Engine Webhook Edge (`engine/api/`)** | Caddy Stripe Webhook Edge | `9100` Dedicated Stripe webhook listener (or optional HTTP switch) |
+| **`9200–9299`** | **Native C++ Inference (`engine/cpp/`)** | Optional HTTP switch | Managed dynamically via `stdio` / `llama-server` |
+| **`9300–9399`** | **Bridges / MCP (`bridges/`)** | `stdio` primary · optional HTTP | `9300` Legacy HTTP switch (`stdio` default) |
 
-## Active Assignments
+## Active Production Topology (Hybrid `uds` + `stdio`)
 
-| App Path | Role | Port | Endpoint | Transport |
-| :--- | :--- | :---: | :--- | :--- |
-| `portal/` | CLIENT (Web App) | `8000` | `http://127.0.0.1:8000` | HTTP Static → REST/SSE |
-| *(reserved)* | MEDIA / IPTV | `8080` | `http://127.0.0.1:8080` | HTTP |
-| `engine/storage/` | SERVER (MinIO S3) | `9000` | `http://127.0.0.1:9000` | S3 HTTP (`9001` WebUI) |
-| `engine/api/` | SERVER (FastAPI) | `9100` | `http://127.0.0.1:9100` | REST + SSE |
-| `engine/cpp/` | SERVER (C++ GGUF) | `9200` | `http://127.0.0.1:9200` | OpenAI HTTP |
-| `bridges/mcp-outputs/symon-mcp/` | MCP OUTPUT (Server) | `9300` | `http://127.0.0.1:9300/mcp` | `stdio` + HTTP/SSE |
-| `bridges/mcp-inputs/` *(clients)* | MCP INPUT (Client) | `9301–9302` | External connectors (`kalshi_mcp`, `web_search`) | HTTP / Streamable |
+| Component | Role | Endpoint / Transport | Notes |
+| :--- | :--- | :--- | :--- |
+| `portal/` | Public Web Portal | `127.0.0.1:8000` (`http`) | Proxies `/api/*` & `/v1/*` over `symon-api.sock` (`0600`) |
+| `engine/api/` | FastAPI Engine | UDS `~/.config/symon/run/symon-api.sock` | Auth, billing, SSE chat, MCP gateway, `/suggest`, `:9100` webhook edge |
+| `engine/cpp/` | Symon 27B Native Inference | `stdio` / internal socket (`symon_stdio.cpp`) | `Symon-27B-IQ4_XS.gguf` (`CPP_GPU_LAYERS=999`) |
+| `bridges/mcp-*` | Symon & Public Intel MCP | JSON-RPC over `stdio` | Keyless public MCP + local SSRF-guarded fetchers |
+| `engine/storage/` | MinIO S3 Object Store | `127.0.0.1:9000` (`9001` Console) | Checkpoints, exports, and hot DB backups |
+| Caddy (`caddy.service`) | Public TLS Gateway | `*:80`, `*:443` | Auto HTTPS + SSE `flush_interval -1`; routes `symoneural.com` |

@@ -9,9 +9,9 @@ SymonStack cleanly separates **inbound client integrations** from **outbound hos
 ### MCP Inputs — Symon as MCP Client (`bridges/mcp-inputs/`)
 - **Purpose:** External MCP servers consumed upstream by Symon during chat.
 - **Files:**
-  - `bridges/mcp-inputs/clients.json` — declarative connector catalog (`kalshi_mcp`, `web_search`, reserved slots `:9301` / `:9302`)
-  - `bridges/mcp-inputs/verify_inputs.py` — client invariant checker
-  - `engine/api/hooks/connector_hook.py` — runtime `ConnectorRegistry` enforcing session-scoped truth & read-only execution records
+- **`clients.json` & Private Connectors** — declarative private/session connector catalog (`kalshi_mcp` -> `symon-trade/`, `xweather_mcp` -> `symon-weather/`, reserved slots `:9301` / `:9302`), grounded strictly in `engine/api/hooks/connector_hook.py` (`ConnectorRegistry`).
+- **Unified Open MCP Gateway (`engine/api/hooks/open_mcp_gateway.py` + `open_mcp_orchestrator.py`)** — Model-controlled, CPU-offloaded public MCP gateway shared across **Chat**, **Code**, and **Image** modes supporting Streamable HTTP, SSE, and local `stdio` (`bridges/mcp-inputs/symon-public-intel/stdio_server.py` + verified public remote and reference MCP servers; see [OPEN-MCP-REGISTRY.md](file:///home/google/SymonStack/docs/OPEN-MCP-REGISTRY.md)). Includes DNS-level SSRF protection, prompt-injection delimiter wrapping, SQLite WAL TTL caching, per-server rate limits, dynamic `<=6` top-K schema routing (`0` schemas on casual turns), and explicit approval separation from `admin_only` servers.
+- **`bridges/mcp-inputs/verify_inputs.py`** — client invariant checker.
 
 ### MCP Outputs — Symon as MCP Server (`bridges/mcp-outputs/symon-mcp/`)
 - **Purpose:** Local SyMoNeuRaL tools exported outward over MCP HTTP/SSE (`:9300`) and stdio.

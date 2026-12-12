@@ -359,11 +359,11 @@ class GraphiteBrowserChecks(unittest.TestCase):
                 # Home React page + Apple-dark theme tokens
                 ws, cdp, tid = await self._open_page(f"{self.portal_offline_base}/", width, height, mobile)
                 try:
-                    await cdp.wait_for("!!document.getElementById('btn-home-chat-symon')")
+                    await cdp.wait_for("!!document.getElementById('btn-sc-send') && !!document.getElementById('composer-model-select')")
                     home = await cdp.eval("""(() => {
                       const cs = getComputedStyle(document.body);
                       const root = getComputedStyle(document.documentElement);
-                      const cta = document.getElementById('btn-home-chat-symon');
+                      const cta = document.getElementById('btn-sc-send');
                       return {
                         overflow: document.documentElement.scrollWidth - window.innerWidth,
                         bodyBg: cs.backgroundColor,
@@ -375,11 +375,11 @@ class GraphiteBrowserChecks(unittest.TestCase):
                       };
                     })()""")
                     self.assertLessEqual(home["overflow"], 0, f"Home overflow at {width}px")
-                    self.assertEqual(home["varBg"], "#0a0a0c")
-                    self.assertEqual(home["varAction"], "#f5f5f7")
-                    self.assertEqual(home["bodyBg"], "rgb(10, 10, 12)")
+                    self.assertEqual(home["varBg"], "#171715")
+                    self.assertEqual(home["varAction"], "#eceae4")
+                    self.assertEqual(home["bodyBg"], "rgb(23, 23, 21)")
                     self.assertEqual(home["bodyBgImg"], "none")
-                    self.assertEqual(home["ctaBg"], "rgb(245, 245, 247)")
+                    self.assertEqual(home["ctaBg"], "rgb(236, 234, 228)")
                     self.assertGreaterEqual(home["ctaH"], 44)
                 finally:
                     await self._close_page(ws, cdp, tid)
@@ -476,7 +476,7 @@ class GraphiteBrowserChecks(unittest.TestCase):
                     ]
                     self.assertLessEqual(chat["overflow"], 0, f"SymonChat overflow at {width}px")
                     self.assertTrue(chat["sendInView"] and chat["plugInView"])
-                    self.assertEqual(chat["sendBg"], "rgb(245, 245, 247)")
+                    self.assertEqual(chat["sendBg"], "rgb(236, 234, 228)")
                     self.assertEqual(chat["welcomeBgImg"], "none")
                     self.assertTrue(opened and closed_esc)
                     self.assertEqual(saved_count, 1)
@@ -588,7 +588,7 @@ class GraphiteBrowserChecks(unittest.TestCase):
 
         # React /administration/routes/ UI: owner signs in, toggles /qa-temp public -> protected
         async def run() -> None:
-            ws, cdp, tid = await self._open_page(f"{self.portal_base}/administration/")
+            ws, cdp, tid = await self._open_page(f"{self.portal_base}/administration/routes/")
             try:
                 await cdp.call("Network.clearBrowserCookies")
                 await cdp.call("Page.reload")
@@ -603,8 +603,6 @@ class GraphiteBrowserChecks(unittest.TestCase):
                   setVal(document.querySelector('input[name=\"password\"]'), 'QaOwnerPass!123');
                   document.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
                 })()""")
-                await cdp.wait_for("!!document.querySelector('[data-admin-tab=\"routes\"]')")
-                await cdp.eval("document.querySelector('[data-admin-tab=\"routes\"]').click()")
                 await cdp.wait_for("[...document.querySelectorAll('.admin-row')].some(r => r.textContent.includes('/qa-temp'))")
 
                 # Make Public via React button

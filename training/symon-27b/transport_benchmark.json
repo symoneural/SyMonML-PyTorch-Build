@@ -1,0 +1,299 @@
+{
+  "schema": "symon/transport-benchmark/v1",
+  "measured_utc": "2026-12-12T10:04:01Z",
+  "cpp_llm": {
+    "stdio": {
+      "boot_s": 3.316,
+      "vram": "14838 MiB",
+      "mean_gen_tok_s": 49.38,
+      "mean_pp_tok_s": 510.0,
+      "mean_ttft_ms": 200.74,
+      "vision_ms": 1190.31,
+      "vision_preview": "The emblem features the letter **S** in **emerald green** and **amber orange**.",
+      "runs": [
+        {
+          "id": "direct_math",
+          "dt_s": 1.664,
+          "ttft_ms": 165.14,
+          "gen_tok_s": 49.38,
+          "pp_tok_s": 258.4,
+          "output": "**4,173**\n\n**Verification:**\n1. $137 \\times 20 = 2,740$\n2. $137 \\times 9 = 1,233$\n3. $2,740 + 1,233 = 4,173$"
+        },
+        {
+          "id": "code_lru",
+          "dt_s": 4.36,
+          "ttft_ms": 151.19,
+          "gen_tok_s": 49.41,
+          "pp_tok_s": 358.1,
+          "output": "```python\ndef fib_mod(n: int, mod: int) -> int:\n    \"\"\"\n    Calculate the nth Fibonacci number modulo `mod` using fast doubling.\n    \n    :param n: The position in the Fibonacci sequence.\n    :param mod: The modulus to apply to the result.\n    :return: The nth Fibonacci number modulo `mod`.\n    \"\"\"\n    def fast_doubling(n: int) -> tuple:\n        if n == 0:\n            return (0, 1)\n        else:\n            a, b = fast_doubling(n >> 1)\n            c = (a * (2 * b - a)) % mod\n            d = (a * a + b * b) % mod\n            if n & 1:\n                return (d, (c + d) % mod)\n            else:\n                return (c, d)\n    \n    return fast_doubling(n)[0]\n```"
+        },
+        {
+          "id": "json_profile",
+          "dt_s": 2.414,
+          "ttft_ms": 285.9,
+          "gen_tok_s": 49.35,
+          "pp_tok_s": 913.5,
+          "output": "**Garrett McDonald** (`gmcdonald@symoneural.com`) is the owner and founder of **SyMoNeuRaL** (`SymonSaysLLC`), and **Ben** (`ben@symoneural.com`) is the partner and internal reviewer. `SYMON` runs locally on Garrett's `symon` workstation equipped with an **NVIDIA GeForce RTX 5070 Ti** (16,303 MiB VRAM, CUDA 13.2)."
+        }
+      ]
+    },
+    "http": {
+      "boot_s": 3.528,
+      "vram": "14838 MiB",
+      "mean_gen_tok_s": 49.44,
+      "mean_pp_tok_s": 507.5,
+      "mean_ttft_ms": 201.7,
+      "vision_ms": 1166.94,
+      "vision_preview": "The emblem features the letter **S** in **emerald green** and **amber orange**.",
+      "runs": [
+        {
+          "id": "direct_math",
+          "dt_s": 1.66,
+          "ttft_ms": 166.29,
+          "gen_tok_s": 49.54,
+          "pp_tok_s": 255.9,
+          "output": "**4,173**\n\n**Verification:**\n1. $137 \\times 20 = 2,740$\n2. $137 \\times 9 = 1,233$\n3. $2,740 + 1,233 = 4,173$"
+        },
+        {
+          "id": "code_lru",
+          "dt_s": 4.356,
+          "ttft_ms": 152.29,
+          "gen_tok_s": 49.48,
+          "pp_tok_s": 356.6,
+          "output": "```python\ndef fib_mod(n: int, mod: int) -> int:\n    \"\"\"\n    Calculate the nth Fibonacci number modulo `mod` using fast doubling.\n    \n    :param n: The position in the Fibonacci sequence.\n    :param mod: The modulus to apply to the result.\n    :return: The nth Fibonacci number modulo `mod`.\n    \"\"\"\n    def fast_doubling(n: int) -> tuple:\n        if n == 0:\n            return (0, 1)\n        else:\n            a, b = fast_doubling(n >> 1)\n            c = (a * (2 * b - a)) % mod\n            d = (a * a + b * b) % mod\n            if n & 1:\n                return (d, (c + d) % mod)\n            else:\n                return (c, d)\n    \n    return fast_doubling(n)[0]\n```"
+        },
+        {
+          "id": "json_profile",
+          "dt_s": 2.416,
+          "ttft_ms": 286.53,
+          "gen_tok_s": 49.31,
+          "pp_tok_s": 909.9,
+          "output": "**Garrett McDonald** (`gmcdonald@symoneural.com`) is the owner and founder of **SyMoNeuRaL** (`SymonSaysLLC`), and **Ben** (`ben@symoneural.com`) is the partner and internal reviewer. `SYMON` runs locally on Garrett's `symon` workstation equipped with an **NVIDIA GeForce RTX 5070 Ti** (16,303 MiB VRAM, CUDA 13.2)."
+        }
+      ]
+    },
+    "quality_equivalence": "3/3 byte-identical deterministic outputs (temp=0.0)"
+  },
+  "layers": {
+    "mcp_bridge_tools_call": {
+      "stdio": {
+        "iters": 40,
+        "mean_ms": 0.071,
+        "p50_ms": 0.052,
+        "p95_ms": 0.202,
+        "min_ms": 0.049,
+        "max_ms": 0.214,
+        "rps": 14181.1
+      },
+      "http": {
+        "iters": 40,
+        "mean_ms": 0.382,
+        "p50_ms": 0.378,
+        "p95_ms": 0.426,
+        "min_ms": 0.323,
+        "max_ms": 0.629,
+        "rps": 2617.5
+      }
+    },
+    "sdks": {
+      "python": {
+        "stdio": {
+          "status": 200,
+          "iters": 40,
+          "mean_ms": 0.82,
+          "p50_ms": 0.824,
+          "p95_ms": 0.991,
+          "min_ms": 0.708,
+          "max_ms": 1.153,
+          "rps": 1219.8
+        },
+        "http": {
+          "status": 200,
+          "iters": 40,
+          "mean_ms": 0.657,
+          "p50_ms": 0.632,
+          "p95_ms": 0.819,
+          "min_ms": 0.61,
+          "max_ms": 0.869,
+          "rps": 1523.1
+        }
+      },
+      "cpp": {
+        "stdio": {
+          "runtime": "cpp",
+          "transport": "stdio",
+          "path": "/api/context/profile",
+          "status": 200,
+          "iters": 40,
+          "mean_ms": 0.768,
+          "p50_ms": 0.762,
+          "p95_ms": 0.914,
+          "rps": 1302.1
+        },
+        "http": {
+          "runtime": "cpp",
+          "transport": "http",
+          "path": "/api/context/profile",
+          "status": 200,
+          "iters": 40,
+          "mean_ms": 0.525,
+          "p50_ms": 0.518,
+          "p95_ms": 0.617,
+          "rps": 1904.8
+        }
+      },
+      "rust": {
+        "stdio": {
+          "runtime": "rust",
+          "transport": "stdio",
+          "path": "/api/context/profile",
+          "status": 200,
+          "iters": 40,
+          "mean_ms": 0.752,
+          "p50_ms": 0.754,
+          "p95_ms": 0.913,
+          "rps": 1329.8
+        },
+        "http": {
+          "runtime": "rust",
+          "transport": "http",
+          "path": "/api/context/profile",
+          "status": 200,
+          "iters": 40,
+          "mean_ms": 0.522,
+          "p50_ms": 0.517,
+          "p95_ms": 0.586,
+          "rps": 1915.7
+        }
+      },
+      "go": {
+        "stdio": {
+          "runtime": "go",
+          "transport": "stdio",
+          "path": "/api/context/profile",
+          "status": 200,
+          "iters": 40,
+          "mean_ms": 0.698,
+          "p50_ms": 0.682,
+          "p95_ms": 0.881,
+          "rps": 1432.7
+        },
+        "http": {
+          "runtime": "go",
+          "transport": "http",
+          "path": "/api/context/profile",
+          "status": 200,
+          "iters": 40,
+          "mean_ms": 0.483,
+          "p50_ms": 0.47,
+          "p95_ms": 0.613,
+          "rps": 2070.4
+        }
+      },
+      "swift": {
+        "stdio": {
+          "runtime": "swift",
+          "transport": "stdio",
+          "path": "/api/context/profile",
+          "status": 200,
+          "iters": 40,
+          "mean_ms": 0.822,
+          "p50_ms": 0.839,
+          "p95_ms": 0.964,
+          "rps": 1216.5
+        },
+        "http": {
+          "runtime": "swift",
+          "transport": "http",
+          "path": "/api/context/profile",
+          "status": 200,
+          "iters": 40,
+          "mean_ms": 0.677,
+          "p50_ms": 0.647,
+          "p95_ms": 0.86,
+          "rps": 1477.1
+        }
+      },
+      "typescript": {
+        "stdio": {
+          "runtime": "typescript",
+          "transport": "stdio",
+          "path": "/api/context/profile",
+          "status": 200,
+          "iters": 40,
+          "mean_ms": 0.881,
+          "p50_ms": 0.873,
+          "p95_ms": 1.141,
+          "rps": 1135.1
+        },
+        "http": {
+          "runtime": "typescript",
+          "transport": "http",
+          "path": "/api/context/profile",
+          "status": 200,
+          "iters": 40,
+          "mean_ms": 2.055,
+          "p50_ms": 2.084,
+          "p95_ms": 2.602,
+          "rps": 486.6
+        }
+      },
+      "wasm": {
+        "stdio": {
+          "runtime": "wasm",
+          "transport": "stdio",
+          "path": "/api/context/profile",
+          "status": 200,
+          "iters": 40,
+          "mean_ms": 0.917,
+          "p50_ms": 0.902,
+          "p95_ms": 1.13,
+          "rps": 1090.5
+        },
+        "http": {
+          "runtime": "wasm",
+          "transport": "http",
+          "path": "/api/context/profile",
+          "status": 200,
+          "iters": 40,
+          "mean_ms": 2.305,
+          "p50_ms": 2.229,
+          "p95_ms": 2.896,
+          "rps": 433.8
+        }
+      }
+    },
+    "concurrency_8w_80reqs": {
+      "stdio": {
+        "workers": 8,
+        "total_reqs": 80,
+        "wall_s": 0.016,
+        "agg_rps": 5036.4,
+        "mean_ms": 1.377,
+        "p50_ms": 1.327,
+        "p95_ms": 1.956,
+        "min_ms": 0.802,
+        "max_ms": 2.219,
+        "rps": 726.0
+      },
+      "http": {
+        "workers": 8,
+        "total_reqs": 80,
+        "wall_s": 0.046,
+        "agg_rps": 1723.1,
+        "mean_ms": 4.445,
+        "p50_ms": 4.498,
+        "p95_ms": 5.655,
+        "min_ms": 2.194,
+        "max_ms": 5.737,
+        "rps": 225.0
+      }
+    },
+    "wasm_inprocess_codec": {
+      "iters": 500,
+      "total_ms": 23.05,
+      "ops_per_sec": 21696,
+      "us_per_op": 46.09
+    }
+  }
+}

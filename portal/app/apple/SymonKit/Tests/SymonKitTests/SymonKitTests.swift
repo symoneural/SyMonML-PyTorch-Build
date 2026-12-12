@@ -151,4 +151,162 @@ final class SymonKitTests: XCTestCase {
         XCTAssertEqual(decoded.attachments?.first?.id, "att_deadbeef1234")
         XCTAssertEqual(decoded.jobs.first?.attachments?.first?.filename, "iphone_shot.png")
     }
+
+    func testOpsOverviewTelemetryAndSpecsDecoding() throws {
+        let sample = """
+        {
+          "ok": true,
+          "customer_chat_enabled": false,
+          "gpu": {
+            "available": true,
+            "name": "NVIDIA GeForce RTX 5070 Ti",
+            "utilization_pct": 100.0,
+            "memory_used_mb": 14376.0,
+            "memory_total_mb": 16303.0,
+            "temperature_c": 76.0,
+            "power_draw_w": 292.0,
+            "power_limit_w": 330.0,
+            "driver_version": "615.71.10",
+            "cuda_version": "13.2",
+            "pcie_gen": 3,
+            "pcie_width": 8,
+            "sm_count": 70,
+            "sm_clock_mhz": 2565,
+            "fan_pct": 36
+          },
+          "host": {
+            "ram_used_gb": 81.8,
+            "ram_total_gb": 94.1,
+            "ram_available_gb": 12.3,
+            "cpu_percent": 25.4,
+            "cpu_model": "Intel(R) Core(TM) i9-10900KF CPU @ 3.70GHz",
+            "cpu_cores": 20,
+            "kernel": "7.1.13+deb14-amd64",
+            "uptime_hr": 1.2
+          },
+          "gpu_compute_mode": {
+            "available": true,
+            "ok": true,
+            "summary": "Saved config : COMPUTE"
+          },
+          "active_chat_model": {
+            "backend": "cpp",
+            "label": "Symon 27B",
+            "build_note": "Apache-2.0 CPU"
+          }
+        }
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(AdminOpsOverviewResponse.self, from: sample)
+        XCTAssertTrue(decoded.ok)
+        XCTAssertEqual(decoded.gpu?.name, "NVIDIA GeForce RTX 5070 Ti")
+        XCTAssertEqual(decoded.gpu?.memoryUsedMb, 14376.0)
+        XCTAssertEqual(decoded.gpu?.driverVersion, "615.71.10")
+        XCTAssertEqual(decoded.host?.ramAvailableGb, 12.3)
+        XCTAssertEqual(decoded.host?.cpuCores, 20)
+        XCTAssertEqual(decoded.activeChatModel?.label, "Symon 27B")
+    }
+
+    func testTrainingMonitorResponseDecoding() throws {
+        let sample = """
+        {
+          "ok": true,
+          "is_training": true,
+          "active_training_model_id": "symon-14b-coder",
+          "active_training_models": ["symon-14b-coder"],
+          "model": {
+            "id": "symon-14b-coder",
+            "name": "Symon-14B-Coder",
+            "family": "SymonCoder",
+            "status": "active_local",
+            "enabled": true
+          },
+          "gpu": {
+            "available": true,
+            "name": "NVIDIA GeForce RTX 5070 Ti",
+            "utilization_pct": 100.0,
+            "memory_used_mb": 14394.0,
+            "memory_total_mb": 16303.0,
+            "vram_used_pct": 88.3,
+            "temperature_c": 78.0,
+            "power_draw_w": 294.0,
+            "power_limit_w": 330.0,
+            "sm_clock_mhz": 2917,
+            "mem_clock_mhz": 13801,
+            "fan_pct": 61,
+            "pcie_gen": 3,
+            "pcie_width": 8,
+            "nvidia_smi_raw": "+ NVIDIA-SMI 615.71.10 +"
+          },
+          "host": {
+            "ram_used_gb": 81.8,
+            "ram_total_gb": 94.1,
+            "ram_available_gb": 12.3,
+            "cpu_percent": 25.3,
+            "load_1m": 5.07,
+            "uptime_hr": 0.6
+          },
+          "metrics": {
+            "stage": "Rung E (symon-coder-e) | mode=train",
+            "step": 685,
+            "max_steps": 30000,
+            "progress_pct": 2.3,
+            "loss": 3.4544,
+            "val_loss": 6.0794,
+            "ppl": 436.8,
+            "lr": "2.20e-04",
+            "gnorm": 1.25,
+            "tok_per_sec": 2374,
+            "sec_per_step": 55.2,
+            "vram_peak_gb": 12.65,
+            "vram_reserved_gb": 13.62,
+            "eta": "449.5h",
+            "tokens_seen_m": 3.67,
+            "adaptive": "mb=1 accum=32 gc=1 code=85% hard=4",
+            "loss_history": [{"step": 680, "loss": 3.2755}, {"step": 685, "loss": 3.4544}],
+            "eval_history": [{"step": 680, "val_loss": 6.0794, "ppl": 436.8, "tokens_seen_m": 3.67}]
+          },
+          "live_processes": [
+            {"pid": 11202, "cpu_pct": 283.0, "mem_pct": 64.7, "is_watchdog": false, "cmd": "run_coder_rung.py"}
+          ],
+          "watchdog": {
+            "pipeline": "coder_ladder_local_v1",
+            "status": "running",
+            "current_stage": "symon_coder_e_2960m",
+            "latest_step": 685,
+            "target_step": 30000,
+            "stages": [{"name": "symon_coder_e_2960m", "kind": "train", "status": "running", "restarts": 0}]
+          },
+          "log_total_lines": 210,
+          "log_text": "step 685/30000 | loss 3.4544"
+        }
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(TrainingMonitorResponse.self, from: sample)
+        XCTAssertTrue(decoded.ok)
+        XCTAssertEqual(decoded.isTraining, true)
+        XCTAssertEqual(decoded.metrics?.step, 685)
+        XCTAssertEqual(decoded.metrics?.lossHistory?.count, 2)
+        XCTAssertEqual(decoded.metrics?.evalHistory?.first?.ppl, 436.8)
+        XCTAssertEqual(decoded.liveProcesses?.first?.pid, 11202)
+        XCTAssertEqual(decoded.gpu?.nvidiaSmiRaw, "+ NVIDIA-SMI 615.71.10 +")
+    }
+
+    func testDualTransportSwitchAndLocalStdioProfile() async throws {
+        #if os(macOS) || os(Linux)
+        let client = SymonDualTransportClient(
+            mode: .stdio,
+            httpBaseURL: URL(string: "http://127.0.0.1:8000")!,
+            stackRoot: URL(fileURLWithPath: "/home/google/SymonStack")
+        )
+        defer { client.close() }
+        XCTAssertEqual(client.mode, .stdio)
+        client.setMode(.http)
+        XCTAssertEqual(client.mode, .http)
+        client.setMode(.stdio)
+
+        let resp = try await client.request(method: "GET", path: "/api/context/profile")
+        XCTAssertEqual(resp.status, 200)
+        let text = String(decoding: resp.body, as: UTF8.self)
+        XCTAssertTrue(text.contains("SyMoNeuRaL"))
+        #endif
+    }
 }

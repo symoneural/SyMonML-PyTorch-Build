@@ -1,0 +1,277 @@
+{
+  "timestamp_utc": "2026-12-12T10:54:19Z",
+  "transport": "uds (portal/engine/api) + stdio (symon-stdio C++/CUDA & Open MCP)",
+  "gpu_telemetry": {
+    "samples": 967,
+    "peak_vram_mib": 14846,
+    "mean_vram_mib": 14130.1,
+    "peak_gpu_util_pct": 100,
+    "mean_gpu_util_pct": 93.6
+  },
+  "queue_telemetry": {
+    "observed_peaks": {
+      "peak_active": 2,
+      "peak_queued": 4
+    },
+    "final": {
+      "ok": true,
+      "active": 0,
+      "queued": 0,
+      "paused": false,
+      "max_concurrent": 2,
+      "max_queue_depth": 24,
+      "est_wait_sec": 0,
+      "avg_turn_sec": 30.77,
+      "completed_turns": 19,
+      "rejected_burst": 0,
+      "rejected_full": 0,
+      "peak_active": 2,
+      "peak_waiting": 4,
+      "busy": false
+    }
+  },
+  "phases": {
+    "chat_4w_concurrent": {
+      "requests_total": 8,
+      "ok_200": 8,
+      "client_4xx": 0,
+      "server_5xx_or_fail": 0,
+      "statuses": [
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200
+      ],
+      "wall_sec": 18.463,
+      "throughput_rps": 0.433,
+      "agg_decode_tok_s": 45.66,
+      "latency_p50_sec": 7.743,
+      "latency_p95_sec": 13.472,
+      "latency_max_sec": 13.472,
+      "ttft_p50_ms": 5168.92,
+      "ttft_p95_ms": 11647.06,
+      "total_completion_tokens": 843,
+      "total_billed_tokens": 1059,
+      "mean_billed_tokens_per_ok": 132.4
+    },
+    "code_open_mcp_3w": {
+      "requests_total": 3,
+      "ok_200": 3,
+      "client_4xx": 0,
+      "server_5xx_or_fail": 0,
+      "statuses": [
+        200,
+        200,
+        200
+      ],
+      "wall_sec": 10.296,
+      "throughput_rps": 0.291,
+      "agg_decode_tok_s": 40.31,
+      "latency_p50_sec": 7.069,
+      "latency_p95_sec": 10.295,
+      "latency_max_sec": 10.295,
+      "ttft_p50_ms": 6560.22,
+      "ttft_p95_ms": 8410.99,
+      "total_completion_tokens": 415,
+      "total_billed_tokens": 2077,
+      "mean_billed_tokens_per_ok": 692.3
+    },
+    "ultra_reasoning_3w": {
+      "requests_total": 3,
+      "ok_200": 3,
+      "client_4xx": 0,
+      "server_5xx_or_fail": 0,
+      "statuses": [
+        200,
+        200,
+        200
+      ],
+      "wall_sec": 175.167,
+      "throughput_rps": 0.017,
+      "agg_decode_tok_s": 48.78,
+      "latency_p50_sec": 146.965,
+      "latency_p95_sec": 175.166,
+      "latency_max_sec": 175.166,
+      "ttft_p50_ms": 73745.74,
+      "ttft_p95_ms": 147220.96,
+      "total_completion_tokens": 8545,
+      "total_billed_tokens": 8848,
+      "mean_billed_tokens_per_ok": 2949.3
+    },
+    "image_ssd1b_2w": {
+      "requests_total": 2,
+      "ok_200": 2,
+      "client_4xx": 0,
+      "server_5xx_or_fail": 0,
+      "statuses": [
+        200,
+        200
+      ],
+      "wall_sec": 7.837,
+      "throughput_rps": 0.255,
+      "agg_decode_tok_s": 0.0,
+      "latency_p50_sec": 7.714,
+      "latency_p95_sec": 7.836,
+      "latency_max_sec": 7.836,
+      "ttft_p50_ms": 0.0,
+      "ttft_p95_ms": 0.0,
+      "total_completion_tokens": 0,
+      "total_billed_tokens": 500,
+      "mean_billed_tokens_per_ok": 250.0
+    },
+    "mixed_6w_wave": {
+      "requests_total": 6,
+      "ok_200": 6,
+      "client_4xx": 0,
+      "server_5xx_or_fail": 0,
+      "statuses": [
+        200,
+        200,
+        200,
+        200,
+        200,
+        200
+      ],
+      "wall_sec": 50.629,
+      "throughput_rps": 0.119,
+      "agg_decode_tok_s": 37.53,
+      "latency_p50_sec": 13.935,
+      "latency_p95_sec": 50.628,
+      "latency_max_sec": 50.628,
+      "ttft_p50_ms": 16904.97,
+      "ttft_p95_ms": 50402.45,
+      "total_completion_tokens": 1900,
+      "total_billed_tokens": 3116,
+      "mean_billed_tokens_per_ok": 519.3
+    }
+  },
+  "cost_model": {
+    "hardware_monthly_amort_plus_power_usd": 137.38,
+    "effective_gpu_hour_usd": {
+      "100pct_util": 0.1882,
+      "35pct_util": 0.5377,
+      "20pct_util": 0.941
+    },
+    "unit_economics": {
+      "chat_4w_concurrent": {
+        "gpu_occupancy_sec": 2.308,
+        "p50_latency_sec": 7.743,
+        "mean_billed_tokens": 132.4,
+        "cost_usd_100pct_util": 0.000121,
+        "cost_usd_35pct_util": 0.000345,
+        "cost_usd_20pct_util": 0.000603,
+        "current_rev_starter_usd": 0.002648,
+        "current_rev_power_usd": 0.001765,
+        "gross_margin_pct_at_35pct_starter": 87.0,
+        "gross_margin_pct_at_35pct_power": 80.5
+      },
+      "code_open_mcp_3w": {
+        "gpu_occupancy_sec": 3.432,
+        "p50_latency_sec": 7.069,
+        "mean_billed_tokens": 692.3,
+        "cost_usd_100pct_util": 0.000179,
+        "cost_usd_35pct_util": 0.000513,
+        "cost_usd_20pct_util": 0.000897,
+        "current_rev_starter_usd": 0.013846,
+        "current_rev_power_usd": 0.009231,
+        "gross_margin_pct_at_35pct_starter": 96.3,
+        "gross_margin_pct_at_35pct_power": 94.4
+      },
+      "ultra_reasoning_3w": {
+        "gpu_occupancy_sec": 58.389,
+        "p50_latency_sec": 146.965,
+        "mean_billed_tokens": 2949.3,
+        "cost_usd_100pct_util": 0.003052,
+        "cost_usd_35pct_util": 0.008721,
+        "cost_usd_20pct_util": 0.015262,
+        "current_rev_starter_usd": 0.058986,
+        "current_rev_power_usd": 0.039324,
+        "gross_margin_pct_at_35pct_starter": 85.2,
+        "gross_margin_pct_at_35pct_power": 77.8
+      },
+      "image_ssd1b_2w": {
+        "gpu_occupancy_sec": 3.918,
+        "p50_latency_sec": 7.714,
+        "mean_billed_tokens": 250.0,
+        "cost_usd_100pct_util": 0.000205,
+        "cost_usd_35pct_util": 0.000585,
+        "cost_usd_20pct_util": 0.001024,
+        "current_rev_starter_usd": 0.005,
+        "current_rev_power_usd": 0.003333,
+        "gross_margin_pct_at_35pct_starter": 88.3,
+        "gross_margin_pct_at_35pct_power": 82.4
+      },
+      "mixed_6w_wave": {
+        "gpu_occupancy_sec": 8.438,
+        "p50_latency_sec": 13.935,
+        "mean_billed_tokens": 519.3,
+        "cost_usd_100pct_util": 0.000441,
+        "cost_usd_35pct_util": 0.00126,
+        "cost_usd_20pct_util": 0.002206,
+        "current_rev_starter_usd": 0.010386,
+        "current_rev_power_usd": 0.006924,
+        "gross_margin_pct_at_35pct_starter": 87.9,
+        "gross_margin_pct_at_35pct_power": 81.8
+      }
+    }
+  },
+  "billing_audit": {
+    "ledger_invariant_ok": true,
+    "client_billed_200_sum": 15812,
+    "db_debits_sum": 15812,
+    "wallets": [
+      {
+        "user_id": 3,
+        "credits": 30000,
+        "debits": 1724,
+        "end_balance": 28276,
+        "invariant_ok": true,
+        "ledger_entries": 7
+      },
+      {
+        "user_id": 4,
+        "credits": 30000,
+        "debits": 1746,
+        "end_balance": 28254,
+        "invariant_ok": true,
+        "ledger_entries": 6
+      },
+      {
+        "user_id": 5,
+        "credits": 30000,
+        "debits": 2247,
+        "end_balance": 27753,
+        "invariant_ok": true,
+        "ledger_entries": 6
+      },
+      {
+        "user_id": 6,
+        "credits": 30000,
+        "debits": 5762,
+        "end_balance": 24238,
+        "invariant_ok": true,
+        "ledger_entries": 5
+      },
+      {
+        "user_id": 7,
+        "credits": 30000,
+        "debits": 4083,
+        "end_balance": 25917,
+        "invariant_ok": true,
+        "ledger_entries": 3
+      },
+      {
+        "user_id": 8,
+        "credits": 30000,
+        "debits": 250,
+        "end_balance": 29750,
+        "invariant_ok": true,
+        "ledger_entries": 2
+      }
+    ]
+  }
+}

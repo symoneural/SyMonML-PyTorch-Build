@@ -1,0 +1,13 @@
+[package]
+name = "symon-rust-sdk"
+version = "1.0.0"
+edition = "2024"
+description = "SyMoNeuRaL First-Party Rust SDK supporting machine-local stdio IPC and HTTP router transport."
+
+[lib]
+name = "symon_rust_sdk"
+path = "src/lib.rs"
+
+[[bin]]
+name = "symon-rs"
+path = "src/main.rs"

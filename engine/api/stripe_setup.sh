@@ -11,10 +11,10 @@
 # Usage:
 #   1. Create or sign into an isolated Stripe Sandbox:
 #        stripe login               # or: stripe sandbox create
-#   2. Create Starter ($5) / Pro ($15) / Power ($40) Products & Prices:
+#   2. Create Starter ($9) / Pro ($24) / Studio ($59) Products & Prices:
 #        bash ~/SymonStack/engine/api/stripe_setup.sh --sandbox
-#   3. Forward required webhooks locally (completed + async_payment_succeeded/failed):
-#        stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed \
+#   3. Forward required webhooks locally (completed + async_payment_succeeded/failed + refunds/disputes):
+#        stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,charge.refunded,charge.dispute.created \
 #                      --forward-to http://127.0.0.1:9100/api/billing/webhook
 #      Paste the printed `whsec_...` into STRIPE_WEBHOOK_SECRET in ~/.config/symon/stripe.env.
 # ==============================================================================
@@ -68,9 +68,9 @@ create_pack() {
 }
 
 echo "Creating Stripe Products & Prices..."
-PRICE_STARTER="$(create_pack "SyMoNeuRaL Starter Pack (250k Tokens)" "250,000 SymonChat tokens" 500)"
-PRICE_PRO="$(create_pack "SyMoNeuRaL Pro Pack (1M Tokens)" "1,000,000 SymonChat tokens" 1500)"
-PRICE_POWER="$(create_pack "SyMoNeuRaL Power Pack (3M Tokens)" "3,000,000 SymonChat tokens" 4000)"
+PRICE_STARTER="$(create_pack "SyMoNeuRaL Starter Pack (350k Tokens)" "350,000 SymonChat tokens" 900)"
+PRICE_PRO="$(create_pack "SyMoNeuRaL Pro Pack (1.2M Tokens)" "1,200,000 SymonChat tokens" 2400)"
+PRICE_POWER="$(create_pack "SyMoNeuRaL Studio Pack (3.5M Tokens)" "3,500,000 SymonChat tokens" 5900)"
 
 echo "  STRIPE_PRICE_STARTER = ${PRICE_STARTER}"
 echo "  STRIPE_PRICE_PRO     = ${PRICE_PRO}"
@@ -95,6 +95,7 @@ cat > "${ENV_FILE}" <<EOF
 # SyMoNeuRaL Stripe Backend Config (mode=${MODE}) — NEVER commit this file!
 STRIPE_API_KEY=${EXISTING_KEY}
 STRIPE_WEBHOOK_SECRET=${EXISTING_WH}
+STRIPE_PRICE_SCHEMA=v2
 STRIPE_PRICE_STARTER=${PRICE_STARTER}
 STRIPE_PRICE_PRO=${PRICE_PRO}
 STRIPE_PRICE_POWER=${PRICE_POWER}

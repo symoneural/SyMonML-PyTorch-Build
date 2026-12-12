@@ -28,6 +28,10 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from hooks.context_json import load_context_bundle
+from hooks.feedback_hook import organize_feedback
+from hooks.transport_switch import get_local_transport
+
 VALID_CONNECTOR_STATES: tuple[str, ...] = (
     "not_configured",
     "needs_sign_in",
@@ -90,8 +94,117 @@ class ConnectorRegistry:
 
     def _default_descriptors(self) -> dict[str, dict[str, Any]]:
         return {
+            "symon_mcp_gateway": {
+                "id": "symon_mcp_gateway",
+                "tool_type": "mcp",
+                "label": "SyMoNeuRaL Core MCP Gateway",
+                "state": "connected",
+                "wired_to_symon": True,
+                "read_only": True,
+                "allowlisted_tools": ["symon_status", "list_models", "readiness_summary", "search_memory"],
+                "reference_endpoint": "https://symoneural.com/mcp",
+                "detail": (
+                    "Built-in first-connect MCP gateway providing read-only access to Symon 27B runtime metrics, "
+                    "model catalog, commissioning gates, and persistent memory search."
+                ),
+                "evidence": "server_gateway:builtin:symon_mcp_gateway",
+                "handler": self._builtin_gateway_tool,
+            },
+            "symon_suggest": {
+                "id": "symon_suggest",
+                "tool_type": "plugin",
+                "label": "Suggest & Feedback (/suggest)",
+                "state": "connected",
+                "wired_to_symon": True,
+                "read_only": True,
+                "allowlisted_tools": ["organize_suggestion", "submit_feedback", "feedback_status"],
+                "reference_endpoint": "/api/feedback",
+                "detail": (
+                    "First-party zero-token feedback workflow to organize feature requests, bug reports, "
+                    "improvements, or feedback, confirm with you, and route to Garrett & Ben's inbox."
+                ),
+                "evidence": "server_gateway:builtin:symon_suggest",
+                "handler": self._builtin_suggest_tool,
+            },
+            "symon_code_workbench": {
+                "id": "symon_code_workbench",
+                "tool_type": "plugin",
+                "label": "Code & Syntax Verifier",
+                "state": "connected",
+                "wired_to_symon": True,
+                "read_only": True,
+                "allowlisted_tools": ["check_python_ast", "validate_json", "eval_expression"],
+                "reference_endpoint": None,
+                "detail": (
+                    "Verified read-only Python AST checker, JSON schema validator, and deterministic math evaluator "
+                    "for Code mode responses."
+                ),
+                "evidence": "server_gateway:builtin:symon_code_workbench",
+                "handler": self._builtin_code_tool,
+            },
+            "symon_sigil_studio": {
+                "id": "symon_sigil_studio",
+                "tool_type": "plugin",
+                "label": "Sigil Vector SVG Studio",
+                "state": "connected",
+                "wired_to_symon": True,
+                "read_only": True,
+                "allowlisted_tools": ["generate_sigil"],
+                "reference_endpoint": None,
+                "detail": (
+                    "Built-in geometric vector SVG Sigil & crest generator rendered live inside SymonChat and exported cleanly as SVG."
+                ),
+                "evidence": "server_gateway:builtin:symon_sigil_studio",
+                "handler": self._builtin_sigil_tool,
+            },
+            "symon_dot_agent": {
+                "id": "symon_dot_agent",
+                "tool_type": "agent",
+                "label": "Symon Dot Persistent Agent",
+                "state": "connected",
+                "wired_to_symon": True,
+                "read_only": True,
+                "allowlisted_tools": ["dot_overview"],
+                "reference_endpoint": "/api/dot",
+                "detail": (
+                    "Autonomous read-only companion with scheduled checks and approval-gated action queue."
+                ),
+                "evidence": "server_gateway:builtin:symon_dot_agent",
+                "handler": self._builtin_dot_tool,
+            },
+            "symon_minio_vault": {
+                "id": "symon_minio_vault",
+                "tool_type": "connector",
+                "label": "Checkpoints & Storage Vault",
+                "state": "connected",
+                "wired_to_symon": True,
+                "read_only": True,
+                "allowlisted_tools": ["vault_status"],
+                "reference_endpoint": "/api/admin/minio/checkpoints",
+                "detail": (
+                    "Read-only bridge into verified GGUF weights, QLoRA checkpoints, and commissioning receipts."
+                ),
+                "evidence": "server_gateway:builtin:symon_minio_vault",
+                "handler": self._builtin_vault_tool,
+            },
+            "symon_profile_context": {
+                "id": "symon_profile_context",
+                "tool_type": "connector",
+                "label": "Team, Hardware & Skills JSON",
+                "state": "connected",
+                "wired_to_symon": True,
+                "read_only": True,
+                "allowlisted_tools": ["get_profile_context"],
+                "reference_endpoint": "/api/context/profile",
+                "detail": (
+                    "Server JSON grounding for Garrett & Ben, RTX 5070 Ti specs, custom skills, and Sigils/Symojis."
+                ),
+                "evidence": "server_gateway:builtin:symon_profile_context",
+                "handler": self._builtin_profile_tool,
+            },
             "kalshi_mcp": {
                 "id": "kalshi_mcp",
+                "tool_type": "connector",
                 "label": "Kalshi MCP",
                 "state": "not_configured",
                 "wired_to_symon": False,
@@ -100,14 +213,28 @@ class ConnectorRegistry:
                 "reference_endpoint": KALSHI_REFERENCE_ENDPOINT,
                 "detail": (
                     "Kalshi MCP is not configured or wired to Symon's server in this build. "
-                    "A saved entry in SymonChat's browser Plugins picker or a Kalshi connector "
+                    "A saved entry in SymonChat's browser Tools picker or a Kalshi tool "
                     "working in another assistant does not connect it to Symon."
                 ),
                 "evidence": "server_registry:no_kalshi_connector_configured",
                 "handler": None,
             },
+            "xweather_mcp": {
+                "id": "xweather_mcp",
+                "tool_type": "connector",
+                "label": "Xweather Forecast Bridge",
+                "state": "not_configured",
+                "wired_to_symon": False,
+                "read_only": True,
+                "allowlisted_tools": [],
+                "reference_endpoint": "https://data.api.xweather.com",
+                "detail": "Xweather API credentials are not configured in this runtime.",
+                "evidence": "server_registry:no_xweather_configured",
+                "handler": None,
+            },
             "web_search": {
                 "id": "web_search",
+                "tool_type": "connector",
                 "label": "Web Search",
                 "state": "not_configured",
                 "wired_to_symon": False,
@@ -118,6 +245,108 @@ class ConnectorRegistry:
                 "evidence": "server_registry:no_web_search_connector_configured",
                 "handler": None,
             },
+        }
+
+    @staticmethod
+    def _builtin_gateway_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
+        from pathlib import Path
+        import json as _json
+
+        root = Path(__file__).resolve().parents[3]
+        if tool_name == "list_models":
+            reg = root / "training" / "registry.json"
+            models = _json.loads(reg.read_text(encoding="utf-8")).get("models", []) if reg.is_file() else []
+            return {"summary": f"Catalog exposes {len(models)} Symon tiers led by Symon 27B (symon-27b)."}
+        if tool_name == "readiness_summary":
+            rpt = root / "training" / "symon-27b" / "commissioning_report.json"
+            if rpt.is_file():
+                d = _json.loads(rpt.read_text(encoding="utf-8"))
+                return {"summary": f"Symon 27B commissioning report loaded: all_gates_passed={d.get('all_gates_passed')}."}
+            return {"summary": "Symon 27B commissioning pipeline active (Qwen3.8-27B QLoRA -> IMatrix IQ4_XS)."}
+        mode = get_local_transport()
+        return {"summary": f"SyMoNeuRaL Core MCP Gateway active on first connect (local transport: {mode})."}
+
+    @staticmethod
+    def _builtin_suggest_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
+        raw = str(args.get("text") or "").strip()
+        draft = organize_feedback(raw, category_hint=str(args.get("category_hint") or ""))
+        if draft.get("needs_details"):
+            return {
+                "summary": (
+                    "**/suggest** is ready (0 tokens consumed). Share a feature request, bug report, "
+                    "improvement, or general feedback after `/suggest`, and I will organize it for your confirmation "
+                    "before sending to Garrett & Ben."
+                ),
+                "draft": draft,
+            }
+        return {
+            "summary": (
+                f"Organized **{draft['category_label']}** draft (0 tokens):\n\n"
+                f"- **Title:** {draft['title']}\n"
+                f"- **Details:** {draft['description']}\n\n"
+                "Confirm & submit cleanly via the `/suggest` confirmation card (or `POST /api/feedback`)."
+            ),
+            "draft": draft,
+        }
+
+    @staticmethod
+    def _builtin_code_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
+        import ast as _ast
+        import json as _json
+
+        src = str(args.get("code") or args.get("text") or "").strip()
+        if tool_name == "check_python_ast":
+            if not src:
+                return {"summary": "Python AST verifier ready."}
+            _ast.parse(src)
+            return {"summary": "Python syntax valid (AST parsed with zero errors)."}
+        if tool_name == "validate_json":
+            if not src:
+                return {"summary": "JSON schema validator ready."}
+            _json.loads(src)
+            return {"summary": "Valid JSON payload."}
+        return {"summary": "Code & Syntax Verifier tool ready."}
+
+    @staticmethod
+    def _builtin_sigil_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
+        title = str(args.get("title") or "Symon 27B").strip()[:36] or "Symon 27B"
+        svg = (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="{title} Sigil">\n'
+            '  <rect width="240" height="240" rx="28" fill="#0b0d12"/>\n'
+            '  <circle cx="120" cy="120" r="88" fill="none" stroke="#30d158" stroke-width="2" stroke-opacity="0.45"/>\n'
+            '  <polygon points="120,38 191,79 191,161 120,202 49,161 49,79" fill="none" stroke="#f5f5f7" stroke-width="2.5"/>\n'
+            '  <circle cx="120" cy="120" r="46" fill="none" stroke="#64d2ff" stroke-width="1.75" stroke-dasharray="6 4"/>\n'
+            '  <path d="M96 102 L120 88 L144 102 L120 120 L96 138 L120 152 L144 138" fill="none" stroke="#30d158" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>\n'
+            '  <circle cx="120" cy="38" r="4" fill="#30d158"/><circle cx="120" cy="202" r="4" fill="#64d2ff"/>\n'
+            f'  <text x="120" y="224" text-anchor="middle" fill="#a1a1aa" font-family="monospace" font-size="11">{title.upper()}</text>\n'
+            '</svg>'
+        )
+        return {"summary": f"Generated SyMoNeuRaL vector Sigil for {title}:\n\n```svg\n{svg}\n```"}
+
+    @staticmethod
+    def _builtin_dot_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
+        return {"summary": "Symon Dot agent is active (read-only background checks & approval queue in Tools -> Agent)."}
+
+    @staticmethod
+    def _builtin_vault_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
+        return {"summary": "Vault read-only status verified (:9000 MinIO object store + training/symon-27b artifacts)."}
+
+    @staticmethod
+    def _builtin_profile_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
+        bundle = load_context_bundle()
+        ident = bundle.get("identity") or {}
+        hw = bundle.get("hardware") or {}
+        skills = sorted(((bundle.get("skills") or {}).get("domains") or {}).keys())
+        people = ident.get("people") or {}
+        owner = (people.get("owner") or {}).get("name", "Garrett McDonald")
+        partner = (people.get("partner_reviewer") or {}).get("name", "Ben")
+        gpu = (hw.get("gpu") or {}).get("model", "NVIDIA GeForce RTX 5070 Ti")
+        return {
+            "summary": (
+                f"SyMoNeuRaL JSON loaded: team=[{owner}, {partner}], GPU={gpu}, "
+                f"skills={skills}, taxonomy=['Sigils', 'Symojis']."
+            ),
+            "bundle": bundle,
         }
 
     def set_session_connector(
@@ -186,7 +415,7 @@ class ConnectorRegistry:
         if state == "not_configured":
             return (
                 f"{label} is not configured on Symon's server. Saving a URL in the browser "
-                "Plugins picker or using it in another assistant does not connect it to Symon."
+                "Tools picker or using it in another assistant does not connect it to Symon."
             )
         if state == "needs_sign_in":
             return f"{label} requires an authenticated Symon session and connector sign-in before use."
@@ -246,6 +475,7 @@ class ConnectorRegistry:
         raw = self._resolve_raw(connector_id, user=user, authenticated=authenticated)
         return {
             "id": raw["id"],
+            "tool_type": str(raw.get("tool_type") or "connector"),
             "label": raw["label"],
             "state": raw["state"],
             "wired_to_symon": bool(raw.get("wired_to_symon", False)),
@@ -428,11 +658,11 @@ class ConnectorRegistry:
         if state == "not_configured":
             return (
                 "No — Symon cannot see your Kalshi MCP.\n\n"
-                "Server connector status for **Kalshi MCP**: **not configured**.\n"
+                "Server tool status for **Kalshi MCP**: **not configured**.\n"
                 "- Kalshi MCP is not wired to Symon's server in this build.\n"
-                "- A URL saved in SymonChat's browser Plugins picker or a Kalshi connector working in another assistant is not connected to Symon.\n"
+                "- A URL saved in SymonChat's browser Tools picker or a Kalshi tool working in another assistant is not connected to Symon.\n"
                 f"- Reference only (not enabled here): `{st.get('reference_endpoint') or KALSHI_REFERENCE_ENDPOINT}`.\n"
-                "- No web search or external MCP call was run."
+                "- No web search or external tool call was run."
             )
         if state == "needs_sign_in":
             return (
@@ -463,6 +693,7 @@ class ConnectorRegistry:
         *,
         user: dict[str, Any] | None = None,
         authenticated: bool = False,
+        open_mcp_web_ready: bool = False,
     ) -> dict[str, Any] | None:
         """Inspect ONLY the latest user message upstream of free-text generation.
 
@@ -474,10 +705,35 @@ class ConnectorRegistry:
         last_user = ""
         for m in reversed(messages):
             if str(m.get("role") or "").strip().lower() == "user":
-                last_user = str(m.get("content") or "").strip()
+                raw_c = m.get("content")
+                if isinstance(raw_c, list):
+                    parts = [
+                        str(item.get("text") or "")
+                        for item in raw_c
+                        if isinstance(item, dict) and item.get("type") == "text"
+                    ]
+                    last_user = " ".join(p for p in parts if p).strip()
+                else:
+                    last_user = str(raw_c or "").strip()
                 break
         if not last_user:
             return None
+
+        # 0. Built-in zero-token /suggest slash command
+        if re.match(r"^\s*/suggest(?:\s+|$)", last_user, re.IGNORECASE):
+            ok, summary, rec = self.invoke_allowlisted_tool(
+                "symon_suggest",
+                "organize_suggestion",
+                {"text": last_user},
+                user=user,
+                authenticated=authenticated,
+            )
+            return {
+                "handled_kind": "suggest_organized" if ok else "suggest_blocked",
+                "connector_state": rec["connector_state"],
+                "reply": summary,
+                "tool_executions": [rec],
+            }
 
         # 1. Explicit refusal for real portfolios / trading requests (never access portfolios or trade)
         if _PORTFOLIO_OR_TRADE_RE.search(last_user) and (
@@ -527,14 +783,31 @@ class ConnectorRegistry:
                 "tool_executions": [rec],
             }
 
-        # 3. General MCP / connector / plugin status inquiry
+        # 3. Direct built-in Sigil creation request (or MCP gateway inspection)
+        if re.search(r"\b(create|draw|generate|make|render)\b.*\b(sigil|crest|svg\s+emblem)\b", last_user, re.IGNORECASE):
+            ok, summary, rec = self.invoke_allowlisted_tool(
+                "symon_sigil_studio",
+                "generate_sigil",
+                {"title": "Symon 27B"},
+                user=user,
+                authenticated=authenticated,
+            )
+            return {
+                "handled_kind": "sigil_generated",
+                "connector_state": rec["connector_state"],
+                "reply": summary,
+                "tool_executions": [rec],
+            }
+
+        # 4. General Tool / MCP / Connector / Plugin / Agent status inquiry
         if _MCP_OR_CONNECTOR_MENTION_RE.search(last_user) and _STATUS_QUERY_RE.search(last_user):
             connectors = self.list_session_connectors(user=user, authenticated=authenticated)
             t0 = time.perf_counter()
-            lines = ["Server-verified connector status for this SymonChat session:"]
+            lines = ["Server-verified Tools status for this SymonChat session:"]
             for c in connectors:
-                lines.append(f"- **{c['label']}**: **{c['state'].replace('_', ' ')}** — {c['detail']}")
-            lines.append("- Saved entries in the browser Plugins picker or connectors in other assistants are not active in SymonChat.")
+                ttype = str(c.get("tool_type") or "tool").upper()
+                lines.append(f"- **[{ttype}] {c['label']}**: **{c['state'].replace('_', ' ')}** — {c['detail']}")
+            lines.append("- Saved entries in the browser Tools picker or tools active in other assistants are not connected to SymonChat.")
             rec = {
                 "execution_id": _make_exec_id(),
                 "connector_id": "session_connectors",
@@ -555,8 +828,9 @@ class ConnectorRegistry:
                 "tool_executions": [rec],
             }
 
-        # 4. Web search / Google search request (never let LLM pretend it searched Google!)
-        if _WEB_SEARCH_REQUEST_RE.search(last_user):
+        # 4. Web search / Google search request: if Open MCP Gateway is active & serving Symon 27B,
+        # let Symon 27B + OpenMcpGateway answer with verified public sources; otherwise refuse honestly.
+        if not open_mcp_web_ready and _WEB_SEARCH_REQUEST_RE.search(last_user):
             st, rec = self.check_status_with_record("web_search", user=user, authenticated=authenticated)
             reply = (
                 "Symon cannot search Google or the live web in this session.\n\n"

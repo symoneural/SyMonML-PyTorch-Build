@@ -137,6 +137,22 @@ def gpu_telemetry() -> dict:
     except Exception:
         pass
 
+    return _attach_mobile_gpu_aliases(info)
+
+
+def _attach_mobile_gpu_aliases(info: dict) -> dict:
+    """Populate canonical mobile/TV keys alongside legacy Web telemetry keys."""
+    info["available"] = bool(info.get("cuda_available") or info.get("vram_total_mb") is not None)
+    for dst, src in (
+        ("name", "gpu_name"),
+        ("utilization_pct", "gpu_util_pct"),
+        ("memory_used_mb", "vram_used_mb"),
+        ("memory_total_mb", "vram_total_mb"),
+        ("temperature_c", "temp_c"),
+        ("power_draw_w", "power_w"),
+    ):
+        if info.get(src) is not None:
+            info[dst] = info[src]
     return info
 
 
@@ -162,6 +178,7 @@ def host_compute_telemetry() -> dict:
         out["load_5m"] = round(l5, 2)
         out["load_15m"] = round(l15, 2)
         out["cpu_load_pct"] = round(min(100.0, (l1 / max(1, out["cpu_cores"])) * 100.0), 1)
+        out["cpu_percent"] = out["cpu_load_pct"]
     except OSError:
         pass
 
@@ -179,6 +196,7 @@ def host_compute_telemetry() -> dict:
             used_kb = max(0, total_kb - avail_kb)
             out["ram_total_gb"] = round(total_kb / (1024**2), 1)
             out["ram_used_gb"] = round(used_kb / (1024**2), 1)
+            out["ram_available_gb"] = round(avail_kb / (1024**2), 1)
             out["ram_used_pct"] = round((used_kb / total_kb) * 100.0, 1)
         swap_total_kb = mem.get("SwapTotal", 0)
         swap_free_kb = mem.get("SwapFree", 0)

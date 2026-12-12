@@ -95,7 +95,10 @@ class AccessChangedError(ValueError):
     """A reviewed change no longer matches the saved state."""
 
 
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_EMAIL_RE = re.compile(
+    r"^(?=.{3,254}$)(?=.{1,64}@)[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@"
+    r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$"
+)
 _SLUG_RE = re.compile(r"^/[a-z0-9][a-z0-9/_-]{0,63}$")
 
 
@@ -129,6 +132,12 @@ def verify_password(password: str, stored_hash: str | None) -> bool:
 def normalize_email(email: str) -> str:
     cleaned = email.strip().lower()
     if not _EMAIL_RE.match(cleaned):
+        raise ValueError(f"Invalid email address: {email}")
+    local, domain = cleaned.split("@", 1)
+    if local.startswith(".") or local.endswith(".") or ".." in local or ".." in domain:
+        raise ValueError(f"Invalid email address: {email}")
+    tld = domain.rsplit(".", 1)[-1]
+    if len(tld) < 2 or not tld.isalpha():
         raise ValueError(f"Invalid email address: {email}")
     return cleaned
 
@@ -280,11 +289,11 @@ class AuthAccessHook:
                 """
             )
 
-            # Seed only the local reference model as enabled on a fresh DB;
+            # Seed only the active flagship model as enabled on a fresh DB;
             # never overwrite an operator's existing toggle across restarts.
             conn.execute(
                 "INSERT OR IGNORE INTO model_activations (model_id, enabled, updated_utc, updated_by_user_id, updated_by_email, note) "
-                "VALUES ('symon-322m-instruct', 1, ?, NULL, 'seed:default', 'Active local model seeded enabled')",
+                "VALUES ('symon-27b', 1, ?, NULL, 'seed:default', 'Active Symon 27B flagship seeded enabled')",
                 (now,),
             )
 

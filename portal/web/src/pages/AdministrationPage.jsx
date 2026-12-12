@@ -4,6 +4,7 @@ import SiteDrawerNav from "../components/SiteDrawerNav.jsx";
 import TrainingStudio from "../components/TrainingStudio.jsx";
 import { Toolbar, TopBar } from "../components/TopBar.jsx";
 import {
+  IconBrandGlyph,
   IconDatabase,
   IconRefresh,
 } from "../components/Icons.jsx";
@@ -17,6 +18,7 @@ import {
   sanitizeNextPath,
 } from "../nav/destinations.js";
 import { reqJson } from "../utils/api.js";
+import OpenMcpAdminSection from "../components/OpenMcpAdminSection.jsx";
 
 const TAB_TITLES = {
   settings: "Settings",
@@ -26,6 +28,7 @@ const TAB_TITLES = {
   billing: "Billing & Tokens",
   routes: "Routes",
   sessions: "Sessions",
+  feedback: "Feedback Inbox",
   minio: "MinIO Checkpoints",
 };
 
@@ -136,6 +139,19 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
   const [confirmModelToggle, setConfirmModelToggle] = useState(null); // { model, targetEnabled }
   const [modelToggleNote, setModelToggleNote] = useState("");
 
+  const [feedbackInbox, setFeedbackInbox] = useState({
+    loaded: false,
+    items: [],
+    counts: {},
+    total: 0,
+    error: "",
+  });
+  const [fbStatusFilter, setFbStatusFilter] = useState("all");
+  const [fbCategoryFilter, setFbCategoryFilter] = useState("all");
+  const [fbQuery, setFbQuery] = useState("");
+  const [fbDrafts, setFbDrafts] = useState({});
+  const [fbSavingId, setFbSavingId] = useState(0);
+
   const tab = TAB_TITLES[activeTab] ? activeTab : "users";
 
   useEffect(() => {
@@ -176,6 +192,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
         loaded: true,
         settings: res.settings || {},
         audit: res.audit || [],
+        transport: res.transport || null,
         customer_chat_status: res.customer_chat_status || {
           customer_chat_enabled: true,
           label: "Customer Chat",
@@ -187,6 +204,26 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
       setSettingsData((prev) => ({ ...prev, loaded: true }));
     }
   }, []);
+
+  const switchLocalTransport = useCallback(
+    async (mode) => {
+      setSettingsBusy(true);
+      setStatusMsg({ text: "", kind: "" });
+      try {
+        await reqJson("/api/admin/transport", {
+          method: "PUT",
+          body: JSON.stringify({ mode }),
+        });
+        await loadSettings();
+        setStatusMsg({ text: `Local machine transport switched to ${mode}.`, kind: "ok" });
+      } catch (err) {
+        setStatusMsg({ text: err.message, kind: "err" });
+      } finally {
+        setSettingsBusy(false);
+      }
+    },
+    [loadSettings]
+  );
 
   const applyCustomerChatSwitch = useCallback(
     async (target) => {
@@ -326,6 +363,25 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
     };
   }, [adminActiveRunId, authReady, sessionUser, tab]);
 
+  const loadFeedbackInbox = useCallback(async () => {
+    try {
+      const res = await reqJson("/api/admin/feedback");
+      setFeedbackInbox({
+        loaded: true,
+        items: Array.isArray(res.items) ? res.items : [],
+        counts: res.counts_by_status || {},
+        total: Number(res.total || 0),
+        error: "",
+      });
+    } catch (err) {
+      setFeedbackInbox((prev) => ({
+        ...prev,
+        loaded: true,
+        error: err.message || String(err),
+      }));
+    }
+  }, []);
+
   const loadAdminData = useCallback(async () => {
     setLoading(true);
     try {
@@ -341,13 +397,13 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
       setTokens(tRes.tokens || []);
       setBilling(bRes);
       setSessions(sRes.sessions || []);
-      await Promise.all([loadMinio(), loadSettings(), loadTraining(), loadAdminModels()]);
+      await Promise.all([loadMinio(), loadSettings(), loadTraining(), loadAdminModels(), loadFeedbackInbox()]);
     } catch (err) {
       setStatusMsg({ text: err.message, kind: "err" });
     } finally {
       setLoading(false);
     }
-  }, [loadAdminModels, loadMinio, loadSettings, loadTraining]);
+  }, [loadAdminModels, loadFeedbackInbox, loadMinio, loadSettings, loadTraining]);
 
   const tryRedirectToNext = useCallback(async (loggedInUser) => {
     if (!nextPath || !loggedInUser) return false;
@@ -548,6 +604,29 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
     }
   }
 
+  async function handleSaveFeedbackTriage(item) {
+    if (fbSavingId) return;
+    const draft = fbDrafts[item.id] || {};
+    const nextStatus = draft.status ?? item.status;
+    const nextNote = draft.admin_note ?? item.admin_note ?? "";
+    setFbSavingId(item.id);
+    setStatusMsg({ text: "", kind: "" });
+    try {
+      const res = await reqJson(`/api/admin/feedback/${item.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus, admin_note: nextNote }),
+      });
+      if (res?.feedback) {
+        setStatusMsg({ text: `Saved ${res.feedback.ticket_ref} (${res.feedback.status_label}).`, kind: "ok" });
+      }
+      await loadFeedbackInbox();
+    } catch (err) {
+      setStatusMsg({ text: err.message || "Could not update feedback.", kind: "err" });
+    } finally {
+      setFbSavingId(0);
+    }
+  }
+
   async function handleGrantTokens(e) {
     e.preventDefault();
     if (!grantTarget) return;
@@ -639,7 +718,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
             className="topbar-fluid"
             left={
               <a className="brand" href="/" onClick={(e) => handleLinkClick(e, "/", true)}>
-                <span className="brand-mark">S</span>
+                <span className="brand-mark"><IconBrandGlyph size={22} /></span>
                 <span>Account Setup</span>
               </a>
             }
@@ -686,7 +765,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
         onCloseDrawer={() => setDrawerOpen(false)}
         sidebarHeader={
           <a className="brand" href="/" onClick={(e) => handleLinkClick(e, "/", true, () => setDrawerOpen(false))}>
-            <span className="brand-mark">S</span>
+            <span className="brand-mark"><IconBrandGlyph size={22} /></span>
             <span>SyMoNeuRaL</span>
           </a>
         }
@@ -780,7 +859,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
             className="topbar-fluid"
             left={
               <a className="brand" href="/" onClick={(e) => handleLinkClick(e, "/", true)}>
-                <span className="brand-mark">S</span>
+                <span className="brand-mark"><IconBrandGlyph size={22} /></span>
                 <span>Administration</span>
               </a>
             }
@@ -893,6 +972,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
   const sidebarBody = (
     <SiteDrawerNav
       user={user}
+      showAdminNav
       activeId={tab === "minio" ? "minio" : "administration"}
       onNavigate={() => setDrawerOpen(false)}
     />
@@ -933,7 +1013,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
         subBar={adminTabBar}
         sidebarHeader={
           <a className="brand" href="/" onClick={(e) => handleLinkClick(e, "/", true, () => setDrawerOpen(false))}>
-            <span className="brand-mark">S</span>
+            <span className="brand-mark"><IconBrandGlyph size={22} /></span>
             <span>SyMoNeuRaL</span>
           </a>
         }
@@ -941,6 +1021,16 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
         sidebarFooter={<DrawerSessionFooter user={user} onLogout={handleLogout} />}
         topRight={
           <>
+            <a
+              id="btn-admin-feedback"
+              href={tab === "feedback" ? "/administration/users/" : "/administration/feedback/"}
+              className={`btn btn-sm ${tab === "feedback" ? "btn-primary" : ""}`}
+              onClick={(e) => handleLinkClick(e, tab === "feedback" ? "/administration/users/" : "/administration/feedback/", true)}
+            >
+              {tab === "feedback"
+                ? "Users"
+                : `Feedback${Number(feedbackInbox.counts?.new || 0) > 0 ? ` (${feedbackInbox.counts.new})` : ""}`}
+            </a>
             {tab === "users" && (
               <button type="button" className="btn btn-primary btn-sm" onClick={() => setAddUserOpen(true)}>
                 + User
@@ -956,6 +1046,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                 if (tab === "minio") loadMinio();
                 else if (tab === "training") loadTraining();
                 else if (tab === "models") loadAdminModels();
+                else if (tab === "feedback") loadFeedbackInbox();
                 else loadAdminData();
               }}
             >
@@ -978,6 +1069,55 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
 
           {tab === "settings" && (
             <section id="admin-settings" aria-label="Site-wide settings">
+              <div className="compact-card" style={{ marginBottom: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+                  <div style={{ flex: "1 1 320px" }}>
+                    <div className="kicker">Machine-Local IPC Policy · Router Boundary</div>
+                    <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>Local Transport Switch</h2>
+                    <p style={{ margin: 0, fontSize: 13.5, color: "var(--fg-secondary)" }}>
+                      <strong>stdio</strong> runs 100% over OS pipes. <strong>uds (Hybrid)</strong> keeps native C++/CUDA
+                      inference and MCP on stdio while routing Portal ↔ Engine API over a binary AF_UNIX socket (0600,
+                      zero local TCP ports). HTTP/HTTPS stays at the router boundary unless switched to{" "}
+                      <strong>http</strong> for benchmarking.
+                    </p>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
+                    <div className={`badge ${settingsData.transport?.local_transport === "http" ? "warn" : "up"}`} style={{ fontSize: 13 }}>
+                      Active: {(settingsData.transport?.local_transport || "stdio").toUpperCase()}
+                    </div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button
+                        id="btn-transport-stdio"
+                        type="button"
+                        className={`btn btn-sm ${(settingsData.transport?.local_transport || "stdio") === "stdio" ? "btn-primary" : ""}`}
+                        disabled={settingsBusy || !settingsData.loaded}
+                        onClick={() => switchLocalTransport("stdio")}
+                      >
+                        stdio
+                      </button>
+                      <button
+                        id="btn-transport-uds"
+                        type="button"
+                        className={`btn btn-sm ${settingsData.transport?.local_transport === "uds" ? "btn-primary" : ""}`}
+                        disabled={settingsBusy || !settingsData.loaded}
+                        onClick={() => switchLocalTransport("uds")}
+                      >
+                        uds (Hybrid)
+                      </button>
+                      <button
+                        id="btn-transport-http"
+                        type="button"
+                        className={`btn btn-sm ${settingsData.transport?.local_transport === "http" ? "btn-primary" : ""}`}
+                        disabled={settingsBusy || !settingsData.loaded}
+                        onClick={() => switchLocalTransport("http")}
+                      >
+                        http (Benchmark)
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <div className="compact-card" style={{ marginBottom: 12 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
                   <div style={{ flex: "1 1 320px" }}>
@@ -1010,7 +1150,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                           {settingsData.customer_chat_status.active_backend || "cpp"}: {settingsData.customer_chat_status.backend_ready === false ? "OFFLINE" : "READY"}
                         </span>
                         <span className={`badge ${settingsData.customer_chat_status.active_model_enabled === false ? "err" : "up"}`}>
-                          {settingsData.customer_chat_status.active_model_id || "symon-322m-instruct"}: {settingsData.customer_chat_status.active_model_enabled === false ? "DISABLED" : "ENABLED"}
+                          {settingsData.customer_chat_status.active_model_id || "symon-27b"}: {settingsData.customer_chat_status.active_model_enabled === false ? "DISABLED" : "ENABLED"}
                         </span>
                       </div>
                     )}
@@ -1036,6 +1176,10 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                     </div>
                   </div>
                 </div>
+              </div>
+
+              <div className="compact-card" style={{ marginBottom: 12 }}>
+                <OpenMcpAdminSection />
               </div>
 
               <div className="compact-card">
@@ -1626,6 +1770,162 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                 ))
               )}
             </div>
+          )}
+
+          {tab === "feedback" && (
+            <section id="admin-feedback-inbox" aria-label="Customer Feedback Inbox">
+              <div className="compact-card" style={{ marginBottom: 12 }}>
+                <div className="kicker">Centralized Owner &amp; Admin Inbox · Zero-Token /suggest</div>
+                <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>Feedback &amp; Suggestions</h2>
+                <div className="filter-strip" role="group" aria-label="Filter feedback by status">
+                  {[
+                    { id: "all", label: `All (${feedbackInbox.total || 0})` },
+                    { id: "new", label: `New (${feedbackInbox.counts?.new || 0})` },
+                    { id: "triaged", label: `Triaged (${feedbackInbox.counts?.triaged || 0})` },
+                    { id: "in_progress", label: `In Progress (${feedbackInbox.counts?.in_progress || 0})` },
+                    { id: "resolved", label: `Resolved (${feedbackInbox.counts?.resolved || 0})` },
+                    { id: "declined", label: `Declined (${feedbackInbox.counts?.declined || 0})` },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`chip ${fbStatusFilter === f.id ? "active" : ""}`}
+                      onClick={() => setFbStatusFilter(f.id)}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                  <input
+                    id="admin-feedback-search"
+                    type="search"
+                    className="plugin-search"
+                    style={{ marginBottom: 0, flex: "1 1 220px" }}
+                    placeholder="Search ticket, title, summary, or user email…"
+                    value={fbQuery}
+                    onChange={(e) => setFbQuery(e.target.value)}
+                  />
+                  <select
+                    id="admin-feedback-category"
+                    className="select-field"
+                    style={{ width: "auto", minWidth: 160 }}
+                    value={fbCategoryFilter}
+                    onChange={(e) => setFbCategoryFilter(e.target.value)}
+                  >
+                    <option value="all">All Categories</option>
+                    <option value="feature_request">Feature Request</option>
+                    <option value="bug_report">Bug Report</option>
+                    <option value="improvement">Improvement</option>
+                    <option value="general_feedback">General Feedback</option>
+                  </select>
+                </div>
+              </div>
+
+              {feedbackInbox.error && <div className="notice err">{feedbackInbox.error}</div>}
+
+              {(() => {
+                const q = fbQuery.trim().toLowerCase();
+                const visible = (feedbackInbox.items || []).filter((it) => {
+                  if (fbStatusFilter !== "all" && it.status !== fbStatusFilter) return false;
+                  if (fbCategoryFilter !== "all" && it.category !== fbCategoryFilter) return false;
+                  if (q) {
+                    const hay = [it.ticket_ref, it.title, it.description, it.user_email, it.admin_note]
+                      .join(" ")
+                      .toLowerCase();
+                    if (!hay.includes(q)) return false;
+                  }
+                  return true;
+                });
+                if (!feedbackInbox.loaded) {
+                  return <div className="notice">Loading feedback inbox…</div>;
+                }
+                if (visible.length === 0) {
+                  return <div className="notice">No feedback items match this filter.</div>;
+                }
+                return (
+                  <div className="admin-list">
+                    {visible.map((it) => {
+                      const draft = fbDrafts[it.id] || {};
+                      const curStatus = draft.status ?? it.status;
+                      const curNote = draft.admin_note ?? it.admin_note ?? "";
+                      return (
+                        <div className="admin-row feedback-inbox-row" key={it.id} data-feedback-ref={it.ticket_ref}>
+                          <div className="admin-row-main" style={{ width: "100%" }}>
+                            <div className="admin-row-meta" style={{ marginBottom: 4 }}>
+                              <span className="badge mono">{it.ticket_ref}</span>
+                              <span className="badge">{it.category_label}</span>
+                              <span className={`badge ${it.status === "resolved" ? "up" : it.status === "new" ? "warn" : ""}`}>
+                                {it.status_label || it.status}
+                              </span>
+                              <span className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>
+                                {it.user_email} · {formatDateShort(it.created_utc)}
+                              </span>
+                            </div>
+                            <div className="admin-row-title">{it.title}</div>
+                            <p style={{ margin: "4px 0 8px", fontSize: 13, color: "var(--fg-secondary)", whiteSpace: "pre-wrap" }}>
+                              {it.description}
+                            </p>
+                            {it.conversation_consent ? (
+                              <details className="feedback-conv-ref">
+                                <summary>
+                                  Conversation reference shared ({it.conversation_title || it.conversation_id || "SymonChat"})
+                                </summary>
+                                <pre className="feedback-excerpt-pre">{it.conversation_excerpt || "(empty excerpt)"}</pre>
+                              </details>
+                            ) : (
+                              <div className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)", marginBottom: 8 }}>
+                                Conversation reference not shared (customer did not opt in)
+                              </div>
+                            )}
+                            <div className="feedback-triage-bar">
+                              <select
+                                className="select-field"
+                                style={{ width: "auto", minHeight: 34 }}
+                                aria-label={`Status for ${it.ticket_ref}`}
+                                value={curStatus}
+                                onChange={(e) =>
+                                  setFbDrafts((prev) => ({
+                                    ...prev,
+                                    [it.id]: { ...prev[it.id], status: e.target.value },
+                                  }))
+                                }
+                              >
+                                <option value="new">New</option>
+                                <option value="triaged">Triaged</option>
+                                <option value="in_progress">In Progress</option>
+                                <option value="resolved">Resolved</option>
+                                <option value="declined">Declined</option>
+                              </select>
+                              <input
+                                type="text"
+                                className="feedback-note-input"
+                                placeholder="Internal note for Garrett & Ben…"
+                                value={curNote}
+                                onChange={(e) =>
+                                  setFbDrafts((prev) => ({
+                                    ...prev,
+                                    [it.id]: { ...prev[it.id], admin_note: e.target.value },
+                                  }))
+                                }
+                              />
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                disabled={fbSavingId === it.id}
+                                onClick={() => handleSaveFeedbackTriage(it)}
+                              >
+                                {fbSavingId === it.id ? "Saving…" : "Save"}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </section>
           )}
 
           {tab === "minio" && (

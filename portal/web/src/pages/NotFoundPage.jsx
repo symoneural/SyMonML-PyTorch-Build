@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import AppShell from "../components/AppShell.jsx";
 import SiteDrawerNav from "../components/SiteDrawerNav.jsx";
-import { IconAlert } from "../components/Icons.jsx";
+import { IconAlert, IconBrandGlyph } from "../components/Icons.jsx";
 import { handleLinkClick } from "../nav/destinations.js";
 
 export default function NotFoundPage({ path = "/" }) {
@@ -30,7 +30,9 @@ export default function NotFoundPage({ path = "/" }) {
       onCloseDrawer={() => setDrawerOpen(false)}
       sidebarHeader={
         <a className="brand" href="/" onClick={(e) => handleLinkClick(e, "/", true, () => setDrawerOpen(false))}>
-          <span className="brand-mark">S</span>
+          <span className="brand-mark">
+            <IconBrandGlyph size={22} />
+          </span>
           <span>SyMoNeuRaL</span>
         </a>
       }

@@ -1,0 +1,795 @@
+{
+  "generated_at_utc": "2026-12-12T10:26:19.180954+00:00",
+  "model": "Symon 27B (Qwen/Qwen3.8-27B IQ4_XS)",
+  "transport": "stdio",
+  "probe_summary": {
+    "total": 22,
+    "healthy": 22,
+    "failed": []
+  },
+  "servers": [
+    {
+      "id": "symon_public_intel",
+      "name": "SyMoNeuRaL Keyless Public Intel",
+      "transport": "stdio",
+      "endpoint": "python3 /home/google/SymonStack/bridges/mcp-inputs/symon-public-intel/stdio_server.py",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_public",
+      "license": "Apache-2.0",
+      "rate_limit_rpm": 120,
+      "categories": [
+        "chat",
+        "code",
+        "image"
+      ],
+      "probe_ok": true,
+      "probe_ms": 41.4,
+      "tools_discovered": 19,
+      "tools_sample": [
+        "public_web_search",
+        "web_fetch_extract",
+        "wiki_lookup",
+        "archive_openlibrary_search",
+        "rss_feed_read",
+        "gov_records_search",
+        "github_public_lookup",
+        "stackoverflow_search"
+      ],
+      "error": null
+    },
+    {
+      "id": "exa_mcp",
+      "name": "Exa Public Web Search MCP",
+      "transport": "streamable_http",
+      "endpoint": "https://mcp.exa.ai/mcp",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_public",
+      "license": "Exa Hosted Public MCP (No-Auth Tier)",
+      "rate_limit_rpm": 30,
+      "categories": [
+        "chat",
+        "code",
+        "image"
+      ],
+      "probe_ok": true,
+      "probe_ms": 827.2,
+      "tools_discovered": 2,
+      "tools_sample": [
+        "web_search_exa",
+        "web_fetch_exa"
+      ],
+      "error": null
+    },
+    {
+      "id": "deepwiki_mcp",
+      "name": "DeepWiki GitHub Intelligence MCP",
+      "transport": "streamable_http",
+      "endpoint": "https://mcp.deepwiki.com/mcp",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_public",
+      "license": "DeepWiki Public Read-Only MCP",
+      "rate_limit_rpm": 40,
+      "categories": [
+        "code",
+        "chat"
+      ],
+      "probe_ok": true,
+      "probe_ms": 1415.2,
+      "tools_discovered": 3,
+      "tools_sample": [
+        "ask_wiki_question",
+        "read_wiki_contents",
+        "read_wiki_structure"
+      ],
+      "error": null
+    },
+    {
+      "id": "gitmcp_docs",
+      "name": "GitMCP Repository Docs MCP",
+      "transport": "streamable_http",
+      "endpoint": "https://gitmcp.io/docs",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_public",
+      "license": "Apache-2.0 (GitMCP Hosted)",
+      "rate_limit_rpm": 25,
+      "categories": [
+        "code"
+      ],
+      "probe_ok": true,
+      "probe_ms": 31383.4,
+      "tools_discovered": 5,
+      "tools_sample": [
+        "match_common_libs_owner_repo_mapping",
+        "fetch_generic_documentation",
+        "search_generic_documentation",
+        "search_generic_code",
+        "fetch_generic_url_content"
+      ],
+      "error": null
+    },
+    {
+      "id": "microsoft_learn_mcp",
+      "name": "Microsoft Learn Docs MCP",
+      "transport": "streamable_http",
+      "endpoint": "https://learn.microsoft.com/api/mcp",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_public",
+      "license": "Microsoft Open Learn API",
+      "rate_limit_rpm": 60,
+      "categories": [
+        "code",
+        "chat"
+      ],
+      "probe_ok": true,
+      "probe_ms": 781.7,
+      "tools_discovered": 3,
+      "tools_sample": [
+        "microsoft_docs_search",
+        "microsoft_docs_fetch",
+        "microsoft_code_sample_search"
+      ],
+      "error": null
+    },
+    {
+      "id": "huggingface_mcp",
+      "name": "Hugging Face Hub MCP",
+      "transport": "streamable_http",
+      "endpoint": "https://huggingface.co/mcp",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_public_subset",
+      "license": "Hugging Face Public MCP",
+      "rate_limit_rpm": 45,
+      "categories": [
+        "code",
+        "chat",
+        "image"
+      ],
+      "probe_ok": true,
+      "probe_ms": 641.1,
+      "tools_discovered": 2,
+      "tools_sample": [
+        "hub_repo_details",
+        "hf_fs"
+      ],
+      "error": null
+    },
+    {
+      "id": "context7_mcp",
+      "name": "Context7 Library Docs MCP",
+      "transport": "streamable_http",
+      "endpoint": "https://mcp.context7.com/mcp",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_rate_limited",
+      "license": "MIT (Upstash Hosted Anonymous Tier)",
+      "rate_limit_rpm": 30,
+      "categories": [
+        "code"
+      ],
+      "probe_ok": true,
+      "probe_ms": 602.2,
+      "tools_discovered": 2,
+      "tools_sample": [
+        "resolve-library-id",
+        "query-docs"
+      ],
+      "error": null
+    },
+    {
+      "id": "cloudflare_docs_mcp",
+      "name": "Cloudflare Docs MCP",
+      "transport": "streamable_http",
+      "endpoint": "https://docs.mcp.cloudflare.com/mcp",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_public",
+      "license": "Cloudflare Open Docs MCP",
+      "rate_limit_rpm": 60,
+      "categories": [
+        "code"
+      ],
+      "probe_ok": true,
+      "probe_ms": 529.2,
+      "tools_discovered": 2,
+      "tools_sample": [
+        "search_cloudflare_documentation",
+        "migrate_pages_to_workers_guide"
+      ],
+      "error": null
+    },
+    {
+      "id": "astro_docs_mcp",
+      "name": "Astro Docs MCP",
+      "transport": "streamable_http",
+      "endpoint": "https://mcp.docs.astro.build/mcp",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_public",
+      "license": "MIT (Official Astro)",
+      "rate_limit_rpm": 60,
+      "categories": [
+        "code"
+      ],
+      "probe_ok": true,
+      "probe_ms": 613.2,
+      "tools_discovered": 1,
+      "tools_sample": [
+        "search_astro_docs"
+      ],
+      "error": null
+    },
+    {
+      "id": "svelte_docs_mcp",
+      "name": "Svelte 5 Docs & Autofixer MCP",
+      "transport": "streamable_http",
+      "endpoint": "https://mcp.svelte.dev/mcp",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_public",
+      "license": "MIT (Official Svelte)",
+      "rate_limit_rpm": 60,
+      "categories": [
+        "code"
+      ],
+      "probe_ok": true,
+      "probe_ms": 746.2,
+      "tools_discovered": 3,
+      "tools_sample": [
+        "get-documentation",
+        "list-sections",
+        "svelte-autofixer"
+      ],
+      "error": null
+    },
+    {
+      "id": "arxiv_public_mcp",
+      "name": "arXiv Research MCP",
+      "transport": "streamable_http",
+      "endpoint": "https://arxiv.caseyjhand.com/mcp",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_public",
+      "license": "MIT (cyanheads/arxiv-mcp-server)",
+      "rate_limit_rpm": 30,
+      "categories": [
+        "chat",
+        "code"
+      ],
+      "probe_ok": true,
+      "probe_ms": 1113.9,
+      "tools_discovered": 4,
+      "tools_sample": [
+        "arxiv_search_papers",
+        "arxiv_get_metadata",
+        "arxiv_read_paper",
+        "arxiv_list_categories"
+      ],
+      "error": null
+    },
+    {
+      "id": "wikipedia_public_mcp",
+      "name": "Wikipedia Public MCP",
+      "transport": "streamable_http",
+      "endpoint": "https://wikipedia.caseyjhand.com/mcp",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_public",
+      "license": "MIT (cyanheads/wikipedia-mcp-server)",
+      "rate_limit_rpm": 40,
+      "categories": [
+        "chat"
+      ],
+      "probe_ok": true,
+      "probe_ms": 1141.9,
+      "tools_discovered": 4,
+      "tools_sample": [
+        "wikipedia_search_articles",
+        "wikipedia_get_summary",
+        "wikipedia_get_article",
+        "wikipedia_get_sections"
+      ],
+      "error": null
+    },
+    {
+      "id": "package_registry_mcp",
+      "name": "npm / PyPI / crates.io Packages MCP",
+      "transport": "streamable_http",
+      "endpoint": "https://package.datakoot.com/mcp",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_public",
+      "license": "Public Read-Only Registry MCP",
+      "rate_limit_rpm": 45,
+      "categories": [
+        "code"
+      ],
+      "probe_ok": true,
+      "probe_ms": 618.8,
+      "tools_discovered": 6,
+      "tools_sample": [
+        "package_info",
+        "package_versions",
+        "package_downloads",
+        "package_dependencies",
+        "package_health",
+        "package_search"
+      ],
+      "error": null
+    },
+    {
+      "id": "weather_openmeteo_mcp",
+      "name": "Open-Meteo Public Weather MCP",
+      "transport": "streamable_http",
+      "endpoint": "https://demo-weather.sidetrip.ai/mcp",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_public",
+      "license": "CC BY 4.0 Open-Meteo Data",
+      "rate_limit_rpm": 60,
+      "categories": [
+        "chat"
+      ],
+      "probe_ok": true,
+      "probe_ms": 1042.5,
+      "tools_discovered": 5,
+      "tools_sample": [
+        "geocode_place",
+        "current_weather",
+        "daily_forecast",
+        "hourly_forecast",
+        "air_quality"
+      ],
+      "error": null
+    },
+    {
+      "id": "free_search_mcp",
+      "name": "Free Search Multi-Engine MCP (stdio)",
+      "transport": "stdio",
+      "endpoint": "uvx free-search-mcp",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_local_stdio",
+      "license": "MIT (sweetcornna/free-search-mcp)",
+      "rate_limit_rpm": 30,
+      "categories": [
+        "chat",
+        "code"
+      ],
+      "probe_ok": true,
+      "probe_ms": 10.9,
+      "tools_discovered": 1,
+      "tools_sample": [
+        "search"
+      ],
+      "error": null
+    },
+    {
+      "id": "weather_mcp_stdio",
+      "name": "Weather MCP NOAA+Open-Meteo (stdio)",
+      "transport": "stdio",
+      "endpoint": "npx -y @dangahagan/weather-mcp",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_local_stdio",
+      "license": "MIT (weather-mcp/weather-mcp)",
+      "rate_limit_rpm": 45,
+      "categories": [
+        "chat"
+      ],
+      "probe_ok": true,
+      "probe_ms": 676.8,
+      "tools_discovered": 5,
+      "tools_sample": [
+        "get_weather_summary",
+        "get_forecast",
+        "get_current_conditions",
+        "get_alerts",
+        "search_location"
+      ],
+      "error": null
+    },
+    {
+      "id": "mcp_ref_fetch",
+      "name": "Official MCP Fetch Server (stdio)",
+      "transport": "stdio",
+      "endpoint": "uvx mcp-server-fetch",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_local_stdio",
+      "license": "MIT (modelcontextprotocol/servers)",
+      "rate_limit_rpm": 45,
+      "categories": [
+        "chat",
+        "code"
+      ],
+      "probe_ok": true,
+      "probe_ms": 559.8,
+      "tools_discovered": 1,
+      "tools_sample": [
+        "fetch"
+      ],
+      "error": null
+    },
+    {
+      "id": "mcp_ref_time",
+      "name": "Official MCP Time Server (stdio)",
+      "transport": "stdio",
+      "endpoint": "uvx mcp-server-time",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_local_stdio",
+      "license": "MIT (modelcontextprotocol/servers)",
+      "rate_limit_rpm": 120,
+      "categories": [
+        "chat",
+        "code"
+      ],
+      "probe_ok": true,
+      "probe_ms": 468.1,
+      "tools_discovered": 3,
+      "tools_sample": [
+        "get_current_time",
+        "convert_time",
+        "get_time_ago"
+      ],
+      "error": null
+    },
+    {
+      "id": "playwright_mcp",
+      "name": "Playwright Headless Chromium MCP (stdio)",
+      "transport": "stdio",
+      "endpoint": "npx -y @playwright/mcp@latest --headless --browser chromium",
+      "visibility": "public",
+      "enabled": true,
+      "auth_status": "keyless_local_stdio",
+      "license": "Apache-2.0 (microsoft/playwright-mcp)",
+      "rate_limit_rpm": 20,
+      "categories": [
+        "chat",
+        "code",
+        "image"
+      ],
+      "probe_ok": true,
+      "probe_ms": 625.6,
+      "tools_discovered": 4,
+      "tools_sample": [
+        "browser_close",
+        "browser_navigate",
+        "browser_take_screenshot",
+        "browser_snapshot"
+      ],
+      "error": null
+    },
+    {
+      "id": "mcp_ref_memory",
+      "name": "Official MCP Knowledge Memory (stdio)",
+      "transport": "stdio",
+      "endpoint": "npx -y @modelcontextprotocol/server-memory",
+      "visibility": "admin_only",
+      "enabled": true,
+      "auth_status": "local_admin_stdio",
+      "license": "MIT (modelcontextprotocol/servers)",
+      "rate_limit_rpm": 60,
+      "categories": [
+        "chat",
+        "code"
+      ],
+      "probe_ok": true,
+      "probe_ms": 547.6,
+      "tools_discovered": 6,
+      "tools_sample": [
+        "create_entities",
+        "create_relations",
+        "add_observations",
+        "read_graph",
+        "search_nodes",
+        "open_nodes"
+      ],
+      "error": null
+    },
+    {
+      "id": "mcp_ref_git",
+      "name": "Official MCP Git Read-Only Server (stdio)",
+      "transport": "stdio",
+      "endpoint": "uvx mcp-server-git --repository /home/google/SymonStack",
+      "visibility": "admin_only",
+      "enabled": false,
+      "auth_status": "local_admin_stdio",
+      "license": "MIT (modelcontextprotocol/servers)",
+      "rate_limit_rpm": 60,
+      "categories": [
+        "code"
+      ],
+      "probe_ok": true,
+      "probe_ms": 496.0,
+      "tools_discovered": 6,
+      "tools_sample": [
+        "git_status",
+        "git_diff_unstaged",
+        "git_diff_staged",
+        "git_log",
+        "git_show",
+        "git_branch"
+      ],
+      "error": null
+    },
+    {
+      "id": "mcp_ref_filesystem",
+      "name": "Official MCP Sandboxed Filesystem (stdio)",
+      "transport": "stdio",
+      "endpoint": "npx -y @modelcontextprotocol/server-filesystem /tmp/symon-public-sandbox",
+      "visibility": "admin_only",
+      "enabled": false,
+      "auth_status": "local_admin_stdio",
+      "license": "MIT (modelcontextprotocol/servers)",
+      "rate_limit_rpm": 60,
+      "categories": [
+        "code",
+        "image"
+      ],
+      "probe_ok": true,
+      "probe_ms": 547.2,
+      "tools_discovered": 6,
+      "tools_sample": [
+        "read_text_file",
+        "write_file",
+        "list_directory",
+        "directory_tree",
+        "search_files",
+        "get_file_info"
+      ],
+      "error": null
+    }
+  ],
+  "e2e_comparisons": [
+    {
+      "id": "chat_arxiv_live",
+      "studio_mode": "chat",
+      "mcp_off": {
+        "status": 200,
+        "latency_ms": 5418.5,
+        "usage": {
+          "prompt_tokens": 230,
+          "completion_tokens": 90,
+          "total_tokens": 320,
+          "tok_per_sec": 49.42
+        },
+        "reply_preview": "The QLoRA paper by Tim Dettmers is **arXiv:2305.14314** (\"QLoRA: Efficient Finetuning of Quantized LLMs\"), authored by Tim Dettmers, Artidoro Pagnoni, Ari Holtzman, and Luke Zettlemoyer, available at https://arxiv.org/abs/2305.14314."
+      },
+      "mcp_on": {
+        "status": 200,
+        "latency_ms": 4564.1,
+        "usage": {
+          "prompt_tokens": 952,
+          "completion_tokens": 133,
+          "total_tokens": 1085,
+          "tok_per_sec": 49.46
+        },
+        "tools_called": [
+          "arxiv_public_mcp::arxiv_search_papers(ok)"
+        ],
+        "telemetry": {
+          "mcp_invoked": true,
+          "category": "chat",
+          "candidates_count": 5,
+          "tools_executed_count": 1,
+          "cache_hits": 1,
+          "cpu_exec_ms": 0.8,
+          "evidence_chars": 2960,
+          "phase1_prompt_tokens": 406,
+          "phase1_completion_tokens": 45,
+          "selection_ms": 1246.6
+        },
+        "expected_hits": [
+          "2305.14314",
+          "Dettmers"
+        ],
+        "expected_total": 2,
+        "reply_preview": "The **QLoRA** paper by Tim Dettmers is **arXiv:2305.14314v1** (`cs.LG`), titled **\"QLoRA: Efficient Finetuning of Quantized LLMs\"**, authored by **Tim Dettmers, Artidoro Pagnoni, Ari Holtzman, and Luke Zettlemoyer**. You can read the abstract at https://arxiv.org/abs/2305.14314v1 or download the PDF from https://arxiv.org/pdf/2305.14314v1."
+      },
+      "vram_before_mib": 20,
+      "vram_after_mib": 14842
+    },
+    {
+      "id": "code_package_cve_math",
+      "studio_mode": "code",
+      "mcp_off": {
+        "status": 200,
+        "latency_ms": 919.3,
+        "usage": {
+          "prompt_tokens": 231,
+          "completion_tokens": 31,
+          "total_tokens": 262,
+          "tok_per_sec": 49.13
+        },
+        "reply_preview": "I cannot run live web searches or external HTTP requests from chat unless an approved `web_search` or `MCP` connector executes for this turn."
+      },
+      "mcp_on": {
+        "status": 200,
+        "latency_ms": 7923.0,
+        "usage": {
+          "prompt_tokens": 808,
+          "completion_tokens": 245,
+          "total_tokens": 1053,
+          "tok_per_sec": 49.43
+        },
+        "tools_called": [
+          "symon_public_intel::package_registry_lookup(ok)",
+          "symon_public_intel::cve_security_lookup(ok)"
+        ],
+        "telemetry": {
+          "mcp_invoked": true,
+          "category": "code",
+          "candidates_count": 5,
+          "tools_executed_count": 2,
+          "cache_hits": 0,
+          "cpu_exec_ms": 671.7,
+          "evidence_chars": 1828,
+          "phase1_prompt_tokens": 451,
+          "phase1_completion_tokens": 67,
+          "selection_ms": 2394.6
+        },
+        "expected_hits": [
+          "serde",
+          "fastapi"
+        ],
+        "expected_total": 2,
+        "reply_preview": "**`serde` (crates.io)**: Latest version **`1.0.230`**, ~1.9B total downloads, described as \"A generic serialization/deserialization framework\" (`https://crates.io/crates/serde`).\n\n**`fastapi` (PyPI) OSV Vulnerabilities**: 3 known advisories found on OSV.dev:\n1. **`GHSA-8h2j-cgx8-6xv7`** \u2014 Cross-Site Request Forgery (CSRF) in FastAPI (modified `2026-07-08`).\n"
+      },
+      "vram_before_mib": 14842,
+      "vram_after_mib": 14842
+    },
+    {
+      "id": "image_nasa_wikimedia",
+      "studio_mode": "image",
+      "mcp_off": {
+        "status": 200,
+        "latency_ms": 3885.9,
+        "usage": {
+          "prompt_tokens": 220,
+          "completion_tokens": 178,
+          "total_tokens": 398,
+          "tok_per_sec": 49.51
+        },
+        "reply_preview": "I cannot browse the live web or fetch external URLs in this turn, so I cannot verify live image URLs or licenses in real time. However, here are two well-known public-domain NASA/STScI Orion Nebula images you can verify at `https://www.nasa.gov` or `https://www.stsci.edu`:\n\n1. **"
+      },
+      "mcp_on": {
+        "status": 200,
+        "latency_ms": 4705.8,
+        "usage": {
+          "prompt_tokens": 865,
+          "completion_tokens": 127,
+          "total_tokens": 992,
+          "tok_per_sec": 49.39
+        },
+        "tools_called": [
+          "symon_public_intel::public_media_search(ok)"
+        ],
+        "telemetry": {
+          "mcp_invoked": true,
+          "category": "image",
+          "candidates_count": 4,
+          "tools_executed_count": 1,
+          "cache_hits": 0,
+          "cpu_exec_ms": 507.1,
+          "evidence_chars": 2084,
+          "phase1_prompt_tokens": 356,
+          "phase1_completion_tokens": 35,
+          "selection_ms": 1535.2
+        },
+        "expected_hits": [
+          "nasa.gov"
+        ],
+        "expected_total": 1,
+        "reply_preview": "Here are two verified NASA public-domain images of the Orion Nebula:\n\n1. **\"Orion Nebula and Bow Shock\"** (NASA ID: `PIA04227`)\n   - **Source URL:** https://images.nasa.gov/details/PIA04227\n   - **License:** NASA Public Domain Media\n\n2. **\"Orion Nebula in Infrared\"** (NASA ID: `PIA25434`)\n   - **Source URL:** https://images.nasa.gov/details/PIA25434\n   - **L"
+      },
+      "vram_before_mib": 14842,
+      "vram_after_mib": 14842
+    },
+    {
+      "id": "cpu_math_offload",
+      "studio_mode": "code",
+      "mcp_off": {
+        "status": 200,
+        "latency_ms": 834.5,
+        "usage": {
+          "prompt_tokens": 225,
+          "completion_tokens": 27,
+          "total_tokens": 252,
+          "tok_per_sec": 49.26
+        },
+        "reply_preview": "`sqrt(1849) * 37 + 2**10` = **1429**"
+      },
+      "mcp_on": {
+        "status": 200,
+        "latency_ms": 4039.3,
+        "usage": {
+          "prompt_tokens": 324,
+          "completion_tokens": 126,
+          "total_tokens": 450,
+          "tok_per_sec": 49.5
+        },
+        "tools_called": [
+          "symon_public_intel::cpu_code_eval_sandbox(ok)"
+        ],
+        "telemetry": {
+          "mcp_invoked": true,
+          "category": "code",
+          "candidates_count": 1,
+          "tools_executed_count": 1,
+          "cache_hits": 0,
+          "cpu_exec_ms": 9.8,
+          "evidence_chars": 695,
+          "phase1_prompt_tokens": 228,
+          "phase1_completion_tokens": 44,
+          "selection_ms": 1170.6
+        },
+        "expected_hits": [
+          "2615"
+        ],
+        "expected_total": 1,
+        "reply_preview": "The exact result is **2615**.\n\n**Breakdown:**\n- `sqrt(1849)` = **43**\n- `43 * 37` = **1591**\n- `2**10` = **1024**\n- `1591 + 1024` = **2615**\n\nVerified via the `cpu_code_eval_sandbox` MCP tool (`math_ast` mode) at `2026-12-12T10:26:11Z`."
+      },
+      "vram_before_mib": 14842,
+      "vram_after_mib": 14842
+    }
+  ],
+  "warm_cache_rerun": {
+    "case_id": "chat_arxiv_live",
+    "latency_ms": 3984.7,
+    "telemetry": {
+      "mcp_invoked": true,
+      "category": "chat",
+      "candidates_count": 5,
+      "tools_executed_count": 1,
+      "cache_hits": 1,
+      "cpu_exec_ms": 0.8,
+      "evidence_chars": 2960,
+      "phase1_prompt_tokens": 406,
+      "phase1_completion_tokens": 45,
+      "selection_ms": 1083.5
+    },
+    "tool_executions": [
+      {
+        "execution_id": "mcp_534b2c5aa518",
+        "connector_id": "arxiv_public_mcp",
+        "connector_state": "connected",
+        "tool_name": "arxiv_search_papers",
+        "transport": "streamable_http",
+        "read_only": true,
+        "verified": true,
+        "status": "ok",
+        "cache_hit": true,
+        "latency_ms": 0.2,
+        "executed_at_utc": "2026-12-12T10:19:47Z",
+        "license": "MIT (cyanheads/arxiv-mcp-server)"
+      }
+    ]
+  },
+  "casual_zero_overhead_check": {
+    "latency_ms": 1257.6,
+    "telemetry": {
+      "mcp_skipped": true,
+      "candidates_count": 0,
+      "category": "chat"
+    }
+  },
+  "gateway_stats_after": {
+    "total_calls": 6,
+    "cache_hits": 2,
+    "cache_misses": 4,
+    "cache_hit_rate_pct": 33.3,
+    "cached_entries": 6,
+    "cached_bytes": 10240,
+    "bytes_saved": 5932,
+    "estimated_gpu_tokens_saved": 1918,
+    "error_count": 0,
+    "blocked_count": 0
+  }
+}

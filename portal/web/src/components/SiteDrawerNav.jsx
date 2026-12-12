@@ -43,7 +43,7 @@ export function NavIcon({ name }) {
   return ICON_MAP[name] || <IconRoute />;
 }
 
-const PUBLIC_BAR_ORDER = ["overview", "symonchat", "pricing", "architecture", "gallery"];
+const PUBLIC_BAR_ORDER = ["overview", "gallery", "pricing"];
 
 /**
  * Shared mobile-only BottomTabBar for public/normal-site routes.
@@ -68,22 +68,29 @@ export function PublicBottomBar({ activeId = "", onSelect }) {
  */
 export function PublicTopRight({ user = null }) {
   if (user) {
-    const isAdmin = isAdminUser(user);
-    const href = isAdmin ? "/portal/" : "/symonchat/";
     return (
-      <a className="btn btn-primary btn-sm" href={href} onClick={(e) => handleLinkClick(e, href, true)}>
-        {isAdmin ? "Portal" : "SymonChat"}
+      <a className="btn btn-primary btn-sm" href="/" onClick={(e) => handleLinkClick(e, "/", true)}>
+        Chat with Symon
       </a>
     );
   }
   return (
-    <a
-      className="btn btn-primary btn-sm"
-      href="/symonchat/?auth=signin"
-      onClick={(e) => handleLinkClick(e, "/symonchat/?auth=signin", true)}
-    >
-      Sign in / Sign up
-    </a>
+    <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+      <a
+        className="btn btn-sm hide-xs"
+        href="/pricing/"
+        onClick={(e) => handleLinkClick(e, "/pricing/", true)}
+      >
+        Tokens
+      </a>
+      <a
+        className="btn btn-primary btn-sm"
+        href="/symonchat/?auth=signin&next=/"
+        onClick={(e) => handleLinkClick(e, "/symonchat/?auth=signin&next=/", true)}
+      >
+        Sign in / Sign up
+      </a>
+    </div>
   );
 }
 
@@ -98,8 +105,13 @@ export default function SiteDrawerNav({
   onNavigate,
   topSlot = null,
   bottomSlot = null,
+  showAdminNav = false,
+  showSuggest = true,
+  onOpenSuggest = null,
 }) {
-  const { explore, apps, customAccess, tools } = getVisibleGroups(user);
+  const { explore, apps, adminItems = [], customAccess, tools } = getVisibleGroups(user, {
+    includeAdmin: showAdminNav,
+  });
 
   const renderLink = (item) => {
     const isActive = activeId === item.id;
@@ -130,15 +142,52 @@ export default function SiteDrawerNav({
         {explore.map(renderLink)}
       </div>
 
-      <div className="drawer-section" data-nav-group="apps">
-        <div className="drawer-section-label">Apps</div>
-        {apps.map(renderLink)}
-      </div>
+      {apps.length > 0 && (
+        <div className="drawer-section" data-nav-group="apps">
+          <div className="drawer-section-label">Apps</div>
+          {apps.map(renderLink)}
+        </div>
+      )}
+
+      {adminItems.length > 0 && (
+        <div className="drawer-section" data-nav-group="admin">
+          <div className="drawer-section-label">Admin</div>
+          {adminItems.map(renderLink)}
+        </div>
+      )}
 
       {customAccess.length > 0 && (
         <div className="drawer-section" data-nav-group="access">
           <div className="drawer-section-label">My Access</div>
           {customAccess.map(renderLink)}
+        </div>
+      )}
+
+      {showSuggest && (
+        <div className="drawer-section" data-nav-group="feedback">
+          <div className="drawer-section-label">Feedback</div>
+          <button
+            id="btn-drawer-suggest"
+            type="button"
+            className="drawer-item"
+            title="Submit feature request, bug report, or feedback (/suggest · 0 tokens)"
+            onClick={(e) => {
+              if (onOpenSuggest) {
+                if (onNavigate) onNavigate();
+                onOpenSuggest(e);
+                return;
+              }
+              const target = user
+                ? "/?view=suggest"
+                : "/symonchat/?auth=signin&next=/%3Fview%3Dsuggest";
+              handleLinkClick(e, target, true, onNavigate);
+            }}
+          >
+            <span className="drawer-item-icon">
+              <IconChat />
+            </span>
+            <span className="drawer-item-label">/suggest</span>
+          </button>
         </div>
       )}
 

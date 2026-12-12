@@ -18,16 +18,36 @@ Same-origin reverse proxy (with unbuffered SSE streaming & full HTTP verb/cookie
 from __future__ import annotations
 
 import http.client
+import json
 import mimetypes
 import os
 import re
+import sys
+import threading
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote, urlsplit
 
 from flask import Flask, Response, make_response, redirect, request, send_from_directory, stream_with_context
 
+_ORIG_HTTP_CONNECTION = http.client.HTTPConnection
+_ORIG_HTTPS_CONNECTION = http.client.HTTPSConnection
+
 PORTAL_DIR = Path(__file__).resolve().parent
+if str(PORTAL_DIR) not in sys.path:
+    sys.path.insert(0, str(PORTAL_DIR))
+
+from stdio_bridge import (  # noqa: E402
+    get_api_stdio_bridge,
+    get_api_uds_bridge,
+    get_http_supervisor,
+    get_local_transport,
+    get_mcp_stdio_bridge,
+)
+
 WEB_DIST_DIR = Path(os.environ.get("PORTAL_WEB_DIST_DIR", str(PORTAL_DIR / "web" / "dist")))
+API_UPSTREAM_EXPLICIT = bool(os.environ.get("PORTAL_API_UPSTREAM", "").strip())
+MCP_UPSTREAM_EXPLICIT = bool(os.environ.get("PORTAL_MCP_UPSTREAM", "").strip())
 API_UPSTREAM = os.environ.get("PORTAL_API_UPSTREAM", "http://127.0.0.1:9100").rstrip("/")
 MCP_UPSTREAM = os.environ.get("PORTAL_MCP_UPSTREAM", "http://127.0.0.1:9300").rstrip("/")
 REQUIRE_AUTH_ENV = os.environ.get("SYMON_REQUIRE_AUTH", "0") == "1"
@@ -66,6 +86,7 @@ MOUNT_PREFIXES = (
     "/administration/billing",
     "/administration/routes",
     "/administration/sessions",
+    "/administration/feedback",
     "/administration/minio",
     "/administration",
     "/portal/readiness",
@@ -79,6 +100,8 @@ MOUNT_PREFIXES = (
     "/architecture",
     "/gallery",
     "/pricing",
+    "/terms",
+    "/privacy",
     "/learn",
 )
 PROTECTED_MOUNTS = (
@@ -98,12 +121,15 @@ PROTECTED_MOUNTS = (
     "/administration/billing",
     "/administration/routes",
     "/administration/sessions",
+    "/administration/feedback",
 )
 REACT_MOUNT_PATHS: tuple[str, ...] = (
     "",
     "/architecture",
     "/gallery",
     "/pricing",
+    "/terms",
+    "/privacy",
     "/symonchat",
     "/learn",
     "/portal",
@@ -121,6 +147,7 @@ REACT_MOUNT_PATHS: tuple[str, ...] = (
     "/administration/billing",
     "/administration/routes",
     "/administration/sessions",
+    "/administration/feedback",
     "/administration/minio",
 )
 API_PREFIXES = ("/api/", "/v1/", "/health", "/docs", "/openapi.json", "/redoc")
@@ -152,10 +179,20 @@ CLIENT_INJECTION_HEADERS = {
 CSP_HEADER = (
     "default-src 'self'; script-src 'self' https://*.stripe.com; "
     "style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.stripe.com https://*.link.com; "
-    "frame-src 'self' https://*.stripe.com https://*.link.com; img-src 'self' data: https://*.stripe.com;"
+    "frame-src 'self' https://*.stripe.com https://*.link.com; img-src 'self' data: https://*.stripe.com; "
+    "base-uri 'self'; frame-ancestors 'none';"
 )
 
 app = Flask(__name__, static_folder=None)
+
+
+@app.after_request
+def _add_security_headers(resp: Response) -> Response:
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return resp
 
 
 def _read_port() -> int:
@@ -179,22 +216,110 @@ def _is_remote_host() -> bool:
     return bool(host) and host not in ("127.0.0.1", "localhost", "::1")
 
 
+def _http_client_patched() -> bool:
+    return (
+        getattr(http.client, "HTTPConnection", None) is not _ORIG_HTTP_CONNECTION
+        or getattr(http.client, "HTTPSConnection", None) is not _ORIG_HTTPS_CONNECTION
+    )
+
+
+_TRANSPORT_MODE_LOCK = threading.Lock()
+_LAST_API_MODE: str | None = None
+
+
+def _reconcile_transport_workers(mode: str) -> None:
+    """Stop idle workers from a previous transport mode when runtime switch changes."""
+    global _LAST_API_MODE
+    with _TRANSPORT_MODE_LOCK:
+        prev = _LAST_API_MODE
+        if prev == mode:
+            return
+        _LAST_API_MODE = mode
+    if prev is None:
+        return
+    if prev == "http" and mode != "http":
+        get_http_supervisor().stop_http_workers()
+    elif prev == "stdio" and mode != "stdio":
+        get_api_stdio_bridge().close()
+    elif prev == "uds" and mode != "uds":
+        get_api_uds_bridge().close()
+
+
+def _use_api_stdio() -> bool:
+    if API_UPSTREAM_EXPLICIT or _http_client_patched():
+        return False
+    return get_local_transport() == "stdio"
+
+
+def _use_api_uds() -> bool:
+    if API_UPSTREAM_EXPLICIT or _http_client_patched():
+        return False
+    return get_local_transport() == "uds"
+
+
+def _use_mcp_stdio() -> bool:
+    if MCP_UPSTREAM_EXPLICIT or _http_client_patched():
+        return False
+    # Both pure `stdio` and hybrid `uds` preserve MCP servers on stdio pipes.
+    return get_local_transport() != "http"
+
+
+def _build_forward_headers() -> dict[str, str]:
+    # Strip every header the client could use to spoof origin/scheme/IP; this
+    # proxy is the trust boundary and MUST set those itself.
+    fwd_headers: dict[str, str] = {}
+    for k, v in request.headers.items():
+        kl = k.lower()
+        if kl in HOP_BY_HOP or kl in CLIENT_INJECTION_HEADERS:
+            continue
+        fwd_headers[k] = v
+    fwd_headers["X-Forwarded-For"] = request.remote_addr or "127.0.0.1"
+    fwd_headers["X-Forwarded-Host"] = request.host
+    fwd_headers["X-Forwarded-Proto"] = request.scheme
+    return fwd_headers
+
+
+def _filter_response_headers(raw_hdrs: list[tuple[str, str]], is_sse: bool) -> list[tuple[str, str]]:
+    sse_strip = {"content-length", "content-encoding", "cache-control", "x-accel-buffering"}
+    out: list[tuple[str, str]] = []
+    for k, v in raw_hdrs:
+        kl = k.lower()
+        if kl in HOP_BY_HOP or (is_sse and kl in sse_strip):
+            continue
+        out.append((k, v))
+    if is_sse:
+        out.append(("Cache-Control", "no-cache"))
+        out.append(("X-Accel-Buffering", "no"))
+    return out
+
+
 def _check_upstream_auth(route_slug: str) -> int:
-    parsed = urlsplit(API_UPSTREAM)
-    host = parsed.hostname or "127.0.0.1"
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
-    conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
     hdrs: dict[str, str] = {}
     if request.headers.get("Cookie"):
         hdrs["Cookie"] = request.headers["Cookie"]
     if request.headers.get("Authorization"):
         hdrs["Authorization"] = request.headers["Authorization"]
-    # Forward the same canonical X-Forwarded-* we set on proxied requests, so
-    # the upstream auth check sees real remote IP/scheme/host rather than
-    # 127.0.0.1 for every call.
     hdrs["X-Forwarded-For"] = request.remote_addr or "127.0.0.1"
     hdrs["X-Forwarded-Host"] = request.host
     hdrs["X-Forwarded-Proto"] = request.scheme
+
+    if _use_api_stdio():
+        _reconcile_transport_workers("stdio")
+        return get_api_stdio_bridge().check_auth(route_slug, list(hdrs.items()))
+    if _use_api_uds():
+        _reconcile_transport_workers("uds")
+        return get_api_uds_bridge().check_auth(route_slug, list(hdrs.items()))
+    _reconcile_transport_workers("http")
+
+    target_url = (
+        API_UPSTREAM
+        if (API_UPSTREAM_EXPLICIT or _http_client_patched())
+        else get_http_supervisor().ensure_api_http_url(API_UPSTREAM)
+    )
+    parsed = urlsplit(target_url)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
     conn = conn_cls(host, port, timeout=5)
     try:
         conn.request("GET", f"/api/auth/check?route={quote(route_slug, safe='/')}", headers=hdrs)
@@ -214,20 +339,9 @@ def _proxy_upstream(upstream_base: str, target_path_and_query: str) -> Response:
     conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
 
     body = request.get_data() if request.method in ("POST", "PUT", "PATCH", "DELETE") else None
-    fwd_headers: dict[str, str] = {}
-    # Strip every header the client could use to spoof origin/scheme/IP; this
-    # proxy is the trust boundary and MUST set those itself. Upstream relies on
-    # these for _is_remote_host, cookie Secure, and the guest-trial IP bucket.
-    for k, v in request.headers.items():
-        kl = k.lower()
-        if kl in HOP_BY_HOP or kl in CLIENT_INJECTION_HEADERS:
-            continue
-        fwd_headers[k] = v
-    fwd_headers["X-Forwarded-For"] = request.remote_addr or "127.0.0.1"
-    fwd_headers["X-Forwarded-Host"] = request.host  # Flask-canonical, not raw Host
-    fwd_headers["X-Forwarded-Proto"] = request.scheme
+    fwd_headers = _build_forward_headers()
 
-    conn = conn_cls(host, port, timeout=180)
+    conn = conn_cls(host, port, timeout=300)
     try:
         conn.request(request.method, target_path_and_query, body=body, headers=fwd_headers)
         resp = conn.getresponse()
@@ -241,22 +355,9 @@ def _proxy_upstream(upstream_base: str, target_path_and_query: str) -> Response:
 
     ctype = resp.getheader("Content-Type", "")
     is_sse = "text/event-stream" in ctype.lower()
-    # On the SSE branch we also strip Content-Encoding (gzip would make the
-    # delta stream decode to garbage) and Cache-Control / X-Accel-Buffering
-    # from upstream — we are about to set canonical values and don't want
-    # duplicates.
-    sse_strip = {"content-length", "content-encoding", "cache-control", "x-accel-buffering"}
-    resp_headers: list[tuple[str, str]] = []
-    for k, v in resp.getheaders():
-        kl = k.lower()
-        if kl in HOP_BY_HOP or (is_sse and kl in sse_strip):
-            continue
-        resp_headers.append((k, v))
+    resp_headers = _filter_response_headers(list(resp.getheaders()), is_sse)
 
     if is_sse:
-        resp_headers.append(("Cache-Control", "no-cache"))
-        resp_headers.append(("X-Accel-Buffering", "no"))
-
         def generate():
             try:
                 while True:
@@ -279,6 +380,68 @@ def _proxy_upstream(upstream_base: str, target_path_and_query: str) -> Response:
     finally:
         conn.close()
     return Response(payload, status=resp.status, headers=resp_headers)
+
+
+def _proxy_api_bridge(bridge: Any, label: str, mode: str, stripped_path: str, query_str: str) -> Response:
+    _reconcile_transport_workers(mode)
+    body = request.get_data() if request.method in ("POST", "PUT", "PATCH", "DELETE") else None
+    fwd_headers = _build_forward_headers()
+    try:
+        status, raw_hdrs, chunk_iter = bridge.request_stream(
+            method=request.method,
+            path=stripped_path,
+            query_string=query_str,
+            headers=list(fwd_headers.items()),
+            body=body,
+            client_ip=request.remote_addr or "127.0.0.1",
+            timeout=300.0,
+        )
+    except Exception as exc:
+        return Response(
+            json.dumps({"error": f"engine/api {label} unreachable", "detail": str(exc)}),
+            status=502,
+            mimetype="application/json",
+        )
+    ctype = dict((k.lower(), v) for k, v in raw_hdrs).get("content-type", "")
+    is_sse = "text/event-stream" in ctype.lower()
+    resp_headers = _filter_response_headers(raw_hdrs, is_sse)
+    if is_sse:
+        return Response(
+            stream_with_context(chunk_iter),
+            status=status,
+            headers=resp_headers,
+            direct_passthrough=True,
+        )
+    return Response(b"".join(chunk_iter), status=status, headers=resp_headers)
+
+
+def _proxy_api_stdio(stripped_path: str, query_str: str) -> Response:
+    return _proxy_api_bridge(get_api_stdio_bridge(), "stdio", "stdio", stripped_path, query_str)
+
+
+def _proxy_api_uds(stripped_path: str, query_str: str) -> Response:
+    return _proxy_api_bridge(get_api_uds_bridge(), "uds", "uds", stripped_path, query_str)
+
+
+def _proxy_mcp_stdio(target_path: str) -> Response:
+    if request.method == "GET" and target_path == "/mcp/sse":
+        def _sse_once():
+            yield b"event: endpoint\ndata: /mcp\n\n"
+        return Response(
+            _sse_once(),
+            status=200,
+            headers=[("Content-Type", "text/event-stream"), ("Cache-Control", "no-cache")],
+        )
+    body = request.get_data() if request.method in ("POST", "PUT", "PATCH", "DELETE") else None
+    try:
+        status, doc = get_mcp_stdio_bridge().handle_http_surface(target_path, request.method, body)
+        return Response(json.dumps(doc), status=status, mimetype="application/json")
+    except Exception as exc:
+        return Response(
+            json.dumps({"error": "MCP stdio unreachable", "detail": str(exc)}),
+            status=502,
+            mimetype="application/json",
+        )
 
 
 def _serve_static_file(base_dir: Path, rel_path: str, *, immutable: bool = False) -> Response:
@@ -413,9 +576,26 @@ def dispatch(subpath: str) -> Response:
                     mimetype="application/json",
                 )
         target = "/health" if stripped == "/mcp/health" else stripped
-        return _proxy_upstream(MCP_UPSTREAM, target + query)
+        if _use_mcp_stdio():
+            return _proxy_mcp_stdio(target)
+        mcp_url = (
+            MCP_UPSTREAM
+            if (MCP_UPSTREAM_EXPLICIT or _http_client_patched())
+            else get_http_supervisor().ensure_mcp_http_url(MCP_UPSTREAM)
+        )
+        return _proxy_upstream(mcp_url, target + query)
     if any(stripped == p or stripped.startswith(p) for p in API_PREFIXES):
-        return _proxy_upstream(API_UPSTREAM, stripped + query)
+        if _use_api_stdio():
+            return _proxy_api_stdio(stripped, query.lstrip("?"))
+        if _use_api_uds():
+            return _proxy_api_uds(stripped, query.lstrip("?"))
+        _reconcile_transport_workers("http")
+        api_url = (
+            API_UPSTREAM
+            if (API_UPSTREAM_EXPLICIT or _http_client_patched())
+            else get_http_supervisor().ensure_api_http_url(API_UPSTREAM)
+        )
+        return _proxy_upstream(api_url, stripped + query)
 
     if request.method not in ("GET", "HEAD"):
         return Response("Method Not Allowed", status=405)

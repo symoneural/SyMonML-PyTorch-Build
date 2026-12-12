@@ -135,13 +135,31 @@ class NoAnonymousGenerationTests(unittest.TestCase):
                 owner.post("/api/auth/login", json={"email": "noanon-owner@example.test", "password": "OwnerPass!123"}).status_code,
                 200,
             )
+            # First verify HOLD state cleanly when no commissioning_report.json exists
+            with tempfile.TemporaryDirectory(prefix="symon-empty-train-") as empty_train:
+                prev_tr = os.environ.get("SYMON_TRAINING_ROOT")
+                os.environ["SYMON_TRAINING_ROOT"] = empty_train
+                try:
+                    res_hold = owner.get("/api/admin/readiness")
+                finally:
+                    if prev_tr is None:
+                        os.environ.pop("SYMON_TRAINING_ROOT", None)
+                    else:
+                        os.environ["SYMON_TRAINING_ROOT"] = prev_tr
+            self.assertEqual(res_hold.status_code, 200, res_hold.text)
+            hold_body = res_hold.json()
+            self.assertTrue(hold_body["ok"])
+            self.assertEqual(hold_body["release_status"], "hold")
+            self.assertTrue(any(g["blocking"] for g in hold_body["gates"]))
+            self.assertEqual(hold_body["recommended_next_action"]["ready_to_launch_automatically"], False)
+            self.assertTrue(all(not t["runnable"] for t in hold_body["planned_tracks"]))
+
+            # Also verify live readiness endpoint cleanly (commissioned when report passes)
             res = owner.get("/api/admin/readiness")
             self.assertEqual(res.status_code, 200, res.text)
             body = res.json()
             self.assertTrue(body["ok"])
-            self.assertEqual(body["release_status"], "hold")
-            self.assertTrue(any(g["blocking"] for g in body["gates"]))
-            self.assertEqual(body["recommended_next_action"]["ready_to_launch_automatically"], False)
+            self.assertIn(body["release_status"], ("hold", "commissioned"))
             self.assertTrue(all(not t["runnable"] for t in body["planned_tracks"]))
         finally:
             anon.close()

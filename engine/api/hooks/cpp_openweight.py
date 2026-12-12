@@ -2,10 +2,9 @@
 engine/api/hooks/cpp_openweight.py — Open-Weight Chat-Template Bridge for :9200
 ==================================================================================
 Bridges SyMoNeuRaL's OpenAI-compatible API gateway cleanly to Open-Weight GGUFs
-(such as Apache-2.0 `symon-gpt-20b-MXFP4.gguf` / `Qwen3` / `Mistral` on CPU :9200)
-via native llama-server `/v1/chat/completions`, while delegating seamlessly back
-to `cpp_hook.py`'s `/v1/completions` formatter for first-party `Symon-322M` GGUFs
-and unit-test fixtures (`symon-test-fake`, `fake-model`).
+(such as `Symon 27B` on RTX 5070 Ti :9200) via native llama-server
+`/v1/chat/completions`, with Reasoning On/Off + Moderate/High/Ultra effort
+controls, while keeping legacy `/v1/completions` routing available for mock tests.
 """
 
 from __future__ import annotations
@@ -24,13 +23,21 @@ from hooks.chat_guard import (
     contains_unverified_tool_claim,
     strip_at_stop,
 )
+from hooks.context_json import concise_system_context
 from hooks.cpp_hook import (
     cpp_chat_completion as legacy_cpp_chat_completion,
     cpp_chat_completion_stream as legacy_cpp_chat_completion_stream,
     cpp_models,
 )
+from hooks.cpp_stdio_client import get_stdio_engine
+from hooks.transport_switch import get_local_transport
 
 OPENWEIGHT_MODEL_HINTS = (
+    "symon-27b",
+    "symon 27b",
+    "qwen3.8",
+    "qwen3.5",
+    "qwen3_5",
     "gpt-oss",
     "symon-gpt-20b",
     "qwen",
@@ -75,44 +82,141 @@ def should_use_openweight_chat(models_resp: dict[str, Any] | None = None, reques
     return any(hint in c for c in candidates for hint in OPENWEIGHT_MODEL_HINTS)
 
 
+def _strip_control_tags(text: str) -> str:
+    cleaned = str(text or "")
+    for tag in RAW_CONTROL_TAGS:
+        cleaned = cleaned.replace(tag, "")
+    return cleaned
+
+
+def _normalize_reasoning(payload: dict[str, Any]) -> tuple[bool | None, str | None, str]:
+    """Normalize explicit caller reasoning controls (`reasoning_enabled`, `reasoning_effort`).
+
+    Returns `(explicit_enabled, llama_effort, raw_tier)`.
+    When neither field is provided by a caller, returns `(None, None, "")` so
+    unrequested internal reasoning tokens remain hidden from API consumers.
+    """
+    has_flag = "reasoning_enabled" in payload and payload.get("reasoning_enabled") is not None
+    raw_effort = str(payload.get("reasoning_effort") or "").strip().lower()
+    if not has_flag and not raw_effort:
+        return (None, None, "")
+
+    if (has_flag and not bool(payload.get("reasoning_enabled"))) or raw_effort in ("off", "none", "false", "0"):
+        return (False, "none", "off")
+
+    tier_map = {
+        "minimal": ("low", "moderate"),
+        "low": ("low", "moderate"),
+        "moderate": ("low", "moderate"),
+        "medium": ("medium", "high"),
+        "high": ("medium", "high"),
+        "ultra": ("xhigh", "ultra"),
+        "xhigh": ("xhigh", "ultra"),
+    }
+    llama_effort, tier = tier_map.get(raw_effort, ("low", "moderate"))
+    return (True, llama_effort, tier)
+
+
+def _sanitize_content(content: Any) -> str | list[dict[str, Any]]:
+    """Preserve multimodal text + image_url content blocks cleanly without str() coercion."""
+    if isinstance(content, list):
+        parts: list[dict[str, Any]] = []
+        for item in content:
+            if not isinstance(item, dict):
+                continue
+            ptype = str(item.get("type") or "").strip().lower()
+            if ptype == "text":
+                txt = str(item.get("text") or "")
+                if txt.strip():
+                    parts.append({"type": "text", "text": txt})
+            elif ptype == "image_url":
+                img_obj = item.get("image_url")
+                url = str(img_obj.get("url") or "") if isinstance(img_obj, dict) else str(img_obj or "")
+                if url:
+                    parts.append({"type": "image_url", "image_url": {"url": url}})
+        return parts
+    return str(content or "")
+
+
 def _prepare_chat_body(payload: dict[str, Any], *, stream: bool) -> dict[str, Any]:
-    messages = [
-        {"role": str(m.get("role") or "user"), "content": str(m.get("content") or "")}
-        for m in (payload.get("messages") or [])
-        if str(m.get("content") or "").strip()
-    ]
+    messages: list[dict[str, Any]] = []
+    for m in (payload.get("messages") or []):
+        c = _sanitize_content(m.get("content"))
+        if (isinstance(c, str) and c.strip()) or (isinstance(c, list) and len(c) > 0):
+            messages.append({"role": str(m.get("role") or "user"), "content": c})
+    if not messages:
+        messages = [{"role": "user", "content": "Hello"}]
+    if os.environ.get("SYMON_INJECT_JSON_CONTEXT", "1") == "1" and not any(
+        str(m.get("role") or "").lower() == "system" for m in messages
+    ):
+        messages = [{"role": "system", "content": concise_system_context()}] + messages
+    req_max = int(payload.get("max_tokens") or 1024)
+    r_on, r_effort, r_tier = _normalize_reasoning(payload)
+    if r_on is True:
+        # Optimized floor keeps quality intact while preventing 3,584-token latency bloat on concise Ultra asks;
+        # callers explicitly requesting >2048 max_tokens still scale cleanly up to 4096.
+        floor = 2048 if r_tier == "ultra" else (1536 if r_tier == "high" else 1024)
+        req_max = min(4096, max(req_max, floor))
+
     body: dict[str, Any] = {
-        "messages": messages or [{"role": "user", "content": "Hello"}],
-        "max_tokens": int(payload.get("max_tokens") or 512),
+        "messages": messages,
+        "max_tokens": req_max,
         "temperature": float(payload.get("temperature") if payload.get("temperature") is not None else 0.2),
         "top_p": float(payload.get("top_p") if payload.get("top_p") is not None else 0.9),
         "stream": stream,
     }
-    effort = os.environ.get("SYMON_CPP_REASONING_EFFORT", "low").strip().lower()
-    if effort in ("none", "minimal", "low", "medium", "high"):
-        body["reasoning_effort"] = effort
+    if r_on is False:
+        body["reasoning_effort"] = "none"
+        body["chat_template_kwargs"] = {"enable_thinking": False}
+    elif r_on is True:
+        body["reasoning_effort"] = r_effort or "medium"
+        body["chat_template_kwargs"] = {"enable_thinking": True}
+    else:
+        effort = os.environ.get("SYMON_CPP_REASONING_EFFORT", "low").strip().lower()
+        if effort in ("none", "minimal", "low", "medium", "high"):
+            body["reasoning_effort"] = effort
     return body
 
 
+def _use_stdio_inference() -> bool:
+    explicit_http = os.environ.get("CPP_BASE_URL", "").strip()
+    if explicit_http.startswith(("http://", "https://")):
+        return False
+    if getattr(urllib.request.urlopen, "__module__", "") != "urllib.request":
+        return False
+    # Hybrid `uds` keeps native C++/CUDA inference on pure stdio while Portal<->API uses AF_UNIX.
+    return get_local_transport() != "http"
+
+
 def _openweight_chat_completion(payload: dict[str, Any]) -> dict[str, Any]:
+    r_on, _, _ = _normalize_reasoning(payload)
+    surface_reasoning = bool(r_on is True)
     req_body = _prepare_chat_body(payload, stream=False)
-    req = urllib.request.Request(
-        f"{_cpp_base()}/v1/chat/completions",
-        data=json.dumps(req_body).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=180) as resp:
-        raw = json.loads(resp.read().decode("utf-8"))
+    if _use_stdio_inference():
+        status, raw = get_stdio_engine().request_json("chat_completions", req_body, timeout=180.0)
+        if status >= 400 or not isinstance(raw, dict):
+            raise RuntimeError(f"symon-stdio error HTTP {status}: {raw}")
+    else:
+        req = urllib.request.Request(
+            f"{_cpp_base()}/v1/chat/completions",
+            data=json.dumps(req_body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
 
     choices = raw.get("choices") or []
     msg = (choices[0].get("message") or {}) if choices else {}
-    content = str(msg.get("content") or "")
-    for tag in RAW_CONTROL_TAGS:
-        content = content.replace(tag, "")
+    content = _strip_control_tags(str(msg.get("content") or ""))
     content, _, _ = strip_at_stop(content)
     if not payload.get("_connector_verified") and contains_unverified_tool_claim(content):
         content = content.rstrip() + GROUNDED_PROSE_FALLBACK
+
+    reasoning_content = _strip_control_tags(str(msg.get("reasoning_content") or "")) if surface_reasoning else ""
+    msg_out: dict[str, Any] = {"role": "assistant", "content": content}
+    if surface_reasoning and reasoning_content:
+        msg_out["reasoning_content"] = reasoning_content
 
     timings = raw.get("timings") or {}
     usage = raw.get("usage") or {}
@@ -124,11 +228,11 @@ def _openweight_chat_completion(payload: dict[str, Any]) -> dict[str, Any]:
         "id": raw.get("id") or f"chatcmpl-{uuid.uuid4().hex[:12]}",
         "object": "chat.completion",
         "created": int(raw.get("created") or time.time()),
-        "model": str(payload.get("model") or raw.get("model") or "symon-pro-20b"),
+        "model": str(payload.get("model") or raw.get("model") or "symon-27b"),
         "choices": [
             {
                 "index": 0,
-                "message": {"role": "assistant", "content": content},
+                "message": msg_out,
                 "finish_reason": (choices[0].get("finish_reason") or "stop") if choices else "stop",
             }
         ],
@@ -142,24 +246,35 @@ def _openweight_chat_completion(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _openweight_chat_completion_stream(payload: dict[str, Any]) -> Iterator[bytes]:
+    r_on, _, _ = _normalize_reasoning(payload)
+    surface_reasoning = bool(r_on is True)
     req_body = _prepare_chat_body(payload, stream=True)
-    req = urllib.request.Request(
-        f"{_cpp_base()}/v1/chat/completions",
-        data=json.dumps(req_body).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
-        method="POST",
-    )
     req_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
     created = int(time.time())
-    model_name = str(payload.get("model") or "symon-pro-20b")
+    model_name = str(payload.get("model") or "symon-27b")
     guard = StreamingStopGuard(RAW_CONTROL_TAGS)
     last_usage: dict[str, Any] | None = None
     last_timings: dict[str, Any] = {}
     emitted_chars = 0
 
-    with urllib.request.urlopen(req, timeout=180) as resp:
-        for raw_line in resp:
-            line = raw_line.decode("utf-8", errors="replace").strip()
+    def _iter_lines() -> Iterator[bytes]:
+        if _use_stdio_inference():
+            yield from get_stdio_engine().stream_sse("chat_completions", req_body, timeout=180.0)
+            return
+        req = urllib.request.Request(
+            f"{_cpp_base()}/v1/chat/completions",
+            data=json.dumps(req_body).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            for line in resp:
+                yield line
+
+    for raw_line in _iter_lines():
+        text_chunk = raw_line.decode("utf-8", errors="replace") if isinstance(raw_line, (bytes, bytearray)) else str(raw_line)
+        for sub in text_chunk.splitlines():
+            line = sub.strip()
             if not line or not line.startswith("data:"):
                 continue
             data_str = line[5:].strip()
@@ -177,7 +292,21 @@ def _openweight_chat_completion_stream(payload: dict[str, Any]) -> Iterator[byte
 
             c0 = ((ev.get("choices") or [{}])[0]) if (ev.get("choices")) else {}
             delta = c0.get("delta") or {}
-            # Surface assistant content cleanly; keep Harmony internal reasoning tokens silent in customer UI.
+            # Surface thinking trace only when caller explicitly toggled reasoning ON.
+            r_piece = delta.get("reasoning_content")
+            if surface_reasoning and isinstance(r_piece, str) and r_piece:
+                clean_r = _strip_control_tags(r_piece)
+                if clean_r:
+                    emitted_chars += len(clean_r)
+                    chunk_r = {
+                        "id": ev.get("id") or req_id,
+                        "object": "chat.completion.chunk",
+                        "created": int(ev.get("created") or created),
+                        "model": model_name,
+                        "choices": [{"index": 0, "delta": {"reasoning_content": clean_r}, "finish_reason": None}],
+                    }
+                    yield f"data: {json.dumps(chunk_r)}\n\n".encode("utf-8")
+
             piece = delta.get("content")
             if isinstance(piece, str) and piece:
                 safe = guard.feed(piece)

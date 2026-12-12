@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import threading
@@ -168,6 +169,35 @@ def _resolve_python() -> str:
 def _build_job_catalog() -> list[dict[str, Any]]:
     py = _resolve_python()
     return [
+        # --- Symon 27B (Qwen3.8-27B Apache-2.0 Commercial Pipeline) ---
+        {
+            "id": "symon27b_qlora_sft",
+            "name": "Symon 27B · QLoRA NF4 SFT + BF16 Merge",
+            "model_id": "symon-27b",
+            "stage": "sft",
+            "stage_label": "Symon 27B Fine-Tuning",
+            "category": "sft",
+            "uses_gpu": True,
+            "long_run": False,
+            "est_time": "~25-35 min",
+            "description": "Trains 4-bit NF4 QLoRA adapters (r=16, alpha=32) over Apache-2.0 Qwen/Qwen3.8-27B and merges into BF16 weights.",
+            "cmd": [py, "-u", str(TRAINING_ROOT / "symon-27b/finetune_symon27b.py")],
+            "cwd": str(TRAINING_ROOT),
+        },
+        {
+            "id": "symon27b_commercial_bench",
+            "name": "Symon 27B · Commercial Benchmark & IQ4_XS Gate",
+            "model_id": "symon-27b",
+            "stage": "verify",
+            "stage_label": "Symon 27B Commissioning",
+            "category": "verify",
+            "uses_gpu": True,
+            "long_run": False,
+            "est_time": "~4 min",
+            "description": "Runs 12-task Arena coding/systems suite + Stripe HMAC webhook + Reasoning On/Off & identity verification.",
+            "cmd": [py, "-u", str(TRAINING_ROOT / "symon-27b/benchmark_symon27b.py")],
+            "cwd": str(TRAINING_ROOT),
+        },
         # --- Quick Checks & Exports ---
         {
             "id": "test_sanity",
@@ -757,6 +787,8 @@ class TrainingControlHook:
         wd = self._read_watchdog_status()
 
         markers = (
+            "finetune_symon27b.py",
+            "benchmark_symon27b.py",
             "run_coder_rung.py",
             "ladder/run_coder_",
             "repro_sft.py",
@@ -961,12 +993,14 @@ class TrainingControlHook:
         }
 
     def gpu_compute_mode_status(self) -> dict[str, Any]:
-        script = STACK_ROOT / "scripts/gpu_compute_mode.sh"
-        if not script.is_file():
-            return {"available": False, "summary": "gpu_compute_mode.sh not found"}
+        tool = shutil.which("gpu-compute") or shutil.which("gpu-compute-mode")
+        if not tool and Path("/usr/local/bin/gpu-compute-mode").is_file():
+            tool = "/usr/local/bin/gpu-compute-mode"
+        if not tool:
+            return {"available": False, "summary": "gpu-compute-mode not installed"}
         try:
             proc = subprocess.run(
-                ["bash", str(script), "status"],
+                [tool, "status"],
                 capture_output=True,
                 text=True,
                 timeout=4,
@@ -2257,7 +2291,7 @@ class TrainingControlHook:
         # Fall back to newest live/disk training log (e.g. terminal/watchdog runs)
         os_trainers = self.discover_live_os_trainers()
         if os_trainers:
-            mid = os_trainers[0].get("model_id") or "symon-322m-instruct"
+            mid = os_trainers[0].get("model_id") or "symon-27b"
             model_name = self._model_display_name(mid)
             lp, rinfo = self._find_latest_model_run_and_log(mid)
             active_st = None
@@ -2286,13 +2320,13 @@ class TrainingControlHook:
                 "watchdog": wd,
                 "run_info": rinfo,
             }
-        lp, rinfo = self._find_latest_model_run_and_log("symon-322m-instruct")
+        lp, rinfo = self._find_latest_model_run_and_log("symon-27b")
         if lp and lp.is_file():
             raw = lp.read_text(encoding="utf-8", errors="replace")
             return {
                 "job": {
                     "run_id": lp.parent.name,
-                    "job_id": "symon-322m-instruct",
+                    "job_id": "symon-27b",
                     "name": f"Latest Disk Log ({lp.parent.name})",
                     "status": "completed",
                     "log_file": str(lp),

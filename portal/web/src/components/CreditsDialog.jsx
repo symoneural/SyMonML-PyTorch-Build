@@ -78,6 +78,11 @@ export default function CreditsDialog({
           {message.text}
         </div>
       )}
+      <div style={{ marginTop: 10, fontSize: 11.5, color: "var(--fg-tertiary)", display: "flex", gap: 12, flexWrap: "wrap" }}>
+        <span>Images: 500–750 tok · Ultra: 1.5× weight</span>
+        <a href="/terms/" style={{ color: "var(--fg-secondary)" }}>Terms &amp; Refunds</a>
+        <a href="/privacy/" style={{ color: "var(--fg-secondary)" }}>Privacy &amp; Egress</a>
+      </div>
     </div>
   );
 

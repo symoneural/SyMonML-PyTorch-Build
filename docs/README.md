@@ -12,7 +12,7 @@ Each Symon model is cleanly isolated across documentation (`docs/<model>.md`), C
 | `symon-2b-bit` | `bitnet_158` | `engine_ready` | [docs/symon-2b-bit.md](symon-2b-bit.md) | `scripts/symon-2b-bit/` | `/portal/models/symon-2b-bit/` |
 | `symon-14b-core` | `transformer_torch` | `engine_ready` | [docs/symon-14b-core.md](symon-14b-core.md) | `scripts/symon-14b-core/` | `/portal/models/symon-14b-core/` |
 | `symon-14b-think` | `transformer_torch` | `engine_ready` | [docs/symon-14b-think.md](symon-14b-think.md) | `scripts/symon-14b-think/` | `/portal/models/symon-14b-think/` |
-| `symon-14b-coder` | `transformer_torch` | `engine_ready` | [docs/symon-14b-coder.md](symon-14b-coder.md) | `scripts/symon-14b-coder/` | `/portal/models/symon-14b-coder/` |
+| `symon-14b-coder` | `transformer_torch` | `active_ladder` (`B/C DONE, E 2.96B LIVE`) | [docs/symon-14b-coder.md](symon-14b-coder.md) | `scripts/symon-14b-coder/` | `/portal/models/symon-14b-coder/` |
 | `symon-21b-a3.6b-pro` | `transformer_torch` | `engine_ready` | [docs/symon-21b-a3.6b-pro.md](symon-21b-a3.6b-pro.md) | `scripts/symon-21b-a3.6b-pro/` | `/portal/models/symon-21b-a3.6b-pro/` |
 | `symon-8b-flow` | `hybrid_mamba` | `engine_ready` | [docs/symon-8b-flow.md](symon-8b-flow.md) | `scripts/symon-8b-flow/` | `/portal/models/symon-8b-flow/` |
 | `symon-12b-vision` | `multimodal_omni` | `engine_ready` | [docs/symon-12b-vision.md](symon-12b-vision.md) | `scripts/symon-12b-vision/` | `/portal/models/symon-12b-vision/` |
@@ -43,3 +43,13 @@ Prioritized ASAP build order (`scripts/symon_watchdog.py --pipeline imager_asap_
 1. Follow `docs/<model>.md` and run `bash scripts/<model>/01_preflight.sh` through `05_commission.sh`.
 2. Watch live GPU feedback, host hardware specs, loss curves, samples, and logs in `/portal/models/<model>/` (monitoring-only WebUI).
 3. Once verified, activate the model in **Administration -> Models** (`/administration/models/`).
+
+## Platform Architecture, Network & Client Guides
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Current workstation topology, Two-Track architecture (`gpt-oss-20b` MXFP4 CPU chat on `:9200` + `Symon-Coder-E` 2.96B GPU training), host ports (`:8000`, `:9000/:9001`, `:9100`, `:9200`, `:9300`, `:65080`, Caddy `:80/:443`), systemd services, storage drives, and rclone mounts.
+- [NETWORK-INFO.md](NETWORK-INFO.md) — Verified WireGuard (`wg0` / TP-Link Archer BE11000 Pro) split-route fix (`pref 10151`/`10152`), Spectrum WAN gateway/ports, DNS records (`*.symoneural.com`), Caddy routes, and remote client access matrix (secrets redacted).
+- [LOCAL-AI-DECISION.md](LOCAL-AI-DECISION.md) — Intermediate-level tensor/transformer engineering breakdown comparing `gpt-oss-20b` MXFP4 (`:9200`) vs `Symon-Coder-E` 2.96B PyTorch training, quantization, inherited guardrails, and parameter choices.
+- Companion Native Apps & Blueprints:
+  - **SymonControl (iOS)** — [`portal/app/apple/`](../portal/app/apple/) (`SymonControl.ipa`)
+  - **SymonTV (Android TV & Fire TV)** — [`portal/app/android/SymonTV/`](../portal/app/android/SymonTV/) (`SymonTV.apk`)
+  - **Model & Vision Roadmaps** — [`training/docs/`](../training/docs/) (`Symon_Model_Roadmap_and_Repo_Plan.pdf`, `Symon_Imager_Vision_Roadmap_and_Plan.pdf`)
+  - **SYMONFLEX Provenance, Network & Local AI Package** — [`SYMONFLEX/`](SYMONFLEX/) (`01..05` ownership/GGUF proofs, `local ai decision.{pdf,docx}`, `NetworkInfo.docx`, `SyMoNeuRaL-Network-Information-Sheet.{md,pdf}`)

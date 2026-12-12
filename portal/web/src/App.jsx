@@ -1,12 +1,13 @@
-import React, { useEffect, useState } from "react";
-import AdministrationPage from "./pages/AdministrationPage.jsx";
-import GalleryPage from "./pages/GalleryPage.jsx";
-import LandingPage from "./pages/LandingPage.jsx";
-import LearnPage from "./pages/LearnPage.jsx";
-import NotFoundPage from "./pages/NotFoundPage.jsx";
-import PortalPage from "./pages/PortalPage.jsx";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 import SymonChatPage from "./pages/SymonChatPage.jsx";
 import { NAV_EVENT, parseRoute } from "./nav/destinations.js";
+
+const AdministrationPage = lazy(() => import("./pages/AdministrationPage.jsx"));
+const GalleryPage = lazy(() => import("./pages/GalleryPage.jsx"));
+const LandingPage = lazy(() => import("./pages/LandingPage.jsx"));
+const LearnPage = lazy(() => import("./pages/LearnPage.jsx"));
+const NotFoundPage = lazy(() => import("./pages/NotFoundPage.jsx"));
+const PortalPage = lazy(() => import("./pages/PortalPage.jsx"));
 
 function readLocation() {
   return {
@@ -42,7 +43,7 @@ export default function App() {
         ? "Training — Commercial Readiness — SyMoNeuRaL"
         : "Portal — Commercial Readiness — SyMoNeuRaL";
       document.body.className = "chat-page";
-    } else if (route.page === "symonchat") {
+    } else if (route.page === "symonchat" || (route.page === "landing" && route.view === "home")) {
       document.title = "SymonChat — SyMoNeuRaL";
       document.body.className = "chat-page";
     } else if (route.page === "learn") {
@@ -60,35 +61,49 @@ export default function App() {
     } else if (route.view === "pricing") {
       document.title = "Pricing — SyMoNeuRaL";
       document.body.className = "public-page";
+    } else if (route.view === "terms") {
+      document.title = "Terms & Refunds — SyMoNeuRaL";
+      document.body.className = "public-page";
+    } else if (route.view === "privacy") {
+      document.title = "Privacy & Tool Egress — SyMoNeuRaL";
+      document.body.className = "public-page";
     } else {
       document.title = "SyMoNeuRaL — Sovereign Native AI";
       document.body.className = "public-page";
     }
   }, [route.page, route.tab, route.view, route.isTrainingEntry]);
 
-  if (route.page === "administration") {
-    return <AdministrationPage activeTab={route.tab} search={loc.search} />;
+  if (route.page === "symonchat") {
+    return <SymonChatPage />;
   }
-  if (route.page === "portal") {
-    return (
+  if (route.page === "landing" && route.view === "home") {
+    return <SymonChatPage homeMode />;
+  }
+
+  let viewNode = null;
+  if (route.page === "administration") {
+    viewNode = <AdministrationPage activeTab={route.tab} search={loc.search} />;
+  } else if (route.page === "portal") {
+    viewNode = (
       <PortalPage
         activeTab={route.tab}
         modelId={route.modelId || ""}
         isTrainingEntry={Boolean(route.isTrainingEntry)}
       />
     );
+  } else if (route.page === "learn") {
+    viewNode = <LearnPage />;
+  } else if (route.page === "gallery") {
+    viewNode = <GalleryPage />;
+  } else if (route.page === "not-found") {
+    viewNode = <NotFoundPage path={route.path} />;
+  } else {
+    viewNode = <LandingPage view={route.view} />;
   }
-  if (route.page === "symonchat") {
-    return <SymonChatPage />;
-  }
-  if (route.page === "learn") {
-    return <LearnPage />;
-  }
-  if (route.page === "gallery") {
-    return <GalleryPage />;
-  }
-  if (route.page === "not-found") {
-    return <NotFoundPage path={route.path} />;
-  }
-  return <LandingPage view={route.view} />;
+
+  return (
+    <Suspense fallback={<div className="public-page" style={{ minHeight: "100dvh", background: "#141413" }} />}>
+      {viewNode}
+    </Suspense>
+  );
 }

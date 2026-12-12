@@ -153,4 +153,10 @@ extension SymonAPIClient {
         let req = makeURLRequest(path: "api/admin/ide/jobs/\(jobId)")
         return try await performRaw(req, as: IdeDispatchResponse.self)
     }
+
+    public func fetchTrainingMonitor(modelId: String = "symon-14b-coder", tail: Int = 80) async throws -> TrainingMonitorResponse {
+        let encoded = modelId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? modelId
+        let req = makeURLRequest(path: "api/training/models/\(encoded)/monitor?tail=\(tail)")
+        return try await performRaw(req, as: TrainingMonitorResponse.self)
+    }
 }

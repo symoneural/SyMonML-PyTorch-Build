@@ -26,6 +26,7 @@ DOCS_DIR = Path(__file__).resolve().parent
 TRAINING_ROOT = DOCS_DIR.parent
 OUT_PDF = DOCS_DIR / "Symon_Imager_Vision_Roadmap_and_Plan.pdf"
 ICLOUD_PDF = Path("/home/google/icloud/Symon_Imager_Vision_Roadmap_and_Plan.pdf")
+SYMONFLEX_PDF = Path("/home/google/icloud/SYMONFLEX/Symon_Imager_Vision_Roadmap_and_Plan.pdf")
 
 
 def _find_chromium() -> str:
@@ -318,7 +319,7 @@ def _render_html() -> str:
 <div class="sheet">
   <div class="hdr">
     <div>
-      <div class="kicker">SyMoNeuRaL / Visual Systems Roadmap (REV 03) · Equal Priority Alongside LLM Lineup · Dec 10, 2026</div>
+      <div class="kicker">SyMoNeuRaL / Visual Systems Roadmap (REV 03) · Equal Priority Alongside LLM Lineup · Dec 11, 2026</div>
       <h1>Symon Imager + Vision Roadmap &amp; Shared Core Architecture</h1>
       <div class="subtitle">10 First-Party Models for RTX 5070 Ti (16.3 GiB sm_120) · ASAP Queue: <strong>Sticker #1 &rarr; Upscale #2 &rarr; Generate #3 &rarr; Restyle #4</strong> · Reference weights NOT bundled · Mirrored to iCloud.</div>
     </div>
@@ -328,7 +329,7 @@ def _render_html() -> str:
   <div class="top-cards">
     <div class="card3">
       <h2>01 Priority ASAP Order &amp; Equal Standing with LLMs</h2>
-      <p><strong>Same Watchdog Discipline:</strong> Imager+Vision tracks carry equal architectural priority alongside the LLM lineup without interrupting active LLM runs (<code>first_party_overnight_v2</code> stays sole GPU owner until Stage 9 completes; <code>imager_asap_v1</code> queues cleanly afterward).</p>
+      <p><strong>Same Watchdog Discipline:</strong> Imager+Vision tracks carry equal architectural priority alongside the LLM lineup without interrupting active LLM runs (<code>coder_ladder_local_v1</code> owns GPU compute; <code>imager_asap_v1</code> completed all 4 priority models cleanly).</p>
       <p><strong>ASAP #1&ndash;#4 Sequence:</strong> Build <code>symon-sticker</code> (#1) &rarr; <code>symon-upscale</code> (#2) &rarr; <code>symon-generate</code> (#3) &rarr; <code>symon-restyle</code> (#4) first using shared core weights and controlled CUDA optimizations.</p>
     </div>
     <div class="card3">
@@ -374,7 +375,7 @@ def _render_html() -> str:
     </div>
     <div class="box">
       <h3>Queued GPU Execution (<code>imager_asap_v1</code> &amp; Watchdog)</h3>
-      <p><strong>ASAP 4/4 COMPLETED (<code>101/101</code> MinIO Synced):</strong> <code>Sticker</code> (<code>IoU 0.9872</code>), <code>Upscale</code> (<code>PSNR 27.68 dB</code>), <code>Generate</code> (<code>div_l1 0.044</code>), &amp; <code>Restyle</code> (<code>edge 0.3997</code>) finished; Coder-B DONE &amp; GPU running <strong>Coder-C (560M)</strong> &rarr; <strong>D</strong>.</p>
+      <p><strong>ASAP 4/4 COMPLETED (<code>106</code> objs / <code>95 GiB</code> MinIO Synced):</strong> <code>Sticker</code> (<code>IoU 0.9872</code>), <code>Upscale</code> (<code>PSNR 27.68 dB</code>), <code>Generate</code> (<code>div_l1 0.044</code>), &amp; <code>Restyle</code> (<code>edge 0.3997</code>) finished; Coder-B &amp; <strong>Coder-C (560M)</strong> DONE &amp; GPU running <strong>Coder-E (2.96B)</strong>.</p>
       <p><strong>Commissioning Gate:</strong> Enable models in <code>/administration/models/</code> only after CUDA BF16 training &amp; <code>runs/held_out_eval.json</code> metrics pass on real owned images.</p>
     </div>
   </div>
@@ -422,9 +423,10 @@ def main() -> None:
         if line.startswith(("Pages:", "Page size:", "File size:")):
             print(" ", line)
     assert "Pages: 1" in " ".join(info.split()), f"Expected 1-page A2 PDF, got:\n{info}"
-    if ICLOUD_PDF.parent.is_dir():
-        shutil.copyfile(OUT_PDF, ICLOUD_PDF)
-        print(f"Mirrored to iCloud -> {ICLOUD_PDF} ({ICLOUD_PDF.stat().st_size} bytes)")
+    for target in (ICLOUD_PDF, SYMONFLEX_PDF):
+        if target.parent.is_dir():
+            shutil.copyfile(OUT_PDF, target)
+            print(f"Mirrored to iCloud -> {target} ({target.stat().st_size} bytes)")
 
 
 if __name__ == "__main__":

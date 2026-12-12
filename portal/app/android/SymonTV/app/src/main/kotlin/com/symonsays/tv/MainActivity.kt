@@ -180,7 +180,7 @@ private fun OpsTvScreen(s: SymonTvUiState, vm: SymonTvViewModel) {
 
                 TvCard(title = "Active Serving Model", modifier = Modifier.weight(1f)) {
                     Text(
-                        text = ops.activeChatModel?.label ?: "Symon Pro 20B",
+                        text = ops.activeChatModel?.label ?: "Symon 27B",
                         color = TvText,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
@@ -188,7 +188,7 @@ private fun OpsTvScreen(s: SymonTvUiState, vm: SymonTvViewModel) {
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = ops.activeChatModel?.buildNote ?: "CPU :9200 (0 MiB GPU VRAM)",
+                        text = ops.activeChatModel?.buildNote ?: "RTX 5070 Ti :9200 (IQ4_XS GPU)",
                         color = TvMuted,
                         fontSize = 12.sp,
                         maxLines = 2
@@ -302,7 +302,7 @@ private fun SymonChatTvScreen(s: SymonTvUiState, vm: SymonTvViewModel) {
     var input by remember { mutableStateOf("") }
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TvCard(title = "Quick TV Prompts · ${s.ops?.activeChatModel?.label ?: "Symon Pro 20B"}") {
+        TvCard(title = "Quick TV Prompts · ${s.ops?.activeChatModel?.label ?: "Symon 27B"}") {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
                     "Summarize system status and training",

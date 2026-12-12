@@ -51,7 +51,7 @@ function LossSparkline({ history = [], evals = [] }) {
  * Dedicated Per-Model Read-Only Monitoring Page (/portal/models/<model_id>/).
  * Shows live training process detection, loss/samples/logs, and complete NVIDIA GPU + host specs.
  */
-export default function ModelMonitorView({ modelId = "symon-322m-instruct", allModels = [], activeTrainingModelId = "" }) {
+export default function ModelMonitorView({ modelId = "symon-27b", allModels = [], activeTrainingModelId = "" }) {
   const [data, setData] = useState(null);
   const [errMsg, setErrMsg] = useState("");
   const [loading, setLoading] = useState(true);

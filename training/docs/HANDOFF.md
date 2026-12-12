@@ -25,12 +25,12 @@
 - **Repository Path:** `/home/google/SymonStack/SymonTraining` *(formerly `/home/google/SymonModelTraining` / `/home/google/projects/AGY` — all `env.sh` files auto-repair stale `.venv/bin/*` shebangs if moved again)*.
 - **Primary Compute GPU:** **NVIDIA GeForce RTX 5070 Ti** (`16,303 MiB` GDDR7, `15.54 GB` PyTorch usable, CUDA `13.4` driver).
 - **Secondary Display GPU:** **AMD Radeon R5 340 (`PCI:2:0:0`)**.
-  - Headless compute mode script: [scripts/gpu_compute_mode.sh](../../scripts/gpu_compute_mode.sh)
-  - Moves X11 + Mesa onto AMD, dropping RTX 5070 Ti idle VRAM **`1,413 MiB → 18 MiB`** (**`+1.36 GB` reclaimed**, `4–5 W` idle).
+  - Host compute mode service: `/etc/systemd/system/gpu-compute-mode.service` (static profiles in `/etc/X11/gpu-modes/`, CLI at `/usr/local/bin/gpu-compute`)
+  - Moves Xorg onto AMD via modesetting/glamor, dropping RTX 5070 Ti idle VRAM **`1,413 MiB → ~20 MiB`** (**`+1.36 GB` reclaimed**, `3–5 W` idle).
   - Commands:
-    - `bash scripts/gpu_compute_mode.sh status`
-    - `sudo bash scripts/gpu_compute_mode.sh compute --restart`
-    - `sudo bash scripts/gpu_compute_mode.sh normal --restart` *(also TTY emergency rollback)*
+    - `gpu-compute status`
+    - `sudo gpu-compute compute --restart`
+    - `sudo gpu-compute normal --restart` *(also TTY emergency rollback)*
 - **Python Environment:** `/home/google/SymonStack/SymonTraining/.venv/bin/python` (`Python 3.13.5`, `PyTorch 2.15.0+cu132`, `Triton 3.9.0`, `numpy`, `tiktoken`, `datasets`, `tqdm`, `tensorboard`, `reportlab`, `fastapi`, `uvicorn`).
 - **Detected Native Multimodal Sensors on Host:**
   - Telemetry: native Linux `/proc/*`, `/sys/class/power_supply/*`, `nvidia-smi` (0 extra deps)
@@ -197,7 +197,7 @@ cd ~/SymonStack/SymonTraining && .venv/bin/python docs/build_visual_guide_pdf.py
 ## 7. Known Quirks & Priority Next Upgrades for the Next Agent
 
 1. **Finish FineWeb-Edu Final Cooldown (`17,000 → 18,000`, ~1 hr):**
-   `bash ~/SymonStack/SymonTraining/learn_by_bin/fineweb_322m/run_15k.sh` (ensure headless compute mode is active first: `bash scripts/gpu_compute_mode.sh status`).
+   `bash ~/SymonStack/SymonTraining/learn_by_bin/fineweb_322m/run_15k.sh` (ensure headless compute mode is active first: `gpu-compute status`).
 2. **Wire `piper` TTS in `learn_by_interaction/modalities/voice.py`:**
    `VoiceAdapter.capabilities()` detects `piper` on this host, while `speak()` currently dispatches `espeak-ng`/`espeak`/`spd-say`/`pyttsx3`. Add `piper --model <voice.onnx> --output-raw | aplay -r 22050 -f S16_LE` once a Piper `.onnx` voice path is configured.
 3. **Optional Multimodal Installs:**

@@ -310,7 +310,7 @@ class ConnectorGroundingApiTests(unittest.TestCase):
         t2_text, t2_tools, t2_usage = _parse_sse(r2.text)
         self.assertEqual(len(_FakeModelServer.calls), 1, "Connector status query must NOT fall through to free-text LLM")
         self.assertIn("not configured", t2_text.lower())
-        self.assertIn("plugins picker", t2_text.lower())
+        self.assertIn("tools picker", t2_text.lower())
         self.assertNotIn("Kalshi:", t2_text)
         self.assertNotIn("Machine:", t2_text)
         self.assertFalse(contains_unverified_tool_claim(t2_text))

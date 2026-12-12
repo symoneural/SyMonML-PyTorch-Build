@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# scripts/start_stack.sh — Launch SyMoNeuRaL Engine API (:9100), C++ (:9200),
-# MCP Bridge (:9300), and Decoupled Portal (:8000) with clean Ctrl+C shutdown.
+# scripts/start_stack.sh — Launch SyMoNeuRaL Stack.
+#
+# Transport policy:
+#   - stdio (default): "if it's local it's stdio period". Only Portal (:8000,
+#     router boundary behind Caddy) + optional webhook-only router relay (:9100)
+#     listen on loopback; ALL internal engine/api, engine/cpp (symon-stdio),
+#     and symon-mcp IPC uses stdin/stdout OS pipes (ZERO :9200 / :9300 HTTP).
+#   - http (switch): Starts HTTP Engine API (:9100), C++ llama-server (:9200),
+#     MCP HTTP (:9300), and Portal (:8000) for dual-transport benchmarking.
 # ==============================================================================
 set -euo pipefail
 
 STACK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PIDS=()
 
-# Ensure host-only internal Bearer token exists so local/remote SYMON_REQUIRE_AUTH=1
-# keeps bridges/mcp-outputs/symon-mcp authenticated to engine/api without user prompts.
 INTERNAL_ENV="${HOME}/.config/symon/internal.env"
 if [[ ! -f "${INTERNAL_ENV}" ]] || ! grep -q '^SYMON_ADMIN_TOKEN=' "${INTERNAL_ENV}" 2>/dev/null; then
     mkdir -p "${HOME}/.config/symon"
@@ -26,6 +31,18 @@ if [[ -z "${SYMON_ADMIN_TOKEN:-}" ]] && [[ -r "${INTERNAL_ENV}" ]]; then
 fi
 export SYMON_REQUIRE_AUTH="${SYMON_REQUIRE_AUTH:-1}"
 
+PY="${STACK_ROOT}/.venv/bin/python"
+[[ -x "${PY}" ]] || PY="$(command -v python3)"
+
+LOCAL_TRANSPORT="$("${PY}" - <<PYEOF
+import sys
+sys.path.insert(0, "${STACK_ROOT}")
+from engine.api.hooks.transport_switch import get_local_transport
+print(get_local_transport())
+PYEOF
+)"
+export SYMON_LOCAL_TRANSPORT="${SYMON_LOCAL_TRANSPORT:-${LOCAL_TRANSPORT}}"
+
 cleanup() {
     echo ""
     echo "Stopping SyMoNeuRaL stack..."
@@ -37,20 +54,29 @@ cleanup() {
 }
 trap cleanup INT TERM EXIT
 
-bash "${STACK_ROOT}/engine/api/run_api.sh" &
-PIDS+=($!)
-
-# Auto-launch native C++ llama-server (:9200) if built and a local GGUF exists.
-# Default CPP_GPU_LAYERS=0 inside start_stack.sh so llama-server uses 0 MiB VRAM
-# and never competes with full-VRAM 16 GB PyTorch training runs (override with CPP_GPU_LAYERS=999).
-if [[ -x "${STACK_ROOT}/engine/cpp/build/bin/llama-server" ]] && \
-   compgen -G "${STACK_ROOT}/training/symon-322m-instruct/deploy/exports/gguf/*.gguf" >/dev/null 2>&1; then
-    CPP_GPU_LAYERS="${CPP_GPU_LAYERS:-0}" bash "${STACK_ROOT}/engine/cpp/run_llama_server.sh" &
+if [[ "${SYMON_LOCAL_TRANSPORT}" == "http" ]]; then
+    bash "${STACK_ROOT}/engine/api/run_api.sh" &
     PIDS+=($!)
-fi
 
-bash "${STACK_ROOT}/bridges/mcp-outputs/symon-mcp/run_mcp_http.sh" &
-PIDS+=($!)
+    if [[ -x "${STACK_ROOT}/engine/cpp/build/bin/llama-server" ]] && \
+       { [[ -n "${SYMON_GGUF_MODEL:-}" && -f "${SYMON_GGUF_MODEL:-}" ]] || \
+         [[ -f "/home/google/.cache/symon-preview-models/Symon-27B-IQ4_XS.gguf" ]] || \
+         compgen -G "${STACK_ROOT}/training/symon-322m-instruct/deploy/exports/gguf/*.gguf" >/dev/null 2>&1; }; then
+        CPP_GPU_LAYERS="${CPP_GPU_LAYERS:-999}" bash "${STACK_ROOT}/engine/cpp/run_llama_server.sh" &
+        PIDS+=($!)
+    fi
+
+    bash "${STACK_ROOT}/bridges/mcp-outputs/symon-mcp/run_mcp_http.sh" &
+    PIDS+=($!)
+else
+    # Pure stdio mode: keep router-boundary Stripe webhook relay on :9100 ONLY if
+    # SYMON_ENABLE_WEBHOOK_EDGE=1 (default 1 so Caddy /api/billing/webhook never 502s).
+    # All non-webhook paths on :9100 return 403 ("use stdio"); :9200 and :9300 stay closed.
+    if [[ "${SYMON_ENABLE_WEBHOOK_EDGE:-1}" == "1" ]]; then
+        "${PY}" -u "${STACK_ROOT}/engine/api/webhook_edge.py" &
+        PIDS+=($!)
+    fi
+fi
 
 bash "${STACK_ROOT}/portal/run_portal.sh" &
 PIDS+=($!)
@@ -58,12 +84,18 @@ PIDS+=($!)
 sleep 2
 echo ""
 echo "=========================================================================="
-echo " SYMONSTACK RUNNING — Press Ctrl+C to stop all services cleanly"
+echo " SYMONSTACK RUNNING (local_transport=${SYMON_LOCAL_TRANSPORT})"
 echo "--------------------------------------------------------------------------"
-echo "  Portal (Web UI) : http://127.0.0.1:$(tr -d '[:space:]' < "${STACK_ROOT}/portal/PORT")"
-echo "  Engine API      : http://127.0.0.1:$(tr -d '[:space:]' < "${STACK_ROOT}/engine/api/PORT")/docs"
-echo "  Engine C++      : http://127.0.0.1:$(tr -d '[:space:]' < "${STACK_ROOT}/engine/cpp/PORT")/health"
-echo "  MCP Bridge HTTP : http://127.0.0.1:$(tr -d '[:space:]' < "${STACK_ROOT}/bridges/mcp-outputs/symon-mcp/PORT")/mcp"
+echo "  Router Ingress  : http://127.0.0.1:$(tr -d '[:space:]' < "${STACK_ROOT}/portal/PORT") (Caddy edge)"
+if [[ "${SYMON_LOCAL_TRANSPORT}" == "http" ]]; then
+    echo "  Engine API HTTP : http://127.0.0.1:$(tr -d '[:space:]' < "${STACK_ROOT}/engine/api/PORT")/docs"
+    echo "  Engine C++ HTTP : http://127.0.0.1:$(tr -d '[:space:]' < "${STACK_ROOT}/engine/cpp/PORT")/health"
+    echo "  MCP Bridge HTTP : http://127.0.0.1:$(tr -d '[:space:]' < "${STACK_ROOT}/bridges/mcp-outputs/symon-mcp/PORT")/mcp"
+else
+    echo "  Engine API      : stdio (engine/api/stdio_server.py)"
+    echo "  Engine C++      : stdio (engine/cpp/build/bin/symon-stdio)"
+    echo "  MCP Bridge      : stdio (bridges/mcp-outputs/symon-mcp/stdio_server.py)"
+fi
 echo "  MinIO Console   : http://127.0.0.1:9001"
 echo "=========================================================================="
 echo ""

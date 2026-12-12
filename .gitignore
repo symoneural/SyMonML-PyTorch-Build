@@ -21,18 +21,41 @@ __pycache__/
 
 # Runtime SQLite databases, local MinIO backing store, C++ build trees, & cached training datasets
 engine/api/data/
+engine/app/data/
 /engine/storage/minio-data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
 *.sqlite3
 *.sqlite3-wal
 *.sqlite3-shm
+*.imatrix
 engine/cpp/src/
 engine/cpp/build/
 training/symon-322m-instruct/sft/data/
 training/symon-322m-instruct/sft/checkpoints/
 training/symon-322m-instruct/sft/runs/
+training/**/checkpoints/
+training/**/exports/
+training/**/runs/
+training/**/shared_4k_pool/
 
 # Local third-party agent skills
 .agents/
+
+# Personal local drive/backup indexers & local residential network sheets
+scripts/gdrive_dedup/output/
+scripts/gdrive_dedup/.scratch/
+docs/NETWORK-INFO.md
+docs/SYMONFLEX/
+
+# Compiled multi-language SDK build artifacts (keep clean source & tests in bridges/sdks/)
+bridges/sdks/rs/target/
+bridges/sdks/swift/.build/
+bridges/sdks/swift/bin/
+bridges/sdks/experimental/cpp/build/
+bridges/sdks/experimental/go/bin/
+bridges/sdks/experimental/wasm/build/
 
 # React / Vite frontend build artifacts & local deploy rollback snapshots
 portal/web/node_modules/

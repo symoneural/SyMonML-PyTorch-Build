@@ -12,6 +12,7 @@ import {
   navigateTo,
 } from "../nav/destinations.js";
 import { reqJson } from "../utils/api.js";
+import OpenMcpAdminSection from "../components/OpenMcpAdminSection.jsx";
 
 const TAB_TITLES = {
   readiness: "Commercial Readiness",
@@ -266,12 +267,22 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
   return (
     <AppShell
       title={isTrainingEntry && tab === "readiness" ? "Training · Commercial Readiness" : TAB_TITLES[tab]}
-      subtitle={user ? `${user.email} · ${readiness?.release_status === "hold" ? "Release Gate: HOLD" : "Portal"}` : ""}
+      subtitle={
+        user
+          ? `${user.email} · ${
+              readiness?.release_status === "hold"
+                ? "Release Gate: HOLD"
+                : readiness?.release_status === "commissioned"
+                ? "Commissioned: Symon 27B"
+                : "Portal"
+            }`
+          : ""
+      }
       drawerOpen={drawerOpen}
       onToggleDrawer={() => setDrawerOpen((v) => !v)}
       onCloseDrawer={() => setDrawerOpen(false)}
       sidebarBody={
-        <SiteDrawerNav user={user} activeId={activeNavId} onNavigate={() => setDrawerOpen(false)} />
+        <SiteDrawerNav user={user} showAdminNav activeId={activeNavId} onNavigate={() => setDrawerOpen(false)} />
       }
       sidebarFooter={<DrawerSessionFooter user={user} onLogout={handleLogout} />}
       topRight={
@@ -301,43 +312,24 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
             <div className="section-head section-head-stack">
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
                 <span className="status-pill" style={{ marginBottom: 0 }}>
-                  <span className="status-dot warn" />
-                  <span>Commercial Chat Release: HOLD</span>
+                  <span className={`status-dot ${readiness?.release_status === "commissioned" ? "ok" : "warn"}`} />
+                  <span>
+                    {readiness?.release_status === "commissioned"
+                      ? "Release Gate: COMMISSIONED"
+                      : "Release Gate: HOLD"}
+                  </span>
                 </span>
-                <span className="badge">Shortest Evidence-Based Path</span>
               </div>
               <h2>Commercial Readiness</h2>
-              <p style={{ marginBottom: 0 }}>
-                Evaluate existing candidates first, surface blocking release gates openly, and review
-                one bounded next action before scheduling any new GPU run.
-              </p>
             </div>
 
-            {/* Step 1: Evaluated Existing Candidates */}
+            {/* Step 1: Evaluated Candidates */}
             <section className="compact-card" aria-label="Evaluated candidates">
-              <div className="kicker">Step 1 · Existing Candidates (Read-Only Evaluation)</div>
-              <h3>Served 17k Base vs. 36k Base vs. 100-Step SFT Baseline A</h3>
-              <p style={{ marginBottom: 10 }}>
-                Pinned settings: <span className="mono">User:/Assistant:</span> matching each candidate&apos;s format,{" "}
-                <span className="mono">temp={readiness?.evaluation?.settings?.temperature ?? 0.0}</span>,{" "}
-                <span className="mono">repeat_penalty={readiness?.evaluation?.settings?.repeat_penalty ?? 1.15}</span>,{" "}
-                <span className="mono">max_tokens={readiness?.evaluation?.settings?.max_tokens ?? 80}</span>, stop sequences active.{" "}
-                {readiness?.evaluation?.repeatability_evidence?.note || ""}
-              </p>
-
-              {readiness?.evaluation?.legacy_chatml_bug_repro && (
-                <div className="notice ok" style={{ marginTop: 0, marginBottom: 12 }}>
-                  <strong>Control-tag root cause verified &amp; fixed:</strong> Legacy{" "}
-                  <span className="mono">/v1/chat/completions</span> emitted{" "}
-                  <span className="mono">{readiness.evaluation.legacy_chatml_bug_repro.im_end_count}× &lt;|im_end|&gt;</span>{" "}
-                  on &ldquo;Hello&rdquo;. Native <span className="mono">/v1/completions</span> +{" "}
-                  <span className="mono">StreamingStopGuard</span> produces <strong>0 raw tags</strong> across all 3 candidates.
-                </div>
-              )}
-
+              <div className="kicker">Step 1 · Model Evaluation</div>
+              <h3>Symon 27B Held-Out Suite</h3>
               {readiness?.evaluation?.verdict?.summary && (
-                <div className="notice" style={{ marginTop: 0, marginBottom: 12 }}>
-                  <strong>Candidate Verdict ({readiness.evaluation.verdict.any_candidate_passes_commercial_chat ? "READY" : "HOLD"}):</strong>{" "}
+                <div className="notice" style={{ marginTop: 8, marginBottom: 12 }}>
+                  <strong>Verdict ({readiness.evaluation.verdict.any_candidate_passes_commercial_chat ? "READY" : "HOLD"}):</strong>{" "}
                   {readiness.evaluation.verdict.summary}
                 </div>
               )}
@@ -405,12 +397,10 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
                 <div className="admin-list" style={{ marginBottom: 10 }}>
                   <div className="admin-row">
                     <div className="admin-row-main">
-                      <div className="admin-row-title">Pinned Inputs &amp; Output Path</div>
+                      <div className="admin-row-title">Symon 27B Target</div>
                       <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-secondary)", overflowWrap: "anywhere" }}>
-                        Base: {readiness.recommended_next_action.spec.base_checkpoint} ({readiness.recommended_next_action.spec.base_sha256.slice(0, 12)}…)<br />
-                        Manifest: {readiness.recommended_next_action.spec.dataset_manifest}<br />
-                        Budget: {readiness.recommended_next_action.spec.proposed_rows.toLocaleString()} rows · {readiness.recommended_next_action.spec.proposed_steps.toLocaleString()} steps · {readiness.recommended_next_action.spec.batching}<br />
-                        Output: {readiness.recommended_next_action.spec.output_dir}
+                        Params: 27B · IQ4_XS · Context: 262K<br />
+                        Target: {readiness.recommended_next_action.spec?.target_artifact || `${readiness.recommended_next_action.spec?.gen_tok_per_s || "51.55"} tok/s · ${readiness.recommended_next_action.spec?.serving_vram_mib || 14084} MiB VRAM`}
                       </div>
                     </div>
                   </div>
@@ -586,7 +576,7 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
               overview?.active_training_model_id ||
               liveM?.active_training_model_id ||
               (overview?.models || []).find((m) => m.is_training)?.id ||
-              "symon-322m-instruct"
+              "symon-27b"
             }
             allModels={overview?.models || []}
             activeTrainingModelId={
@@ -600,6 +590,10 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
         {/* ==================== TAB 4: MCP ARCHITECTURE (INPUTS VS OUTPUTS) ==================== */}
         {tab === "mcp" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <OpenMcpAdminSection
+              initialRegistry={mcpArch?.open_mcp || null}
+              onRegistryChange={(reg) => setMcpArch((prev) => ({ ...(prev || {}), open_mcp: reg }))}
+            />
             <div className="section-head section-head-stack">
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
                 <span className="badge">MCP Inputs (Client)</span>

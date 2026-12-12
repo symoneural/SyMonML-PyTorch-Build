@@ -84,8 +84,8 @@ du = shutil.disk_usage(".")
 print(f"[OK] Disk free: {du.free / (1024**3):.1f} GiB")
 PY
 
-    if [[ -x "${root}/scripts/gpu_compute_mode.sh" ]]; then
-        bash "${root}/scripts/gpu_compute_mode.sh" status || true
+    if command -v gpu-compute >/dev/null 2>&1; then
+        gpu-compute status || true
     fi
 
     if [[ "${model_id}" == "symon-322m-instruct" ]]; then

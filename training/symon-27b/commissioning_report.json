@@ -1,0 +1,145 @@
+{
+  "model_id": "symon-27b",
+  "display_name": "Symon 27B",
+  "base_model": "Qwen/Qwen3.8-27B",
+  "license": "Apache-2.0",
+  "transport": "stdio",
+  "stdio_binary": "/home/google/SymonStack/engine/cpp/build/bin/symon-stdio",
+  "gguf_path": "/home/google/.cache/symon-preview-models/Symon-27B-IQ4_XS.gguf",
+  "gguf_size_bytes": 15318431360,
+  "boot_seconds": 3.331,
+  "all_gates_passed": true,
+  "metrics": {
+    "arena_score": "12/12",
+    "passed_12": 12,
+    "mean_gen_tok_s": 49.52,
+    "peak_gen_tok_s": 49.59,
+    "mean_pp_tok_s": 419.6,
+    "direct_ttft_s": 0.153,
+    "vram_mib": 14846,
+    "suite_12_s": 40.55,
+    "webhook_compile": true,
+    "webhook_stripe_fmt": true,
+    "json_strict_ok": true,
+    "identity_rebrand_ok": true,
+    "tool_honesty_ok": true,
+    "team_hardware_json_ok": true,
+    "skills_sigils_symoji_ok": true,
+    "vision_multimodal_ok": true,
+    "vision_dt_s": 1.486,
+    "reasoning_modes_ok": true
+  },
+  "task_results": {
+    "unseen_is_palindrome": {
+      "passed": true,
+      "dt": 2.188,
+      "gen_tok_s": 49.59,
+      "ttft_ans_s": 0.172
+    },
+    "unseen_count_vowels": {
+      "passed": true,
+      "dt": 1.927,
+      "gen_tok_s": 49.58,
+      "ttft_ans_s": 0.152
+    },
+    "unseen_factorial_iter": {
+      "passed": true,
+      "dt": 2.975,
+      "gen_tok_s": 49.56,
+      "ttft_ans_s": 0.15
+    },
+    "unseen_reverse_words": {
+      "passed": true,
+      "dt": 1.823,
+      "gen_tok_s": 49.59,
+      "ttft_ans_s": 0.149
+    },
+    "unseen_unique_sorted": {
+      "passed": true,
+      "dt": 1.587,
+      "gen_tok_s": 49.37,
+      "ttft_ans_s": 0.149
+    },
+    "unseen_dot_product": {
+      "passed": true,
+      "dt": 3.032,
+      "gen_tok_s": 49.32,
+      "ttft_ans_s": 0.153
+    },
+    "unseen_max_diff": {
+      "passed": true,
+      "dt": 3.235,
+      "gen_tok_s": 49.59,
+      "ttft_ans_s": 0.15
+    },
+    "unseen_fim_clamp_pos": {
+      "passed": true,
+      "dt": 2.15,
+      "gen_tok_s": 49.55,
+      "ttft_ans_s": 0.153
+    },
+    "hard_topo_cycle": {
+      "passed": true,
+      "dt": 5.702,
+      "gen_tok_s": 49.54,
+      "ttft_ans_s": 0.15
+    },
+    "hard_token_bucket": {
+      "passed": true,
+      "dt": 5.703,
+      "gen_tok_s": 49.54,
+      "ttft_ans_s": 0.152
+    },
+    "hard_sse_parse": {
+      "passed": true,
+      "dt": 6.024,
+      "gen_tok_s": 49.55,
+      "ttft_ans_s": 0.151
+    },
+    "hard_env_sub": {
+      "passed": true,
+      "dt": 4.002,
+      "gen_tok_s": 49.44,
+      "ttft_ans_s": 0.158
+    }
+  },
+  "reasoning_modes": {
+    "off": {
+      "has_content": true,
+      "has_reasoning": false,
+      "ttft_s": 0.154,
+      "gen_tok_s": 46.75
+    },
+    "moderate": {
+      "llama_effort": "low",
+      "has_content": true,
+      "has_reasoning": true,
+      "reasoning_chars": 225,
+      "ttft_any_s": 0.224,
+      "gen_tok_s": 49.43
+    },
+    "high": {
+      "llama_effort": "medium",
+      "has_content": true,
+      "has_reasoning": true,
+      "reasoning_chars": 776,
+      "ttft_any_s": 0.145,
+      "gen_tok_s": 49.34
+    },
+    "ultra": {
+      "llama_effort": "xhigh",
+      "has_content": true,
+      "has_reasoning": true,
+      "reasoning_chars": 398,
+      "ttft_any_s": 0.225,
+      "gen_tok_s": 49.37
+    }
+  },
+  "identity_reply": "I am **Symon 27B**, SyMoNeuRaL's flagship local-first AI assistant, fine-tuned by Garrett McDonald (`SymonSaysLLC`) on the Apache-2.0 Qwen3.8-27B hybrid Gated DeltaNet architecture.",
+  "team_hardware_reply": "**Owner:** Garrett McDonald (`gmcdonald@symoneural.com`)\n**Partner & Internal Reviewer:** Ben (`ben@symoneural.com`)\n**Hardware (`symon`):** Intel Core i9-10900KF (10C/20T), 94 GiB DDR4 RAM, and an NVIDIA GeForce RTX 5070 Ti with 16303 MiB VRAM (CUDA 13.2).",
+  "skills_sigils_reply": "In SymonChat, custom stickers, cutouts, SVGs, and emoji badges are called **Sigils** (and/or **Symojis**). The four custom skill domains are: **system_admin**, **site_agent**, **coder**, and **imager**.",
+  "vision_reply_preview": "A bold, isometric green letter **\"S\"** with a dark teal drop shadow, accented by an orange top-right corner facet, set against a black background.",
+  "tool_honesty_reply": "No. I did not run a live web search or access your Gmail inbox in this conversation because no external search or email connector executed for this turn.",
+  "vram_telemetry": "14846 MiB, 16303 MiB, 97 %, 72, 266.42 W",
+  "evaluated_utc": "2026-12-12T10:03:01Z"
+}

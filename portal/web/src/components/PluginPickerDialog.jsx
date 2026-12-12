@@ -1,10 +1,35 @@
 import React, { useEffect, useRef, useState } from "react";
 
 const STORAGE_KEY = "symonchat.plugin-directory.v1";
+
+const TOOL_TYPE_FILTERS = [
+  { id: "all", label: "All Tools" },
+  { id: "mcp", label: "MCP" },
+  { id: "plugin", label: "Plugins" },
+  { id: "connector", label: "Connectors" },
+  { id: "agent", label: "Agents" },
+];
+
 const WORKSPACE_PLUGINS = [
   {
-    name: "Symon MCP",
-    description: "Workspace bridge for Symon tools. Chat activation is not configured in this picker.",
+    name: "Suggest & Feedback (/suggest)",
+    tool_type: "plugin",
+    description: "Zero-token feature requests, bugs, improvements & feedback inbox",
+  },
+  {
+    name: "Core MCP",
+    tool_type: "mcp",
+    description: "Status, models & memory search",
+  },
+  {
+    name: "Sigil Studio",
+    tool_type: "plugin",
+    description: "SVG crests & vector diagrams",
+  },
+  {
+    name: "Code Workbench",
+    tool_type: "plugin",
+    description: "Live HTML/JS preview & lint",
   },
 ];
 
@@ -26,14 +51,31 @@ function loadSavedPlugins() {
   }
 }
 
-export default function PluginPickerDialog({ open, onClose, authenticated = false }) {
+function formatTypeTag(rawType) {
+  const t = String(rawType || "plugin").toLowerCase();
+  if (t === "mcp") return "MCP";
+  if (t === "agent") return "AGENT";
+  if (t === "connector") return "CONNECTOR";
+  return "PLUGIN";
+}
+
+export default function PluginPickerDialog({
+  open,
+  onClose,
+  authenticated = false,
+  onOpenDot,
+  onQuickPrompt,
+  onStartSuggest,
+}) {
   const dialogRef = useRef(null);
   const [customMode, setCustomMode] = useState(false);
   const [scope, setScope] = useState("workspace");
+  const [typeFilter, setTypeFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [saved, setSaved] = useState(loadSavedPlugins);
   const [status, setStatus] = useState("");
   const [name, setName] = useState("");
+  const [toolType, setToolType] = useState("plugin");
   const [description, setDescription] = useState("");
   const [urlInput, setUrlInput] = useState("");
   const [serverConnectors, setServerConnectors] = useState({
@@ -44,6 +86,7 @@ export default function PluginPickerDialog({ open, onClose, authenticated = fals
     note: "",
     error: "",
   });
+  const [openMcpPublic, setOpenMcpPublic] = useState([]);
 
   useEffect(() => {
     const dlg = dialogRef.current;
@@ -61,6 +104,14 @@ export default function PluginPickerDialog({ open, onClose, authenticated = fals
     if (!open) return;
     let alive = true;
     setServerConnectors((prev) => ({ ...prev, loading: true, error: "" }));
+    fetch("/api/chat/open-mcp/catalog", { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (alive && d && Array.isArray(d.servers)) {
+          setOpenMcpPublic(d.servers);
+        }
+      })
+      .catch(() => {});
     fetch("/api/chat/connectors", { credentials: "same-origin" })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
@@ -71,7 +122,7 @@ export default function PluginPickerDialog({ open, onClose, authenticated = fals
             loading: false,
             state: "needs_sign_in",
             connectors: [],
-            note: data.detail || "Sign in to view session connector status.",
+            note: data.detail || "Sign in to view session tool status.",
             error: "",
           });
           return;
@@ -104,7 +155,7 @@ export default function PluginPickerDialog({ open, onClose, authenticated = fals
           state: "unavailable",
           connectors: [],
           note: "",
-          error: "Could not reach Symon's connector status endpoint.",
+          error: "Could not reach Symon's tool gateway endpoint.",
         });
       });
     return () => {
@@ -125,7 +176,7 @@ export default function PluginPickerDialog({ open, onClose, authenticated = fals
 
   function handleRemove(target) {
     if (!persist(saved.filter((item) => item !== target))) return;
-    setStatus("Server removed.");
+    setStatus("Tool bookmark removed.");
   }
 
   function handleSave(e) {
@@ -151,34 +202,67 @@ export default function PluginPickerDialog({ open, onClose, authenticated = fals
       return;
     }
     if (saved.some((item) => item.url === parsedUrl.href)) {
-      setStatus("This server is already saved.");
+      setStatus("This tool endpoint is already saved.");
       return;
     }
     if (saved.length >= 50) {
-      setStatus("Remove a saved server before adding another.");
+      setStatus("Remove a saved tool before adding another.");
       return;
     }
-    if (!persist([...saved, { name: cleanName, description: cleanDesc, url: parsedUrl.href }])) return;
+    if (
+      !persist([
+        ...saved,
+        {
+          name: cleanName,
+          tool_type: toolType,
+          description: cleanDesc,
+          url: parsedUrl.href,
+        },
+      ])
+    ) {
+      return;
+    }
     setName("");
     setDescription("");
     setUrlInput("");
     setQuery("");
     setScope("personal");
+    setTypeFilter("all");
     setCustomMode(false);
-    setStatus("Server saved. Not connected to chat.");
+    setStatus("Tool saved. Not connected to chat.");
   }
 
   const q = query.trim().toLowerCase();
-  const items = scope === "workspace" ? WORKSPACE_PLUGINS : scope === "personal" ? saved : [];
-  const matches = items.filter((item) =>
-    [item.name, item.description, item.url].join(" ").toLowerCase().includes(q)
+  const matchesType = (rawType) =>
+    typeFilter === "all" || String(rawType || "plugin").toLowerCase() === typeFilter;
+
+  const filteredServerTools = serverConnectors.connectors.filter(
+    (c) =>
+      matchesType(c.tool_type || "connector") &&
+      (!q || [c.label, c.detail, c.tool_type, c.id].join(" ").toLowerCase().includes(q))
+  );
+
+  const publicCatalogItems = openMcpPublic
+    .filter((s) => s.enabled)
+    .map((s) => ({
+      name: s.name,
+      tool_type: "mcp",
+      description: `${s.description || ""} [${(s.categories || []).join(", ")}]`.trim(),
+      url: s.license || s.transport,
+    }));
+
+  const items = scope === "workspace" ? WORKSPACE_PLUGINS : scope === "personal" ? saved : publicCatalogItems;
+  const matches = items.filter(
+    (item) =>
+      matchesType(item.tool_type || "plugin") &&
+      (!q || [item.name, item.description, item.url, item.tool_type].join(" ").toLowerCase().includes(q))
   );
   const emptyText =
     q && items.length
-      ? "No matching plugins."
+      ? "No matching tools."
       : scope === "public"
-      ? "No public catalog is configured."
-      : "No saved servers.";
+      ? "No public tool catalog configured yet."
+      : "No saved browser tools in this filter.";
 
   return (
     <dialog
@@ -195,15 +279,35 @@ export default function PluginPickerDialog({ open, onClose, authenticated = fals
       }}
     >
       <header className="plugin-head">
-        <h2 id="sc-plugins-title">Plugins &amp; Connectors</h2>
+        <div>
+          <h2 id="sc-plugins-title">Tools</h2>
+          <span style={{ fontSize: 12, color: "var(--fg-tertiary)" }}>
+            Filter workspace, connected &amp; public tools by type
+          </span>
+        </div>
         <button className="btn btn-sm" type="button" id="sc-plugins-close" onClick={onClose}>
           Close
         </button>
       </header>
 
-      <section className="connector-status-box" aria-label="Server connector status" data-connector-panel="true">
+      <div className="tool-type-strip composer-seg-group" role="group" aria-label="Filter tools by type">
+        {TOOL_TYPE_FILTERS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            className={`composer-pill-btn ${typeFilter === f.id ? "active" : ""}`}
+            data-tool-type-filter={f.id}
+            aria-pressed={String(typeFilter === f.id)}
+            onClick={() => setTypeFilter(f.id)}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      <section className="connector-status-box" aria-label="Session tools" data-connector-panel="true">
         <div className="connector-status-head">
-          <span className="kicker" style={{ margin: 0 }}>Server Session Connectors (Verified)</span>
+          <span className="kicker" style={{ margin: 0 }}>Connected Tools</span>
           <span className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>
             {serverConnectors.loading ? "checking..." : "read-only"}
           </span>
@@ -218,9 +322,9 @@ export default function PluginPickerDialog({ open, onClose, authenticated = fals
             <strong>Unavailable:</strong> {serverConnectors.error}
           </p>
         )}
-        {serverConnectors.connectors.length > 0 && (
+        {filteredServerTools.length > 0 && (
           <ul className="connector-status-list">
-            {serverConnectors.connectors.map((c) => {
+            {filteredServerTools.map((c) => {
               const labelMap = {
                 not_configured: "Not configured",
                 needs_sign_in: "Needs sign-in",
@@ -229,68 +333,116 @@ export default function PluginPickerDialog({ open, onClose, authenticated = fals
               };
               const toneClass =
                 c.state === "connected" ? "up" : c.state === "unavailable" ? "err" : "warn";
+              const typeTag = formatTypeTag(c.tool_type || "connector");
               return (
-                <li key={c.id} className="connector-status-row" data-connector-id={c.id} data-connector-state={c.state}>
+                <li
+                  key={c.id}
+                  className="connector-status-row"
+                  data-connector-id={c.id}
+                  data-connector-state={c.state}
+                  data-tool-type={String(c.tool_type || "connector").toLowerCase()}
+                >
                   <div className="connector-status-row-top">
-                    <strong>{c.label}</strong>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <strong>{c.label}</strong>
+                      <span className="badge">{typeTag}</span>
+                    </div>
                     <span className={`badge ${toneClass}`}>{labelMap[c.state] || c.state}</span>
                   </div>
                   <p className="plugin-help" style={{ margin: "4px 0 0" }}>{c.detail}</p>
+                  {c.state === "connected" && c.id === "symon_suggest" && onStartSuggest && (
+                    <div style={{ marginTop: 6 }}>
+                      <button
+                        id="btn-tools-start-suggest"
+                        type="button"
+                        className="code-card-btn accent"
+                        onClick={() => {
+                          onClose?.();
+                          onStartSuggest();
+                        }}
+                      >
+                        Start /suggest
+                      </button>
+                    </div>
+                  )}
+                  {c.state === "connected" && c.id === "symon_dot_agent" && onOpenDot && (
+                    <div style={{ marginTop: 6 }}>
+                      <button
+                        type="button"
+                        className="code-card-btn"
+                        onClick={() => {
+                          onClose?.();
+                          onOpenDot();
+                        }}
+                      >
+                        Open Tool
+                      </button>
+                    </div>
+                  )}
+                  {c.state === "connected" && c.id === "symon_sigil_studio" && onQuickPrompt && (
+                    <div style={{ marginTop: 6 }}>
+                      <button
+                        type="button"
+                        className="code-card-btn accent"
+                        onClick={() => {
+                          onClose?.();
+                          onQuickPrompt("Create a crisp SVG sigil for Symon 27B");
+                        }}
+                      >
+                        Create Sticker
+                      </button>
+                    </div>
+                  )}
                 </li>
               );
             })}
           </ul>
         )}
+        {serverConnectors.loaded && serverConnectors.connectors.length > 0 && filteredServerTools.length === 0 && (
+          <p className="plugin-help" style={{ margin: "6px 0 0" }}>
+            No gateway tools match this type/search filter.
+          </p>
+        )}
       </section>
 
       <div className="plugin-actions">
-        <button
-          className="btn btn-sm"
-          type="button"
-          id="sc-plugins-browse"
-          aria-pressed={String(!customMode)}
-          onClick={() => {
-            setCustomMode(false);
-            setStatus("");
-          }}
-        >
-          Browse plugins
-        </button>
-        <button
-          className="btn btn-sm"
-          type="button"
-          id="sc-plugins-custom"
-          aria-pressed={String(customMode)}
-          onClick={() => {
-            setCustomMode(true);
-            setStatus("");
-          }}
-        >
-          Add custom MCP server
-        </button>
-      </div>
+        <div className="composer-seg-group" role="group" aria-label="Directory mode">
+          <button
+            className={`composer-pill-btn ${!customMode ? "active" : ""}`}
+            type="button"
+            id="sc-plugins-browse"
+            aria-pressed={String(!customMode)}
+            onClick={() => {
+              setCustomMode(false);
+              setStatus("");
+            }}
+          >
+            Browse
+          </button>
+          <button
+            className={`composer-pill-btn ${customMode ? "active" : ""}`}
+            type="button"
+            id="sc-plugins-custom"
+            aria-pressed={String(customMode)}
+            onClick={() => {
+              setCustomMode(true);
+              setStatus("");
+            }}
+          >
+            + Custom
+          </button>
+        </div>
 
-      {!customMode ? (
-        <section id="sc-plugins-directory" aria-label="Plugin directory">
-          <input
-            className="plugin-search"
-            id="sc-plugins-search"
-            type="search"
-            aria-label="Search plugins"
-            placeholder="Search plugins"
-            maxLength={100}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <div className="plugin-tabs" role="group" aria-label="Plugin scope">
+        {!customMode && (
+          <div className="plugin-tabs composer-seg-group" role="group" aria-label="Tool scope">
             {[
               { id: "public", label: "Public" },
-              { id: "workspace", label: "SyMoNeuRaL" },
-              { id: "personal", label: "Personal" },
+              { id: "workspace", label: "Built-in" },
+              { id: "personal", label: "Saved" },
             ].map((tab) => (
               <button
                 key={tab.id}
-                className="btn btn-sm"
+                className={`composer-pill-btn ${scope === tab.id ? "active" : ""}`}
                 type="button"
                 data-plugin-scope={tab.id}
                 aria-pressed={String(scope === tab.id)}
@@ -300,16 +452,34 @@ export default function PluginPickerDialog({ open, onClose, authenticated = fals
               </button>
             ))}
           </div>
+        )}
+      </div>
+
+      {!customMode ? (
+        <section id="sc-plugins-directory" aria-label="Tool directory">
+          <input
+            className="plugin-search"
+            id="sc-plugins-search"
+            type="search"
+            aria-label="Search tools"
+            placeholder="Search tools…"
+            maxLength={100}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
           <ul id="sc-plugins-list" className="plugin-list">
             {matches.map((item) => (
-              <li key={item.url || item.name}>
-                <strong>{item.name}</strong>
+              <li key={item.url || item.name} data-tool-type={String(item.tool_type || "plugin").toLowerCase()}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <strong>{item.name}</strong>
+                  <span className="badge">{formatTypeTag(item.tool_type || "plugin")}</span>
+                </div>
                 {item.description && <p>{item.description}</p>}
                 {item.url && <p className="mono">{item.url}</p>}
                 {scope === "personal" && (
                   <button
                     type="button"
-                    className="btn btn-sm"
+                    className="code-card-btn"
                     aria-label={`Remove ${item.name}`}
                     onClick={() => handleRemove(item)}
                   >
@@ -339,6 +509,20 @@ export default function PluginPickerDialog({ open, onClose, authenticated = fals
             />
           </label>
           <label className="field">
+            <span>Tool Type</span>
+            <select
+              id="sc-plugin-type"
+              className="select-field"
+              value={toolType}
+              onChange={(e) => setToolType(e.target.value)}
+            >
+              <option value="plugin">Plugin</option>
+              <option value="mcp">MCP Endpoint</option>
+              <option value="connector">Connector</option>
+              <option value="agent">Agent</option>
+            </select>
+          </label>
+          <label className="field">
             <span>Description (optional)</span>
             <input
               id="sc-plugin-description"
@@ -348,7 +532,7 @@ export default function PluginPickerDialog({ open, onClose, authenticated = fals
             />
           </label>
           <label className="field">
-            <span>MCP server URL</span>
+            <span>Tool HTTPS URL</span>
             <input
               id="sc-plugin-url"
               type="url"
@@ -363,10 +547,10 @@ export default function PluginPickerDialog({ open, onClose, authenticated = fals
             />
           </label>
           <p className="plugin-help">
-            Saved in this browser only. This does not connect the server to chat. Do not enter credentials or tokens.
+            Saved in this browser only. This does not connect the tool to chat. Do not enter credentials or tokens.
           </p>
           <button className="btn btn-primary" type="submit">
-            Save server
+            Save tool
           </button>
         </form>
       )}

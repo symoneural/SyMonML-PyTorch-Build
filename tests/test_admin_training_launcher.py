@@ -405,8 +405,8 @@ class AdminTrainingLauncherTests(unittest.TestCase):
         self.assertEqual(len(models), 20)
         self.assertEqual(m_json.get("lineup_counts"), {"llm": 10, "imager": 6, "vision": 4})
         ids = {m["id"]: m for m in models}
-        self.assertEqual(ids["symon-322m-instruct"]["status"], "active_local")
-        self.assertTrue(ids["symon-322m-instruct"]["runnable"])
+        self.assertEqual(ids["symon-27b"]["status"], "active_local")
+        self.assertTrue(ids["symon-27b"]["runnable"])
         self.assertFalse(ids["symon-14b-core"]["runnable"])
         self.assertEqual(ids["symon-sticker"]["engine"], "vision_cnn")
         self.assertEqual(ids["symon-generate"]["engine"], "latent_diffusion")
@@ -414,7 +414,7 @@ class AdminTrainingLauncherTests(unittest.TestCase):
 
         ov = c.get("/api/training/overview").json()
         for item in ov.get("catalog") or []:
-            self.assertEqual(item.get("model_id"), "symon-322m-instruct")
+            self.assertIn(item.get("model_id"), ("symon-27b", "symon-322m-instruct"))
             self.assertIn(item.get("stage"), ("verify", "pretrain", "sft", "export", "storage", "labs"))
 
     # --- 8. admin model activation toggle + audit + per-model monitor + MCP split ---
@@ -436,11 +436,11 @@ class AdminTrainingLauncherTests(unittest.TestCase):
         own_tok = self._create_owner("qa-modown@example.test")
         c = self._logged_in(own_tok)
 
-        # List models: 322m seeded enabled, 14b-coder seeded disabled
+        # List models: symon-27b seeded enabled, 14b-coder seeded disabled
         r_list = c.get("/api/admin/models")
         self.assertEqual(r_list.status_code, 200, r_list.text)
         by_id = {m["id"]: m for m in r_list.json()["models"]}
-        self.assertTrue(by_id["symon-322m-instruct"]["enabled"])
+        self.assertTrue(by_id["symon-27b"]["enabled"])
         self.assertFalse(by_id["symon-14b-coder"]["enabled"])
 
         # Unknown model -> 404
@@ -566,7 +566,7 @@ class AdminTrainingLauncherTests(unittest.TestCase):
         # Enforced model activations: GET /v1/models, POST /api/models/load, POST /v1/chat/completions
         r_v1 = c.get("/v1/models")
         self.assertEqual(r_v1.status_code, 200, r_v1.text)
-        self.assertIn("symon-322m-instruct", r_v1.json().get("enabled_models", []))
+        self.assertIn("symon-27b", r_v1.json().get("enabled_models", []))
         self.assertNotIn("symon-14b-coder", r_v1.json().get("enabled_models", []))
 
         # Disabled model rejected with 403 on chat completions
@@ -587,18 +587,18 @@ class AdminTrainingLauncherTests(unittest.TestCase):
         )
         self.assertEqual(r_503.status_code, 503, r_503.text)
 
-        # Disabling symon-322m-instruct enforces 403 on /api/models/load & /v1/chat/completions
-        self.assertEqual(c.put("/api/admin/models/symon-322m-instruct", json={"enabled": False}).status_code, 200)
-        self.assertEqual(c.post("/api/models/load", json={"checkpoint": "sft_chat_322m"}).status_code, 403)
+        # Disabling symon-27b enforces 403 on /api/models/load & /v1/chat/completions
+        self.assertEqual(c.put("/api/admin/models/symon-27b", json={"enabled": False}).status_code, 200)
+        self.assertEqual(c.post("/api/models/load", json={"checkpoint": "symon-27b"}).status_code, 403)
         self.assertEqual(
             c.post(
                 "/v1/chat/completions",
-                json={"model": "sft_chat_322m", "messages": [{"role": "user", "content": "hi"}], "stream": False},
+                json={"model": "symon-27b", "messages": [{"role": "user", "content": "hi"}], "stream": False},
             ).status_code,
             403,
         )
-        # Re-enable default reference model
-        self.assertEqual(c.put("/api/admin/models/symon-322m-instruct", json={"enabled": True}).status_code, 200)
+        # Re-enable flagship symon-27b model
+        self.assertEqual(c.put("/api/admin/models/symon-27b", json={"enabled": True}).status_code, 200)
 
     def test_coder_ladder_log_parsing_and_attribution(self) -> None:
         from engine.api.hooks.training_hook import TrainingControlHook, parse_training_metrics

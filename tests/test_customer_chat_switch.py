@@ -427,13 +427,13 @@ class CustomerChatSwitchTests(unittest.TestCase):
         self.assertTrue(s_off["active_model_enabled"])
         self.assertEqual(s_off["unavailable_reason"], "customer_chat_disabled")
 
-        # Turn Customer Chat ON, then disable symon-322m-instruct in Models -> both admin & customer unavailable
+        # Turn Customer Chat ON, then disable symon-27b in Models -> both admin & customer unavailable
         self.assertEqual(
             c_admin.put("/api/admin/settings/customer_chat_enabled", json={"enabled": True}).status_code,
             200,
         )
         self.assertEqual(
-            c_admin.put("/api/admin/models/symon-322m-instruct", json={"enabled": False}).status_code,
+            c_admin.put("/api/admin/models/symon-27b", json={"enabled": False}).status_code,
             200,
         )
         s_mod_off = self.client.get("/api/chat/status").json()

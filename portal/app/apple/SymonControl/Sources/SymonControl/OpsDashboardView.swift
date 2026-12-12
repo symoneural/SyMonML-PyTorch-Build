@@ -37,7 +37,7 @@ struct OpsDashboardView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Customer Chat")
                                     .font(.headline)
-                                Text(ops.activeChatModel?.label ?? "Symon CPU Runtime")
+                                Text(ops.activeChatModel?.label ?? "Symon 27B")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -86,18 +86,44 @@ struct OpsDashboardView: View {
                         }
                     }
 
-                    if let gpu = ops.gpu {
-                        Section("Hardware Telemetry") {
-                            MetricRow(
-                                label: gpu.name ?? "GPU",
-                                value: "\(Int(gpu.utilizationPct ?? 0))% · \(Int(gpu.temperatureC ?? 0))°C"
-                            )
-                            MetricRow(
-                                label: "VRAM",
-                                value: "\(Int(gpu.memoryUsedMb ?? 0)) / \(Int(gpu.memoryTotalMb ?? 0)) MiB"
-                            )
-                            if let watts = gpu.powerDrawW {
-                                MetricRow(label: "Power Draw", value: String(format: "%.1f W", watts))
+                    if ops.gpu != nil || ops.host != nil {
+                        Section("Hardware Telemetry & Specs") {
+                            if let gpu = ops.gpu {
+                                MetricRow(
+                                    label: gpu.name ?? "GPU",
+                                    value: "\(Int(gpu.utilizationPct ?? 0))% · \(Int(gpu.temperatureC ?? 0))°C"
+                                )
+                                MetricRow(
+                                    label: "VRAM",
+                                    value: "\(Int(gpu.memoryUsedMb ?? 0)) / \(Int(gpu.memoryTotalMb ?? 0)) MiB"
+                                )
+                                if let watts = gpu.powerDrawW {
+                                    let powerVal = gpu.powerLimitW.map { String(format: "%.1f / %.0f W", watts, $0) }
+                                        ?? String(format: "%.1f W", watts)
+                                    MetricRow(label: "Power Draw", value: powerVal)
+                                }
+                                let specParts: [String] = [
+                                    gpu.driverVersion.map { "Driver \($0)" },
+                                    gpu.cudaVersion.map { "CUDA \($0)" },
+                                    (gpu.pcieGen != nil && gpu.pcieWidth != nil)
+                                        ? "PCIe Gen\(gpu.pcieGen!) x\(gpu.pcieWidth!)" : nil,
+                                    gpu.smCount.map { "\($0) SMs" },
+                                ].compactMap { $0 }
+                                if !specParts.isEmpty {
+                                    MetricRow(label: "GPU Specs", value: specParts.joined(separator: " · "))
+                                }
+                                let clockParts: [String] = [
+                                    gpu.smClockMhz.map { "SM \($0) MHz" },
+                                    gpu.memClockMhz.map { "Mem \($0) MHz" },
+                                    gpu.fanPct.map { "Fan \($0)%" },
+                                ].compactMap { $0 }
+                                if !clockParts.isEmpty {
+                                    MetricRow(label: "Clocks & Fan", value: clockParts.joined(separator: " · "))
+                                }
+                            }
+                            if let mode = ops.gpuComputeMode?.summary, !mode.isEmpty {
+                                let shortMode = mode.components(separatedBy: " | ").first ?? mode
+                                MetricRow(label: "Compute Mode", value: shortMode)
                             }
                             if let host = ops.host {
                                 MetricRow(
@@ -109,6 +135,20 @@ struct OpsDashboardView: View {
                                         host.ramAvailableGb ?? 0
                                     )
                                 )
+                                if let cpuPct = host.cpuPercent {
+                                    let coresTag = host.cpuCores.map { " (\($0)c)" } ?? ""
+                                    MetricRow(label: "CPU Load", value: String(format: "%.1f%%%@", cpuPct, coresTag))
+                                }
+                                if let cpuModel = host.cpuModel, !cpuModel.isEmpty {
+                                    MetricRow(label: "CPU", value: cpuModel)
+                                }
+                                let sysParts: [String] = [
+                                    host.kernel,
+                                    host.uptimeHr.map { String(format: "Up %.1fh", $0) },
+                                ].compactMap { $0 }
+                                if !sysParts.isEmpty {
+                                    MetricRow(label: "Host OS", value: sysParts.joined(separator: " · "))
+                                }
                             }
                         }
                     }

@@ -105,7 +105,7 @@ export default function TrainingStudio({
     liveJob?.model_id ||
     liveJob?.job_id ||
     models.find((m) => m.is_training)?.id ||
-    "symon-322m-instruct";
+    "symon-27b";
   const effectiveSelectedModelId = userPickedModel && selectedModelId ? selectedModelId : activeTrainingId;
 
   const lineupCounts = useMemo(() => {
@@ -555,7 +555,7 @@ export default function TrainingStudio({
       {/* ==================== 4. CURRENT RECOMMENDED PATH (READ-ONLY STATUS) ==================== */}
       {showSimplified && (
         <div id="simplified-training-list" className="compact-card" data-training-dashboard="1">
-          <div className="kicker">Recommended Path · Symon-322M-Instruct (Read-Only Status)</div>
+          <div className="kicker">Commissioned Path · Symon 27B (Read-Only Status)</div>
           {!simplified && (
             <p style={{ fontSize: 13, color: "var(--fg-secondary)", margin: "8px 0 0" }}>
               Loading training state…
@@ -600,9 +600,9 @@ export default function TrainingStudio({
                     </div>
                     <div className="admin-row-actions">
                       <a
-                        href="/portal/models/symon-322m-instruct/"
+                        href="/portal/models/symon-27b/"
                         className="btn btn-sm"
-                        onClick={(e) => handleLinkClick(e, "/portal/models/symon-322m-instruct/", true)}
+                        onClick={(e) => handleLinkClick(e, "/portal/models/symon-27b/", true)}
                       >
                         Monitor →
                       </a>

@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Comprehensive regression tests for stdio default policy, runtime stdio<->http switch,
+JSON grounding profile endpoints, multimodal schemas, and multi-runtime SDKs."""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+if str(REPO_ROOT / "engine" / "api") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "engine" / "api"))
+
+
+class MultiSdkAndTransportTests(unittest.TestCase):
+    def test_01_transport_switch_api_and_context_profile_redaction(self) -> None:
+        from hooks.auth_hook import AuthAccessHook
+        from hooks.transport_switch import get_local_transport, set_local_transport
+        import app as api_module
+
+        prev = get_local_transport()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        orig_auth = api_module.auth_hook
+        api_module.auth_hook = AuthAccessHook(Path(tmp.name) / "auth.sqlite3")
+        self.addCleanup(lambda: setattr(api_module, "auth_hook", orig_auth))
+        self.addCleanup(lambda: set_local_transport(prev, updated_by="test_cleanup"))
+
+        owner_tok, _ = api_module.auth_hook.register_customer("garrett-test@symoneural.com", "StrongPass!123")
+        with api_module.auth_hook._connect() as conn:
+            conn.execute("UPDATE users SET role='owner' WHERE email='garrett-test@symoneural.com'")
+        cust_tok, _ = api_module.auth_hook.register_customer("cust@example.com", "StrongPass!123")
+
+        client = TestClient(api_module.app)
+
+        # Public /api/context/profile redacts private emails, keeps hardware + skills + Sigils/Symojis
+        pub = client.get("/api/context/profile")
+        self.assertEqual(pub.status_code, 200)
+        pub_doc = pub.json()
+        self.assertEqual(pub_doc["identity"]["brand"], "SyMoNeuRaL")
+        self.assertNotIn("email", pub_doc["identity"]["people"]["owner"])
+        self.assertIn("system_admin", pub_doc["skills"]["domains"])
+
+        # Owner receives full Ben + Garrett emails & concise_context
+        c_owner = TestClient(api_module.app)
+        c_owner.cookies.set("symon_session", owner_tok)
+        adm_prof = c_owner.get("/api/context/profile")
+        self.assertEqual(adm_prof.status_code, 200)
+        self.assertEqual(adm_prof.json()["identity"]["people"]["owner"]["email"], "gmcdonald@symoneural.com")
+        self.assertEqual(adm_prof.json()["identity"]["people"]["partner_reviewer"]["email"], "ben@symoneural.com")
+
+        # Customer forbidden from toggling local transport
+        c_cust = TestClient(api_module.app)
+        c_cust.cookies.set("symon_session", cust_tok)
+        self.assertEqual(c_cust.put("/api/admin/transport", json={"mode": "http"}).status_code, 403)
+
+        # Owner can switch stdio <-> uds <-> http dynamically and invalid modes return 400
+        self.assertEqual(c_owner.put("/api/admin/transport", json={"mode": "invalid"}).status_code, 400)
+        r_uds = c_owner.put("/api/admin/transport", json={"mode": "uds"})
+        self.assertEqual(r_uds.status_code, 200)
+        self.assertEqual(r_uds.json()["local_transport"], "uds")
+        r_http = c_owner.put("/api/admin/transport", json={"mode": "http"})
+        self.assertEqual(r_http.status_code, 200)
+        self.assertEqual(r_http.json()["local_transport"], "http")
+        r_stdio = c_owner.put("/api/admin/transport", json={"mode": "stdio"})
+        self.assertEqual(r_stdio.status_code, 200)
+        self.assertEqual(r_stdio.json()["local_transport"], "stdio")
+
+    def test_02_multimodal_chat_message_schema_and_connector_parsing(self) -> None:
+        from app import ChatMessage, _content_to_text
+        from hooks.connector_hook import ConnectorRegistry
+        from hooks.cpp_openweight import _normalize_reasoning
+
+        self.assertEqual(_normalize_reasoning({"reasoning_enabled": False})[:2], (False, "none"))
+        self.assertEqual(_normalize_reasoning({"reasoning_enabled": True, "reasoning_effort": "moderate"})[:2], (True, "low"))
+        self.assertEqual(_normalize_reasoning({"reasoning_enabled": True, "reasoning_effort": "high"})[:2], (True, "medium"))
+        self.assertEqual(_normalize_reasoning({"reasoning_enabled": True, "reasoning_effort": "ultra"})[:2], (True, "xhigh"))
+
+        m = ChatMessage(
+            role="user",
+            content=[
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAA"}},
+                {"type": "text", "text": "What sticker is this?"},
+            ],
+        )
+        self.assertEqual(_content_to_text(m.content), "What sticker is this?")
+
+        reg = ConnectorRegistry()
+        # Multimodal message asking about non-existent Gmail must still be caught honestly
+        handled = reg.maybe_handle_chat_connector_request(
+            [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAA"}},
+                        {"type": "text", "text": "Check my Gmail inbox for receipts"},
+                    ],
+                }
+            ],
+            authenticated=True,
+        )
+        self.assertIsNotNone(handled)
+        self.assertEqual(handled["handled_kind"], "external_account_unavailable")
+
+    def test_03_all_compiled_sdks_execute_stdio_profile_cleanly(self) -> None:
+        # Primary consolidated first-party runtimes + preserved experimental runtimes
+        cmds = {
+            "rust": [str(REPO_ROOT / "bridges/sdks/rs/target/release/symon-rs"), "--transport", "stdio", "--path", "/api/context/profile"],
+            "swift": [str(REPO_ROOT / "bridges/sdks/swift/bin/symon-swift"), "--transport", "stdio", "--path", "/api/context/profile"],
+            "typescript": ["node", "--experimental-strip-types", str(REPO_ROOT / "bridges/sdks/ts/src/cli.ts"), "--transport", "stdio", "--path", "/api/context/profile"],
+            "cpp": [str(REPO_ROOT / "bridges/sdks/experimental/cpp/build/symon-cpp-client"), "--transport", "stdio", "--path", "/api/context/profile"],
+            "go": [str(REPO_ROOT / "bridges/sdks/experimental/go/bin/symon-go"), "--transport", "stdio", "--path", "/api/context/profile"],
+            "wasm": ["node", "--no-warnings", str(REPO_ROOT / "bridges/sdks/experimental/wasm/host_bridge.mjs"), "--transport", "stdio", "--path", "/api/context/profile"],
+        }
+        for name, cmd in cmds.items():
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
+            self.assertEqual(proc.returncode, 0, f"{name} failed: {proc.stderr}")
+            doc = json.loads(proc.stdout.strip().splitlines()[-1])
+            self.assertEqual(doc["runtime"], name)
+            self.assertEqual(doc["transport"], "stdio")
+            self.assertEqual(doc["status"], 200)
+            self.assertEqual(doc["body"]["identity"]["brand"], "SyMoNeuRaL")
+
+    def test_04_uds_hybrid_transport_and_zero_tcp_ports(self) -> None:
+        import stat
+        from bridges.sdks.python.symon_sdk import SymonPythonClient
+        from hooks.cpp_openweight import _use_stdio_inference
+        from hooks.transport_switch import get_local_transport, set_local_transport
+
+        prev = get_local_transport()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        sock_path = Path(tmp.name) / "symon-test.sock"
+        set_local_transport("uds", updated_by="test_uds")
+        self.addCleanup(lambda: set_local_transport(prev, updated_by="test_cleanup"))
+
+        # Hybrid uds MUST keep native C++/CUDA inference on pure stdio
+        old_cpp = os.environ.pop("CPP_BASE_URL", None)
+        try:
+            self.assertTrue(_use_stdio_inference())
+        finally:
+            if old_cpp is not None:
+                os.environ["CPP_BASE_URL"] = old_cpp
+
+        client = SymonPythonClient(transport="uds", uds_socket_path=sock_path)
+        self.addCleanup(client.close)
+        h = client.health()
+        self.assertEqual(h["status"], "ok")
+        prof = client.context_profile()
+        self.assertEqual(prof["identity"]["brand"], "SyMoNeuRaL")
+        tools = client.mcp_tools()
+        self.assertGreaterEqual(len(tools), 1)
+        self.assertEqual(stat.S_IMODE(sock_path.stat().st_mode), 0o600)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

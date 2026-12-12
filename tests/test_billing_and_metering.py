@@ -306,6 +306,401 @@ class AtomicBillingAndMeteringTests(unittest.TestCase):
         self.assertEqual(len(usage_rows_after), 2)
         self.assertLess(self.billing.get_balance(user["id"]), 50)
 
+    def test_image_generate_atomic_reservation_refund_and_idempotency(self) -> None:
+        from unittest import mock
+        import app as api_module  # noqa: E402
+        from engine.app.sigils import render as sigils_render  # noqa: E402
+
+        orig_auth, orig_bill = api_module.auth_hook, api_module.billing_hook
+        api_module.auth_hook = self.auth
+        api_module.billing_hook = self.billing
+
+        def _restore() -> None:
+            api_module.auth_hook = orig_auth
+            api_module.billing_hook = orig_bill
+
+        self.addCleanup(_restore)
+
+        token, user = self.auth.register_customer("qa-img@example.test", "StrongPass!123")
+        self.billing.credit_tokens(user_id=user["id"], email=user["email"], tokens=300, kind="admin_grant", note="seed")
+
+        client = TestClient(api_module.app)
+        client.cookies.set("symon_session", token)
+        headers = {"Origin": "https://symoneural.com"}
+
+        # 1. Underfunded balance (< 500 tokens) returns HTTP 402
+        with mock.patch.object(sigils_render, "weights_present", return_value=True):
+            r402 = client.post("/api/images/generate", json={"prompt": "neon badge"}, headers=headers)
+        self.assertEqual(r402.status_code, 402)
+        self.assertEqual(self.billing.get_balance(user["id"]), 300)
+
+        # 2. Credit to 700, simulate GPU Busy (503) -> full refund of 500 hold
+        self.billing.credit_tokens(user_id=user["id"], email=user["email"], tokens=400, kind="admin_grant", note="topup")
+
+        async def _busy_run(argv):
+            raise sigils_render.Busy("busy fixture")
+
+        with mock.patch.object(sigils_render, "weights_present", return_value=True), mock.patch.object(
+            sigils_render, "run", side_effect=_busy_run
+        ):
+            r503 = client.post("/api/images/generate", json={"prompt": "neon badge", "idempotency_key": "img-busy-1"}, headers=headers)
+        self.assertEqual(r503.status_code, 503)
+        self.assertEqual(self.billing.get_balance(user["id"]), 700)
+
+        # 3. Successful 768px render charges 500 once; same idempotency_key returns 409; 1024px HD requires 750
+        orig_renders = sigils_render.RENDERS
+        sigils_render.RENDERS = self.tmp / "renders"
+        sigils_render.RENDERS.mkdir(parents=True, exist_ok=True)
+        self.addCleanup(setattr, sigils_render, "RENDERS", orig_renders)
+
+        async def _ok_run(argv):
+            out_idx = argv.index("-o") + 1
+            out_path = Path(argv[out_idx])
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_bytes(b"\x89PNG\r\n\x1a\n")
+            return 0, b"", 0.01, 0.05
+
+        with mock.patch.object(sigils_render, "weights_present", return_value=True), mock.patch.object(
+            sigils_render, "run", side_effect=_ok_run
+        ), mock.patch.object(sigils_render, "build_argv", side_effect=lambda p, out, s, steps, size: ["-o", str(out)]):
+            r_ok = client.post("/api/images/generate", json={"prompt": "neon badge", "idempotency_key": "img-idem-1"}, headers=headers)
+            r_dup = client.post("/api/images/generate", json={"prompt": "neon badge", "idempotency_key": "img-idem-1"}, headers=headers)
+            # Remaining balance is 200 -> 1024px (750 tokens) returns 402; top up to 900 and charge 750
+            self.assertEqual(client.post("/api/images/generate", json={"prompt": "hd", "size": 1024}, headers=headers).status_code, 402)
+            self.billing.credit_tokens(user_id=user["id"], email=user["email"], tokens=700, kind="admin_grant", note="topup2")
+            r_hd = client.post("/api/images/generate", json={"prompt": "hd", "size": 1024, "idempotency_key": "img-hd-1"}, headers=headers)
+
+        self.assertEqual(r_ok.status_code, 200)
+        self.assertEqual(r_ok.json()["tokens_charged"], 500)
+        self.assertEqual(r_ok.json()["remaining_tokens"], 200)
+        self.assertEqual(r_dup.status_code, 409)
+        self.assertEqual(r_hd.status_code, 200)
+        self.assertEqual(r_hd.json()["tokens_charged"], 750)
+        self.assertEqual(self.billing.get_balance(user["id"]), 150)
+
+    def test_chat_idempotency_and_phase1_mcp_token_metering(self) -> None:
+        from unittest import mock
+        import app as api_module  # noqa: E402
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            fake_port = s.getsockname()[1]
+
+        _FakeLlamaHandler.delay_sec = 0.0
+        server = ThreadingHTTPServer(("127.0.0.1", fake_port), _FakeLlamaHandler)
+        t_srv = threading.Thread(target=server.serve_forever, daemon=True)
+        t_srv.start()
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+
+        old_base = os.environ.get("CPP_BASE_URL")
+        os.environ["CPP_BASE_URL"] = f"http://127.0.0.1:{fake_port}"
+        orig_auth, orig_bill = api_module.auth_hook, api_module.billing_hook
+        orig_backend = api_module.CHAT_DEFAULT_BACKEND
+        api_module.auth_hook = self.auth
+        api_module.billing_hook = self.billing
+        api_module.CHAT_DEFAULT_BACKEND = "cpp"
+
+        def _restore() -> None:
+            api_module.auth_hook = orig_auth
+            api_module.billing_hook = orig_bill
+            api_module.CHAT_DEFAULT_BACKEND = orig_backend
+            if old_base is None:
+                os.environ.pop("CPP_BASE_URL", None)
+            else:
+                os.environ["CPP_BASE_URL"] = old_base
+
+        self.addCleanup(_restore)
+
+        token, user = self.auth.register_customer("qa-mcp-bill@example.test", "StrongPass!123")
+        self.billing.credit_tokens(user_id=user["id"], email=user["email"], tokens=100, kind="admin_grant", note="seed")
+
+        client = TestClient(api_module.app)
+        client.cookies.set("symon_session", token)
+        headers = {"Origin": "https://symoneural.com"}
+
+        mcp_stub = {
+            "handled_by_mcp": True,
+            "tool_executions": [{"execution_id": "mcp_test_1", "connector_id": "mcp_ref_time", "status": "ok"}],
+            "prepared_payload": {
+                "messages": [{"role": "user", "content": "What time is it right now?"}],
+                "stream": False,
+                "backend": "cpp",
+            },
+            "direct_response": None,
+            "telemetry": {
+                "mcp_invoked": True,
+                "phase1_prompt_tokens": 11,
+                "phase1_completion_tokens": 4,
+            },
+        }
+
+        def _fake_orch(*args, **kwargs):
+            return mcp_stub
+
+        with mock.patch.object(api_module, "run_model_controlled_mcp", side_effect=_fake_orch):
+            r1 = client.post(
+                "/v1/chat/completions",
+                json={
+                    "messages": [{"role": "user", "content": "What time is it right now?"}],
+                    "stream": False,
+                    "backend": "cpp",
+                    "use_open_mcp": True,
+                    "idempotency_key": "chat-idem-1",
+                },
+                headers=headers,
+            )
+            r_dup = client.post(
+                "/v1/chat/completions",
+                json={
+                    "messages": [{"role": "user", "content": "What time is it right now?"}],
+                    "stream": False,
+                    "backend": "cpp",
+                    "use_open_mcp": True,
+                    "idempotency_key": "chat-idem-1",
+                },
+                headers=headers,
+            )
+
+        self.assertEqual(r1.status_code, 200)
+        usage = r1.json()["usage"]
+        # FakeLlama emits prompt=12, completion=8; Phase-1 adds 11+4 => total 35 tokens
+        self.assertEqual(usage["total_tokens"], 35)
+        self.assertEqual(self.billing.get_balance(user["id"]), 65)
+        self.assertEqual(r_dup.status_code, 409)
+        self.assertEqual(self.billing.get_balance(user["id"]), 65)
+
+    def test_csrf_same_origin_guard_and_cors_allowlist(self) -> None:
+        import app as api_module  # noqa: E402
+
+        orig_auth, orig_bill = api_module.auth_hook, api_module.billing_hook
+        api_module.auth_hook = self.auth
+        api_module.billing_hook = self.billing
+
+        def _restore() -> None:
+            api_module.auth_hook = orig_auth
+            api_module.billing_hook = orig_bill
+
+        self.addCleanup(_restore)
+
+        token, _user = self.auth.register_customer("qa-csrf@example.test", "StrongPass!123")
+        client = TestClient(api_module.app)
+        client.cookies.set("symon_session", token)
+
+        # Cross-site cookie mutation rejected by CSRF guard
+        r_cross = client.post(
+            "/api/images/generate",
+            json={"prompt": "evil"},
+            headers={"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"},
+        )
+        self.assertEqual(r_cross.status_code, 403)
+
+        # CORS preflight reflects only allowlisted origins
+        r_pref_evil = client.options(
+            "/v1/chat/completions",
+            headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"},
+        )
+        self.assertNotEqual(r_pref_evil.headers.get("access-control-allow-origin"), "https://evil.example")
+
+        r_pref_ok = client.options(
+            "/v1/chat/completions",
+            headers={"Origin": "https://symoneural.com", "Access-Control-Request-Method": "POST"},
+        )
+        self.assertEqual(r_pref_ok.headers.get("access-control-allow-origin"), "https://symoneural.com")
+
+    def test_ultra_multiplier_refund_clawback_and_stripe_readiness(self) -> None:
+        import app as api_module  # noqa: E402
+
+        orig_auth, orig_bill = api_module.auth_hook, api_module.billing_hook
+        api_module.auth_hook = self.auth
+        api_module.billing_hook = self.billing
+
+        def _restore() -> None:
+            api_module.auth_hook = orig_auth
+            api_module.billing_hook = orig_bill
+
+        self.addCleanup(_restore)
+
+        # 1. Revised TOKEN_PACKS reflect approved commercial tiers
+        packs = {p["id"]: p for p in self.billing.list_packs()}
+        self.assertEqual((packs["starter"]["price_cents"], packs["starter"]["tokens"]), (900, 350_000))
+        self.assertEqual((packs["pro"]["price_cents"], packs["pro"]["tokens"]), (2400, 1_200_000))
+        self.assertEqual((packs["power"]["price_cents"], packs["power"]["tokens"]), (5900, 3_500_000))
+
+        # 2. Ultra 1.5x billing multiplier applies cleanly over cpp stream/non-stream
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            fake_port = s.getsockname()[1]
+
+        _FakeLlamaHandler.delay_sec = 0.0
+        server = ThreadingHTTPServer(("127.0.0.1", fake_port), _FakeLlamaHandler)
+        t_srv = threading.Thread(target=server.serve_forever, daemon=True)
+        t_srv.start()
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+
+        old_base = os.environ.get("CPP_BASE_URL")
+        os.environ["CPP_BASE_URL"] = f"http://127.0.0.1:{fake_port}"
+        orig_backend = api_module.CHAT_DEFAULT_BACKEND
+        api_module.CHAT_DEFAULT_BACKEND = "cpp"
+
+        def _restore_cpp() -> None:
+            api_module.CHAT_DEFAULT_BACKEND = orig_backend
+            if old_base is None:
+                os.environ.pop("CPP_BASE_URL", None)
+            else:
+                os.environ["CPP_BASE_URL"] = old_base
+
+        self.addCleanup(_restore_cpp)
+
+        tok, u = self.auth.register_customer("ultra-mult@example.test", "StrongPass!123")
+        self.billing.credit_tokens(user_id=u["id"], email=u["email"], tokens=100, kind="admin_grant", note="seed")
+        c = TestClient(api_module.app)
+        c.cookies.set("symon_session", tok)
+        r_ultra = c.post(
+            "/v1/chat/completions",
+            json={
+                "messages": [{"role": "user", "content": "Reason carefully"}],
+                "backend": "cpp",
+                "stream": False,
+                "reasoning_enabled": True,
+                "reasoning_effort": "ultra",
+                "use_open_mcp": False,
+            },
+            headers={"Origin": "https://symoneural.com"},
+        )
+        self.assertEqual(r_ultra.status_code, 200)
+        u_obj = r_ultra.json()["usage"]
+        # FakeLlama outputs 12+8 = 20 raw tokens -> 1.5x Ultra = 30 billed tokens
+        self.assertEqual(u_obj["total_tokens"], 20)
+        self.assertEqual(u_obj["billed_tokens"], 30)
+        self.assertEqual(u_obj["reasoning_multiplier"], 1.5)
+        self.assertEqual(self.billing.get_balance(u["id"]), 70)
+
+        # 3. Signed charge.refunded webhook claws back remaining tokens idempotently
+        secret = "whsec_refund_test"
+        old_wh = os.environ.get("STRIPE_WEBHOOK_SECRET")
+        old_key = os.environ.get("STRIPE_API_KEY")
+        os.environ["STRIPE_WEBHOOK_SECRET"] = secret
+        os.environ["STRIPE_API_KEY"] = "rk_live_dummy_for_check"
+        self.addCleanup(lambda: os.environ.__setitem__("STRIPE_WEBHOOK_SECRET", old_wh) if old_wh is not None else os.environ.pop("STRIPE_WEBHOOK_SECRET", None))
+        self.addCleanup(lambda: os.environ.__setitem__("STRIPE_API_KEY", old_key) if old_key is not None else os.environ.pop("STRIPE_API_KEY", None))
+
+        # Test-mode webhook event MUST be rejected while rk_live_ is active!
+        ts = str(int(time.time()))
+        test_ev = json.dumps({"id": "evt_test_reject", "type": "charge.refunded", "livemode": False, "data": {"object": {}}}).encode()
+        sig_t = hmac.new(secret.encode(), f"{ts}.".encode() + test_ev, hashlib.sha256).hexdigest()
+        with self.assertRaises(PermissionError):
+            self.billing.process_webhook_event(test_ev, f"t={ts},v1={sig_t}")
+
+        # Purchase with payment_intent -> refund 100% -> claws back remaining balance cleanly without going negative
+        os.environ.pop("STRIPE_API_KEY", None)
+        paid_ev = json.dumps({
+            "id": "evt_paid_pi_1",
+            "type": "checkout.session.completed",
+            "data": {"object": {"id": "cs_pi_1", "payment_intent": "pi_refund_1", "payment_status": "paid", "amount_total": 900,
+                                "metadata": {"user_id": str(u["id"]), "email": u["email"], "pack_id": "starter", "tokens": "1000"}}},
+        }).encode()
+        sig_p = hmac.new(secret.encode(), f"{ts}.".encode() + paid_ev, hashlib.sha256).hexdigest()
+        self.billing.process_webhook_event(paid_ev, f"t={ts},v1={sig_p}")
+        self.assertEqual(self.billing.get_balance(u["id"]), 1070)
+
+        refund_ev = json.dumps({
+            "id": "evt_ref_1",
+            "type": "charge.refunded",
+            "data": {"object": {"id": "ch_1", "payment_intent": "pi_refund_1", "amount_refunded": 900}},
+        }).encode()
+        sig_r = hmac.new(secret.encode(), f"{ts}.".encode() + refund_ev, hashlib.sha256).hexdigest()
+        r_ref1 = self.billing.process_webhook_event(refund_ev, f"t={ts},v1={sig_r}")
+        r_ref2 = self.billing.process_webhook_event(refund_ev, f"t={ts},v1={sig_r}")
+        self.assertFalse(r_ref1["duplicate"])
+        self.assertTrue(r_ref2["duplicate"])
+        self.assertEqual(r_ref1["clawed_back"], 1000)
+        self.assertEqual(self.billing.get_balance(u["id"]), 70)
+
+        # 4. Admin stripe-readiness RBAC & report check
+        own_tok, _ = self.auth.register_customer("own-readiness@symoneural.com", "StrongPass!123")
+        with self.auth._connect() as conn:
+            conn.execute("UPDATE users SET role='owner' WHERE email='own-readiness@symoneural.com'")
+        self.assertEqual(c.get("/api/admin/billing/stripe-readiness").status_code, 403)
+        c_own = TestClient(api_module.app)
+        c_own.cookies.set("symon_session", own_tok)
+        rd = c_own.get("/api/admin/billing/stripe-readiness")
+        self.assertEqual(rd.status_code, 200)
+        self.assertIn("blocking_prerequisites", rd.json())
+        self.assertTrue(rd.json()["refund_dispute_clawback_supported"])
+
+    def test_08_security_headers_and_login_rate_limiting(self) -> None:
+        from fastapi.testclient import TestClient
+        import app as api_module
+
+        portal_dir = str(REPO_ROOT / "portal")
+        if portal_dir not in sys.path:
+            sys.path.insert(0, portal_dir)
+        import flask_app as portal_module
+
+        orig_auth, orig_bill = api_module.auth_hook, api_module.billing_hook
+        api_module.auth_hook = self.auth
+        api_module.billing_hook = self.billing
+        self.addCleanup(setattr, api_module, "auth_hook", orig_auth)
+        self.addCleanup(setattr, api_module, "billing_hook", orig_bill)
+
+        _, u = self.auth.register_customer("rl-check@example.com", "StrongPass!123")
+        with TestClient(api_module.app) as client:
+            me = client.get("/api/auth/me")
+            self.assertEqual(me.status_code, 200)
+            self.assertEqual(me.headers.get("x-content-type-options"), "nosniff")
+            self.assertEqual(me.headers.get("referrer-policy"), "strict-origin-when-cross-origin")
+            self.assertIn("no-store", (me.headers.get("cache-control") or "").lower())
+
+            for _ in range(10):
+                bad = client.post(
+                    "/api/auth/login",
+                    json={"email": u["email"], "password": "WrongPassword999!"},
+                )
+                self.assertEqual(bad.status_code, 401)
+
+            blocked = client.post(
+                "/api/auth/login",
+                json={"email": u["email"], "password": "StrongPass!123"},
+            )
+            self.assertEqual(blocked.status_code, 429)
+            self.assertIn("retry-after", blocked.headers)
+
+        with portal_module.app.test_client() as pclient:
+            resp = pclient.get("/pricing/")
+            self.assertEqual(resp.headers.get("X-Frame-Options"), "DENY")
+            self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertEqual(resp.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin")
+            self.assertIn("frame-ancestors 'none'", resp.headers.get("Content-Security-Policy", ""))
+
+    def test_09_sigils_and_voice_auth_billing_guard(self) -> None:
+        from fastapi.testclient import TestClient
+        import app as api_module
+
+        orig_auth, orig_bill = api_module.auth_hook, api_module.billing_hook
+        api_module.auth_hook = self.auth
+        api_module.billing_hook = self.billing
+        self.addCleanup(setattr, api_module, "auth_hook", orig_auth)
+        self.addCleanup(setattr, api_module, "billing_hook", orig_bill)
+
+        _, u = self.auth.register_customer("sigil-guard@example.com", "StrongPass!123")
+        raw_key = self.auth.create_customer_api_token(u["id"], "sigil-key")["token"]
+        with TestClient(api_module.app) as client:
+            self.assertEqual(client.post("/api/sigils/render", json={"prompt": "phoenix"}).status_code, 401)
+            self.assertEqual(client.post("/api/sigils/from-image", json={"image_base64": "e30="}).status_code, 401)
+            self.assertEqual(client.post("/api/voice/speak", json={"text": "hi"}).status_code, 401)
+
+            hdrs = {"Authorization": f"Bearer {raw_key}"}
+            # 0 tokens -> 402 Insufficient Tokens
+            r402 = client.post("/api/sigils/render", json={"prompt": "phoenix"}, headers=hdrs)
+            self.assertEqual(r402.status_code, 402)
+            # Funded -> fails downstream with 400 (bad b64) or 503 (no weights) -> must refund atomically!
+            self.billing.credit_tokens(user_id=u["id"], email=u["email"], tokens=600, kind="admin_grant")
+            r_bad = client.post("/api/sigils/from-image", json={"image_base64": "!!!"}, headers=hdrs)
+            self.assertGreaterEqual(r_bad.status_code, 400)
+            self.assertEqual(self.billing.get_balance(u["id"]), 600)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

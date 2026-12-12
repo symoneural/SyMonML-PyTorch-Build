@@ -1,4 +1,5 @@
 import React from "react";
+import symonMarkPng from "../assets/symon-mark.png";
 
 const base = {
   width: 18,
@@ -257,5 +258,36 @@ export function IconTerminal(props) {
       <rect x="3" y="4" width="18" height="16" rx="2" />
       <path d="M7 9l3 3-3 3M13 15h4" />
     </svg>
+  );
+}
+
+export function IconSend(props) {
+  return (
+    <svg {...base} {...props}>
+      <line x1="12" y1="19" x2="12" y2="5" />
+      <polyline points="5 12 12 5 19 12" />
+    </svg>
+  );
+}
+
+export function IconStop(props) {
+  return (
+    <svg {...base} {...props}>
+      <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function IconBrandGlyph({ size = 76, className = "", style = {}, ...props }) {
+  return (
+    <img
+      src={symonMarkPng}
+      alt="SyMoNeuRaL"
+      width={size}
+      height={size}
+      className={className}
+      style={{ objectFit: "contain", display: "block", ...style }}
+      {...props}
+    />
   );
 }

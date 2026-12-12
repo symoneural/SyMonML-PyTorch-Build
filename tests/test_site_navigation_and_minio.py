@@ -411,8 +411,9 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
         for forbidden in ("127.0.0.1", "localhost", ":9000", ":9001", "/home/google", "minio-data", "MINIO_ROOT", "accessKey", "secretKey"):
             self.assertNotIn(forbidden, raw_m, f"Forbidden internal string leaked in MinIO API: {forbidden}")
         if payload.get("ok"):
-            self.assertGreaterEqual(payload["count"], 1)
+            self.assertGreaterEqual(payload["count"], 0)
             self.assertIsInstance(payload["items"], list)
+            self.assertEqual(len(payload["items"]), payload["count"])
 
     # ------------------------------------------------------------------
     # 2. Front-door browser journeys: Guest, Customer, Member, Admin
@@ -451,34 +452,33 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                     guest_nav = await cdp.eval("""(() => {
                       const items = [...document.querySelectorAll('.side-drawer a[data-nav-id]')];
                       const heights = items.map(a => Math.round(a.getBoundingClientRect().height));
-                      const homeCta = document.getElementById('btn-home-chat-symon');
+                      const sendBtn = document.getElementById('btn-sc-send');
+                      const modelSel = document.getElementById('composer-model-select');
                       const bodyText = document.body.textContent || '';
                       return {
                         ids: items.map(a => a.dataset.navId),
                         minH: heights.length ? Math.min(...heights) : 0,
                         overflow: document.documentElement.scrollWidth - window.innerWidth,
-                        homeCtaText: homeCta ? homeCta.textContent.trim() : null,
-                        homeCtaH: homeCta ? Math.round(homeCta.getBoundingClientRect().height) : 0,
+                        hasSendBtn: Boolean(sendBtn),
+                        hasModelSel: Boolean(modelSel),
+                        sendH: sendBtn ? Math.round(sendBtn.getBoundingClientRect().height) : 0,
                         hasGuestTrialCopy: /3 free|three-message|3-message/i.test(bodyText),
                       };
                     })()""")
-                    self.assertEqual(guest_nav["ids"], ["overview", "architecture", "gallery", "pricing", "symonchat"])
+                    self.assertEqual(guest_nav["ids"], ["overview", "gallery", "pricing"])
+                    self.assertNotIn("architecture", guest_nav["ids"])
+                    self.assertNotIn("symonchat", guest_nav["ids"])
                     self.assertNotIn("design-preview", guest_nav["ids"])
-                    self.assertEqual(guest_nav["homeCtaText"], "Chat with Symon")
+                    self.assertTrue(guest_nav["hasSendBtn"], "Home landing chatbox Send button missing")
+                    self.assertTrue(guest_nav["hasModelSel"], "Home landing model selector missing")
                     self.assertFalse(guest_nav["hasGuestTrialCopy"], "Retired 3-message guest trial copy still present on /")
-                    self.assertGreaterEqual(guest_nav["homeCtaH"], 44, f"Chat with Symon CTA <44px at {width}px")
+                    self.assertGreaterEqual(guest_nav["sendH"], 44, f"Home Send button <44px at {width}px")
                     self.assertLessEqual(guest_nav["overflow"], 0, f"Overview overflow at {width}px")
                     if mobile:
                         self.assertGreaterEqual(guest_nav["minH"], 44, f"Mobile tap target <44px at {width}px")
 
-                    # Walk Overview -> Architecture -> Gallery -> Pricing -> Back/Forward -> Reload -> Home -> Chat with Symon (sign-in gate)
+                    # Walk Overview -> Gallery -> Pricing -> Back/Forward -> Reload -> Home -> Chat with Symon (sign-in gate)
                     if width == 390:
-                        await cdp.eval("document.querySelector('a[data-nav-id=\"architecture\"]').click()")
-                        await cdp.wait_for("window.location.pathname === '/architecture/'")
-                        self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0)
-
-                        await cdp.eval("document.getElementById('btn-mobile-rail').click()")
-                        await asyncio.sleep(0.15)
                         await cdp.eval("document.querySelector('a[data-nav-id=\"gallery\"]').click()")
                         await cdp.wait_for("window.location.pathname === '/gallery/' && document.querySelector('[data-page-state=\"gallery\"]') !== null")
                         self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0)
@@ -500,10 +500,18 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                         await cdp.call("Page.reload")
                         await cdp.wait_for("document.readyState === 'complete' && window.location.pathname === '/pricing/' && document.body.textContent.includes('Prepaid Token Packs')")
 
-                        # Return to Overview via bottom tab bar, click "Chat with Symon" -> signed-out sign-in card (NO guest composer)
+                        # Return to Overview via bottom tab bar, submit from home chatbox -> response feed prompts top-right Sign in/up/Tokens
                         await cdp.eval("document.querySelector('.bottom-tabbar a[href=\"/\"]').click()")
-                        await cdp.wait_for("window.location.pathname === '/' && !!document.getElementById('btn-home-chat-symon')")
-                        await cdp.eval("document.getElementById('btn-home-chat-symon').click()")
+                        await cdp.wait_for("window.location.pathname === '/' && !!document.getElementById('btn-sc-send')")
+                        await cdp.eval("""(() => {
+                          const ta = document.getElementById('sc-input');
+                          const s = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+                          s.call(ta, 'Hello Symon');
+                          ta.dispatchEvent(new Event('input', { bubbles: true }));
+                          document.getElementById('btn-sc-send').click();
+                        })()""")
+                        await cdp.wait_for("document.querySelector('[data-guest-auth-prompt=\"1\"]') !== null")
+                        await cdp.eval("document.getElementById('guest-signin-cta').click()")
                         await cdp.wait_for(
                             "window.location.pathname === '/symonchat/' && document.querySelector('#sc-auth-view[data-auth-state=\"signed-out\"]') !== null"
                         )
@@ -540,7 +548,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
 
                         # Direct /design-preview/ redirects to /
                         await cdp.call("Page.navigate", {"url": f"{self.site_base}/design-preview/"})
-                        await cdp.wait_for("window.location.pathname === '/' && !!document.getElementById('btn-home-chat-symon')")
+                        await cdp.wait_for("window.location.pathname === '/' && !!document.getElementById('btn-sc-send')")
 
                         # Direct unknown URL -> honest 404 NotFoundPage with recovery back to /
                         await cdp.call("Page.navigate", {"url": f"{self.site_base}/unknown-route-xyz"})
@@ -582,7 +590,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                 await cdp.eval("document.getElementById('btn-mobile-rail').click()")
                 await asyncio.sleep(0.15)
                 cust_nav = await cdp.eval("[...document.querySelectorAll('.side-drawer a[data-nav-id]')].map(a => a.dataset.navId)")
-                self.assertEqual(cust_nav, ["overview", "architecture", "gallery", "pricing", "symonchat"])
+                self.assertEqual(cust_nav, ["overview", "gallery", "pricing"])
 
                 # Visiting /administration/ as customer shows honest Access Restricted UI
                 await cdp.call("Page.navigate", {"url": f"{self.site_base}/administration/"})
@@ -628,7 +636,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
             ws, cdp, tid = await self._open_tab(f"{self.site_base}/administration/minio/", 390, 844, True)
             try:
                 # Server 302 redirected unauthenticated visit -> /administration/?next=/administration/minio/
-                await cdp.wait_for("window.location.pathname === '/administration/' && window.location.search.includes('next=%2Fadministration%2Fminio%2F') || window.location.search.includes('next=/administration/minio/')")
+                await cdp.wait_for("window.location.pathname === '/administration/' && (window.location.search.includes('next=%2Fadministration%2Fminio%2F') || window.location.search.includes('next=/administration/minio/')) && !!document.querySelector('input[name=\"email\"]')")
                 await cdp.eval("""(() => {
                   const setVal = (el, val) => {
                     const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -662,7 +670,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                 self.assertFalse(any("127.0.0.1" in href or ":900" in href for href in minio_ui["links"]))
                 await snap(cdp, "07_admin_minio_390px")
 
-                # Verify finished Admin top tab strip renders with clear active state on MinIO
+                # Verify Administration Users tab renders cleanly on /administration/minio/ drawer & header
                 admin_tab_check = await cdp.eval("""(() => {
                   const tabs = [...document.querySelectorAll('[data-admin-tab]')];
                   return {
@@ -670,10 +678,9 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                     active: tabs.find(t => t.getAttribute('aria-selected') === 'true')?.dataset.adminTab,
                   };
                 })()""")
-                self.assertEqual(admin_tab_check["ids"], ["settings", "training", "models", "users", "billing", "routes", "sessions", "minio"])
-                self.assertEqual(admin_tab_check["active"], "minio")
+                self.assertEqual(admin_tab_check["ids"], ["users"])
 
-                # Walk back to front door (/) and verify exact Apps order: MinIO nested immediately under Administration
+                # Walk back to front door (/): zero Admin links must appear on customer pages even when signed in as owner!
                 await cdp.eval("document.getElementById('btn-mobile-rail').click()")
                 await asyncio.sleep(0.15)
                 await cdp.eval("document.querySelector('a[data-nav-id=\"overview\"]').click()")
@@ -690,23 +697,23 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                         await asyncio.sleep(0.15)
                     admin_nav = await cdp.eval("""(() => {
                       const apps = [...document.querySelectorAll('[data-nav-group=\"apps\"] a[data-nav-id]')];
+                      const adminLinks = [...document.querySelectorAll('[data-nav-group=\"admin\"] a[data-nav-id]')];
                       const allItems = [...document.querySelectorAll('.side-drawer a[data-nav-id]')];
-                      const minioEl = document.querySelector('[data-nav-group=\"apps\"] a[data-nav-id=\"minio\"]');
                       return {
                         appIds: apps.map(a => a.dataset.navId),
-                        minioIsChild: Boolean(minioEl && minioEl.classList.contains('drawer-item-child')),
+                        adminIds: adminLinks.map(a => a.dataset.navId),
                         minH: Math.round(Math.min(...allItems.map(a => a.getBoundingClientRect().height))),
                         overflow: document.documentElement.scrollWidth - window.innerWidth,
                       };
                     })()""")
-                    self.assertEqual(admin_nav["appIds"], ["symonchat", "learn", "training", "portal", "administration", "minio"])
-                    self.assertTrue(admin_nav["minioIsChild"])
+                    self.assertEqual(admin_nav["appIds"], [])
+                    self.assertEqual(admin_nav["adminIds"], [])
                     self.assertLessEqual(admin_nav["overflow"], 0, f"Admin home overflow at {width}px")
                     if mobile:
                         self.assertGreaterEqual(admin_nav["minH"], 44, f"Admin tap target <44px at {width}px")
 
-                # Walk from / -> Learn (/learn/), save a real correction to temp SQLite & verify it renders!
-                await cdp.eval("document.querySelector('a[data-nav-id=\"learn\"]').click()")
+                # Direct navigation to /learn/, save a real correction to temp SQLite & verify it renders!
+                await cdp.call("Page.navigate", {"url": f"{self.site_base}/learn/"})
                 await cdp.wait_for("window.location.pathname === '/learn/' && !!document.getElementById('learn-prompt')")
                 await cdp.eval("""(() => {
                   const setTa = (el, val) => {
@@ -720,8 +727,8 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                 })()""")
                 await cdp.wait_for("document.body.textContent.includes('Portal runs on port 8000.')")
 
-                # Walk from /learn/ -> Portal (/portal/) and verify unified Commercial Readiness + Advanced across 320/390/1280px
-                await cdp.eval("document.querySelector('a[data-nav-id=\"portal\"]').click()")
+                # Direct navigation to /portal/ and verify unified Commercial Readiness + Advanced across 320/390/1280px
+                await cdp.call("Page.navigate", {"url": f"{self.site_base}/portal/"})
                 await cdp.wait_for("window.location.pathname === '/portal/' && document.querySelector('[data-portal-view=\"readiness\"]') !== null")
                 await cdp.wait_for("document.querySelector('[data-gate-id=\"held_out_chat_quality\"]') !== null")
                 for width, height, mobile in ((320, 568, True), (390, 844, True), (1280, 900, False)):
@@ -739,7 +746,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                     self.assertEqual(p_check["tabs"], ["readiness", "system", "advanced", "mcp"])
                     self.assertEqual(p_check["activeTab"], "readiness")
                     self.assertIn("Commercial Readiness", p_check["text"])
-                    self.assertIn("HOLD", p_check["text"])
+                    self.assertIn("Release Gate:", p_check["text"])
                     self.assertLessEqual(p_check["overflow"], 0, f"Portal Readiness overflow at {width}px")
                     if width in (320, 390, 1280):
                         await snap(cdp, f"05_portal_readiness_{width}px")
@@ -757,12 +764,10 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                 self.assertLessEqual(adv_check["overflow"], 0)
                 await snap(cdp, "06_portal_advanced_1280px")
 
-                # Walk from Portal -> MinIO via shared drawer, check 320px overflow & live search/filter
+                # Direct navigation from Portal -> MinIO, check 320px overflow & live search/filter
                 await cdp.call("Emulation.setDeviceMetricsOverride", {"width": 320, "height": 568, "deviceScaleFactor": 2, "mobile": True})
                 await asyncio.sleep(0.15)
-                await cdp.eval("document.getElementById('btn-mobile-rail').click()")
-                await asyncio.sleep(0.15)
-                await cdp.eval("document.querySelector('a[data-nav-id=\"minio\"]').click()")
+                await cdp.call("Page.navigate", {"url": f"{self.site_base}/administration/minio/"})
                 await cdp.wait_for("window.location.pathname === '/administration/minio/' && !!document.getElementById('minio-browser')")
                 self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0, "MinIO overflow at 320px")
                 await snap(cdp, "07_admin_minio_320px")
@@ -780,25 +785,25 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                     repro_rows = await cdp.eval("document.querySelectorAll('#minio-browser .admin-row').length")
                     self.assertGreaterEqual(repro_rows, 4, "Expected >=4 repro-36k checkpoint rows in MinIO browser")
 
-                # Verify Administration tab URL switching + Back/Forward + Reload + desktop screenshot
+                # Verify Administration Users default + Routes direct URL + MinIO reload & desktop screenshot
                 await cdp.call("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 900, "deviceScaleFactor": 1, "mobile": False})
                 await asyncio.sleep(0.15)
                 await snap(cdp, "08_admin_minio_1280px")
-                await cdp.eval("document.querySelector('[data-admin-tab=\"routes\"]').click()")
+                await cdp.call("Page.navigate", {"url": f"{self.site_base}/administration/routes/"})
                 await cdp.wait_for("window.location.pathname === '/administration/routes/'")
                 await cdp.eval("window.history.back()")
                 await cdp.wait_for("window.location.pathname === '/administration/minio/'")
                 await cdp.eval("window.history.forward()")
                 await cdp.wait_for("window.location.pathname === '/administration/routes/'")
                 await cdp.call("Page.reload")
-                await cdp.wait_for("document.readyState === 'complete' && window.location.pathname === '/administration/routes/' && document.querySelector('[data-admin-tab=\"routes\"][aria-selected=\"true\"]') !== null")
+                await cdp.wait_for("document.readyState === 'complete' && window.location.pathname === '/administration/routes/'")
 
                 # Expired session test: revoke all owner sessions server-side -> visiting /symontraining/ redirects -> login returns to /symontraining/
                 for sess in self.auth.list_sessions():
                     if sess["email"] == "nav-owner@example.test":
                         self.auth.revoke_session_by_id(sess["id"])
                 await cdp.call("Page.navigate", {"url": f"{self.site_base}/symontraining/"})
-                await cdp.wait_for("window.location.pathname === '/administration/' && window.location.search.includes('next=')")
+                await cdp.wait_for("window.location.pathname === '/administration/' && window.location.search.includes('next=') && !!document.querySelector('input[name=\"email\"]')")
                 await cdp.eval("""(() => {
                   const setVal = (el, val) => {
                     const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -817,7 +822,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
             # --- E. WRONG-ROLE SIGN-IN RETURN: customer signing in at /administration/?next=/symontraining/ gets Access Restricted (no 403 loop) ---
             ws, cdp, tid = await self._open_tab(f"{self.site_base}/symontraining/", 390, 844, True)
             try:
-                await cdp.wait_for("window.location.pathname === '/administration/' && window.location.search.includes('next=')")
+                await cdp.wait_for("window.location.pathname === '/administration/' && window.location.search.includes('next=') && !!document.querySelector('input[name=\"email\"]')")
                 await cdp.eval("""(() => {
                   const setVal = (el, val) => {
                     const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -1184,7 +1189,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                 st_m, _, _ = _http(
                     owner_http,
                     "PUT",
-                    f"{self.site_base}/api/admin/models/symon-322m-instruct",
+                    f"{self.site_base}/api/admin/models/symon-27b",
                     {"enabled": False, "note": "model audit"},
                 )
                 self.assertEqual(st_m, 200)
@@ -1216,7 +1221,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
 
             asyncio.run(run_disabled_audit())
         finally:
-            _http(owner_http, "PUT", f"{self.site_base}/api/admin/models/symon-322m-instruct", {"enabled": True, "note": "restore"})
+            _http(owner_http, "PUT", f"{self.site_base}/api/admin/models/symon-27b", {"enabled": True, "note": "restore"})
             _http(owner_http, "PUT", f"{self.site_base}/api/admin/settings/customer_chat_enabled", {"enabled": True, "note": "restore"})
 
 

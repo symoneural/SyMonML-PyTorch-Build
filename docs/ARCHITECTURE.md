@@ -1,0 +1,45 @@
+# SyMoNeuRaL — Live Architecture
+
+Commercial architecture overview for **SymonStack** (`Symon 27B` / `Qwen3.8-27B` `Apache-2.0` + `SSD-1B` Visual Engine + Open MCP Gateway). Network-specific residential IPs and secrets live strictly outside Git (`~/.config/`).
+
+---
+
+## 1. End-to-End Request Flow
+
+1. Client hits `https://symoneural.com/` (web browser, OpenAI Bearer API client, or iPhone `SymonControl`).
+2. **Caddy** (`caddy.service`, `*:80` & `*:443`) terminates TLS and proxies routes:
+   - `/api/billing/webhook` -> Engine Webhook Edge (`127.0.0.1:9100`, verifies `Stripe-Signature` HMAC-SHA256)
+   - `/docs*`, `/openapi.json*`, `/symon_links/*` -> `symon-links` (`127.0.0.1:65080`)
+   - `/`, `/gallery*`, `/pricing*`, `/terms*`, `/privacy*`, `/symonchat*`, `/portal*`, `/administration*`, `/learn*`, `/api*`, `/v1*`, `/mcp*` -> Flask Portal (`127.0.0.1:8000`, `flush_interval -1` for unbuffered SSE)
+3. **Flask Portal** (`127.0.0.1:8000`) serves the built React/Vite bundle (`portal/web/dist/`) with strict CSP & security headers and proxies `/api/*` + `/v1/*` to **FastAPI Engine** over a private Unix Domain Socket (`~/.config/symon/run/symon-api.sock`, mode `0600`).
+4. **Hybrid `uds` + `stdio` Inference Layer:**
+   - [cpp_stdio_client.py](file:///home/google/SymonStack/engine/api/hooks/cpp_stdio_client.py) drives `engine/cpp/symon-stdio` (`symon_stdio.cpp` compiled against local `llama-server` / CUDA headers) or `symon-api.sock` UDS workers for zero-TCP-loopback overhead inside the host.
+   - `Symon 27B` (`Symon-27B-IQ4_XS.gguf`, `Qwen3.8-27B` Apache-2.0 QLoRA + IMatrix calibration) executes with `CPP_GPU_LAYERS=999` on dedicated compute (`RTX 5070 Ti 16GB`, `~14.0 GiB` VRAM), with coordinated GPU leasing (`gpu_changer.py`) for on-demand `SSD-1B` image & Sigil renders (`500`–`750` tokens).
+5. **Open MCP & Public Intelligence Gateway:**
+   - [open_mcp_gateway.py](file:///home/google/SymonStack/engine/api/hooks/open_mcp_gateway.py) & [mcp_stdio_client.py](file:///home/google/SymonStack/engine/api/hooks/mcp_stdio_client.py) expose curated keyless remote MCP servers and local `stdio` public-intel providers (`symon-public-intel`) with private-network SSRF blocking (`127.0.0.0/8`, `10/8`, `172.16/12`, `192.168/16`, `169.254/16`), dynamic per-request tool filtering, caching (`open_mcp_cache.sqlite`), and Privacy Mode enforcement (`Strict Local`, `Anonymous`, `Full`).
+6. **Billing, Fair Queueing & First-Party `/suggest`:**
+   - [billing_hook.py](file:///home/google/SymonStack/engine/api/hooks/billing_hook.py) enforces atomic pre-request token reservations (`SELECT ... WHERE balance >= reserve`), Stripe Checkout + idempotent HMAC webhook crediting + `charge.refunded`/`charge.dispute.created` clawback, and `$9 / $24 / $59` commercial packs.
+   - [queue_guard.py](file:///home/google/SymonStack/engine/api/hooks/queue_guard.py) protects compute via per-customer concurrency & RPM caps, weighted Ultra lanes (`1.5x`), and Waiting Lounge SSE heartbeats.
+   - [feedback_hook.py](file:///home/google/SymonStack/engine/api/hooks/feedback_hook.py) powers the zero-token `/suggest` customer feedback tool and centralized Admin Feedback Inbox.
+
+---
+
+## 2. Internal Service Architecture
+
+| Transport / Bind | Component | Role | Code Path |
+| :--- | :--- | :--- | :--- |
+| `*:80` / `*:443` | Caddy (`caddy.service`) | Public TLS reverse proxy | `/etc/caddy/Caddyfile` |
+| `127.0.0.1:8000` | Flask + Waitress (`portal/`) | Static SPA host + UDS proxy | [flask_app.py](file:///home/google/SymonStack/portal/flask_app.py) |
+| Unix Socket `0600` (`symon-api.sock`) | FastAPI Engine (`engine/api/`) | Auth, billing, inference, MCP, `/suggest` | [app.py](file:///home/google/SymonStack/engine/api/app.py) |
+| `stdio` + Internal Loopback | Native C++ / CUDA LLM (`engine/cpp/`) | `Symon 27B` (`IQ4_XS`) inference | [symon_stdio.cpp](file:///home/google/SymonStack/engine/cpp/symon_stdio.cpp) |
+| `stdio` (JSON-RPC) | MCP Servers (`bridges/mcp-*`) | First-party tools + public intelligence | [stdio_server.py](file:///home/google/SymonStack/bridges/mcp-inputs/symon-public-intel/stdio_server.py) |
+| `127.0.0.1:9000` / `:9001` | MinIO S3 (`minio.service`) | Artifact & SQLite backup object store | [backup_hook.py](file:///home/google/SymonStack/engine/api/hooks/backup_hook.py) |
+
+---
+
+## 3. Data Persistence & Recovery
+
+* **SQLite WAL Databases (`engine/api/data/` — gitignored):**
+  `symon_auth.sqlite3`, `symon_billing.sqlite3`, `symon_feedback.sqlite3`, `symon_memory.sqlite3`, `symon_dots.sqlite3`, `symon_ide_jobs.sqlite3`, and `open_mcp_cache.sqlite`.
+* **Automated Online Hot Backups:**
+  `backup_hook.py` performs consistent SQLite `sqlite3.Connection.backup()` snapshots with integrity checks, rotation, and restore verification (avoiding unsafe raw file copies under live WAL writes).

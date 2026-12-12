@@ -21,6 +21,7 @@ from pathlib import Path
 DOCS_DIR = Path(__file__).resolve().parent
 OUT_PDF = DOCS_DIR / "Symon_Model_Roadmap_and_Repo_Plan.pdf"
 ICLOUD_PDF = Path("/home/google/icloud/Symon_Model_Roadmap_and_Repo_Plan.pdf")
+SYMONFLEX_PDF = Path("/home/google/icloud/SYMONFLEX/Symon_Model_Roadmap_and_Repo_Plan.pdf")
 
 
 def _find_chromium() -> str:
@@ -139,10 +140,10 @@ MODELS = [
         "sft": "Cached 4K code dialogues + deterministic FIM spans",
         "rl": "Subprocess Python unit-test pass/fail RL + DPO",
         "serve": "~7.2-9.0 GB Q4_K_M on 5070 Ti (A–C fit <=1.1 GiB); Commercial CPU :9200 serves Apache-2.0 gpt-oss-20b",
-        "train_fit": "E (2.96B) running cleanly at ~2.4k tok/s (12.65/13.62 GB VRAM) on 5070 Ti",
+        "train_fit": "E (2.96B) running cleanly at ~1.8k-2.4k tok/s (12.65/13.62 GB VRAM) on 5070 Ti",
         "reuse": "Two-Track IP: 100% First-Party Scratch (A–E) + Commercial CPU Open-Weight (:9200)",
         "pdf_time": "A/B/C DONE · E (2.96B) active LIVE · F/14B cluster phase",
-        "new_time": "Coder-C (560M) DONE (step 2,772) -> Coder-E (2.96B) LIVE NOW -> Commercial Revenue Funded Hardware",
+        "new_time": "Coder-C DONE (step 2,772) -> Coder-E (2.96B) LIVE NOW (step 775+) -> Revenue Funded Hardware",
         "verdict": ("LATER SCALE", "focus"),
         "disk": "~28-30 GB BF16 / ~8.5-9.0 GB Q4_K_M (~150 MB LoRA)",
         "col_cls": "col-focus",
@@ -248,18 +249,18 @@ MODELS = [
         "state": "LIVE NOW: Coder-A/B/C & ASAP-4 DONE (106 obj / 95 GiB MinIO) · Symon-Coder-E (2.96B) LIVE",
         "type": "Two-Track Commercial + Sovereign R&D (0 MiB VRAM CPU Serving + GPU Training)",
         "sources": "Track 1 Scratch: FineWeb-Edu + OpenCodeInstruct + SmolTalk/oasst2/Aya + HelpSteer2 · Track 2 Commercial: Apache-2.0 gpt-oss-20b CPU",
-        "corpus": "Pre-cached NVMe: 81.3k Coder SFT + 68.7k Instruct SFT + 11.7k DPO + 2.96B Coder-E active",
-        "twist": "0 MiB GPU stolen: gpt-oss-20b MXFP4 runs 8.28 tok/s on CPU/DDR4 + Symon Dot + SymonControl iOS",
-        "ctx": "4K First-Party · 8K Commercial CPU · API Keys + Stripe Wallet",
+        "corpus": "Pre-cached NVMe: 81.3k Coder SFT + 68.7k Instruct SFT + 11.7k DPO + 2.96B Coder-E (step 775+)",
+        "twist": "0 MiB GPU stolen: gpt-oss-20b MXFP4 runs 8.28 tok/s idle / 6.84 tok/s under train + SymonControl + SymonTV",
+        "ctx": "4K First-Party · 8K Commercial CPU · API Keys + Stripe + WireGuard Ingress",
         "sft": "Coder-6500 & Instruct-4K DONE · Symon-Coder-C (560M) DONE · Symon-Coder-E (2.96B) LIVE",
         "rl": "Coder-B (FIM+RL) DONE; 6500-DPO (62.5%); 4K-DPO (79.2%); Symon-Coder-E active",
-        "serve": "CPU :9200 gpt-oss-20b MXFP4 (Apache-2.0) · NVMe /MinIO 670G · First-Party 27 GGUFs archived",
-        "train_fit": "2.96B Coder-E running 2.4k tok/s (12.65/13.62 GB VRAM) while CPU serves :9200 cleanly",
-        "reuse": "TWO-TRACK LAUNCH: Commercial API + Symon Dot + SymonControl iOS fund next AI node",
-        "pdf_time": "~2 days 322M scratch · Two-Track Commercial LIVE",
-        "new_time": "Coder-C DONE -> Coder-E (2.96B) LIVE · Commercial Pro 20B CPU + Dot + iOS App LIVE",
+        "serve": "CPU :9200 gpt-oss-20b MXFP4 (Apache-2.0) · /MinIO 670G · 9 HF / 27 GGUFs",
+        "train_fit": "2.96B Coder-E running ~1.8k-2.4k tok/s (12.65/13.62 GB VRAM) while CPU serves :9200 cleanly",
+        "reuse": "TWO-TRACK LAUNCH: Commercial API + SymonControl iOS (Train tab) + SymonTV APK",
+        "pdf_time": "~2 days 322M scratch · Two-Track Commercial + Mobile/TV LIVE",
+        "new_time": "Coder-C DONE -> Coder-E (2.96B) LIVE · Pro 20B CPU + iOS Train App + TV APK LIVE",
         "verdict": ("COMMERCIAL + R&D LIVE", "live"),
-        "disk": "670G /MinIO (568G free) · 246G /SymonCloud (141G free) · 768G /home (199G free)",
+        "disk": "670G /MinIO (568G free) · 246G /SymonCloud (141G free) · 768G /home (221G free)",
         "col_cls": "col-live",
     },
 ]
@@ -310,7 +311,7 @@ def _render_html() -> str:
             row("Original PDF Est. Time<br>(on 5070 Ti)", lambda m: m["pdf_time"]),
             row("Updated Assessed Time<br>(After Setup on SYMON)", lambda m: f"<strong>{m['new_time']}</strong>"),
             row("Assessment vs. PDF", verdict_cell),
-            row("Est. Disk &amp; NVMe Note<br>(349G /home + 103G /MinIO)", lambda m: m["disk"]),
+            row("Est. Disk &amp; NVMe Note<br>(768G /home · 670G /MinIO)", lambda m: m["disk"]),
         ]
     )
 
@@ -566,32 +567,32 @@ def _render_html() -> str:
     <div>
       <div class="kicker">SyMoNeuRaL Commercial &amp; First-Party Engineering Blueprint · Updated Dec 11, 2026</div>
       <h1>Symon model roadmap, commercial revenue &amp; repo plan</h1>
-      <div class="subtitle">SYMON (i9-10900KF · 94 GiB RAM · 768G /home + 670G /MinIO + 246G /SymonCloud · RTX 5070 Ti 16,303 MiB sm_120) · Two-Track Commercial + First-Party IP · Mirrored to iCloud.</div>
+      <div class="subtitle">SYMON (i9-10900KF · 94 GiB RAM · 768G /home (221G free) + 670G /MinIO (568G free) + 246G /SymonCloud · RTX 5070 Ti 16,303 MiB sm_120) · Two-Track + Mobile/TV · Mirrored to iCloud.</div>
     </div>
-    <div class="pill-top">Track 1 Scratch: Coder-C (560M) DONE · Coder-E (2.96B) LIVE | Track 2 Commercial: Pro 20B CPU + Dot + SymonControl iOS</div>
+    <div class="pill-top">Track 1 Scratch: Coder-C (560M) DONE · Coder-E (2.96B) LIVE | Track 2 Commercial: Pro 20B CPU + iOS Train + SymonTV</div>
   </div>
 
   <div class="top-cards">
     <div class="card3">
       <h2>01 Commercial Launch (0 MiB VRAM CPU Serving)</h2>
-      <p><strong>CPU Shootout Winner (`:9200`):</strong> Benchmarked Apache-2.0 candidates; <strong><code>gpt-oss-20b MXFP4</code></strong> (3.6B active MoE) ran <code>8.28 tok/s</code> with clean HMAC webhook &amp; JSON tool output (beating Qwen2.5-Coder-7B &amp; Qwen3-4B).</p>
-      <p><strong>Revenue Surfaces:</strong> OpenAI Customer API keys (<code>symon_live_*</code>), <strong>Symon Dot</strong> (<code>Meet Your Dot</code>), Stripe token wallet, B2B appliances (<code>$500–$2,500</code>), &amp; native iOS app <strong><code>SymonControl</code></strong>.</p>
+      <p><strong>CPU Shootout Winner (<code>:9200</code>):</strong> Apache-2.0 <strong><code>gpt-oss-20b MXFP4</code></strong> (<code>12.83 GiB</code>, 3.6B active MoE) ran <code>8.28 tok/s</code> idle / <code>6.84 tok/s</code> alongside live GPU training with zero PyTorch overhead.</p>
+      <p><strong>Apps &amp; Revenue:</strong> Customer API keys (<code>symon_live_*</code>), Stripe wallet, B2B appliances (<code>$500–$2,500</code>), native iOS <strong><code>SymonControl</code></strong> (live <code>Train</code> telemetry tab, <code>3.9M</code>), &amp; <strong><code>SymonTV.apk</code></strong> (<code>2.3M</code>).</p>
     </div>
     <div class="card3">
       <h2>02 First-Party R&amp;D: Coder-C DONE &rarr; Coder-E (2.96B) LIVE</h2>
-      <p><strong>Verified S3 Vault (<code>106</code> objs / <code>95 GiB</code>):</strong> <code>/MinIO</code> expanded to <code>670G</code> (<code>568G</code> free), <code>/SymonCloud</code> trimmed to <code>246G</code> (<code>141G</code> free) with <code>symon-rclone-move</code> draining <code>gdrive</code>. <code>Symon-Coder-C</code> (<code>560M</code>) completed step <code>2,772</code>.</p>
-      <p><strong><code>Symon-Coder-E</code> (<code>2.96B</code> Scratch) ACTIVE:</strong> Running live on RTX 5070 Ti (<code>12.65/13.62 GB VRAM</code>, ~<code>2.4k tok/s</code>) strictly isolated from Apache-2.0 commercial serving.</p>
+      <p><strong>Verified S3 Vault (<code>106</code> objs / <code>95 GiB</code>):</strong> <code>/MinIO</code> expanded to <code>670G</code> (<code>568G</code> free), <code>/SymonCloud</code> trimmed to <code>246G</code> (<code>141G</code> free) with <code>symon-rclone-move</code> draining <code>gdrive</code>. <code>Symon-Coder-C</code> (<code>560M</code>) finished step <code>2,772</code> (<code>val 4.6787</code>).</p>
+      <p><strong><code>Symon-Coder-E</code> (<code>2.96B</code> Scratch) ACTIVE:</strong> Running live on RTX 5070 Ti (<code>12.65/13.62 GB VRAM</code>, <code>step 775+</code>, best <code>val_loss 6.0135 / ppl 408.9</code>, ~<code>1.8k–2.4k tok/s</code>) isolated via <code>CPUOffloadedAdamW</code>.</p>
     </div>
     <div class="card3">
-      <h2>03 Packages audit: clean `.venv` &amp; `107/107` tests</h2>
-      <p><strong>Verified Stack (`make test` GREEN):</strong> <code>training/test_all.py</code> (<code>12/12</code>), stack (<code>7/7</code>), unit (<code>107/107</code>), preflight (<code>23/23</code>). First-party engine apps (`ravencalc`, `sigils`, `streamer`, `voice`, `live`) &amp; Apple <code>SymonKit</code> wired cleanly.</p>
-      <p><strong>100% Own-Weights Discipline:</strong> Zero third-party base checkpoints or external adapter shortcuts touch this workspace. Every 2B–21B track is reserved strictly for future multi-GPU first-party cluster scratch training.</p>
+      <h2>03 Verified Stack, Ingress &amp; 100% Own-Weights Discipline</h2>
+      <p><strong>Suite &amp; Ingress GREEN:</strong> Unit tests (<code>116/116 OK</code>), <code>SymonKit</code> Swift (<code>8/8</code>), <code>SymonTV</code> JUnit (<code>3/3</code>), preflight (<code>23/23</code>), and public HTTPS <code>symoneural.com</code> (<code>200 OK</code> via persistent <code>wg0</code> policy routing).</p>
+      <p><strong>100% Own-Weights Discipline:</strong> Zero third-party base checkpoints or adapters touch Sovereign R&amp;D. All 9 exported HF releases / 27 native <code>symon</code> GGUFs + <code>Symon-Coder-E</code> stay strictly <code>first_party_scratch</code>.</p>
     </div>
   </div>
 
   <div class="sec-bar">
     <h2>Model Comparison — Updated SYMON Assessment (RTX 5070 Ti 16.3 GiB)</h2>
-    <span class="sec-note">Direct 100% first-party path is LIVE (Col 10 &rarr; ASAP-4 Imager &rarr; Col 1 0.5B scratch on 5070 Ti); Cols 2–9 are strictly future multi-GPU cluster scratch tracks (zero external base weights).</span>
+    <span class="sec-note">Direct 100% first-party path is LIVE (Col 10 &rarr; ASAP-4 Imager &rarr; Coder-B/C DONE &rarr; Coder-E 2.96B LIVE); Cols 2–9 prep multi-GPU cluster &amp; local R&amp;D tracks.</span>
   </div>
 
   <table class="matrix">
@@ -606,28 +607,28 @@ def _render_html() -> str:
     </tbody>
   </table>
 
-  <div class="bot-title">Active Overnight Pipeline, Reliability Watchdog &amp; Package Separation</div>
+  <div class="bot-title">Active Live Pipeline, External /MinIO Vault, Ingress &amp; SYMONFLEX Packaging</div>
   <div class="bot-cards">
     <div class="box">
       <h3>Active 100% first-party continuous queue</h3>
-      <p><strong>Rung A/B + ASAP 4/4 DONE:</strong> <code>Coder-6500</code> SFT+DPO, <strong>Coder-B (FIM+RL)</strong> (9 HF / 27 GGUFs) and <code>Sticker</code>/<code>Upscale</code>/<code>Generate</code>/<code>Restyle</code> all finished cleanly (<code>101/101</code> completed on <code>/MinIO</code> = <code>88.55 GiB</code>).</p>
-      <p><strong>Coder Ladder Live (<code>coder_ladder_local_v1</code>):</strong> <strong>Symon-Coder-C (<code>560M</code> Scratch)</strong> training live on 5070 Ti &rarr; <strong>Symon-Coder-D (<code>1.16B</code> Scratch)</strong> next.</p>
+      <p><strong>Rungs A–C + ASAP 4/4 DONE:</strong> <code>Coder-6500</code> SFT+DPO, <strong>Coder-B (FIM+RL)</strong> (<code>9</code> HF / <code>27</code> GGUFs), <strong>Coder-C (560M)</strong>, and ASAP 4/4 finished cleanly (<strong><code>106</code> objects / <code>95 GiB</code></strong> in MinIO).</p>
+      <p><strong>Coder Ladder Live (<code>coder_ladder_local_v1</code>):</strong> <strong>Symon-Coder-E (<code>2.96B</code> Scratch)</strong> training live on RTX 5070 Ti + 94G DDR4 (<code>CPUOffloadedAdamW</code>), <code>0</code> restarts, <code>val_loss 6.0135</code> at step 760.</p>
     </div>
     <div class="box">
-      <h3>Persistence, External /MinIO &amp; Satechi BiSync</h3>
-      <p><strong>Dynamic Satechi NVMe Layout:</strong> <code>minio.service</code> runs on <code>/MinIO</code> (<code>/dev/sda1</code>, <code>103G</code>, <code>101</code> objects) beside <code>/SymonCloud</code> (<code>/dev/sda2</code>, <code>813G</code>, live <code>rclone bisync</code> for <code>~/gdrive</code>) &amp; <code>/home</code> (<code>768G</code>).</p>
-      <p><strong>iCloud &amp; Cloud Mirror:</strong> Every regeneration via <code>build_brief_pdf.py</code> auto-mirrors to <code>/home/google/icloud/Symon_Model_Roadmap_and_Repo_Plan.pdf</code> alongside <code>SYMONFLEX</code>.</p>
+      <h3>Persistence, External /MinIO, Ingress &amp; SYMONFLEX</h3>
+      <p><strong>Dynamic Satechi NVMe &amp; Ingress:</strong> <code>minio.service</code> runs on <code>/MinIO</code> (<code>/dev/sda1</code>, <code>670G</code>, <code>568G</code> free) beside <code>/SymonCloud</code> (<code>/dev/sda2</code>, <code>246G</code>, <code>symon-rclone-move</code> draining <code>gdrive</code>) &amp; persistent <code>wg0</code> split rules.</p>
+      <p><strong>Auto-Synced Docs:</strong> Regenerated blueprints + <code>local ai decision</code> + <code>NetworkInfo</code> mirror directly to <code>/home/google/icloud/SYMONFLEX/</code> via <code>rclone-icloud</code>.</p>
     </div>
     <div class="box">
-      <h3>Direct Next Scale-Up (100% First-Party Scratch)</h3>
-      <p><strong>Unified Clean <code>.venv</code> Only:</strong> Zero external base downloads or third-party wrapper dependencies across any run or export (<code>SymonForCausalLM</code> / <code>symon</code> native arch).</p>
-      <p><strong>Next On-Box Compute Allocation:</strong> Right now training <strong>Symon-Coder-C</strong> (<code>560M</code> scratch) &rarr; <strong>Symon-Coder-D</strong> (<code>1.16B</code> scratch), reserving 2B–21B purely for multi-GPU cluster runs.</p>
+      <h3>Direct Next Scale-Up &amp; Client Surfaces</h3>
+      <p><strong>Native Client Ecosystem:</strong> Unified <code>.venv</code> backend serves OpenAI API, iOS <strong>SymonControl</strong> (<code>Train</code> stream), &amp; <strong>SymonTV.apk</strong> (<code>minSdk 28</code>) for Sony BRAVIA + Fire Stick.</p>
+      <p><strong>Next Hardware &amp; Scale Rung:</strong> <code>Symon-Coder-E</code> (<code>2.96B</code>) funded by Apache-2.0 CPU Pro 20B commercial revenue toward multi-GPU <code>Coder-F</code> (<code>6.93B</code>) &amp; <code>14B-Coder</code>.</p>
     </div>
   </div>
 
   <div class="ftr">
-    <span><strong>SYMONSTACK / DIRECT FIRST-PARTY ROADMAP</strong> · 100% scratch-owned weights (SymonSaysLLC); zero external base models or external adapters; 2B–21B reserved for multi-GPU cluster scratch.</span>
-    <span><strong>A2 LANDSCAPE | CODER-A/B + ASAP-4 DONE · CODER-C (560M) LIVE | DEC 11, 2026</strong></span>
+    <span><strong>SYMONSTACK / DIRECT FIRST-PARTY ROADMAP</strong> · 100% scratch-owned weights (SymonSaysLLC); commercial CPU Pro 20B strictly isolated on :9200; WireGuard HTTPS 200 OK.</span>
+    <span><strong>A2 LANDSCAPE | CODER-A/B/C + ASAP-4 DONE · CODER-E (2.96B) + PRO 20B LIVE | DEC 11, 2026</strong></span>
   </div>
 </div>
 </body>
@@ -671,9 +672,10 @@ def main() -> None:
     assert "Pages:           1" in info or "Pages:          1" in info or "Pages: 1" in " ".join(info.split()), (
         f"Expected 1 page A2 PDF, got:\n{info}"
     )
-    if ICLOUD_PDF.parent.is_dir():
-        shutil.copyfile(OUT_PDF, ICLOUD_PDF)
-        print(f"Mirrored to iCloud rclone mount -> {ICLOUD_PDF} ({ICLOUD_PDF.stat().st_size} bytes)")
+    for target in (ICLOUD_PDF, SYMONFLEX_PDF):
+        if target.parent.is_dir():
+            shutil.copyfile(OUT_PDF, target)
+            print(f"Mirrored to iCloud rclone mount -> {target} ({target.stat().st_size} bytes)")
 
 
 if __name__ == "__main__":
