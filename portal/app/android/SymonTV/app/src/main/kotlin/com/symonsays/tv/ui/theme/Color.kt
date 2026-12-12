@@ -3,19 +3,19 @@ package com.symonsays.tv.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val TvBg = Color(0xFF090D10)
-val TvSurface = Color(0xFF11181E)
-val TvSurfaceAlt = Color(0xFF162028)
-val TvFocusedBg = Color(0xFF173527)
-val TvEmerald = Color(0xFF2EE08A)
-val TvAmber = Color(0xFFFFAB3D)
+val TvBg = Color(0xFF171715)
+val TvSurface = Color(0xFF1E1E1C)
+val TvSurfaceAlt = Color(0xFF262623)
+val TvFocusedBg = Color(0xFF1B3023)
+val TvEmerald = Color(0xFF2DBE60)
+val TvAmber = Color(0xFFE5A03C)
 val TvRed = Color(0xFFEF5350)
-val TvText = Color(0xFFEDF7F1)
-val TvMuted = Color(0xFF93B3A4)
-val TvBorder = Color(0xFF23323C)
+val TvText = Color(0xFFECEAE4)
+val TvMuted = Color(0xFFA8A49B)
+val TvBorder = Color(0xFF2E2E2A)
 
 val primaryDark = TvEmerald
-val primaryContainerDark = Color(0xFF103B28)
+val primaryContainerDark = Color(0xFF1B3023)
 val secondaryDark = TvAmber
 val tertiaryDark = Color(0xFF4ECDC4)
 

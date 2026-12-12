@@ -8,8 +8,10 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, FastAPI
+from fastapi.responses import Response
 
 from . import live, ravencalc, remix, sigils, streamer, voice
+from .shared_theme import PORTFOLIO_SURFACES, SYMON_DESIGN_TOKENS, render_shared_theme_css
 
 apps_router = APIRouter(tags=["apps"])
 
@@ -27,6 +29,11 @@ def apps_status() -> dict[str, Any]:
     return {
         "schema": 1,
         "count": len(units),
+        "theme": {
+            "endpoint": "/api/apps/theme.css",
+            "tokens": dict(SYMON_DESIGN_TOKENS),
+        },
+        "portfolio": dict(PORTFOLIO_SURFACES),
         "apps": {u.get("id", f"app_{idx}"): u for idx, u in enumerate(units)},
         "units": units,
     }
@@ -35,6 +42,11 @@ def apps_status() -> dict[str, Any]:
 @apps_router.get("/api/apps")
 def list_engine_apps() -> dict[str, Any]:
     return {"ok": True, **apps_status()}
+
+
+@apps_router.get("/api/apps/theme.css")
+def get_apps_theme_css() -> Response:
+    return Response(content=render_shared_theme_css(), media_type="text/css; charset=utf-8")
 
 
 def register_app_routers(app: FastAPI) -> None:

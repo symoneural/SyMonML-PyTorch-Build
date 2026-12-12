@@ -24,6 +24,10 @@ public struct ChatCompletionRequest: Codable, Sendable, Equatable {
     public let temperature: Double
     public let maxTokens: Int?
     public let stream: Bool
+    public let reasoning: Bool?
+    public let reasoningEffort: String?
+    public let openMcpEnabled: Bool?
+    public let privacyMode: String?
 
     enum CodingKeys: String, CodingKey {
         case model
@@ -31,6 +35,10 @@ public struct ChatCompletionRequest: Codable, Sendable, Equatable {
         case temperature
         case maxTokens = "max_tokens"
         case stream
+        case reasoning
+        case reasoningEffort = "reasoning_effort"
+        case openMcpEnabled = "open_mcp_enabled"
+        case privacyMode = "privacy_mode"
     }
 
     public init(
@@ -38,13 +46,21 @@ public struct ChatCompletionRequest: Codable, Sendable, Equatable {
         messages: [ChatCompletionMessage],
         temperature: Double = 0.2,
         maxTokens: Int? = 512,
-        stream: Bool = false
+        stream: Bool = false,
+        reasoning: Bool? = nil,
+        reasoningEffort: String? = nil,
+        openMcpEnabled: Bool? = nil,
+        privacyMode: String? = nil
     ) {
         self.model = model
         self.messages = messages
         self.temperature = temperature
         self.maxTokens = maxTokens
         self.stream = stream
+        self.reasoning = reasoning
+        self.reasoningEffort = reasoningEffort
+        self.openMcpEnabled = openMcpEnabled
+        self.privacyMode = privacyMode
     }
 }
 
@@ -90,6 +106,12 @@ public struct SSEDeltaChunk: Codable, Sendable, Equatable {
         public struct Delta: Codable, Sendable, Equatable {
             public let role: String?
             public let content: String?
+            public let reasoningContent: String?
+
+            enum CodingKeys: String, CodingKey {
+                case role, content
+                case reasoningContent = "reasoning_content"
+            }
         }
 
         public let index: Int?
@@ -106,6 +128,7 @@ public struct SSEDeltaChunk: Codable, Sendable, Equatable {
     }
 
     public let choices: [Choice]
+    public let usage: ChatUsageSummary?
 }
 
 public enum SSEDeltaParser {
@@ -115,21 +138,43 @@ public enum SSEDeltaParser {
         case ignored
     }
 
+    public enum RichEvent: Sendable, Equatable {
+        case content(String)
+        case reasoning(String)
+        case usage(ChatUsageSummary)
+        case done
+        case ignored
+    }
+
     public static func parseLine(_ line: String) -> Event {
+        switch parseRichLine(line) {
+        case .content(let token): return .delta(token)
+        case .done: return .done
+        case .reasoning, .usage, .ignored: return .ignored
+        }
+    }
+
+    public static func parseRichLine(_ line: String) -> RichEvent {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("data:") else { return .ignored }
         let payload = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
         if payload == "[DONE]" { return .done }
         guard let data = payload.data(using: .utf8),
-              let chunk = try? JSONDecoder().decode(SSEDeltaChunk.self, from: data),
-              let first = chunk.choices.first else {
+              let chunk = try? JSONDecoder().decode(SSEDeltaChunk.self, from: data) else {
             return .ignored
         }
+        if let usage = chunk.usage {
+            return .usage(usage)
+        }
+        guard let first = chunk.choices.first else { return .ignored }
+        if let reasoning = first.delta?.reasoningContent, !reasoning.isEmpty {
+            return .reasoning(reasoning)
+        }
         if let content = first.delta?.content, !content.isEmpty {
-            return .delta(content)
+            return .content(content)
         }
         if let text = first.text, !text.isEmpty {
-            return .delta(text)
+            return .content(text)
         }
         return .ignored
     }

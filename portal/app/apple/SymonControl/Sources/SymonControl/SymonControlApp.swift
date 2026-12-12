@@ -29,6 +29,9 @@ public final class SymonControlStore {
     public var ideAttachments: [IdeAttachmentSummary] = []
     public var pendingAttachments: [IdeAttachmentSummary] = []
     public var activeIdeJob: IdeJobSummary?
+    public var adminFeedback: [FeedbackItemSummary] = []
+    public var adminUsers: [AdminUserListResponse.UserEntry] = []
+    public var adminModels: [TrainingMonitorModelSummary] = []
 
     public var chatModel: ChatModel
     public var isRefreshing = false
@@ -98,6 +101,15 @@ public final class SymonControlStore {
                     if let msgs = msgResp?.messages {
                         ideMessages = msgs
                     }
+                }
+                if let fb = try? await client.fetchAdminFeedback(limit: 100) {
+                    adminFeedback = fb.items
+                }
+                if let us = try? await client.fetchAdminUsers() {
+                    adminUsers = us.users
+                }
+                if let md = try? await client.fetchAdminModels() {
+                    adminModels = md.models
                 }
             }
         } catch {
@@ -262,6 +274,45 @@ public final class SymonControlStore {
             errorText = String(describing: error)
         }
     }
+
+    public func triageFeedback(id: Int, status: String, note: String? = nil) async {
+        errorText = nil
+        do {
+            let client = try makeClient()
+            _ = try await client.updateAdminFeedback(feedbackId: id, status: status, adminNote: note)
+            if let fb = try? await client.fetchAdminFeedback(limit: 100) {
+                adminFeedback = fb.items
+            }
+            statusMessage = "Updated feedback #\(id) -> \(status)"
+        } catch {
+            errorText = String(describing: error)
+        }
+    }
+
+    public func toggleModelEnabled(modelId: String, enabled: Bool) async {
+        errorText = nil
+        do {
+            let client = try makeClient()
+            _ = try await client.setAdminModelActivation(modelId: modelId, enabled: enabled, note: "Toggled via SymonControl iOS")
+            if let md = try? await client.fetchAdminModels() {
+                adminModels = md.models
+            }
+            statusMessage = "\(modelId) \(enabled ? "enabled" : "disabled")"
+        } catch {
+            errorText = String(describing: error)
+        }
+    }
+
+    public func grantTokens(userId: Int, tokens: Int) async {
+        errorText = nil
+        do {
+            let client = try makeClient()
+            let res = try await client.grantCustomerTokens(userId: userId, tokens: tokens)
+            statusMessage = "Granted +\(tokens) tokens -> bal \(res.wallet.balanceTokens)"
+        } catch {
+            errorText = String(describing: error)
+        }
+    }
 }
 
 @main
@@ -299,6 +350,11 @@ struct RootTabView: View {
             IdeBridgeView(store: store)
                 .tabItem {
                     Label("IDE", systemImage: "terminal.fill")
+                }
+
+            AdminConsoleTabView(store: store)
+                .tabItem {
+                    Label("Admin", systemImage: "person.2.badge.gearshape")
                 }
         }
         .tint(Color(red: 0.18, green: 0.75, blue: 0.38))

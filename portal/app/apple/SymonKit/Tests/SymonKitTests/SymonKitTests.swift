@@ -309,4 +309,71 @@ final class SymonKitTests: XCTestCase {
         XCTAssertTrue(text.contains("SyMoNeuRaL"))
         #endif
     }
+
+    func testRichReasoningSSEAndCustomerModelsDecoding() throws {
+        XCTAssertEqual(
+            SSEDeltaParser.parseRichLine("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Step 1\"}}]}"),
+            .reasoning("Step 1")
+        )
+        XCTAssertEqual(
+            SSEDeltaParser.parseRichLine("data: {\"choices\":[{\"delta\":{\"content\":\"Answer\"}}]}"),
+            .content("Answer")
+        )
+        let usageLine = "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":20,\"total_tokens\":30,\"tok_per_sec\":49.2,\"billed_tokens\":45,\"reasoning_multiplier\":1.5,\"remaining_tokens\":24955}}"
+        if case .usage(let u) = SSEDeltaParser.parseRichLine(usageLine) {
+            XCTAssertEqual(u.billedTokens, 45)
+            XCTAssertEqual(u.reasoningMultiplier, 1.5)
+        } else {
+            XCTFail("Expected usage event")
+        }
+
+        let feedbackJson = """
+        {
+          "ok": true,
+          "zero_tokens": true,
+          "feedback": {
+            "id": 7,
+            "ticket_ref": "SUG-0007",
+            "category": "feature_request",
+            "title": "Add dark charcoal macOS widget",
+            "description": "Quick desktop prompt entry.",
+            "status": "new",
+            "user_email": "customer@example.com",
+            "admin_note": "",
+            "source": "ios_suggest",
+            "conversation_consent": false,
+            "created_utc": "2026-12-12T12:00:00Z"
+          }
+        }
+        """.data(using: .utf8)!
+        let fb = try JSONDecoder().decode(FeedbackSubmitResponse.self, from: feedbackJson)
+        XCTAssertEqual(fb.feedback.ticketRef, "SUG-0007")
+        XCTAssertEqual(fb.zeroTokens, true)
+
+        let balJson = """
+        {
+          "ok": true,
+          "balance_tokens": 25000,
+          "lifetime_purchased": 350000,
+          "lifetime_spent": 1200,
+          "ledger": [{"id": 1, "delta_tokens": -25, "balance_after": 25000, "kind": "image_usage", "created_utc": "2026-12-12T12:00:00Z"}]
+        }
+        """.data(using: .utf8)!
+        let bal = try JSONDecoder().decode(BillingBalanceResponse.self, from: balJson)
+        XCTAssertEqual(bal.balanceTokens, 25000)
+        XCTAssertEqual(bal.ledger?.first?.deltaTokens, -25)
+
+        let req = ChatCompletionRequest(
+            model: "symon",
+            messages: [ChatCompletionMessage(role: .user, content: "hi")],
+            stream: true,
+            reasoning: true,
+            reasoningEffort: "ultra",
+            openMcpEnabled: true,
+            privacyMode: "anonymous"
+        )
+        let reqObj = try XCTUnwrap(JSONSerialization.jsonObject(with: try JSONEncoder().encode(req)) as? [String: Any])
+        XCTAssertEqual(reqObj["reasoning_effort"] as? String, "ultra")
+        XCTAssertEqual(reqObj["privacy_mode"] as? String, "anonymous")
+    }
 }
