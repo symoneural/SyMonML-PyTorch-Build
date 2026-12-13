@@ -8,7 +8,7 @@ Covers:
   4. Real headless Chromium Desktop (1280x860) and Mobile (390x844) tests:
      - + menu -> RavenCalc manual insertion inside chat
      - Inline interactive KaTeX equation, step derivation toggle, interactive SVG graph & zoom/probe
-     - Standalone /ravencalc/ route + Ask Symon context handoff + auth gating
+     - Canonical standalone /calculate/ route (+ 301 from /ravencalc/) + Ask Symon context handoff + auth gating
 """
 from __future__ import annotations
 
@@ -142,18 +142,52 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
 
         self.billing_hook.credit_tokens(user_id=cust["id"], email=cust["email"], tokens=5, kind="admin_grant", note="calc-seed")
 
-        # Invalid expression returns 400 and does NOT lose tokens
-        r_bad = client.post("/api/ravencalc/compute", json={"operation": "simplify", "expression": "x**"}, headers=hdrs)
+        # Invalid expression returns 400 and releases reservation (no lost tokens)
+        r_bad = client.post(
+            "/api/ravencalc/compute",
+            json={"operation": "simplify", "expression": "x**", "idempotency_key": "rc-err-release-1"},
+            headers=hdrs,
+        )
         self.assertEqual(r_bad.status_code, 400)
         self.assertEqual(self.billing_hook.get_balance(cust["id"], cust["email"]), 5)
+        with self.billing_hook._connect() as conn:
+            rel_row = conn.execute(
+                "SELECT status, reserved_tokens, actual_tokens FROM token_reservations WHERE idempotency_key = ?",
+                ("rc:rc-err-release-1",),
+            ).fetchone()
+        self.assertIsNotNone(rel_row)
+        self.assertEqual(rel_row["status"], "released")
+        self.assertEqual(rel_row["reserved_tokens"], 1)
+        self.assertEqual(rel_row["actual_tokens"], 0)
 
-        # Valid simplify succeeds even with steps=True default (routes.py only sends steps for differentiate!)
-        r_ok = client.post("/api/ravencalc/compute", json={"operation": "simplify", "expression": "x + x"}, headers=hdrs)
+        # Valid simplify succeeds with idempotency_key -> settles hold (debits 1 token); duplicate key -> 409 with zero extra debit
+        r_ok = client.post(
+            "/api/ravencalc/compute",
+            json={"operation": "simplify", "expression": "x + x", "idempotency_key": "rc-idem-1"},
+            headers=hdrs,
+        )
         self.assertEqual(r_ok.status_code, 200, r_ok.text)
         body = r_ok.json()
         self.assertEqual(body["result"]["text"], "2*x")
         self.assertEqual(body["usage"]["billed_tokens"], 1)
         self.assertEqual(body["usage"]["remaining_tokens"], 4)
+        with self.billing_hook._connect() as conn:
+            set_row = conn.execute(
+                "SELECT status, reserved_tokens, actual_tokens FROM token_reservations WHERE idempotency_key = ?",
+                ("rc:rc-idem-1",),
+            ).fetchone()
+        self.assertIsNotNone(set_row)
+        self.assertEqual(set_row["status"], "settled")
+        self.assertEqual(set_row["reserved_tokens"], 1)
+        self.assertEqual(set_row["actual_tokens"], 1)
+
+        r_dup = client.post(
+            "/api/ravencalc/compute",
+            json={"operation": "simplify", "expression": "x + x", "idempotency_key": "rc-idem-1"},
+            headers=hdrs,
+        )
+        self.assertEqual(r_dup.status_code, 409, r_dup.text)
+        self.assertEqual(self.billing_hook.get_balance(cust["id"], cust["email"]), 4)
 
         # Valid evaluate using `at` & plot both debit 1 each -> 2 left
         r_eval = client.post(
@@ -184,6 +218,25 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
             self.assertEqual(self.billing_hook.get_balance(cust["id"], cust["email"]), 2)
         finally:
             self.auth_hook.set_setting(SETTING_CUSTOMER_CHAT_ENABLED, "1", actor_user_id=None, actor_email="test-admin")
+
+        # Per-user rate limit (90 req/60s) fails closed with 429 and zero debit
+        import time as _time
+        import dependencies as _deps
+
+        rl_key = f"u:{cust['id']}"
+        with _deps._RAVEN_RL_LOCK:
+            orig_hits = list(_deps._RAVEN_RATE_HITS.get(rl_key, []))
+            now_m = _time.monotonic()
+            _deps._RAVEN_RATE_HITS[rl_key].clear()
+            _deps._RAVEN_RATE_HITS[rl_key].extend([now_m] * 90)
+        try:
+            r_429 = client.post("/api/ravencalc/compute", json={"operation": "simplify", "expression": "x + 1"}, headers=hdrs)
+            self.assertEqual(r_429.status_code, 429, r_429.text)
+            self.assertEqual(self.billing_hook.get_balance(cust["id"], cust["email"]), 2)
+        finally:
+            with _deps._RAVEN_RL_LOCK:
+                _deps._RAVEN_RATE_HITS[rl_key].clear()
+                _deps._RAVEN_RATE_HITS[rl_key].extend(orig_hits)
 
     def test_03_first_party_selection_orchestration_and_streaming_app_cards(self) -> None:
         from engine.app.first_party_registry import select_first_party_tools
@@ -252,8 +305,10 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
             cards = app_card_chunks[0]["app_cards"]
             self.assertEqual(len(cards), 2)
             self.assertEqual(cards[0]["kind"], "compute")
+            self.assertEqual(cards[0]["standalone_href"], "/calculate/")
             self.assertEqual(cards[0]["result"]["text"], "x**3*cos(x) + 3*x**2*sin(x)")
             self.assertEqual(cards[1]["kind"], "plot")
+            self.assertEqual(cards[1]["standalone_href"], "/calculate/")
             self.assertEqual(len(cards[1]["plot"]["series"]), 2)
             rec_chunks = [c for c in chunks if c.get("tool_executions")]
             self.assertEqual(rec_chunks[0]["tool_executions"][0]["connector_id"], "symon_app_ravencalc")
@@ -322,6 +377,31 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
             self.assertEqual(res_oai["choices"][0]["message"]["content"], "The roots are -1 and 1.")
             self.assertEqual(res_oai["usage"]["total_tokens"], 16)
 
+    def test_05_canonical_calculate_route_and_legacy_redirects(self) -> None:
+        from portal import flask_app as pf
+
+        fc = pf.app.test_client()
+        r_bare = fc.get("/calculate", follow_redirects=False)
+        self.assertEqual(r_bare.status_code, 301)
+        self.assertEqual(r_bare.headers.get("Location"), "/calculate/")
+
+        r_bare_qs = fc.get("/calculate?expr=sin(x)&op=factor", follow_redirects=False)
+        self.assertEqual(r_bare_qs.status_code, 301)
+        self.assertEqual(r_bare_qs.headers.get("Location"), "/calculate/?expr=sin(x)&op=factor")
+
+        for legacy in ("/ravencalc", "/ravencalc/"):
+            r_old = fc.get(legacy, follow_redirects=False)
+            self.assertEqual(r_old.status_code, 301)
+            self.assertEqual(r_old.headers.get("Location"), "/calculate/")
+
+            r_old_qs = fc.get(f"{legacy}?expr=sin(x)&op=factor", follow_redirects=False)
+            self.assertEqual(r_old_qs.status_code, 301)
+            self.assertEqual(r_old_qs.headers.get("Location"), "/calculate/?expr=sin(x)&op=factor")
+
+        if (pf.WEB_DIST_DIR / "index.html").is_file():
+            r_calc = fc.get("/calculate/", follow_redirects=False)
+            self.assertEqual(r_calc.status_code, 200)
+
 
 class RavenCalcBrowserUxTests(unittest.TestCase):
     @classmethod
@@ -337,7 +417,8 @@ class RavenCalcBrowserUxTests(unittest.TestCase):
         cls._harness_cls.tearDownClass()
 
     def test_ravencalc_plus_menu_inline_interactive_plot_standalone_and_mobile(self) -> None:
-        shots_dir = Path("/home/google/.gemini/antigravity/brain/4b561466-5121-45db-a21b-470307ccc870/screenshots")
+        shots_env = os.environ.get("SYMON_TEST_SHOTS_DIR", "").strip()
+        shots_dir = Path(shots_env) if shots_env else Path(self.base.tmp_dir) / "screenshots"
         shots_dir.mkdir(parents=True, exist_ok=True)
         self.base.billing.credit_tokens(
             user_id=self.base.wallet_user["id"],
@@ -418,13 +499,44 @@ class RavenCalcBrowserUxTests(unittest.TestCase):
                 await cdp.eval("document.querySelector('.rc-graph-svg')?.scrollIntoView({ block: 'center' })")
                 mob_ov = await cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
                 self.assertLessEqual(mob_ov, 0)
+                self.assertEqual(
+                    await cdp.eval("document.querySelector('.rc-card a[aria-label=\"Open standalone RavenCalc\"]')?.getAttribute('href')"),
+                    "/calculate/",
+                )
                 (shots_dir / "ravencalc_mobile_inline.png").write_bytes(
                     base64.b64decode((await cdp.call("Page.captureScreenshot", {"format": "png"}))["data"])
                 )
 
-                # 5. Navigate to standalone /ravencalc/ application -> compute Factor x^4 - 16 on mobile
-                await cdp.call("Page.navigate", {"url": f"{self.base.portal_base}/ravencalc/"})
-                await cdp.wait_for("!!document.getElementById('rc-standalone-shell') && !!document.querySelector('.rc-card.is-standalone .rc-expr-input')")
+                # 5. Navigate via bare /calculate -> 301 -> /calculate/ -> 200, test direct refresh, then legacy /ravencalc?expr=... -> /calculate/?expr=...
+                import urllib.error
+                import urllib.request
+                from tests._browser_harness import NoRedirectHandler
+
+                no_redir = urllib.request.build_opener(NoRedirectHandler())
+                for src_path, exp_loc in (
+                    ("/calculate", "/calculate/"),
+                    ("/calculate?expr=x**2", "/calculate/?expr=x**2"),
+                    ("/ravencalc?expr=sin(x)", "/calculate/?expr=sin(x)"),
+                    ("/ravencalc/?expr=sin(x)", "/calculate/?expr=sin(x)"),
+                ):
+                    try:
+                        no_redir.open(f"{self.base.portal_base}{src_path}", timeout=5)
+                        self.fail(f"Expected 301 redirect for {src_path}")
+                    except urllib.error.HTTPError as exc:
+                        self.assertEqual(exc.code, 301)
+                        self.assertEqual(exc.headers.get("Location"), exp_loc)
+                with urllib.request.urlopen(f"{self.base.portal_base}/calculate/", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+
+                await cdp.call("Page.navigate", {"url": f"{self.base.portal_base}/ravencalc?expr=x**4-16"})
+                await cdp.wait_for("window.location.pathname === '/calculate/' && window.location.search === '?expr=x**4-16' && !!document.getElementById('rc-standalone-shell') && !!document.querySelector('.rc-card.is-standalone .rc-expr-input')")
+                self.assertEqual(await cdp.eval("document.title"), "RavenCalc — SyMoNeuRaL")
+
+                # Direct refresh on /calculate/ must return 200 and keep standalone shell + title
+                await cdp.call("Page.reload", {"ignoreCache": True})
+                await cdp.wait_for("window.location.pathname === '/calculate/' && !!document.getElementById('rc-standalone-shell') && !!document.querySelector('.rc-card.is-standalone .rc-expr-input')")
+                self.assertEqual(await cdp.eval("document.title"), "RavenCalc — SyMoNeuRaL")
+
                 await cdp.eval("""(() => {
                   const sel = document.querySelector('.rc-card select[aria-label="RavenCalc Operation"]');
                   Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, 'factor');
