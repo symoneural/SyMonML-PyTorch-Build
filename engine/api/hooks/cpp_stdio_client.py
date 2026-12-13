@@ -19,6 +19,12 @@ DEFAULT_MODEL = Path("/home/google/.cache/symon-preview-models/Symon-27B-IQ4_XS.
 DEFAULT_MMPROJ = Path("/home/google/.cache/symon-preview-models/mmproj-BF16.gguf")
 
 
+DEFAULT_CPP_CTX_SIZE = 16384
+DEFAULT_CPP_CACHE_RAM_MB = 4096
+DEFAULT_CPP_THREADS = 10
+DEFAULT_CPP_THREADS_BATCH = 10
+
+
 class StdioEngineError(RuntimeError):
     pass
 
@@ -46,11 +52,11 @@ class StdioEngineClient:
 
     def _build_argv(self, model_path: Path) -> list[str]:
         ngl = os.environ.get("CPP_GPU_LAYERS", "999").strip() or "999"
-        ctx = os.environ.get("CPP_CTX_SIZE", "10240").strip() or "10240"
-        cache_ram = os.environ.get("CPP_CACHE_RAM_MB", "16384").strip() or "16384"
+        ctx = os.environ.get("CPP_CTX_SIZE", str(DEFAULT_CPP_CTX_SIZE)).strip() or str(DEFAULT_CPP_CTX_SIZE)
+        cache_ram = os.environ.get("CPP_CACHE_RAM_MB", str(DEFAULT_CPP_CACHE_RAM_MB)).strip() or str(DEFAULT_CPP_CACHE_RAM_MB)
         parallel = os.environ.get("CPP_PARALLEL", "2").strip() or "2"
-        threads = os.environ.get("CPP_THREADS", "12").strip() or "12"
-        threads_batch = os.environ.get("CPP_THREADS_BATCH", "16").strip() or "16"
+        threads = os.environ.get("CPP_THREADS", str(DEFAULT_CPP_THREADS)).strip() or str(DEFAULT_CPP_THREADS)
+        threads_batch = os.environ.get("CPP_THREADS_BATCH", str(DEFAULT_CPP_THREADS_BATCH)).strip() or str(DEFAULT_CPP_THREADS_BATCH)
         kv_k = os.environ.get("CPP_CACHE_TYPE_K", "q8_0").strip() or "q8_0"
         kv_v = os.environ.get("CPP_CACHE_TYPE_V", "q8_0").strip() or "q8_0"
         flash_attn = os.environ.get("CPP_FLASH_ATTN", "on").strip() or "on"

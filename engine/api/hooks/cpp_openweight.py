@@ -90,6 +90,48 @@ def _strip_control_tags(text: str) -> str:
     return cleaned
 
 
+import re
+
+_COMPLEX_REASONING_RE = re.compile(
+    r"\b(?:prove|proof|derive|derivation|step[\s-]*by[\s-]*step|algorithm|dynamic\s+programming|"
+    r"time\s+complexity|refactor|debug|architect(?:ure)?|trade[\s-]*offs?|compare\s+and\s+contrast|"
+    r"root\s+cause|optimize|concurrency|deadlock|race\s+condition|probability|combinatorics|"
+    r"differential|integral|eigenvalue|matrix|system\s+of\s+equations|puzzle|riddle|paradox|"
+    r"implement\s+(?:a|an)\s+|write\s+(?:a|an)\s+(?:complete|production|full)|sql\s+migration)\b",
+    re.IGNORECASE,
+)
+
+
+def classify_adaptive_reasoning(messages: list[dict[str, Any]]) -> tuple[str, int]:
+    """Choose adaptive omitted-reasoning effort/budget based on prompt complexity.
+
+    Returns `(effort, budget_tokens)`:
+      - `("none", 0)` for short conversational, factual, greeting, or post-tool synthesis turns.
+      - `("low", 448)` for genuine multi-step math/code/logic/architecture requests.
+      - `("medium", 640)` for long multi-constraint analytical or multi-file coding prompts.
+    """
+    last_user = ""
+    for m in reversed(messages or []):
+        if str(m.get("role") or "").lower() == "user":
+            c = m.get("content")
+            if isinstance(c, list):
+                last_user = " ".join(str(p.get("text") or "") for p in c if isinstance(p, dict) and p.get("type") == "text").strip()
+            else:
+                last_user = str(c or "").strip()
+            break
+    if not last_user:
+        return ("none", 0)
+    # Strip injected evidence blocks when judging raw user prompt complexity
+    raw_user = last_user.split("\n\n<first_party_app_evidence", 1)[0].split("\n\n<open_mcp_evidence", 1)[0].strip()
+    hits = len(_COMPLEX_REASONING_RE.findall(raw_user))
+    has_code_fence = "```" in raw_user or "\n    " in raw_user
+    if (hits >= 2 and len(raw_user) >= 160) or (has_code_fence and len(raw_user) >= 240) or len(raw_user) >= 520:
+        return ("medium", int(os.environ.get("SYMON_ADAPTIVE_HEAVY_BUDGET", "640")))
+    if hits >= 1 or (has_code_fence and len(raw_user) >= 80) or (len(raw_user) >= 260 and "?" in raw_user):
+        return ("low", int(os.environ.get("SYMON_UNIFIED_THINK_BUDGET", "448")))
+    return ("none", 0)
+
+
 def _normalize_reasoning(payload: dict[str, Any]) -> tuple[bool | None, str | None, str]:
     """Normalize explicit caller reasoning controls (`reasoning_enabled`, `reasoning_effort`).
 
@@ -208,16 +250,22 @@ def _prepare_chat_body(payload: dict[str, Any], *, stream: bool) -> dict[str, An
         body["reasoning_budget_message"] = "\n\nEnough thinking; I will give the final answer cleanly now.\n"
         body["chat_template_kwargs"] = {"enable_thinking": True}
     else:
-        effort = os.environ.get("SYMON_CPP_REASONING_EFFORT", "low").strip().lower()
-        if effort == "none":
+        adaptive = os.environ.get("SYMON_ADAPTIVE_REASONING", "1").strip().lower() not in ("0", "false", "off")
+        explicit_env = os.environ.get("SYMON_CPP_REASONING_EFFORT", "").strip().lower()
+        if explicit_env == "none":
+            effort, budget = "none", 0
+        elif adaptive and not explicit_env:
+            effort, budget = classify_adaptive_reasoning(messages)
+        else:
+            effort = explicit_env if explicit_env in ("minimal", "low", "medium", "high") else "low"
+            budget = int(os.environ.get("SYMON_UNIFIED_THINK_BUDGET", "448"))
+        if effort == "none" or budget <= 0:
             body["reasoning_effort"] = "none"
             body["reasoning_budget_tokens"] = 0
             body["chat_template_kwargs"] = {"enable_thinking": False}
         else:
-            if effort not in ("minimal", "low", "medium", "high"):
-                effort = "low"
             body["reasoning_effort"] = effort
-            body["reasoning_budget_tokens"] = int(os.environ.get("SYMON_UNIFIED_THINK_BUDGET", "448"))
+            body["reasoning_budget_tokens"] = budget
             body["reasoning_budget_message"] = "\n\nEnough thinking; I will give the final answer cleanly now.\n"
             body["chat_template_kwargs"] = {"enable_thinking": True}
     return body

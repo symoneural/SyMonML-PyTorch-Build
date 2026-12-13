@@ -117,6 +117,17 @@ def run_model_controlled_mcp(
             }
         )
 
+    from hooks.cpp_openweight import classify_adaptive_reasoning
+
+    req_reasoning = req_payload.get("reasoning_enabled")
+    if req_reasoning is True:
+        needs_phase2_reasoning = True
+    elif req_reasoning is False:
+        needs_phase2_reasoning = False
+    else:
+        _ad_eff, _ad_bud = classify_adaptive_reasoning(messages)
+        needs_phase2_reasoning = _ad_bud > 0
+
     t0 = time.perf_counter()
     tool_block = _format_tool_selection_system_block(candidates, category)
     phase1_msgs = _merge_leading_system(_strip_b64_for_tool_select(messages), tool_block)
@@ -126,7 +137,9 @@ def run_model_controlled_mcp(
         "stream": False,
         "reasoning_enabled": False,
         "reasoning_effort": "off",
-        "max_tokens": 320 if req_payload.get("reasoning_enabled") else min(int(req_payload.get("max_tokens") or 1536), 1536),
+        # When Phase 2 will reason anyway, cap Phase 1 tightly to tool-call JSON size (256 tokens)
+        # instead of wasting up to 1536 generated tokens that would be discarded.
+        "max_tokens": 256 if needs_phase2_reasoning else min(int(req_payload.get("max_tokens") or 1536), 1536),
         "temperature": 0.2 if req_payload.get("temperature") is None else min(float(req_payload.get("temperature") or 0.2), 0.35),
     }
 
@@ -139,7 +152,7 @@ def run_model_controlled_mcp(
     if not parsed_calls:
         p1_finish = str(((p1_res.get("choices") or [{}])[0]).get("finish_reason") or "stop").strip().lower()
         reuse_direct = (
-            (req_payload.get("reasoning_enabled") is False)
+            (not needs_phase2_reasoning)
             and bool(p1_text.strip())
             and p1_finish != "length"
         )

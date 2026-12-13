@@ -64,7 +64,9 @@ def caller_is_admin(
 
 
 def active_context_window(cpp_state: dict[str, Any] | None = None) -> int:
-    """Resolve the active inference context window from live runtime state or env."""
+    """Resolve the active inference context window from live runtime state or env (single source of truth)."""
+    from hooks.cpp_stdio_client import DEFAULT_CPP_CTX_SIZE
+
     if isinstance(cpp_state, dict):
         try:
             slot_ctx = int(cpp_state.get("slot_n_ctx") or 0)
@@ -73,12 +75,12 @@ def active_context_window(cpp_state: dict[str, Any] | None = None) -> int:
         except (TypeError, ValueError):
             pass
     try:
-        env_ctx = int(os.environ.get("CPP_CTX_SIZE", "8192") or 8192)
+        env_ctx = int(os.environ.get("CPP_CTX_SIZE", str(DEFAULT_CPP_CTX_SIZE)) or DEFAULT_CPP_CTX_SIZE)
         if env_ctx > 0:
             return env_ctx
     except (TypeError, ValueError):
         pass
-    return 8192
+    return DEFAULT_CPP_CTX_SIZE
 
 
 def resolve_chat_or_admin_caller(
