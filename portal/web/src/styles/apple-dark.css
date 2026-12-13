@@ -1,7 +1,7 @@
-/* Ordered SyMoNeuRaL editorial layer partials preserving exact cascade precedence */
-@import "./part-01-base-and-landing.css";
-@import "./part-02-symonchat-shell.css";
-@import "./part-03-responsive-and-appshell.css";
-@import "./part-04-training-and-arena.css";
-@import "./part-05-unified-chat-and-lounge.css";
-@import "./part-06-suggest-and-hig.css";
+/* Ordered SyMoNeuRaL editorial UI layer partials preserving exact cascade precedence */
+@import "./01-base-and-landing.css";
+@import "./02-chat-shell.css";
+@import "./03-responsive-and-appshell.css";
+@import "./04-studio-and-benchmarks.css";
+@import "./05-unified-workspace-and-queue.css";
+@import "./06-feedback-hig-and-apps.css";
