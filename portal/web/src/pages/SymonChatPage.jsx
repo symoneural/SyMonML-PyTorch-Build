@@ -31,156 +31,13 @@ import {
 import { handleLinkClick, isAdminOnlyPath, isAdminUser, NAV_EVENT, navigateTo, sanitizeNextPath } from "../nav/destinations.js";
 import { formatApiError, reqJson } from "../utils/api.js";
 import { deriveChatUiState } from "../utils/chatStatus.js";
-
-function convKey(email) {
-  return `symonchat_convs_v2_${email || "user"}`;
-}
-
-function loadConvs(email) {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(convKey(email)) || "[]");
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveConvs(email, list) {
-  try {
-    localStorage.setItem(convKey(email), JSON.stringify(list.slice(0, 40)));
-  } catch {
-    // ignore quota errors
-  }
-}
-
-function CodeBlock({ lang, code }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="code-wrap">
-      <div className="code-bar">
-        <span>{lang || "code"}</span>
-        <button
-          type="button"
-          className="btn btn-sm"
-          style={{ minHeight: 24, padding: "0 8px", fontSize: 11 }}
-          onClick={() => {
-            navigator.clipboard?.writeText(code);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1200);
-          }}
-        >
-          {copied ? "Copied" : "Copy"}
-        </button>
-      </div>
-      <pre>
-        <code>{code}</code>
-      </pre>
-    </div>
-  );
-}
-
-function renderInline(line, keyPrefix) {
-  const tokens = [];
-  const regex = /(\*\*[^*]+\*\*|`[^`]+`)/g;
-  let last = 0;
-  let m;
-  let idx = 0;
-  while ((m = regex.exec(line)) !== null) {
-    if (m.index > last) tokens.push(line.slice(last, m.index));
-    const part = m[0];
-    if (part.startsWith("**")) {
-      tokens.push(<strong key={`${keyPrefix}-b-${idx++}`}>{part.slice(2, -2)}</strong>);
-    } else {
-      tokens.push(
-        <code key={`${keyPrefix}-c-${idx++}`} className="inline">
-          {part.slice(1, -1)}
-        </code>
-      );
-    }
-    last = m.index + part.length;
-  }
-  if (last < line.length) tokens.push(line.slice(last));
-  return tokens;
-}
-
-function MarkdownContent({ content }) {
-  if (!content) return <p />;
-  const parts = String(content).split(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g);
-  const nodes = [];
-  for (let i = 0; i < parts.length; i++) {
-    if (i % 3 === 0) {
-      const blocks = parts[i].split(/\n{2,}/);
-      blocks.forEach((blk, bi) => {
-        const trimmed = blk.trim();
-        if (!trimmed) return;
-        const lines = trimmed.split("\n");
-        if (lines.every((l) => /^[-*]\s+/.test(l.trim()))) {
-          nodes.push(
-            <ul key={`ul-${i}-${bi}`}>
-              {lines.map((l, li) => (
-                <li key={`li-${i}-${bi}-${li}`}>
-                  {renderInline(l.trim().replace(/^[-*]\s+/, ""), `li-${i}-${bi}-${li}`)}
-                </li>
-              ))}
-            </ul>
-          );
-        } else {
-          nodes.push(
-            <p key={`p-${i}-${bi}`}>
-              {lines.map((l, li) => (
-                <React.Fragment key={`ln-${i}-${bi}-${li}`}>
-                  {li > 0 && <br />}
-                  {renderInline(l, `p-${i}-${bi}-${li}`)}
-                </React.Fragment>
-              ))}
-            </p>
-          );
-        }
-      });
-    } else if (i % 3 === 1) {
-      const lang = parts[i] || "code";
-      const code = (parts[i + 1] || "").replace(/\n$/, "");
-      nodes.push(<CodeBlock key={`code-${i}`} lang={lang} code={code} />);
-      i++;
-    }
-  }
-  return <>{nodes.length ? nodes : <p />}</>;
-}
-
-const PRIVACY_BADGE_LABELS = {
-  standard: "Web + MCP",
-  direct_web: "Direct Web",
-  zero_egress: "Local Only",
-  offline: "Tools Off",
-};
-
-function exportConversationMarkdown(conv, modelLabel) {
-  if (!conv || !Array.isArray(conv.messages) || conv.messages.length === 0) return;
-  const lines = [`# ${conv.title || "SymonChat Conversation"}`, ""];
-  for (const m of conv.messages) {
-    if (!m || m.suggestState || m.guestAuthPrompt) continue;
-    const roleTitle = m.role === "user" ? "User" : modelLabel || "Symon 27B";
-    lines.push(`## ${roleTitle}`);
-    if (m.reasoning) {
-      lines.push(`<details><summary>Reasoning</summary>\n\n${m.reasoning}\n\n</details>`, "");
-    }
-    if (m.content) lines.push(m.content, "");
-  }
-  const slug = String(conv.title || "symonchat")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 48) || "symonchat";
-  const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
-  const href = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = href;
-  a.download = `${slug}.md`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(href), 1000);
-}
+import { ChatAccountModal, ChatSettingsModal } from "../components/ChatModals.jsx";
+import {
+  PRIVACY_BADGE_LABELS,
+  exportConversationMarkdown,
+  loadConvs,
+  saveConvs,
+} from "../utils/chatStorage.js";
 
 export default function SymonChatPage({ homeMode = false, initialSuggest = false }) {
   const [authReady, setAuthReady] = useState(false);
@@ -2522,150 +2379,35 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         </div>
       </AppShell>
 
-      {/* Parameters Modal Sheet */}
-      <div
-        id="settings-pop"
-        className={`modal-backdrop ${settingsOpen ? "open" : ""}`}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) setSettingsOpen(false);
-        }}
-      >
-        <div className="modal-card" style={{ maxWidth: 380 }} role="dialog" aria-labelledby="settings-label">
-          <div className="modal-head">
-            <div>
-              <h2 id="settings-label">Generation Parameters</h2>
-              <span className="modal-sub">{activeModelLabel}</span>
-            </div>
-            <button type="button" className="btn btn-sm" onClick={() => setSettingsOpen(false)}>
-              Done
-            </button>
-          </div>
-          {(commissionedModels.length > 0 || modelsLoaded) && (
-            <label className="field">
-              <span>Model</span>
-              <select
-                id="sc-model-select"
-                className="select-field"
-                value={selectedModel}
-                onChange={(e) => setSelectedModel(e.target.value)}
-              >
-                <option value="">
-                  Default ({activeModelLabel}{chatStatus.active_model_enabled === false ? " · disabled" : ""})
-                </option>
-                {commissionedModels.map((cm) => (
-                  <option key={cm.id} value={cm.id}>
-                    {cm.name} ({cm.servable ? "ready" : "weights pending"})
-                  </option>
-                ))}
-              </select>
-              {modelsLoaded && commissionedModels.length === 0 && (
-                <div className="notice err" style={{ marginTop: 8 }}>
-                  All models are currently disabled in Administration → Models.
-                </div>
-              )}
-            </label>
-          )}
-          <label className="field">
-            <span>Max Tokens</span>
-            <input
-              id="sc-max-tokens"
-              type="number"
-              min={16}
-              max={4096}
-              value={maxTokens}
-              onChange={(e) => setMaxTokens(e.target.value)}
-            />
-          </label>
-          <label className="field" style={{ marginBottom: 0 }}>
-            <span>Temperature (0.0 – 1.5)</span>
-            <input
-              id="sc-temp"
-              type="number"
-              step={0.1}
-              min={0}
-              max={1.5}
-              value={temperature}
-              onChange={(e) => setTemperature(e.target.value)}
-            />
-          </label>
-        </div>
-      </div>
+      <ChatSettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        activeModelLabel={activeModelLabel}
+        commissionedModels={commissionedModels}
+        modelsLoaded={modelsLoaded}
+        chatStatus={chatStatus}
+        selectedModel={selectedModel}
+        onSelectModel={setSelectedModel}
+        maxTokens={maxTokens}
+        onMaxTokensChange={setMaxTokens}
+        temperature={temperature}
+        onTemperatureChange={setTemperature}
+      />
 
-      {/* Account & Security Modal */}
-      <div
-        id="account-pop"
-        className={`modal-backdrop ${accountOpen ? "open" : ""}`}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) setAccountOpen(false);
-        }}
-      >
-        <div className="modal-card" style={{ maxWidth: 420 }} role="dialog" aria-modal="true" aria-labelledby="account-label">
-          <div className="modal-head">
-            <div>
-              <h2 id="account-label">Account &amp; Security</h2>
-              <span className="modal-sub">{user?.email || ""}</span>
-            </div>
-            <button type="button" className="btn btn-sm" onClick={() => setAccountOpen(false)}>
-              Done
-            </button>
-          </div>
-          <div className="suggest-meta-row" style={{ marginBottom: 14 }}>
-            <span className="badge">{user?.role || "customer"}</span>
-            <span>Default egress: {PRIVACY_BADGE_LABELS[mcpPrivacyMode] || "Web + MCP"}</span>
-            <a href="/terms/" onClick={(e) => handleLinkClick(e, "/terms/", true)}>
-              Terms
-            </a>
-            <a href="/privacy/" onClick={(e) => handleLinkClick(e, "/privacy/", true)}>
-              Privacy
-            </a>
-          </div>
-          <form id="sc-change-pw-form" onSubmit={handleChangePassword}>
-            <label className="field">
-              <span>Current Password</span>
-              <input
-                id="sc-cur-pw"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={pwCurrent}
-                onChange={(e) => setPwCurrent(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span>New Password (min 8 characters)</span>
-              <input
-                id="sc-new-pw1"
-                type="password"
-                minLength={8}
-                autoComplete="new-password"
-                required
-                value={pwNew1}
-                onChange={(e) => setPwNew1(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span>Confirm New Password</span>
-              <input
-                id="sc-new-pw2"
-                type="password"
-                minLength={8}
-                autoComplete="new-password"
-                required
-                value={pwNew2}
-                onChange={(e) => setPwNew2(e.target.value)}
-              />
-            </label>
-            {pwMsg.text && (
-              <div className={`notice ${pwMsg.kind}`} role="alert" style={{ marginBottom: 10 }}>
-                {pwMsg.text}
-              </div>
-            )}
-            <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 42 }}>
-              Update Password
-            </button>
-          </form>
-        </div>
-      </div>
+      <ChatAccountModal
+        open={accountOpen}
+        onClose={() => setAccountOpen(false)}
+        user={user}
+        mcpPrivacyMode={mcpPrivacyMode}
+        pwCurrent={pwCurrent}
+        onPwCurrentChange={setPwCurrent}
+        pwNew1={pwNew1}
+        onPwNew1Change={setPwNew1}
+        pwNew2={pwNew2}
+        onPwNew2Change={setPwNew2}
+        pwMsg={pwMsg}
+        onSubmitPassword={handleChangePassword}
+      />
 
       <CreditsDialog
         open={packsOpen}

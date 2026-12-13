@@ -5,9 +5,12 @@ import TrainingStudio from "../components/TrainingStudio.jsx";
 import { Toolbar, TopBar } from "../components/TopBar.jsx";
 import {
   IconBrandGlyph,
-  IconDatabase,
   IconRefresh,
 } from "../components/Icons.jsx";
+import AdminFeedbackTab from "../components/AdminFeedbackTab.jsx";
+import AdminMinioTab from "../components/AdminMinioTab.jsx";
+import AdminModals from "../components/AdminModals.jsx";
+import AdminModelsTab from "../components/AdminModelsTab.jsx";
 import {
   ADMIN_TABS,
   getVisibleGroups,
@@ -31,34 +34,6 @@ const TAB_TITLES = {
   feedback: "Feedback Inbox",
   minio: "MinIO Checkpoints",
 };
-
-const CATEGORY_LABELS = {
-  all: "All",
-  checkpoint: "Checkpoints",
-  dataset_shard: "Datasets",
-  hf_export: "HF Exports",
-  gguf_export: "GGUF Exports",
-  cache: "Cache",
-};
-
-function formatHumanBytes(bytes) {
-  const n = Number(bytes || 0);
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KiB`;
-  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MiB`;
-  return `${(n / 1024 ** 3).toFixed(2)} GiB`;
-}
-
-function formatDateShort(iso) {
-  if (!iso) return "";
-  try {
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return iso;
-    return d.toISOString().slice(0, 16).replace("T", " ") + "Z";
-  } catch {
-    return iso;
-  }
-}
 
 export default function AdministrationPage({ activeTab = "users", search = "" }) {
   const params = useMemo(() => new URLSearchParams(search || window.location.search), [search]);
@@ -1214,134 +1189,13 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
           )}
 
           {tab === "models" && (
-            <section id="admin-models" aria-label="Model Commissioning Activation" data-admin-models="1">
-              <div className="compact-card" style={{ marginBottom: 12 }}>
-                <div className="ts-card-head">
-                  <div>
-                    <div className="kicker">Commissioning Control · Persistent Activation</div>
-                    <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>Model Enable / Disable Registry</h2>
-                    <p style={{ margin: 0, fontSize: 13.5, color: "var(--fg-secondary)" }}>
-                      Activate each Symon model here once you finish setting up, training, and verifying it using{" "}
-                      <span className="mono">docs/&lt;model&gt;.md</span> and <span className="mono">scripts/&lt;model&gt;/</span>.
-                      Every change is saved server-side with an audit trail.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {adminModels.error && <div className="notice err" style={{ marginBottom: 12 }}>{adminModels.error}</div>}
-              {!adminModels.loaded && <div className="compact-card">Loading models…</div>}
-
-              {adminModels.loaded && (
-                <>
-                  <div className="filter-strip" style={{ marginBottom: 12 }} role="group" aria-label="Filter models by lineup">
-                    {[
-                      { id: "all", label: `All (${adminModels.models.length})` },
-                      { id: "llm", label: `LLM (${adminModels.models.filter((x) => (x.lineup || "llm") === "llm").length})` },
-                      { id: "imager", label: `Imager (${adminModels.models.filter((x) => x.lineup === "imager").length})` },
-                      { id: "vision", label: `Vision (${adminModels.models.filter((x) => x.lineup === "vision").length})` },
-                      { id: "enabled", label: `Enabled (${adminModels.models.filter((x) => x.enabled).length})` },
-                    ].map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        className={`btn btn-sm ${modelLineupFilter === f.id ? "btn-primary" : ""}`}
-                        onClick={() => setModelLineupFilter(f.id)}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="admin-list" style={{ marginBottom: 16 }}>
-                    {adminModels.models
-                      .filter((m) =>
-                        modelLineupFilter === "all"
-                          ? true
-                          : modelLineupFilter === "enabled"
-                          ? Boolean(m.enabled)
-                          : (m.lineup || "llm") === modelLineupFilter,
-                      )
-                      .map((m) => (
-                    <div className="admin-row" key={m.id} data-admin-model-id={m.id} data-model-enabled={m.enabled ? "1" : "0"}>
-                      <div className="admin-row-main">
-                        <div className="admin-row-title">
-                          {m.name}{" "}
-                          <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)" }}>
-                            ({m.id})
-                          </span>
-                        </div>
-                        <div className="admin-row-meta">
-                          <span className={`badge ${m.enabled ? "up" : ""}`}>
-                            {m.enabled ? "ENABLED · ACTIVE" : "DISABLED"}
-                          </span>
-                          {m.is_training && <span className="badge up">TRAINING LIVE</span>}
-                          <span className="badge">engine: {m.engine}</span>
-                          {m.io_signature && <span className="badge">{m.io_signature}</span>}
-                          {m.build_wave && <span className="badge">{m.build_wave}</span>}
-                          {m.checkpoint_count > 0 && <span className="badge">{m.checkpoint_count} ckpts</span>}
-                          {m.export_count > 0 && <span className="badge up">{m.export_count} safetensors</span>}
-                        </div>
-                        <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)", marginTop: 4 }}>
-                          Guide: {m.doc_path} · Scripts: {m.scripts_dir}/ ({(m.scripts || []).length})
-                        </div>
-                      </div>
-                      <div className="admin-row-actions">
-                        <a
-                          href={`/portal/models/${m.id}/`}
-                          className="btn btn-sm"
-                          onClick={(e) => handleLinkClick(e, `/portal/models/${m.id}/`, true)}
-                        >
-                          Monitor →
-                        </a>
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${m.enabled ? "" : "btn-primary"}`}
-                          disabled={modelToggleBusy || m.enabled}
-                          onClick={() => setConfirmModelToggle({ model: m, targetEnabled: true })}
-                          data-model-action="enable"
-                        >
-                          Enable
-                        </button>
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${!m.enabled ? "" : "btn-danger"}`}
-                          disabled={modelToggleBusy || !m.enabled}
-                          onClick={() => setConfirmModelToggle({ model: m, targetEnabled: false })}
-                          data-model-action="disable"
-                        >
-                          Disable
-                        </button>
-                      </div>
-                    </div>
-                      ))}
-                  </div>
-                </>
-              )}
-
-              <div className="compact-card">
-                <div className="kicker">Model Activation Audit History</div>
-                <div className="admin-list" style={{ gap: 6, marginTop: 8 }}>
-                  {adminModels.audit.length === 0 ? (
-                    <div className="notice" style={{ marginTop: 0 }}>No activation changes logged yet.</div>
-                  ) : (
-                    adminModels.audit.map((row) => (
-                      <div className="admin-row" key={row.id} style={{ padding: "8px 10px" }}>
-                        <div className="admin-row-main">
-                          <div className="admin-row-title mono" style={{ fontSize: 12.5 }}>
-                            {row.model_id}: {row.old_enabled === null ? "(unset)" : row.old_enabled ? "enabled" : "disabled"} → {row.new_enabled ? "enabled" : "disabled"}
-                          </div>
-                          <div className="admin-row-meta">
-                            <span className="mono" style={{ fontSize: 11, color: "var(--fg-secondary)" }}>{row.changed_utc}</span>
-                            <span className="mono" style={{ fontSize: 11, color: "var(--fg-secondary)" }}>by {row.changed_by_email || "admin"}</span>
-                            {row.note && <span className="badge">{row.note}</span>}
-                          </div>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </section>
+            <AdminModelsTab
+              adminModels={adminModels}
+              modelLineupFilter={modelLineupFilter}
+              setModelLineupFilter={setModelLineupFilter}
+              modelToggleBusy={modelToggleBusy}
+              onConfirmToggle={setConfirmModelToggle}
+            />
           )}
 
           {tab === "training" && (
@@ -1773,458 +1627,52 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
           )}
 
           {tab === "feedback" && (
-            <section id="admin-feedback-inbox" aria-label="Customer Feedback Inbox">
-              <div className="compact-card" style={{ marginBottom: 12 }}>
-                <div className="kicker">Centralized Owner &amp; Admin Inbox · Zero-Token /suggest</div>
-                <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>Feedback &amp; Suggestions</h2>
-                <div className="filter-strip" role="group" aria-label="Filter feedback by status">
-                  {[
-                    { id: "all", label: `All (${feedbackInbox.total || 0})` },
-                    { id: "new", label: `New (${feedbackInbox.counts?.new || 0})` },
-                    { id: "triaged", label: `Triaged (${feedbackInbox.counts?.triaged || 0})` },
-                    { id: "in_progress", label: `In Progress (${feedbackInbox.counts?.in_progress || 0})` },
-                    { id: "resolved", label: `Resolved (${feedbackInbox.counts?.resolved || 0})` },
-                    { id: "declined", label: `Declined (${feedbackInbox.counts?.declined || 0})` },
-                  ].map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      className={`chip ${fbStatusFilter === f.id ? "active" : ""}`}
-                      onClick={() => setFbStatusFilter(f.id)}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-                <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-                  <input
-                    id="admin-feedback-search"
-                    type="search"
-                    className="plugin-search"
-                    style={{ marginBottom: 0, flex: "1 1 220px" }}
-                    placeholder="Search ticket, title, summary, or user email…"
-                    value={fbQuery}
-                    onChange={(e) => setFbQuery(e.target.value)}
-                  />
-                  <select
-                    id="admin-feedback-category"
-                    className="select-field"
-                    style={{ width: "auto", minWidth: 160 }}
-                    value={fbCategoryFilter}
-                    onChange={(e) => setFbCategoryFilter(e.target.value)}
-                  >
-                    <option value="all">All Categories</option>
-                    <option value="feature_request">Feature Request</option>
-                    <option value="bug_report">Bug Report</option>
-                    <option value="improvement">Improvement</option>
-                    <option value="general_feedback">General Feedback</option>
-                  </select>
-                </div>
-              </div>
-
-              {feedbackInbox.error && <div className="notice err">{feedbackInbox.error}</div>}
-
-              {(() => {
-                const q = fbQuery.trim().toLowerCase();
-                const visible = (feedbackInbox.items || []).filter((it) => {
-                  if (fbStatusFilter !== "all" && it.status !== fbStatusFilter) return false;
-                  if (fbCategoryFilter !== "all" && it.category !== fbCategoryFilter) return false;
-                  if (q) {
-                    const hay = [it.ticket_ref, it.title, it.description, it.user_email, it.admin_note]
-                      .join(" ")
-                      .toLowerCase();
-                    if (!hay.includes(q)) return false;
-                  }
-                  return true;
-                });
-                if (!feedbackInbox.loaded) {
-                  return <div className="notice">Loading feedback inbox…</div>;
-                }
-                if (visible.length === 0) {
-                  return <div className="notice">No feedback items match this filter.</div>;
-                }
-                return (
-                  <div className="admin-list">
-                    {visible.map((it) => {
-                      const draft = fbDrafts[it.id] || {};
-                      const curStatus = draft.status ?? it.status;
-                      const curNote = draft.admin_note ?? it.admin_note ?? "";
-                      return (
-                        <div className="admin-row feedback-inbox-row" key={it.id} data-feedback-ref={it.ticket_ref}>
-                          <div className="admin-row-main" style={{ width: "100%" }}>
-                            <div className="admin-row-meta" style={{ marginBottom: 4 }}>
-                              <span className="badge mono">{it.ticket_ref}</span>
-                              <span className="badge">{it.category_label}</span>
-                              <span className={`badge ${it.status === "resolved" ? "up" : it.status === "new" ? "warn" : ""}`}>
-                                {it.status_label || it.status}
-                              </span>
-                              <span className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>
-                                {it.user_email} · {formatDateShort(it.created_utc)}
-                              </span>
-                            </div>
-                            <div className="admin-row-title">{it.title}</div>
-                            <p style={{ margin: "4px 0 8px", fontSize: 13, color: "var(--fg-secondary)", whiteSpace: "pre-wrap" }}>
-                              {it.description}
-                            </p>
-                            {it.conversation_consent ? (
-                              <details className="feedback-conv-ref">
-                                <summary>
-                                  Conversation reference shared ({it.conversation_title || it.conversation_id || "SymonChat"})
-                                </summary>
-                                <pre className="feedback-excerpt-pre">{it.conversation_excerpt || "(empty excerpt)"}</pre>
-                              </details>
-                            ) : (
-                              <div className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)", marginBottom: 8 }}>
-                                Conversation reference not shared (customer did not opt in)
-                              </div>
-                            )}
-                            <div className="feedback-triage-bar">
-                              <select
-                                className="select-field"
-                                style={{ width: "auto", minHeight: 34 }}
-                                aria-label={`Status for ${it.ticket_ref}`}
-                                value={curStatus}
-                                onChange={(e) =>
-                                  setFbDrafts((prev) => ({
-                                    ...prev,
-                                    [it.id]: { ...prev[it.id], status: e.target.value },
-                                  }))
-                                }
-                              >
-                                <option value="new">New</option>
-                                <option value="triaged">Triaged</option>
-                                <option value="in_progress">In Progress</option>
-                                <option value="resolved">Resolved</option>
-                                <option value="declined">Declined</option>
-                              </select>
-                              <input
-                                type="text"
-                                className="feedback-note-input"
-                                placeholder="Internal note for Garrett & Ben…"
-                                value={curNote}
-                                onChange={(e) =>
-                                  setFbDrafts((prev) => ({
-                                    ...prev,
-                                    [it.id]: { ...prev[it.id], admin_note: e.target.value },
-                                  }))
-                                }
-                              />
-                              <button
-                                type="button"
-                                className="btn btn-primary btn-sm"
-                                disabled={fbSavingId === it.id}
-                                onClick={() => handleSaveFeedbackTriage(it)}
-                              >
-                                {fbSavingId === it.id ? "Saving…" : "Save"}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })()}
-            </section>
+            <AdminFeedbackTab
+              feedbackInbox={feedbackInbox}
+              fbStatusFilter={fbStatusFilter}
+              setFbStatusFilter={setFbStatusFilter}
+              fbCategoryFilter={fbCategoryFilter}
+              setFbCategoryFilter={setFbCategoryFilter}
+              fbQuery={fbQuery}
+              setFbQuery={setFbQuery}
+              fbDrafts={fbDrafts}
+              setFbDrafts={setFbDrafts}
+              fbSavingId={fbSavingId}
+              onSaveTriage={handleSaveFeedbackTriage}
+            />
           )}
 
           {tab === "minio" && (
-            <section id="minio-browser" aria-label="MinIO Read-Only Checkpoint Browser">
-              <div className="compact-card" style={{ marginBottom: 12 }}>
-                <div className="kicker" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <IconDatabase width={14} height={14} />
-                  <span>Read-Only Checkpoint Browser · Same-Origin</span>
-                </div>
-                <h2 style={{ margin: "4px 0 4px", fontSize: 18 }}>
-                  Bucket <span className="mono">{minioData.bucket}</span>
-                </h2>
-                <div className="admin-row-meta">
-                  <span className={`badge ${minioData.ok ? "up" : ""}`}>
-                    {!minioData.loaded ? "loading" : minioData.ok ? "online" : "unavailable"}
-                  </span>
-                  <span className="badge">read-only</span>
-                  <span className="mono" style={{ fontSize: 12, color: "var(--fg-secondary)" }}>
-                    {minioData.count} objects · {minioData.total_gib} GiB · {minioData.tracks.length} tracks
-                  </span>
-                </div>
-
-                <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-                  <div style={{ position: "relative" }}>
-                    <input
-                      id="minio-search"
-                      type="search"
-                      className="select-field"
-                      value={minioQuery}
-                      onChange={(e) => setMinioQuery(e.target.value)}
-                      placeholder="Filter checkpoints by track, run, or filename..."
-                      aria-label="Filter MinIO checkpoints"
-                    />
-                  </div>
-                  <div className="filter-strip" role="group" aria-label="Filter by artifact type">
-                    {Object.entries(CATEGORY_LABELS).map(([catKey, catLabel]) => (
-                      <button
-                        key={catKey}
-                        type="button"
-                        className={`btn btn-sm ${minioCategory === catKey ? "btn-primary" : ""}`}
-                        onClick={() => setMinioCategory(catKey)}
-                      >
-                        {catLabel}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {minioData.error && (
-                <div className="notice err" style={{ marginTop: 0, marginBottom: 12 }} role="alert">
-                  {minioData.error}
-                </div>
-              )}
-
-              {minioData.loaded && !minioData.error && groupedMinio.length === 0 && (
-                <div className="notice" style={{ marginTop: 0 }}>
-                  No checkpoints match the current filter.
-                </div>
-              )}
-
-              <div className="admin-list">
-                {groupedMinio.map(([trackName, trackItems]) => {
-                  const trackBytes = trackItems.reduce((acc, it) => acc + Number(it.size_bytes || 0), 0);
-                  return (
-                    <div key={trackName} className="compact-card" style={{ padding: "12px 14px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
-                        <strong style={{ fontSize: 13.5 }}>{trackName}</strong>
-                        <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-secondary)" }}>
-                          {trackItems.length} item{trackItems.length === 1 ? "" : "s"} · {formatHumanBytes(trackBytes)}
-                        </span>
-                      </div>
-                      <div className="admin-list" style={{ gap: 6 }}>
-                        {trackItems.map((it) => (
-                          <div className="admin-row" key={it.key} style={{ padding: "9px 11px" }}>
-                            <div className="admin-row-main">
-                              <div className="admin-row-title mono" style={{ fontSize: 12.5 }}>
-                                {it.filename}
-                              </div>
-                              <div className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)", overflowWrap: "anywhere" }}>
-                                {it.key}
-                              </div>
-                              <div className="admin-row-meta">
-                                <span className="badge">{CATEGORY_LABELS[it.category] || it.category}</span>
-                                <span className="mono" style={{ fontSize: 11.5, color: "var(--fg-secondary)" }}>
-                                  {formatHumanBytes(it.size_bytes)}
-                                </span>
-                                {it.last_modified && (
-                                  <span className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>
-                                    {formatDateShort(it.last_modified)}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
+            <AdminMinioTab
+              minioData={minioData}
+              minioQuery={minioQuery}
+              setMinioQuery={setMinioQuery}
+              minioCategory={minioCategory}
+              setMinioCategory={setMinioCategory}
+              groupedMinio={groupedMinio}
+            />
           )}
         </div>
       </AppShell>
 
-      {/* Model Commissioning Activation Confirmation Modal */}
-      {confirmModelToggle && (
-        <div
-          className="modal-backdrop open"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !modelToggleBusy) setConfirmModelToggle(null);
-          }}
-        >
-          <div className="modal-card" style={{ maxWidth: 460 }} role="dialog" aria-label="Confirm model activation change">
-            <div className="modal-head">
-              <div>
-                <h2>{confirmModelToggle.targetEnabled ? `Enable ${confirmModelToggle.model.name}?` : `Disable ${confirmModelToggle.model.name}?`}</h2>
-                <span className="modal-sub mono">{confirmModelToggle.model.id}</span>
-              </div>
-              <button type="button" className="btn btn-sm" disabled={modelToggleBusy} onClick={() => setConfirmModelToggle(null)}>
-                Cancel
-              </button>
-            </div>
-            <p style={{ fontSize: 13, color: "var(--fg-secondary)", margin: "0 0 10px" }}>
-              {confirmModelToggle.targetEnabled
-                ? "Activating marks this model as commissioned and enabled in the site-wide registry."
-                : "Disabling marks this model inactive in the site-wide registry without deleting weights or logs on disk."}
-            </p>
-            <label className="field" style={{ marginBottom: 14 }}>
-              <span>Commissioning note (optional, recorded in audit log)</span>
-              <input
-                type="text"
-                value={modelToggleNote}
-                onChange={(e) => setModelToggleNote(e.target.value)}
-                placeholder="e.g. Verified holdout + Q4_K_M export"
-              />
-            </label>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-              <button type="button" className="btn btn-sm" disabled={modelToggleBusy} onClick={() => setConfirmModelToggle(null)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                id="btn-confirm-model-toggle"
-                className={`btn btn-sm ${confirmModelToggle.targetEnabled ? "btn-primary" : "btn-danger"}`}
-                disabled={modelToggleBusy}
-                onClick={applyModelToggle}
-              >
-                {modelToggleBusy ? "Saving…" : confirmModelToggle.targetEnabled ? "Confirm: Enable" : "Confirm: Disable"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Customer Chat switch confirmation */}
-      <div
-        className={`modal-backdrop ${confirmSwitch ? "open" : ""}`}
-        onClick={(e) => {
-          if (e.target === e.currentTarget && !settingsBusy) setConfirmSwitch(null);
-        }}
-      >
-        <div
-          className="modal-card"
-          style={{ maxWidth: 440 }}
-          role="dialog"
-          aria-labelledby="customer-chat-confirm-title"
-          aria-describedby="customer-chat-confirm-body"
-        >
-          <div className="modal-head">
-            <h2 id="customer-chat-confirm-title">
-              {confirmSwitch?.target ? "Turn Customer Chat ON?" : "Turn Customer Chat OFF?"}
-            </h2>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={settingsBusy}
-              onClick={() => setConfirmSwitch(null)}
-            >
-              Cancel
-            </button>
-          </div>
-          <div id="customer-chat-confirm-body" style={{ padding: "0 4px", fontSize: 13.5, lineHeight: 1.45 }}>
-            {confirmSwitch?.target ? (
-              <>
-                <p>
-                  Turning Customer Chat <strong>ON</strong> re-opens new chat generations for signed-in customers.
-                  Metering and streaming behavior return to normal.
-                </p>
-                <p>
-                  Already-paused tabs will refresh their state on focus and re-enable the composer.
-                </p>
-              </>
-            ) : (
-              <>
-                <p>
-                  Turning Customer Chat <strong>OFF</strong> will refuse every new customer-facing chat generation server-side.
-                  Requests spend no tokens and start no model or tool work.
-                </p>
-                <p>
-                  Already-streaming responses finish normally. Sign-in, chat history, administration, and training stay online.
-                  Owners and admins continue to bypass the switch for quality probes.
-                </p>
-              </>
-            )}
-          </div>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={settingsBusy}
-              onClick={() => setConfirmSwitch(null)}
-            >
-              Cancel
-            </button>
-            <button
-              id="btn-customer-chat-confirm"
-              type="button"
-              className={`btn btn-primary ${settingsBusy ? "" : ""}`}
-              disabled={settingsBusy}
-              onClick={() => confirmSwitch && applyCustomerChatSwitch(confirmSwitch.target)}
-            >
-              {settingsBusy ? "Applying…" : confirmSwitch?.target ? "Confirm: Turn ON" : "Confirm: Turn OFF"}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Add User Modal */}
-      <div
-        className={`modal-backdrop ${addUserOpen ? "open" : ""}`}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) setAddUserOpen(false);
-        }}
-      >
-        <div className="modal-card" style={{ maxWidth: 380 }} role="dialog" aria-label="Add User">
-          <div className="modal-head">
-            <h2>Add User</h2>
-            <button type="button" className="btn btn-sm" onClick={() => setAddUserOpen(false)}>
-              Close
-            </button>
-          </div>
-          <form onSubmit={handleCreateUser}>
-            <label className="field">
-              <span>Email</span>
-              <input name="email" type="email" autoCapitalize="none" autoCorrect="off" required />
-            </label>
-            <label className="field">
-              <span>Role</span>
-              <select name="role" className="select-field" defaultValue="customer">
-                <option value="customer">customer</option>
-                <option value="member">member</option>
-                <option value="admin">admin</option>
-              </select>
-            </label>
-            <label className="field">
-              <span>Initial Password (optional)</span>
-              <input name="password" type="password" minLength={8} placeholder="Leave blank for invite link" />
-            </label>
-            <button type="submit" className="btn btn-primary" style={{ width: "100%", minHeight: 42 }}>
-              Create User
-            </button>
-          </form>
-        </div>
-      </div>
-
-      {/* Grant Tokens Modal */}
-      <div
-        className={`modal-backdrop ${grantTarget ? "open" : ""}`}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) setGrantTarget(null);
-        }}
-      >
-        <div className="modal-card" style={{ maxWidth: 380 }} role="dialog" aria-label="Grant Tokens">
-          <div className="modal-head">
-            <div>
-              <h2>Grant Tokens</h2>
-              <span className="modal-sub">{grantTarget?.email}</span>
-            </div>
-            <button type="button" className="btn btn-sm" onClick={() => setGrantTarget(null)}>
-              Close
-            </button>
-          </div>
-          <form onSubmit={handleGrantTokens}>
-            <label className="field">
-              <span>Tokens</span>
-              <input name="tokens" type="number" min={1} max={50000000} defaultValue={100000} required />
-            </label>
-            <label className="field">
-              <span>Note</span>
-              <input name="note" type="text" defaultValue="Admin complimentary grant" />
-            </label>
-            <button type="submit" className="btn btn-primary" style={{ width: "100%", minHeight: 42 }}>
-              Grant Tokens
-            </button>
-          </form>
-        </div>
-      </div>
+      <AdminModals
+        confirmModelToggle={confirmModelToggle}
+        setConfirmModelToggle={setConfirmModelToggle}
+        modelToggleBusy={modelToggleBusy}
+        modelToggleNote={modelToggleNote}
+        setModelToggleNote={setModelToggleNote}
+        applyModelToggle={applyModelToggle}
+        confirmSwitch={confirmSwitch}
+        setConfirmSwitch={setConfirmSwitch}
+        settingsBusy={settingsBusy}
+        applyCustomerChatSwitch={applyCustomerChatSwitch}
+        addUserOpen={addUserOpen}
+        setAddUserOpen={setAddUserOpen}
+        handleCreateUser={handleCreateUser}
+        grantTarget={grantTarget}
+        setGrantTarget={setGrantTarget}
+        handleGrantTokens={handleGrantTokens}
+      />
     </>
   );
 }
