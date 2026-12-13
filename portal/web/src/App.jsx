@@ -54,16 +54,14 @@ export default function App() {
       document.title = "Gallery — SyMoNeuRaL";
       document.body.className = "public-page";
     } else if (route.page === "ravencalc") {
-    viewNode = <RavenCalcPage />;
-  } else if (route.page === "not-found") {
+      document.title = "RavenCalc — SyMoNeuRaL";
+      document.body.className = "chat-page";
+    } else if (route.page === "not-found") {
       document.title = "404 Not Found — SyMoNeuRaL";
       document.body.className = "public-page";
     } else if (route.view === "stack") {
       document.title = "Architecture — SyMoNeuRaL";
       document.body.className = "public-page";
-    } else if (route.page === "ravencalc") {
-      document.title = "RavenCalc — SyMoNeuRaL";
-      document.body.className = "chat-page";
     } else if (route.view === "pricing") {
       document.title = "Pricing — SyMoNeuRaL";
       document.body.className = "public-page";

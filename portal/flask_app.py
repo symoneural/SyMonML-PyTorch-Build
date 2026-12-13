@@ -77,6 +77,8 @@ LEGACY_ALIASES = {
     "/checkpoints/": "/administration/minio/",
     "/design-preview": "/",
     "/design-preview/": "/",
+    "/calculate": "/ravencalc/",
+    "/calculate/": "/ravencalc/",
 }
 
 # Ordered longest-prefix first so sub-mounts (e.g. /administration/minio) match before /administration.
