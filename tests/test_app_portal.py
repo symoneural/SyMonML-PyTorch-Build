@@ -122,6 +122,18 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(self.client.get(route).status_code, 404)
         self.assertEqual(self.launch("reports").status_code, 404)
 
+    def test_gateway_does_not_reuse_an_old_session(self):
+        self.grant(self.remote)
+        path = "/api/apps/reports/authorize"
+        self.assertEqual(self.client.get(path).status_code, 204)
+        self.auth.revoke_session_token(self.token)
+        self.assertEqual(self.client.get(path).status_code, 401)
+        fresh, _ = self.auth.authenticate_and_create_session(self.user["email"], "fixture-pass")
+        self.client.cookies.set(SESSION_COOKIE_NAME, fresh)
+        self.assertEqual(self.client.get(path).status_code, 204)
+        self.auth.update_user(self.user["id"], active=False)
+        self.assertEqual(self.client.get(path).status_code, 401)
+
     def test_revoke_and_disable(self):
         self.auth.revoke_session_token(self.token)
         self.assertEqual(self.client.get(CATALOG).status_code, 401)

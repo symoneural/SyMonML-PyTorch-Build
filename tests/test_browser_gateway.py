@@ -129,6 +129,7 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(send(dict(headers, Origin="https://portal.example.test"), body=b"data"), 200)
         self.assertEqual(hits[-1][-1], b"data")
         self.assertEqual(send(dict(headers, Origin="https://foreign.example.test"), body=b"x"), 403)
+        self.assertEqual(send(headers, body=b"x"), 403)
         auth.set_user_route_access(user["id"], grant["id"], False)
         self.assertEqual(send(headers), 404)
         self.assertEqual(len(hits), 2)

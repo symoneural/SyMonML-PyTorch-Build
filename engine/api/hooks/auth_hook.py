@@ -490,6 +490,23 @@ class AuthAccessHook:
             }
 
     # --- Route Authorization ---
+    def gateway_account(self, token: str | None, slug: str) -> tuple[bool, int | None]:
+        """Validate each asset or action in one read, without building the account profile."""
+        if not token or not is_account_app_route(slug):
+            return False, None
+        with self._tx() as conn:
+            row = conn.execute(
+                """
+                SELECT a.user_id AS granted
+                FROM sessions s JOIN users u ON u.id = s.user_id
+                LEFT JOIN routes r ON r.slug = ? AND r.is_public = 0
+                LEFT JOIN user_route_access a ON a.route_id = r.id AND a.user_id = s.user_id
+                WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1
+                """,
+                (slug, _sha256_hex(token.strip()), time.time()),
+            ).fetchone()
+            return (True, row["granted"]) if row else (False, None)
+
     def account_app_grants(self, user_id: int, session_id: int) -> set[str]:
         """Read fresh, explicit, non-public grants for this exact active session."""
         with self._tx() as conn:
