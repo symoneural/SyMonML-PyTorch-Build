@@ -90,30 +90,32 @@ class AppFactoryDaemonAndQueueTests(unittest.TestCase):
         self.assertIn("VALID: SymonControl-candidate.ipa", res.stdout)
 
     def test_engineering_overview_exposes_app_factory_catalog_for_admin(self) -> None:
-        os.environ["SYMON_AUTOLOAD"] = "0"
-        os.environ["SYMON_REQUIRE_AUTH"] = "1"
-        from hooks.auth_hook import AuthAccessHook
-        import app as api_app
+        with patch.dict(os.environ, {"SYMON_AUTOLOAD": "0", "SYMON_REQUIRE_AUTH": "1"}):
+            from hooks.auth_hook import AuthAccessHook
+            import app as api_app
 
-        with tempfile.TemporaryDirectory() as td:
-            old_auth = api_app.auth_hook
-            api_app.auth_hook = AuthAccessHook(db_path=Path(td) / "auth.sqlite3")
-            try:
-                api_app.auth_hook.create_user("owner@example.com", role="owner", password="Password123!")
-                client = TestClient(api_app.app)
+            prev_req_auth = getattr(api_app, "REQUIRE_AUTH_ENV", False)
+            api_app.REQUIRE_AUTH_ENV = True
+            with tempfile.TemporaryDirectory() as td:
+                old_auth = api_app.auth_hook
+                api_app.auth_hook = AuthAccessHook(db_path=Path(td) / "auth.sqlite3")
                 try:
-                    self.assertEqual(client.post("/api/auth/login", json={"email": "owner@example.com", "password": "Password123!"}).status_code, 200)
-                    resp = client.get("/api/admin/engineering/overview")
-                    self.assertEqual(resp.status_code, 200)
-                    data = resp.json()
-                    self.assertIn("apple_app_factory", data)
-                    app_ids = {a["id"] for a in data["apple_app_factory"]["apps"]}
-                    self.assertIn("sigilcraft", app_ids)
-                    self.assertIn("specbench", app_ids)
+                    api_app.auth_hook.create_user("owner@example.com", role="owner", password="Password123!")
+                    client = TestClient(api_app.app)
+                    try:
+                        self.assertEqual(client.post("/api/auth/login", json={"email": "owner@example.com", "password": "Password123!"}).status_code, 200)
+                        resp = client.get("/api/admin/engineering/overview")
+                        self.assertEqual(resp.status_code, 200)
+                        data = resp.json()
+                        self.assertIn("apple_app_factory", data)
+                        app_ids = {a["id"] for a in data["apple_app_factory"]["apps"]}
+                        self.assertIn("sigilcraft", app_ids)
+                        self.assertIn("specbench", app_ids)
+                    finally:
+                        client.close()
                 finally:
-                    client.close()
-            finally:
-                api_app.auth_hook = old_auth
+                    api_app.auth_hook = old_auth
+                    api_app.REQUIRE_AUTH_ENV = prev_req_auth
 
 
 if __name__ == "__main__":
