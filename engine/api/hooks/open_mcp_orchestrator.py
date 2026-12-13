@@ -78,6 +78,58 @@ def _has_math_offload_signal(txt: str) -> bool:
         return True
     return False
 
+_SVG_EXPLICIT_RE = re.compile(
+    r"\b(?:svg|vector|wireframe|flowchart|diagram|chart|html|css|code|script|ascii)\b",
+    re.IGNORECASE,
+)
+_RASTER_IMAGE_INTENT_RE = re.compile(
+    r"(?:\b(?:generate|create|draw|paint|render|make|design)\s+(?:an?|me\s+an?|some)?\s*(?:\w+\s+){0,3}"
+    r"(?:image|picture|photo|photograph|portrait|landscape|artwork|illustration|wallpaper|painting|scene)\b"
+    r"|\b(?:photorealistic|oil\s+painting|watercolor|concept\s+art|studio\s+render)\b)",
+    re.IGNORECASE,
+)
+_CUTOUT_STICKER_INTENT_RE = re.compile(
+    r"\b(?:sticker|symoji|sigil|cut\s*out|cutout|remove\s+background|transparent\s+background|"
+    r"isolate\s+(?:the\s+)?subject|die[- ]cut)\b",
+    re.IGNORECASE,
+)
+_RASTER_STICKER_INTENT_RE = re.compile(
+    r"(?:\b(?:raster|3d|illustrated|textured|painted|png)\s+(?:sticker|symoji|sigil)\b"
+    r"|\b(?:sticker|symoji)\s+of\s+(?:a|an|the)?\b)",
+    re.IGNORECASE,
+)
+
+# First-party local studio actions (GPU SSD-1B / CPU matte) executable inside unified chat
+_SYMON_CREATIVE_STUDIO_TOOLS: list[dict[str, Any]] = [
+    {
+        "server_id": "symon_creative_studio",
+        "tool_name": "generate_raster_image",
+        "local_media_action": True,
+        "categories": ["image", "chat"],
+        "desc": "Generate a raster image, scene, portrait, artwork, or illustration on local GPU (SSD-1B). Do NOT use for SVG/vector/code.",
+        "args_hint": {"prompt": "rich detailed visual description", "size": 768},
+        "tags": ["generate image", "create image", "draw picture", "photo", "illustration", "artwork", "painting", "render"],
+    },
+    {
+        "server_id": "symon_creative_studio",
+        "tool_name": "render_png_sticker",
+        "local_media_action": True,
+        "categories": ["image", "chat"],
+        "desc": "Render an illustrated/3D transparent-background PNG sticker on local GPU (SSD-1B + matte cutout). Use for rich raster PNG stickers rather than simple SVG badges.",
+        "args_hint": {"subject": "single centered sticker subject", "key": "magenta"},
+        "tags": ["sticker", "symoji", "illustrated sticker", "png sticker", "3d sticker"],
+    },
+    {
+        "server_id": "symon_creative_studio",
+        "tool_name": "cutout_attached_sticker",
+        "local_media_action": True,
+        "categories": ["image", "chat"],
+        "desc": "Remove background from the user's ATTACHED image on CPU to produce a transparent PNG sticker cutout. Call ONLY when an attached image is present and cutout/sticker is wanted.",
+        "args_hint": {},
+        "tags": ["cutout", "remove background", "sticker", "symoji"],
+    },
+]
+
 _INTENT_HINTS = re.compile(
     r"\b("
     r"search|look\s+up|find\s+online|latest|current|recent|today|weather|forecast|news|"
@@ -359,6 +411,38 @@ def _extract_last_user_text(messages: list[dict[str, Any]]) -> str:
     return ""
 
 
+def _last_user_has_attached_image(messages: list[dict[str, Any]]) -> bool:
+    for m in reversed(messages):
+        if m.get("role") == "user":
+            c = m.get("content")
+            if isinstance(c, list):
+                return any(isinstance(p, dict) and p.get("type") == "image_url" for p in c)
+            return False
+    return False
+
+
+def _strip_b64_for_tool_select(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Strip large base64 data URLs ONLY during Phase-1 text tool selection (keep Vision intact in Phase 2)."""
+    out: list[dict[str, Any]] = []
+    for m in messages:
+        c = m.get("content")
+        if isinstance(c, list):
+            parts: list[str] = []
+            has_img = False
+            for p in c:
+                if isinstance(p, dict) and p.get("type") == "image_url":
+                    has_img = True
+                elif isinstance(p, dict) and p.get("type") == "text":
+                    t = str(p.get("text") or "").strip()
+                    if t:
+                        parts.append(t)
+            prefix = "[Attached user image present in this turn]\n" if has_img else ""
+            out.append({"role": m.get("role", "user"), "content": f"{prefix}{' '.join(parts)}".strip()})
+        else:
+            out.append(dict(m))
+    return out
+
+
 def normalize_studio_category(raw_mode: str | None) -> str:
     m = (raw_mode or "chat").strip().lower()
     if m == "code":
@@ -367,6 +451,8 @@ def normalize_studio_category(raw_mode: str | None) -> str:
         return "sigil"
     if m == "image":
         return "image"
+    if m in ("auto", "unified", ""):
+        return "unified"
     return "chat"
 
 
@@ -378,13 +464,14 @@ def select_candidate_tools(
     is_admin: bool = False,
     force_check: bool = False,
     privacy_mode: str = "standard",
+    has_attached_image: bool = False,
 ) -> list[dict[str, Any]]:
     """Select at most `max_exposed_tools` relevant tools dynamically (0 on casual prompts)."""
     priv = normalize_privacy_mode(privacy_mode)
     if priv == "offline":
         return []
     txt = (user_text or "").strip()
-    if not txt:
+    if not txt and not has_attached_image:
         return []
     low = txt.lower()
     has_url = bool(_URL_RE.search(txt))
@@ -392,10 +479,14 @@ def select_candidate_tools(
     has_cve = bool(_CVE_RE.search(txt))
     has_math = _has_math_offload_signal(txt)
     has_intent = bool(_INTENT_HINTS.search(txt))
+    wants_svg = bool(_SVG_EXPLICIT_RE.search(txt))
+    wants_cutout = bool(has_attached_image and _CUTOUT_STICKER_INTENT_RE.search(txt))
+    wants_raster_image = bool(not wants_svg and not has_attached_image and _RASTER_IMAGE_INTENT_RE.search(txt))
+    wants_raster_sticker = bool(not wants_svg and not has_attached_image and not wants_raster_image and _RASTER_STICKER_INTENT_RE.search(txt))
 
-    # Creative SVG/Sigil illustration turns should run directly on Symon 27B unless
-    # the user explicitly asks to search external media, inspect a URL, or check metadata.
-    if category == "sigil" and not force_check:
+    # Creative explicit SVG/Sigil illustration turns run directly on Symon 27B unless
+    # external media lookup, raster generation, or photo cutout is requested.
+    if (category == "sigil" or wants_svg) and not force_check and not wants_cutout:
         explicit_media_lookup = bool(
             has_url
             or re.search(
@@ -408,55 +499,64 @@ def select_candidate_tools(
             return []
         category = "image"
 
-    if not (force_check or has_url or has_repo or has_cve or has_math or has_intent or "?" in txt and len(txt) > 20):
-        # Casual greeting or non-lookup prompt -> 0 extra schemas, 0 overhead!
-        if len(txt) < 35:
-            return []
+    if wants_cutout:
+        return [_SYMON_CREATIVE_STUDIO_TOOLS[2]]
 
-    # Require at least one lookup/tool signal unless forced
-    if not (force_check or has_url or has_repo or has_cve or has_math or has_intent):
+    media_candidates: list[dict[str, Any]] = []
+    if wants_raster_image:
+        media_candidates.append(_SYMON_CREATIVE_STUDIO_TOOLS[0])
+    elif wants_raster_sticker:
+        media_candidates.append(_SYMON_CREATIVE_STUDIO_TOOLS[1])
+
+    has_any_signal = bool(
+        force_check or has_url or has_repo or has_cve or has_math or has_intent or media_candidates
+    )
+    if not has_any_signal:
         return []
 
+    unified_scope = category in ("unified", "chat")
     reg = gateway.list_registry(include_admin=is_admin)
     enabled_servers = {
         s["id"]: s
         for s in reg["servers"]
         if s.get("enabled")
-        and (category in (s.get("categories") or []) or force_check)
+        and (unified_scope or category in (s.get("categories") or []) or force_check)
         and (priv != "direct_web" or s.get("transport") == "stdio")
         and float(s.get("circuit_cooldown_sec") or 0.0) <= 0.0
     }
-    if not enabled_servers:
-        return []
 
-    scored: list[tuple[int, dict[str, Any]]] = []
-    for item in _TOOL_CATALOG_DEFS:
-        sid = item["server_id"]
-        if sid not in enabled_servers:
-            continue
-        srv = enabled_servers[sid]
-        allowed = set(srv.get("allowed_tools") or [])
-        if allowed and item["tool_name"] not in allowed:
-            continue
-        egress = tool_network_egress(sid, item["tool_name"], str(srv.get("transport") or ""))
-        if priv == "zero_egress" and egress != "none":
-            continue
-        if priv == "direct_web" and egress == "remote_mcp":
-            continue
-        score = 2 if category in item["categories"] else 0
-        for tag in item["tags"]:
-            if tag in low:
-                score += 4
-        if has_url and item["tool_name"] in ("web_fetch_extract", "web_fetch_exa", "browser_navigate", "media_metadata_inspect"):
-            score += 6
-        if has_repo and item["tool_name"] in ("github_public_lookup", "ask_wiki_question"):
-            score += 6
-        if has_cve and item["tool_name"] == "cve_security_lookup":
-            score += 8
-        if has_math and item["tool_name"] == "cpu_code_eval_sandbox":
-            score += 5
-        if score >= 4 or (force_check and score >= 2):
-            scored.append((score, item))
+    scored: list[tuple[int, dict[str, Any]]] = [(12, mc) for mc in media_candidates]
+    if enabled_servers:
+        for item in _TOOL_CATALOG_DEFS:
+            sid = item["server_id"]
+            if sid not in enabled_servers:
+                continue
+            srv = enabled_servers[sid]
+            allowed = set(srv.get("allowed_tools") or [])
+            if allowed and item["tool_name"] not in allowed:
+                continue
+            egress = tool_network_egress(sid, item["tool_name"], str(srv.get("transport") or ""))
+            if priv == "zero_egress" and egress != "none":
+                continue
+            if priv == "direct_web" and egress == "remote_mcp":
+                continue
+            score = 2 if (unified_scope or category in item["categories"]) else 0
+            for tag in item["tags"]:
+                if tag in low:
+                    score += 4
+            if has_url and item["tool_name"] in ("web_fetch_extract", "web_fetch_exa", "browser_navigate", "media_metadata_inspect"):
+                score += 6
+            if has_repo and item["tool_name"] in ("github_public_lookup", "ask_wiki_question"):
+                score += 6
+            if has_cve and item["tool_name"] == "cve_security_lookup":
+                score += 8
+            if has_math and item["tool_name"] == "cpu_code_eval_sandbox":
+                score += 5
+            # Prevent public media stock search from outscoring raster generation when user asks to create/draw an image
+            if wants_raster_image and item["tool_name"] == "public_media_search" and not re.search(r"\b(search|find|wikimedia|openverse|nasa|real|public\s+domain)\b", txt, re.I):
+                continue
+            if score >= 4 or (force_check and score >= 2):
+                scored.append((score, item))
 
     scored.sort(key=lambda pair: (-pair[0], pair[1]["server_id"], pair[1]["tool_name"]))
     max_tools = int(reg["budgets"].get("max_exposed_tools") or 6)
@@ -480,12 +580,17 @@ def parse_model_tool_calls(reply_text: str) -> list[dict[str, Any]]:
             obj = json.loads(raw_json)
         except json.JSONDecodeError:
             continue
-        if not isinstance(obj, dict):
+        if isinstance(obj, dict):
+            full_name = str(obj.get("name") or "").strip()
+            if "::" in full_name:
+                sid, tname = full_name.split("::", 1)
+            elif obj.get("server_id") and obj.get("tool_name"):
+                sid = str(obj["server_id"])
+                tname = str(obj["tool_name"])
+            else:
+                continue
+        else:
             continue
-        full_name = str(obj.get("name") or "").strip()
-        if "::" not in full_name:
-            continue
-        sid, tname = full_name.split("::", 1)
         args = obj.get("arguments")
         if not isinstance(args, dict):
             args = {}
@@ -495,17 +600,17 @@ def parse_model_tool_calls(reply_text: str) -> list[dict[str, Any]]:
 
 def _format_tool_selection_system_block(candidates: list[dict[str, Any]], category: str) -> str:
     lines = [
-        f"[Symon 27B Open MCP Gateway — mode={category}]",
+        f"[Symon 27B Unified Tool Router — scope={category}]",
         "You are Symon 27B, the central decision-maker. No external tool answers the user directly.",
-        "Available vetted tools (use ONLY if external verification, live data, docs, code/math offload, or public media lookup helps):",
+        "Available vetted tools (call ONLY when external data, math/code sandbox, attached-photo sticker cutout, or GPU raster image/PNG sticker generation is needed):",
     ]
     for c in candidates:
         lines.append(
             f"- {c['server_id']}::{c['tool_name']}: {c['desc']} Args: {json.dumps(c['args_hint'])}"
         )
     lines.append(
-        "To call 1 to 3 tools, output ONLY one `<tool_call>{\"name\":\"server_id::tool_name\",\"arguments\":{...}}</tool_call>` block per call (with valid JSON), and STOP. "
-        "For creative SVG/art, UI design, or general conceptual explanation that needs no external lookup, answer directly without `<tool_call>`."
+        "To call 1 to 3 tools, output ONLY `<tool_call>{\"name\":\"server_id::tool_name\",\"arguments\":{...}}</tool_call>` blocks with valid JSON and STOP. "
+        "NEVER call `generate_raster_image` or `render_png_sticker` when the user wants SVG, vector art, HTML/JS, code, a diagram, or simple geometric shapes—respond directly instead."
     )
     return "\n".join(lines)
 
@@ -602,6 +707,7 @@ def run_model_controlled_mcp(
     category = normalize_studio_category(studio_mode)
     messages = list(req_payload.get("messages") or [])
     user_text = _extract_last_user_text(messages)
+    has_attached_img = _last_user_has_attached_image(messages)
 
     candidates = select_candidate_tools(
         gw,
@@ -610,6 +716,7 @@ def run_model_controlled_mcp(
         is_admin=is_admin,
         force_check=force_check,
         privacy_mode=priv,
+        has_attached_image=has_attached_img,
     )
     if not candidates:
         return {
@@ -617,6 +724,7 @@ def run_model_controlled_mcp(
             "tool_executions": [],
             "prepared_payload": req_payload,
             "direct_response": None,
+            "media_action": None,
             "telemetry": {"mcp_skipped": True, "candidates_count": 0, "category": category, "privacy_mode": priv},
         }
 
@@ -631,15 +739,13 @@ def run_model_controlled_mcp(
 
     t0 = time.perf_counter()
     tool_block = _format_tool_selection_system_block(candidates, category)
-    phase1_msgs = _merge_leading_system(messages, tool_block)
+    phase1_msgs = _merge_leading_system(_strip_b64_for_tool_select(messages), tool_block)
     phase1_req = {
         **req_payload,
         "messages": phase1_msgs,
         "stream": False,
         "reasoning_enabled": False,
         "reasoning_effort": "off",
-        # When reasoning is disabled, allow direct non-tool answers to finish without truncation
-        # so reuse_direct succeeds on the first pass instead of discarding tokens at 480.
         "max_tokens": 320 if req_payload.get("reasoning_enabled") else min(int(req_payload.get("max_tokens") or 1536), 1536),
         "temperature": 0.2 if req_payload.get("temperature") is None else min(float(req_payload.get("temperature") or 0.2), 0.35),
     }
@@ -653,7 +759,7 @@ def run_model_controlled_mcp(
     if not parsed_calls:
         p1_finish = str(((p1_res.get("choices") or [{}])[0]).get("finish_reason") or "stop").strip().lower()
         reuse_direct = (
-            (not req_payload.get("reasoning_enabled"))
+            (req_payload.get("reasoning_enabled") is False)
             and bool(p1_text.strip())
             and p1_finish != "length"
         )
@@ -662,6 +768,7 @@ def run_model_controlled_mcp(
             "tool_executions": [],
             "prepared_payload": req_payload,
             "direct_response": p1_res if reuse_direct else None,
+            "media_action": None,
             "telemetry": {
                 "mcp_invoked": False,
                 "category": category,
@@ -684,7 +791,36 @@ def run_model_controlled_mcp(
             "tool_executions": [],
             "prepared_payload": req_payload,
             "direct_response": None,
+            "media_action": None,
             "telemetry": {"mcp_invoked": False, "rejected_unlisted_tool": True},
+        }
+
+    # First-party local studio media action (raster SSD-1B image, GPU PNG sticker, or CPU photo cutout)
+    media_call = next((c for c in approved_calls if c["server_id"] == "symon_creative_studio"), None)
+    if media_call is not None:
+        if on_status:
+            on_status(
+                {
+                    "phase": "executing_tools",
+                    "calls": [f"{media_call['server_id']}::{media_call['tool_name']}"],
+                }
+            )
+        return {
+            "handled_by_mcp": True,
+            "tool_executions": [],
+            "prepared_payload": req_payload,
+            "direct_response": None,
+            "media_action": media_call,
+            "telemetry": {
+                "mcp_invoked": True,
+                "category": category,
+                "privacy_mode": priv,
+                "media_action": media_call["tool_name"],
+                "candidates_count": len(candidates),
+                "phase1_prompt_tokens": p1_usage.get("prompt_tokens", 0),
+                "phase1_completion_tokens": p1_usage.get("completion_tokens", 0),
+                "selection_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+            },
         }
 
     if on_status:
@@ -740,6 +876,7 @@ def run_model_controlled_mcp(
         "tool_executions": tool_records,
         "prepared_payload": prepared_payload,
         "direct_response": None,
+        "media_action": None,
         "telemetry": {
             "mcp_invoked": True,
             "category": category,

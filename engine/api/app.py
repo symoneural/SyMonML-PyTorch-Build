@@ -513,7 +513,7 @@ class ChatCompletionRequest(BaseModel):
     backend: str | None = Field(default=None, description="pytorch | cpp (defaults to SYMON_CHAT_DEFAULT_BACKEND)")
     reasoning_enabled: bool | None = Field(default=None, description="Optional explicit thinking toggle for Symon 27B")
     reasoning_effort: str | None = Field(default=None, description="off | moderate | high | ultra")
-    studio_mode: str | None = Field(default="chat", description="chat | code | image | sigil | auto")
+    studio_mode: str | None = Field(default="chat", description="Optional legacy hint (unified routing ignores mode gating)")
     use_open_mcp: bool | None = Field(default=None, description="Enable/disable keyless Open MCP Gateway (None=auto)")
     mcp_privacy_mode: str | None = Field(default=None, description="standard | direct_web | zero_egress | offline")
     open_mcp_approved: bool = Field(default=False, description="Explicit user approval for gated write/heavy operations")
@@ -2585,6 +2585,209 @@ def chat_connectors_status(
     }
 
 
+_UNIFIED_MEDIA_LOCK = threading.Lock()
+
+
+def _extract_latest_attached_image_url(messages: list[Any]) -> str:
+    for m in reversed(messages):
+        content = getattr(m, "content", None) if not isinstance(m, dict) else m.get("content")
+        role = getattr(m, "role", None) if not isinstance(m, dict) else m.get("role")
+        if str(role or "").strip().lower() == "user" and isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict) and str(part.get("type") or "").lower() == "image_url":
+                    img = part.get("image_url")
+                    url = img.get("url") if isinstance(img, dict) else img
+                    if isinstance(url, str) and url.strip():
+                        return url.strip()
+    return ""
+
+
+def _execute_unified_media_action(
+    *,
+    media_call: dict[str, Any],
+    req: ChatCompletionRequest,
+    last_user_text: str,
+    meter_user: dict[str, Any] | None,
+    release_chat_hold_fn: Any,
+    release_q_fn: Any,
+) -> dict[str, Any]:
+    """Execute unified image generation, PNG sticker matte, or CPU cutout cleanly inside chat."""
+    import asyncio
+    import secrets
+    from datetime import datetime, timezone
+    from engine.app.sigils import render as sigils_render
+    from engine.app.sigils import routes as sigils_routes
+
+    tool_name = str(media_call.get("tool_name") or "").strip()
+    args = media_call.get("arguments") or {}
+
+    if tool_name == "cutout_attached_sticker":
+        img_url = _extract_latest_attached_image_url(req.messages)
+        if not img_url:
+            raise HTTPException(status_code=400, detail="Attach a photo first to create a sticker cutout.")
+        cost = 25
+        note = "sigil:cutout"
+        kind = "sticker"
+        alt_title = (last_user_text or "Sticker Cutout")[:72]
+    elif tool_name == "render_png_sticker":
+        if not sigils_render.weights_present():
+            raise HTTPException(status_code=503, detail="Raster sticker engine weights are not installed.")
+        subject = str(args.get("subject") or last_user_text or "clean emblem sticker").strip()
+        key = "green" if str(args.get("key") or "").strip().lower() == "green" else "magenta"
+        size = 512
+        steps = 10
+        cost = image_token_cost(size=size, steps=steps)
+        note = "sigil:render"
+        kind = "sticker"
+        alt_title = subject[:72]
+    elif tool_name == "generate_raster_image":
+        if not sigils_render.weights_present():
+            raise HTTPException(status_code=503, detail="Raster image engine weights are not installed.")
+        prompt_text = str(args.get("prompt") or last_user_text or "artwork").strip()
+        try:
+            raw_sz = int(args.get("size") or 768)
+        except (TypeError, ValueError):
+            raw_sz = 768
+        size = 1024 if raw_sz >= 960 else (512 if raw_sz <= 576 else 768)
+        steps = 10
+        cost = image_token_cost(size=size, steps=steps)
+        note = "image:symon-imager"
+        kind = "image"
+        alt_title = prompt_text[:72]
+    else:
+        raise HTTPException(status_code=400, detail=f"Unsupported unified media tool: {tool_name}")
+
+    # Release LLM queue ticket BEFORE acquiring GPU governor or running CPU cutout
+    release_q_fn()
+
+    media_reservation_id = ""
+    if meter_user is not None:
+        release_chat_hold_fn("upgrade_to_media_hold")
+        try:
+            hold = billing_hook.reserve_tokens(
+                user_id=meter_user["id"],
+                email=meter_user["email"],
+                tokens=cost,
+                kind="image_usage",
+                note=note,
+                idempotency_key=f"{req.idempotency_key}:media" if req.idempotency_key else "",
+                allow_partial=False,
+            )
+            if hold.get("duplicate"):
+                raise HTTPException(status_code=409, detail="Duplicate media request blocked by idempotency_key.")
+            media_reservation_id = str(hold["reservation_id"])
+        except InsufficientTokensError as exc:
+            raise HTTPException(
+                status_code=402,
+                detail=f"At least {cost} tokens required for {tool_name} (balance: {exc.balance}).",
+            ) from None
+
+    t0 = time.perf_counter()
+    try:
+        with _UNIFIED_MEDIA_LOCK:
+            if tool_name == "cutout_attached_sticker":
+                doc = asyncio.run(
+                    sigils_routes.from_image(
+                        sigils_routes.ImageRequest(image_base64=img_url, mode="cutout", size=512)
+                    )
+                )
+                sticker_obj = {
+                    "url": doc["url"],
+                    "kind": "sticker",
+                    "width": doc.get("width", 512),
+                    "height": doc.get("height", 512),
+                    "matte": doc.get("matte") or "chroma",
+                    "alt": alt_title,
+                }
+                caption = f"Sticker cutout ready ({sticker_obj['width']}×{sticker_obj['height']} transparent PNG · {sticker_obj['matte']})."
+            elif tool_name == "render_png_sticker":
+                seed = secrets.randbelow(2**31 - 1)
+                stamp = int(time.time() * 1000)
+                composed = sigils_render.compose(subject, key)
+                raw_path = sigils_render.RENDERS / sigils_render.raw_name(stamp, seed)
+                out_path = sigils_render.RENDERS / sigils_render.output_name(stamp, seed)
+                argv = sigils_render.build_argv(composed, raw_path, seed, steps, size)
+                try:
+                    rc, err, _wait_s, render_s = asyncio.run(sigils_render.run(argv))
+                    if rc != 0 or not raw_path.is_file():
+                        raise HTTPException(status_code=500, detail=f"Sticker render failed: {err.decode('utf-8', 'replace')[-240:]}")
+                    finish = sigils_routes._finish(
+                        raw_path,
+                        out_path,
+                        key,
+                        {"model": sigils_render.MODEL_NAME, "seed": seed, "steps": steps, "size": size, "prompt": composed},
+                    )
+                finally:
+                    raw_path.unlink(missing_ok=True)
+                sticker_obj = {
+                    "url": f"/api/gen/{out_path.name}",
+                    "kind": "sticker",
+                    "width": size,
+                    "height": size,
+                    "matte": key,
+                    "alt": alt_title,
+                    "prompt": subject,
+                }
+                caption = f"Sticker ready ({size}×{size} transparent PNG · {round(render_s, 1)}s + matte {finish.get('matte_seconds', 0)}s)."
+            else:
+                seed = secrets.randbelow(2**31 - 1)
+                stamp = int(time.time() * 1000)
+                out_path = sigils_render.RENDERS / sigils_render.output_name(stamp, seed)
+                argv = sigils_render.build_argv(prompt_text, out_path, seed, steps, size)
+                rc, err, _wait_s, render_s = asyncio.run(sigils_render.run(argv))
+                if rc != 0 or not out_path.is_file():
+                    raise HTTPException(status_code=500, detail=f"Image generation failed: {err.decode('utf-8', 'replace')[-240:]}")
+                sticker_obj = {
+                    "url": f"/api/gen/{out_path.name}",
+                    "kind": kind,
+                    "width": size,
+                    "height": size,
+                    "matte": "Symon Imager (SSD-1B)",
+                    "alt": alt_title,
+                    "prompt": prompt_text,
+                }
+                caption = f"Generated {size}×{size} image ({round(render_s, 1)}s · SSD-1B)."
+    except HTTPException:
+        if media_reservation_id:
+            billing_hook.release_reservation(reservation_id=media_reservation_id, reason="media_http_error")
+        raise
+    except Exception as exc:
+        if media_reservation_id:
+            billing_hook.release_reservation(reservation_id=media_reservation_id, reason="media_exception")
+        raise HTTPException(status_code=500, detail=f"Unified studio media failed: {exc}") from exc
+
+    rem_bal = None
+    if media_reservation_id:
+        settled = billing_hook.settle_reservation(
+            reservation_id=media_reservation_id,
+            actual_tokens=cost,
+            note=note,
+        )
+        rem_bal = int(settled["balance_tokens"])
+
+    tool_record = {
+        "execution_id": f"studio_{uuid.uuid4().hex[:12]}",
+        "connector_id": "symon_creative_studio",
+        "connector_state": "connected",
+        "tool_name": tool_name,
+        "transport": "local_internal",
+        "network_egress": "none",
+        "read_only": False,
+        "verified": True,
+        "status": "ok",
+        "cache_hit": False,
+        "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+        "executed_at_utc": datetime.now(timezone.utc).isoformat(),
+    }
+    return {
+        "caption": caption,
+        "sticker": sticker_obj,
+        "tool_record": tool_record,
+        "billed_tokens": cost if meter_user is not None else 0,
+        "remaining_tokens": rem_bal,
+    }
+
+
 @app.post("/v1/chat/completions")
 def chat_completions(
     req: ChatCompletionRequest,
@@ -2888,6 +3091,41 @@ def chat_completions(
                                 yield f"data: {json.dumps({'id': f'mcp-{uuid.uuid4().hex[:8]}', 'object': 'chat.completion.chunk', 'created': int(time.time()), 'model': cpp_label, 'mcp_status': sev, 'choices': [{'index': 0, 'delta': {}, 'finish_reason': None}]})}\n\n"
                             if mcp_res.get("tool_executions") or tele:
                                 yield f"data: {json.dumps({'id': f'mcp-{uuid.uuid4().hex[:8]}', 'object': 'chat.completion.chunk', 'created': int(time.time()), 'model': cpp_label, 'tool_executions': mcp_res.get('tool_executions') or [], 'open_mcp_telemetry': tele, 'choices': [{'index': 0, 'delta': {}, 'finish_reason': None}]})}\n\n"
+                            if mcp_res.get("media_action") is not None:
+                                def _release_stream_hold(rsn: str) -> None:
+                                    nonlocal reservation_id
+                                    if reservation_id:
+                                        billing_hook.release_reservation(reservation_id=reservation_id, reason=rsn)
+                                        reservation_id = ""
+
+                                try:
+                                    m_out = _execute_unified_media_action(
+                                        media_call=mcp_res["media_action"],
+                                        req=req,
+                                        last_user_text=last_user_raw,
+                                        meter_user=meter_user,
+                                        release_chat_hold_fn=_release_stream_hold,
+                                        release_q_fn=q_ticket.release,
+                                    )
+                                except HTTPException as exc:
+                                    _release_lock("media_action_error")
+                                    yield f"data: {json.dumps({'error': {'status': exc.status_code, 'detail': exc.detail}})}\n\n"
+                                    yield "data: [DONE]\n\n"
+                                    return
+                                debited = True
+                                reservation_id = ""
+                                u_out = {
+                                    "prompt_tokens": int(tele.get("phase1_prompt_tokens") or 0),
+                                    "completion_tokens": 0,
+                                    "total_tokens": m_out["billed_tokens"],
+                                    "billed_tokens": m_out["billed_tokens"],
+                                    "reasoning_multiplier": 1.0,
+                                }
+                                if m_out.get("remaining_tokens") is not None:
+                                    u_out["remaining_tokens"] = m_out["remaining_tokens"]
+                                yield f"data: {json.dumps({'id': f'studio-{uuid.uuid4().hex[:10]}', 'object': 'chat.completion.chunk', 'created': int(time.time()), 'model': cpp_label, 'tool_executions': [m_out['tool_record']], 'stickers': [m_out['sticker']], 'choices': [{'index': 0, 'delta': {'content': m_out['caption']}, 'finish_reason': 'stop'}], 'usage': u_out})}\n\n"
+                                yield "data: [DONE]\n\n"
+                                return
                             if mcp_res.get("direct_response") is not None:
                                 dr = mcp_res["direct_response"]
                                 dr_txt = (((dr.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
@@ -3006,6 +3244,42 @@ def chat_completions(
                     gateway=open_mcp_gw,
                     privacy_mode=mcp_privacy,
                 )
+                if mcp_res.get("media_action") is not None:
+                    def _release_sync_hold(rsn: str) -> None:
+                        nonlocal reservation_id
+                        if reservation_id:
+                            billing_hook.release_reservation(reservation_id=reservation_id, reason=rsn)
+                            reservation_id = ""
+
+                    m_out = _execute_unified_media_action(
+                        media_call=mcp_res["media_action"],
+                        req=req,
+                        last_user_text=last_user_raw,
+                        meter_user=meter_user,
+                        release_chat_hold_fn=_release_sync_hold,
+                        release_q_fn=q_ticket.release,
+                    )
+                    _release_lock("")
+                    u_out = {
+                        "prompt_tokens": int((mcp_res.get("telemetry") or {}).get("phase1_prompt_tokens") or 0),
+                        "completion_tokens": 0,
+                        "total_tokens": m_out["billed_tokens"],
+                        "billed_tokens": m_out["billed_tokens"],
+                        "reasoning_multiplier": 1.0,
+                    }
+                    if m_out.get("remaining_tokens") is not None:
+                        u_out["remaining_tokens"] = m_out["remaining_tokens"]
+                    return {
+                        "id": f"studio-{uuid.uuid4().hex[:10]}",
+                        "object": "chat.completion",
+                        "created": int(time.time()),
+                        "model": cpp_label,
+                        "choices": [{"index": 0, "message": {"role": "assistant", "content": m_out["caption"]}, "finish_reason": "stop"}],
+                        "stickers": [m_out["sticker"]],
+                        "tool_executions": [m_out["tool_record"]],
+                        "open_mcp_telemetry": mcp_res.get("telemetry") or {},
+                        "usage": u_out,
+                    }
                 if mcp_res.get("direct_response") is not None:
                     res = mcp_res["direct_response"]
                 else:
@@ -3058,6 +3332,9 @@ def chat_completions(
                 if mcp_res.get("telemetry"):
                     res["open_mcp_telemetry"] = mcp_res["telemetry"]
             return res
+        except HTTPException:
+            _release_lock("cpp_http_exc")
+            raise
         except Exception as exc:
             _release_lock("cpp_error")
             raise HTTPException(status_code=503, detail=f"engine/cpp unavailable: {exc}") from exc

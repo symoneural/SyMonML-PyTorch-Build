@@ -20,12 +20,11 @@ export default function LandingPage({ view = "overview" }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const [inputText, setInputText] = useState("");
-  const [studioMode, setStudioMode] = useState("auto");
-  const [reasoningEnabled, setReasoningEnabled] = useState(true);
-  const [reasoningEffort, setReasoningEffort] = useState("moderate");
   const [selectedModel, setSelectedModel] = useState("");
   const [commissionedModels, setCommissionedModels] = useState([]);
   const [attachedImage, setAttachedImage] = useState(null);
+  const [attachedFiles, setAttachedFiles] = useState([]);
+  const [mcpPrivacyMode, setMcpPrivacyMode] = useState("standard");
   const [pluginsOpen, setPluginsOpen] = useState(false);
 
   useEffect(() => {
@@ -64,15 +63,26 @@ export default function LandingPage({ view = "overview" }) {
     reader.onload = () => {
       if (typeof reader.result === "string") {
         setAttachedImage({ name: file.name, dataUrl: reader.result });
-        setStudioMode("sigil");
       }
     };
     reader.readAsDataURL(file);
   }
 
+  function handlePickFile(file) {
+    if (!file || file.size > 512 * 1024) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        const kb = Math.max(1, Math.round(file.size / 1024));
+        setAttachedFiles((prev) => [...prev.slice(-3), { name: file.name, sizeLabel: `${kb} KB`, text: reader.result }]);
+      }
+    };
+    reader.readAsText(file);
+  }
+
   function handleLaunchChat(overrideText = null) {
     const text = (overrideText !== null ? overrideText : inputText).trim();
-    if (!text && !attachedImage) {
+    if (!text && !attachedImage && attachedFiles.length === 0) {
       navigateTo(user ? "/symonchat/" : "/symonchat/?auth=signin", { spa: true });
       return;
     }
@@ -81,11 +91,10 @@ export default function LandingPage({ view = "overview" }) {
         "symon_handoff_v1",
         JSON.stringify({
           text,
-          mode: studioMode,
-          reasoningEnabled,
-          reasoningEffort,
           selectedModel,
           attachedImage,
+          attachedFiles,
+          mcpPrivacyMode,
           autoSend: true,
         })
       );
@@ -242,32 +251,21 @@ export default function LandingPage({ view = "overview" }) {
                 onChange={setInputText}
                 onSend={() => handleLaunchChat()}
                 onOpenPlugins={() => setPluginsOpen(true)}
-                placeholder={
-                  studioMode === "sigil"
-                    ? "Describe a sticker / Symoji, or upload an image…"
-                    : studioMode === "code"
-                    ? "Write, debug, or preview code…"
-                    : "Message Symon…"
-                }
+                onStartSuggest={() => navigateTo("/suggest/", { spa: true })}
+                placeholder="Ask Symon anything…"
                 buildNote={activeModelLabel}
                 disabled={showAdminPauseBanner}
                 disabledPlaceholder={chatUi.placeholder || "Chat is temporarily unavailable."}
                 disabledNote={publicChatState}
                 statusLabel={showAdminPauseBanner ? publicChatState : "Ready"}
                 statusTone={showAdminPauseBanner ? publicStatusTone : "ok"}
-                mode={studioMode}
-                onModeChange={setStudioMode}
-                reasoningEnabled={reasoningEnabled}
-                onToggleReasoning={setReasoningEnabled}
-                reasoningEffort={reasoningEffort}
-                onEffortChange={setReasoningEffort}
                 attachedImage={attachedImage}
                 onPickImage={handlePickImage}
                 onClearImage={() => setAttachedImage(null)}
-                modelOptions={commissionedModels}
-                selectedModel={selectedModel}
-                onSelectModel={setSelectedModel}
-                defaultModelLabel={activeModelLabel}
+                attachedFiles={attachedFiles}
+                onPickFile={handlePickFile}
+                onClearFile={(idx) => setAttachedFiles((prev) => prev.filter((_, j) => j !== idx))}
+                mcpPrivacyMode={mcpPrivacyMode}
               />
             </div>
           </div>
@@ -276,16 +274,15 @@ export default function LandingPage({ view = "overview" }) {
             open={pluginsOpen}
             onClose={() => setPluginsOpen(false)}
             authenticated={Boolean(user)}
+            mcpPrivacyMode={mcpPrivacyMode}
+            onPrivacyModeChange={setMcpPrivacyMode}
             onStartSuggest={() =>
               navigateTo(
                 "/suggest/",
                 { spa: true }
               )
             }
-            onQuickPrompt={(p) => {
-              setStudioMode("sigil");
-              handleLaunchChat(p);
-            }}
+            onQuickPrompt={(p) => handleLaunchChat(p)}
           />
         </div>
       )}

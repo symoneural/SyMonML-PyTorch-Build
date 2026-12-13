@@ -158,43 +158,41 @@ def _prepare_chat_body(payload: dict[str, Any], *, stream: bool) -> dict[str, An
         else:
             messages = [{"role": "system", "content": sys_base}] + messages
 
-    studio_mode = str(payload.get("studio_mode") or "chat").strip().lower()
-    if studio_mode == "sigil" and messages and str(messages[0].get("role") or "").lower() == "system":
-        sigil_guide = (
-            "Sigil Studio Mode: When creating a sticker or Symoji SVG, output ONE complete, clean, "
-            "self-contained ```svg``` block with `xmlns=\"http://www.w3.org/2000/svg\"` and explicit numeric "
-            "`viewBox=\"0 0 256 256\"` (or proportional bounds), transparent outer padding, crisp stroke "
-            "outline, and brief 1-sentence caption after the block. Keep closing `</svg>` valid."
-        )
+    unified_guide = (
+        "Unified Capabilities Policy:\n"
+        "- Chat & Grounding: Answer directly, clearly, and accurately across normal conversation, math, analysis, vision, and tool synthesis. "
+        "Never ask the user to switch tabs or modes.\n"
+        "- Code Mode & Interactive Artifacts: Output production-ready, accurate code in properly fenced language blocks with concise explanations, "
+        "or self-contained HTML/CSS/JS widgets when asked for an interactive tool or app.\n"
+        "- Sigil Studio Mode & SVGs: When asked for an SVG, vector art, diagram, logo, icon, crest, or geometric/vector sticker/Symoji, "
+        "output ONE complete, self-contained ```svg``` block with `xmlns=\"http://www.w3.org/2000/svg\"`, explicit numeric `viewBox=\"0 0 256 256\"` "
+        "(or fitting proportional bounds), transparent outer padding, crisp shapes/strokes, valid closing `</svg>`, and a brief 1-sentence caption after the block."
+    )
+    if messages and str(messages[0].get("role") or "").lower() == "system":
         cur_sys = str(messages[0].get("content") or "")
-        if "Sigil Studio Mode:" not in cur_sys:
-            messages[0] = {"role": "system", "content": f"{cur_sys}\n\n{sigil_guide}"}
-    elif studio_mode == "code" and messages and str(messages[0].get("role") or "").lower() == "system":
-        code_guide = (
-            "Code Mode: Prioritize production-ready, accurate code in properly fenced language blocks "
-            "with concise, directly verifiable explanations."
-        )
-        cur_sys = str(messages[0].get("content") or "")
-        if "Code Mode:" not in cur_sys:
-            messages[0] = {"role": "system", "content": f"{cur_sys}\n\n{code_guide}"}
+        if "Unified Capabilities Policy:" not in cur_sys:
+            messages[0] = {"role": "system", "content": f"{cur_sys}\n\n{unified_guide}".strip()}
 
-    req_max = int(payload.get("max_tokens") or 1536)
+    req_max = int(payload.get("max_tokens") or 2560)
     r_on, r_effort, r_tier = _normalize_reasoning(payload)
-    mode_min = 2048 if studio_mode in ("code", "sigil") else 1536
     if r_on is True:
         # Leave generous headroom for final code/SVG/prose AFTER the bounded thinking pass.
-        floor = (
-            3584 if (r_tier == "ultra" and studio_mode in ("code", "sigil"))
-            else (3072 if r_tier == "ultra" else (2304 if r_tier == "high" else mode_min))
-        )
+        floor = 3584 if r_tier == "ultra" else (2816 if r_tier == "high" else 2304)
         req_max = min(4096, max(req_max, floor))
-    elif studio_mode in ("code", "sigil"):
-        req_max = min(4096, max(req_max, mode_min))
+    elif r_on is None:
+        # Thoroughly validated unified default when caller omits reasoning toggles:
+        # moderate internal thinking budget (448) + >=2560 total tokens avoids mid-word chops at 1x rate.
+        req_max = min(4096, max(req_max, 2560))
+
+    raw_temp = payload.get("temperature")
+    eff_temp = 0.45 if raw_temp is None else float(raw_temp)
+    if r_on is None and raw_temp is not None and abs(eff_temp - 0.7) < 1e-6:
+        eff_temp = 0.45
 
     body: dict[str, Any] = {
         "messages": messages,
         "max_tokens": req_max,
-        "temperature": float(payload.get("temperature") if payload.get("temperature") is not None else 0.5),
+        "temperature": eff_temp,
         "top_p": float(payload.get("top_p") if payload.get("top_p") is not None else 0.9),
         "stream": stream,
     }
@@ -210,9 +208,17 @@ def _prepare_chat_body(payload: dict[str, Any], *, stream: bool) -> dict[str, An
         body["chat_template_kwargs"] = {"enable_thinking": True}
     else:
         effort = os.environ.get("SYMON_CPP_REASONING_EFFORT", "low").strip().lower()
-        if effort in ("none", "minimal", "low", "medium", "high"):
+        if effort == "none":
+            body["reasoning_effort"] = "none"
+            body["reasoning_budget_tokens"] = 0
+            body["chat_template_kwargs"] = {"enable_thinking": False}
+        else:
+            if effort not in ("minimal", "low", "medium", "high"):
+                effort = "low"
             body["reasoning_effort"] = effort
-        body["reasoning_budget_tokens"] = 0 if effort == "none" else 512
+            body["reasoning_budget_tokens"] = int(os.environ.get("SYMON_UNIFIED_THINK_BUDGET", "448"))
+            body["reasoning_budget_message"] = "\n\nEnough thinking; I will give the final answer cleanly now.\n"
+            body["chat_template_kwargs"] = {"enable_thinking": True}
     return body
 
 

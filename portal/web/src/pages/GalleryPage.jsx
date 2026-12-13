@@ -155,9 +155,6 @@ export default function GalleryPage() {
         "symon_handoff_v1",
         JSON.stringify({
           text: item.prompt,
-          mode: item.mode || "auto",
-          reasoningEnabled: item.mode === "code",
-          reasoningEffort: "moderate",
           autoSend: false,
         })
       );

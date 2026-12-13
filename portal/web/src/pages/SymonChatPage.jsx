@@ -148,55 +148,6 @@ const PRIVACY_BADGE_LABELS = {
   offline: "Tools Off",
 };
 
-const STARTER_PROMPTS = [
-  {
-    id: "chat",
-    tag: "Chat",
-    label: "Compare Raft vs Paxos consensus",
-    mode: "auto",
-    prompt: "Summarize the practical trade-offs between Raft and Paxos consensus in a concise comparison table.",
-  },
-  {
-    id: "code",
-    tag: "Code",
-    label: "Interactive compound interest widget",
-    mode: "code",
-    prompt: "Build a clean single-file HTML/JS interactive compound interest calculator in dark charcoal styling.",
-  },
-  {
-    id: "sigil",
-    tag: "Sigils",
-    label: "Geometric emerald badge SVG",
-    mode: "sigil",
-    prompt: "Create a minimalist geometric raven badge SVG Sigil in dark obsidian, off-white, and subtle emerald.",
-  },
-  {
-    id: "web",
-    tag: "Open MCP",
-    label: "Python 3.13 typing highlights",
-    mode: "auto",
-    prompt: "Look up notable typing additions in Python 3.13 with verified source links.",
-  },
-];
-
-function WelcomeStarterGrid({ onPick }) {
-  return (
-    <div className="welcome-chips" role="list" aria-label="Starter prompts">
-      {STARTER_PROMPTS.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          className="welcome-chip"
-          onClick={() => onPick(item)}
-        >
-          <span className="welcome-chip-tag">{item.tag}</span>
-          <span className="welcome-chip-text">{item.label}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
 function exportConversationMarkdown(conv, modelLabel) {
   if (!conv || !Array.isArray(conv.messages) || conv.messages.length === 0) return;
   const lines = [`# ${conv.title || "SymonChat Conversation"}`, ""];
@@ -256,7 +207,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     balance_tokens: 0,
     ledger: [],
     active_model_label: "Symon 27B",
-    build_note: "Symon 27B · Chat · Code · Sigils · Tools",
+    build_note: "Symon 27B",
   });
   const [packsData, setPacksData] = useState({ stripe: null, packs: [] });
   const [packsOpen, setPacksOpen] = useState(false);
@@ -283,14 +234,12 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
   const [activeConvId, setActiveConvId] = useState(null);
   const [railOpen, setRailOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [maxTokens, setMaxTokens] = useState(1536);
-  const [temperature, setTemperature] = useState(0.6);
-  const [studioMode, setStudioMode] = useState("auto");
-  const [reasoningEnabled, setReasoningEnabled] = useState(true);
-  const [reasoningEffort, setReasoningEffort] = useState("moderate");
+  const [maxTokens, setMaxTokens] = useState(2560);
+  const [temperature, setTemperature] = useState(0.45);
   const [mcpPrivacyMode, setMcpPrivacyMode] = useState("standard");
   const [activeArtifact, setActiveArtifact] = useState(null);
   const [attachedImage, setAttachedImage] = useState(null);
+  const [attachedFiles, setAttachedFiles] = useState([]);
   const [feedbackMap, setFeedbackMap] = useState({});
   const [commissionedModels, setCommissionedModels] = useState([]);
   const [modelsLoaded, setModelsLoaded] = useState(false);
@@ -450,11 +399,10 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         const hd = JSON.parse(rawHandoff);
         if (!isAuthed && hd.autoSend) return;
         sessionStorage.removeItem("symon_handoff_v1");
-        if (hd.mode) setStudioMode(hd.mode);
-        if (typeof hd.reasoningEnabled === "boolean") setReasoningEnabled(hd.reasoningEnabled);
-        if (hd.reasoningEffort) setReasoningEffort(hd.reasoningEffort);
         if (hd.selectedModel) setSelectedModel(hd.selectedModel);
         if (hd.attachedImage) setAttachedImage(hd.attachedImage);
+        if (Array.isArray(hd.attachedFiles)) setAttachedFiles(hd.attachedFiles);
+        if (hd.mcpPrivacyMode) setMcpPrivacyMode(hd.mcpPrivacyMode);
         if (hd.text) setInputText(hd.text);
       } catch {
         // ignore handoff parse issues
@@ -746,6 +694,25 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     reader.readAsDataURL(file);
   }
 
+  function handlePickFile(file) {
+    if (!file) return;
+    if (file.size > 512 * 1024) {
+      setPacksMsg({ text: "Attached file must be under 512 KB.", kind: "err" });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        const kb = Math.max(1, Math.round(file.size / 1024));
+        setAttachedFiles((prev) => [
+          ...prev.slice(-3),
+          { name: file.name, sizeLabel: `${kb} KB`, text: reader.result.slice(0, 24000) },
+        ]);
+      }
+    };
+    reader.readAsText(file);
+  }
+
   function buildConversationExcerpt(msgs) {
     return (msgs || [])
       .filter((m) => m && !m.suggestState && typeof m.content === "string" && m.content.trim())
@@ -915,7 +882,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
 
   async function sendMessage(overrideText = null, sendOpts = {}) {
     if (!user) return;
-    const { truncateAtIdx = null, forceMode = null, skipAbortToggle = false } = sendOpts || {};
+    const { truncateAtIdx = null, skipAbortToggle = false } = sendOpts || {};
     if (abortRef.current && !skipAbortToggle) {
       abortRef.current.abort();
       abortRef.current = null;
@@ -923,10 +890,10 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
       return;
     }
 
-    const effMode = forceMode || studioMode || "auto";
     const imgUpload = overrideText === null ? attachedImage : null;
+    const fileUploads = overrideText === null ? attachedFiles : [];
     const text = (overrideText !== null ? overrideText : inputText).trim();
-    if (!text && !imgUpload) return;
+    if (!text && !imgUpload && fileUploads.length === 0) return;
 
     // First-party /suggest feedback command (NEVER gated by wallet balance & NEVER consumes tokens)
     const activeLastMsg = activeConv?.messages?.[activeConv.messages.length - 1] || null;
@@ -936,7 +903,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
       await runSuggestOrganizeTurn(text);
       return;
     }
-    if (activeSuggest?.mode === "prompt" && !imgUpload) {
+    if (activeSuggest?.mode === "prompt" && !imgUpload && fileUploads.length === 0) {
       setInputText("");
       await runSuggestOrganizeTurn(text, activeSuggest.categoryHint || "");
       return;
@@ -970,94 +937,6 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
       return;
     }
 
-    // Uploaded image inside Sigils mode -> instant CPU transparent Sticker / Symoji cutout via /api/sigils/from-image
-    if (imgUpload && studioMode === "sigil") {
-      setInputText("");
-      setAttachedImage(null);
-      const userLabel = text || `Sticker / Symoji: ${imgUpload.name}`;
-      const existing = convs.find((c) => c.id === activeConvId) || null;
-      const convId = existing
-        ? existing.id
-        : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const startedMs = Date.now();
-      setConvs((prev) => {
-        const list = [...prev];
-        const idx = list.findIndex((c) => c.id === convId);
-        const newMsgs = [
-          { role: "user", content: userLabel, uploadPreview: imgUpload.dataUrl },
-          {
-            role: "assistant",
-            content: "",
-            reasoningEffort: "off",
-            startedAtMs: startedMs,
-            meta: "cutting sticker...",
-            streaming: true,
-          },
-        ];
-        if (idx === -1) {
-          list.unshift({ id: convId, title: userLabel.slice(0, 44), messages: newMsgs });
-        } else {
-          list[idx] = { ...list[idx], messages: [...list[idx].messages, ...newMsgs] };
-        }
-        saveConvs(user.email, list);
-        return list;
-      });
-      setActiveConvId(convId);
-      setTimeout(() => scrollToBottom(true), 20);
-      try {
-        const sigilRes = await reqJson("/api/sigils/from-image", {
-          method: "POST",
-          body: JSON.stringify({ image_base64: imgUpload.dataUrl, mode: "cutout", size: 512 }),
-        });
-        const stickerObj = {
-          url: sigilRes.url,
-          width: sigilRes.width,
-          height: sigilRes.height,
-          matte: sigilRes.matte,
-          alt: userLabel,
-        };
-        const msgText = `Sticker ready (${sigilRes.width}×${sigilRes.height} PNG · ${sigilRes.matte}).`;
-        setConvs((prev) => {
-          const next = prev.map((c) => {
-            if (c.id !== convId) return c;
-            const msgs = [...c.messages];
-            msgs[msgs.length - 1] = {
-              role: "assistant",
-              content: msgText,
-              stickers: [stickerObj],
-              reasoningEffort: "off",
-              meta: `sticker cutout · ${sigilRes.matte_seconds ?? 0}s`,
-              streaming: false,
-            };
-            return { ...c, messages: msgs };
-          });
-          saveConvs(user.email, next);
-          return next;
-        });
-        setActiveArtifact({ lang: "png", code: sigilRes.url, title: "Sticker / Symoji" });
-        await refreshBalance();
-      } catch (err) {
-        setConvs((prev) => {
-          const next = prev.map((c) => {
-            if (c.id !== convId) return c;
-            const msgs = [...c.messages];
-            msgs[msgs.length - 1] = {
-              role: "assistant",
-              content: `[error: ${err?.message || "sticker failed"}]`,
-              tone: "err",
-              meta: "failed",
-              streaming: false,
-            };
-            return { ...c, messages: msgs };
-          });
-          saveConvs(user.email, next);
-          return next;
-        });
-      }
-      setTimeout(scrollToBottom, 40);
-      return;
-    }
-
     if (chatUi.composerDisabled) {
       await refreshAvailability();
       return;
@@ -1068,152 +947,75 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
       return;
     }
 
-    // Image mode: raster generation via SSD-1B unless user asks for public imagery/EXIF/SVG/media intelligence
-    const isImageIntelQuery =
-      effMode === "image" &&
-      (/\b(search|find|wikimedia|openverse|nasa|exif|metadata|inspect|ffmpeg|imagemagick|svg|sigil)\b/i.test(text) ||
-        /https?:\/\//i.test(text));
-    if (effMode === "image" && !imgUpload && !isImageIntelQuery) {
-      setInputText("");
-      setEditingMsgIdx(-1);
-      const existingImgConv = convs.find((c) => c.id === activeConvId) || null;
-      const imgConvId = existingImgConv
-        ? existingImgConv.id
-        : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      setConvs((prev) => {
-        const list = [...prev];
-        const idx = list.findIndex((c) => c.id === imgConvId);
-        const newMsgs = [
-          { role: "user", content: text },
-          {
-            role: "assistant",
-            content: "",
-            reasoningEffort: "off",
-            startedAtMs: Date.now(),
-            meta: "rendering image (SSD-1B GPU)...",
-            retryMode: "image",
-            retryPrompt: text,
-            streaming: true,
-          },
-        ];
-        if (idx === -1) {
-          list.unshift({ id: imgConvId, title: text.slice(0, 44), messages: newMsgs });
-        } else {
-          const baseMsgs = truncateAtIdx !== null ? list[idx].messages.slice(0, truncateAtIdx) : list[idx].messages;
-          list[idx] = { ...list[idx], messages: [...baseMsgs, ...newMsgs] };
-        }
-        saveConvs(user.email, list);
-        return list;
-      });
-      setActiveConvId(imgConvId);
-      setTimeout(() => scrollToBottom(true), 20);
-      const imgCtrl = new AbortController();
-      abortRef.current = imgCtrl;
-      setStreaming(true);
-      try {
-        const imgRes = await reqJson("/api/images/generate", {
-          method: "POST",
-          signal: imgCtrl.signal,
-          body: JSON.stringify({ prompt: text, size: 768, steps: 10 }),
-        });
-        const imgObj = {
-          url: imgRes.url,
-          width: imgRes.width,
-          height: imgRes.height,
-          matte: imgRes.model || "Symon Imager",
-          alt: text,
-        };
-        if (imgRes.remaining_tokens !== undefined && imgRes.remaining_tokens !== null) {
-          setWallet((prev) => ({ ...prev, balance_tokens: imgRes.remaining_tokens }));
-        }
-        setConvs((prev) => {
-          const next = prev.map((c) => {
-            if (c.id !== imgConvId) return c;
-            const msgs = [...c.messages];
-            msgs[msgs.length - 1] = {
-              role: "assistant",
-              content: `Image generated (${imgRes.width}×${imgRes.height} PNG · ${imgRes.render_seconds}s · ${imgRes.model}).`,
-              stickers: [imgObj],
-              reasoningEffort: "off",
-              retryMode: "image",
-              retryPrompt: text,
-              meta: `SSD-1B · ${imgRes.render_seconds}s`,
-              streaming: false,
-            };
-            return { ...c, messages: msgs };
-          });
-          saveConvs(user.email, next);
-          return next;
-        });
-        setActiveArtifact({ lang: "png", code: imgRes.url, title: "Symon Imager" });
-      } catch (err) {
-        const isStopped = err?.name === "AbortError";
-        setConvs((prev) => {
-          const next = prev.map((c) => {
-            if (c.id !== imgConvId) return c;
-            const msgs = [...c.messages];
-            msgs[msgs.length - 1] = {
-              role: "assistant",
-              content: isStopped
-                ? "Image generation stopped."
-                : `[error: ${err?.message || "image generation failed"}]`,
-              tone: isStopped ? "warn" : "err",
-              retryMode: "image",
-              retryPrompt: text,
-              meta: isStopped ? "stopped" : "failed",
-              streaming: false,
-            };
-            return { ...c, messages: msgs };
-          });
-          saveConvs(user.email, next);
-          return next;
-        });
-      } finally {
-        abortRef.current = null;
-        setStreaming(false);
-      }
-      setTimeout(scrollToBottom, 40);
-      return;
-    }
-
     setInputText("");
     setEditingMsgIdx(-1);
     if (imgUpload) setAttachedImage(null);
+    if (fileUploads.length > 0) setAttachedFiles([]);
+
     const existing = convs.find((c) => c.id === activeConvId) || null;
     const convId = existing
       ? existing.id
       : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const rawPrior = existing ? existing.messages : [];
     const priorMessages = truncateAtIdx !== null ? rawPrior.slice(0, truncateAtIdx) : rawPrior;
-    const userDisplayText = text || "Describe this image clearly.";
-    // Mode guidance (Sigil / Code) is injected server-side in system prompt across all turns
-    // so multi-turn follow-ups preserve mode fidelity without cluttering user messages.
+
+    const attachedFileNames = fileUploads.map((f) => f.name);
+    const userDisplayText =
+      text ||
+      (imgUpload
+        ? `Attached photo: ${imgUpload.name}`
+        : `Attached files: ${attachedFileNames.join(", ")}`);
+    const filesContextBlock =
+      fileUploads.length > 0
+        ? "\n\n" +
+          fileUploads
+            .map((f) => `<attached_file name="${f.name}">\n${f.text}\n</attached_file>`)
+            .join("\n\n")
+        : "";
+    const promptForModel = `${userDisplayText}${filesContextBlock}`.trim();
+
     const latestUserContent = imgUpload
       ? [
           { type: "image_url", image_url: { url: imgUpload.dataUrl } },
-          { type: "text", text: userDisplayText },
+          { type: "text", text: promptForModel },
         ]
-      : userDisplayText;
-    const cleanPrior = priorMessages.filter(
-      (m) =>
-        m &&
-        (m.role === "user" || m.role === "assistant") &&
-        m.tone !== "err" &&
-        !m.suggestState &&
-        !m.guestAuthPrompt &&
-        typeof m.content === "string" &&
-        m.content.trim().length > 0
-    );
-    const reqMessages = [
-      ...cleanPrior.map((m) => ({ role: m.role, content: m.content })),
-      { role: "user", content: latestUserContent },
-    ].slice(-10);
+      : promptForModel;
+
+    const cleanPrior = priorMessages
+      .filter(
+        (m) =>
+          m &&
+          (m.role === "user" || m.role === "assistant") &&
+          m.tone !== "err" &&
+          !m.suggestState &&
+          !m.guestAuthPrompt &&
+          ((typeof m.content === "string" && m.content.trim().length > 0) ||
+            (Array.isArray(m.stickers) && m.stickers.length > 0))
+      )
+      .map((m) => {
+        let contentStr = String(m.modelContextText || m.content || "").trim();
+        if (m.role === "user" && m.uploadPreview && !contentStr.includes("[Photo attached]")) {
+          contentStr = `[Photo attached by user]\n${contentStr}`;
+        }
+        if (m.role === "assistant" && Array.isArray(m.stickers) && m.stickers.length > 0) {
+          const mediaSummary = m.stickers
+            .map((st) => `[Displayed ${st.kind === "image" ? "generated image" : "transparent PNG sticker"}: ${st.alt || "visual artifact"}]`)
+            .join(" ");
+          contentStr = contentStr ? `${mediaSummary}\n${contentStr}` : mediaSummary;
+        }
+        return { role: m.role, content: contentStr };
+      });
+
+    const reqMessages = [...cleanPrior, { role: "user", content: latestUserContent }].slice(-10);
     const reqStartedMs = Date.now();
-    const effortLabel = reasoningEnabled ? reasoningEffort : "off";
     const privacyLabel = PRIVACY_BADGE_LABELS[mcpPrivacyMode] || "Web + MCP";
-    const userBubbleMsg = imgUpload
-      ? { role: "user", content: userDisplayText, uploadPreview: imgUpload.dataUrl }
-      : { role: "user", content: userDisplayText };
+    const userBubbleMsg = {
+      role: "user",
+      content: userDisplayText,
+      ...(imgUpload ? { uploadPreview: imgUpload.dataUrl } : {}),
+      ...(attachedFileNames.length > 0 ? { attachedFileNames } : {}),
+      ...(filesContextBlock ? { modelContextText: promptForModel } : {}),
+    };
 
     setConvs((prev) => {
       const list = [...prev];
@@ -1222,10 +1024,9 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         role: "assistant",
         content: "",
         reasoning: "",
-        reasoningEffort: effortLabel,
         privacyLabel,
         startedAtMs: reqStartedMs,
-        meta: reasoningEnabled ? `thinking (${reasoningEffort})...` : "generating...",
+        meta: "thinking...",
         streaming: true,
       };
       if (idx === -1) {
@@ -1276,17 +1077,9 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     let fullReasoning = "";
     let usage = null;
     let toolExecutions = [];
-    const modeFloor = studioMode === "sigil" || studioMode === "code" ? 2048 : 1536;
-    const reqMaxTokens = reasoningEnabled
-      ? Math.max(
-          Number(maxTokens || 1536),
-          reasoningEffort === "ultra"
-            ? (studioMode === "sigil" || studioMode === "code" ? 3584 : 3072)
-            : reasoningEffort === "high"
-            ? 2304
-            : modeFloor
-        )
-      : Math.max(Number(maxTokens || 1536), modeFloor);
+    let stickers = [];
+    let streamError = null;
+    const reqMaxTokens = Math.min(4096, Math.max(Number(maxTokens || 2560), 2560));
     try {
       // /symonchat/ prefix guarantees Caddy flush_interval -1 applies to SSE chunks
       const res = await fetch("/symonchat/v1/chat/completions", {
@@ -1298,10 +1091,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
           ...(selectedModel ? { model: selectedModel } : {}),
           messages: reqMessages,
           max_tokens: reqMaxTokens,
-          temperature: Number(temperature ?? 0.7),
-          reasoning_enabled: Boolean(reasoningEnabled),
-          reasoning_effort: reasoningEnabled ? reasoningEffort : "off",
-          studio_mode: effMode === "auto" ? "chat" : effMode,
+          temperature: Number(temperature ?? 0.45),
           mcp_privacy_mode: mcpPrivacyMode || "standard",
           stream: true,
         }),
@@ -1357,6 +1147,13 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
           if (payload === "[DONE]") continue;
           try {
             const chunk = JSON.parse(payload);
+            if (chunk.error) {
+              streamError = chunk.error;
+            }
+            if (Array.isArray(chunk.stickers) && chunk.stickers.length > 0) {
+              stickers = chunk.stickers;
+              updateLastAssistant({ stickers, streaming: true });
+            }
             if (chunk.queue) {
               updateLastAssistant({ queue: chunk.queue, streaming: true });
             }
@@ -1395,6 +1192,24 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         }
       }
 
+      if (streamError) {
+        if (Number(streamError.status) === 402) {
+          updateLastAssistant(
+            {
+              content: streamError.detail || "Insufficient SymonChat tokens. Choose a token pack to continue.",
+              meta: "0 tokens",
+              streaming: false,
+              tone: "warn",
+            },
+            true
+          );
+          refreshBalance().catch(() => {});
+          openPacksModal();
+          return;
+        }
+        throw new Error(streamError.detail || "Generation failed.");
+      }
+
       let metaText = "done";
       if (usage) {
         const rem =
@@ -1406,8 +1221,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
             ? ` · ${usage.tok_per_sec} tok/s`
             : "";
         const displayTok = usage.billed_tokens ?? usage.total_tokens;
-        const multNote = Number(usage.reasoning_multiplier || 1) > 1 ? ` (${usage.reasoning_multiplier}× Ultra)` : "";
-        metaText = `${displayTok} tok${multNote}${tps}${rem}`;
+        metaText = `${displayTok} tok${tps}${rem}`;
         if (usage.remaining_tokens !== undefined) {
           setWallet((prev) => ({ ...prev, balance_tokens: usage.remaining_tokens }));
         }
@@ -1419,6 +1233,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         meta: metaText,
         streaming: false,
         ...(toolExecutions.length > 0 ? { toolExecutions } : {}),
+        ...(stickers.length > 0 ? { stickers } : {}),
       });
       refreshBalance().catch(() => {});
     } catch (err) {
@@ -1454,19 +1269,25 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
 
   function submitGuestPrompt(overrideText = null) {
     const imgUpload = overrideText === null ? attachedImage : null;
+    const fileUploads = overrideText === null ? attachedFiles : [];
     const text = (overrideText !== null ? overrideText : inputText).trim();
-    const label = text || (imgUpload ? `Sticker / Symoji: ${imgUpload.name}` : "Message Symon");
+    const label =
+      text ||
+      (imgUpload
+        ? `Attached photo: ${imgUpload.name}`
+        : fileUploads.length > 0
+        ? `Attached files: ${fileUploads.map((f) => f.name).join(", ")}`
+        : "Message Symon");
     try {
-      if (text || imgUpload) {
+      if (text || imgUpload || fileUploads.length > 0) {
         sessionStorage.setItem(
           "symon_handoff_v1",
           JSON.stringify({
             text,
-            mode: studioMode,
-            reasoningEnabled,
-            reasoningEffort,
             selectedModel,
             attachedImage: imgUpload,
+            attachedFiles: fileUploads,
+            mcpPrivacyMode,
           })
         );
       }
@@ -1475,6 +1296,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     }
     setInputText("");
     setAttachedImage(null);
+    if (fileUploads.length > 0) setAttachedFiles([]);
     const isSuggestGuest = /^\/suggest(?:\s+|$)/i.test(label);
     setGuestFeed((prev) => [
       ...prev,
@@ -1544,16 +1366,14 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
               onChange={setInputText}
               onSend={() => submitGuestPrompt()}
               onOpenPlugins={() => setPluginsOpen(true)}
+              onStartSuggest={() => {
+                setInputText("/suggest ");
+                submitGuestPrompt("/suggest");
+              }}
               placeholder={
                 showAdminPauseBanner
                   ? guestUi.placeholder
-                  : studioMode === "sigil"
-                  ? "Describe a Symoji sticker, or attach a photo…"
-                  : studioMode === "image"
-                  ? "Describe an image to render…"
-                  : studioMode === "code"
-                  ? "Write, debug, or preview code…"
-                  : "Message Symon…"
+                  : "Ask Symon anything…"
               }
               buildNote={activeModelLabel}
               inputRef={textareaRef}
@@ -1562,21 +1382,13 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
               disabledNote={publicChatState}
               statusLabel={showAdminPauseBanner ? publicChatState : "Ready"}
               statusTone={showAdminPauseBanner ? guestUi.tone : "ok"}
-              mode={studioMode}
-              onModeChange={setStudioMode}
-              reasoningEnabled={reasoningEnabled}
-              onToggleReasoning={setReasoningEnabled}
-              reasoningEffort={reasoningEffort}
-              onEffortChange={setReasoningEffort}
               attachedImage={attachedImage}
               onPickImage={handlePickImage}
               onClearImage={() => setAttachedImage(null)}
-              modelOptions={commissionedModels}
-              selectedModel={selectedModel}
-              onSelectModel={setSelectedModel}
-              defaultModelLabel={activeModelLabel}
+              attachedFiles={attachedFiles}
+              onPickFile={handlePickFile}
+              onClearFile={(idx) => setAttachedFiles((prev) => prev.filter((_, j) => j !== idx))}
               mcpPrivacyMode={mcpPrivacyMode}
-              onPrivacyModeChange={setMcpPrivacyMode}
             />
           }
         >
@@ -1596,12 +1408,6 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                   ) : (
                     <span data-public-chat-state={publicChatState} hidden />
                   )}
-                  <WelcomeStarterGrid
-                    onPick={(item) => {
-                      setStudioMode(item.mode);
-                      submitGuestPrompt(item.prompt);
-                    }}
-                  />
                 </div>
               ) : (
                 <div id="sc-log" className="thread">
@@ -1682,14 +1488,13 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
           open={pluginsOpen}
           onClose={() => setPluginsOpen(false)}
           authenticated={false}
+          mcpPrivacyMode={mcpPrivacyMode}
+          onPrivacyModeChange={setMcpPrivacyMode}
           onStartSuggest={() => {
             setInputText("/suggest ");
             submitGuestPrompt("/suggest");
           }}
-          onQuickPrompt={(p) => {
-            setStudioMode("sigil");
-            submitGuestPrompt(p);
-          }}
+          onQuickPrompt={(p) => submitGuestPrompt(p)}
         />
       </div>
     );
@@ -2282,17 +2087,9 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
             onChange={setInputText}
             onSend={() => sendMessage()}
             onOpenPlugins={() => setPluginsOpen(true)}
+            onStartSuggest={() => startSuggestFlow("")}
             streaming={streaming}
-            placeholder={
-              chatUi.placeholder ||
-              (studioMode === "sigil"
-                ? "Describe a Symoji sticker, or attach a photo…"
-                : studioMode === "image"
-                ? "Describe an image to render…"
-                : studioMode === "code"
-                ? "Write, debug, or preview code…"
-                : "Message Symon 27B…")
-            }
+            placeholder={chatUi.placeholder || "Ask Symon anything…"}
             buildNote={chatUi.composerNote || activeBuildNote}
             inputRef={textareaRef}
             disabled={chatUi.composerDisabled}
@@ -2300,21 +2097,13 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
             disabledNote={chatUi.composerNote || "Administrator paused new chat generations · server-enforced"}
             statusLabel={chatUi.badgeText}
             statusTone={chatUi.tone}
-            mode={studioMode}
-            onModeChange={setStudioMode}
-            reasoningEnabled={reasoningEnabled}
-            onToggleReasoning={setReasoningEnabled}
-            reasoningEffort={reasoningEffort}
-            onEffortChange={setReasoningEffort}
             attachedImage={attachedImage}
             onPickImage={handlePickImage}
             onClearImage={() => setAttachedImage(null)}
-            modelOptions={commissionedModels}
-            selectedModel={selectedModel}
-            onSelectModel={setSelectedModel}
-            defaultModelLabel={activeModelLabel}
+            attachedFiles={attachedFiles}
+            onPickFile={handlePickFile}
+            onClearFile={(idx) => setAttachedFiles((prev) => prev.filter((_, j) => j !== idx))}
             mcpPrivacyMode={mcpPrivacyMode}
-            onPrivacyModeChange={setMcpPrivacyMode}
           />
         }
       >
@@ -2322,8 +2111,8 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
           <div ref={scrollRef} id="sc-scroll" className="thread-scroll">
             {!activeConv || activeConv.messages.length === 0 ? (
               <div id="sc-welcome" className="welcome">
-                <div className="welcome-logo" style={{ background: "transparent", border: "none", width: 48, height: 48 }}>
-                  <IconBrandGlyph size={44} />
+                <div className="welcome-logo" style={{ background: "transparent", border: "none", width: 56, height: 56 }}>
+                  <IconBrandGlyph size={52} />
                 </div>
                 <h2>Symon 27B</h2>
                 {chatUi.bannerTitle && (
@@ -2331,12 +2120,6 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                     <strong>{chatUi.bannerTitle}</strong> {chatUi.bannerDetail}
                   </div>
                 )}
-                <WelcomeStarterGrid
-                  onPick={(item) => {
-                    setStudioMode(item.mode);
-                    sendMessage(item.prompt, { forceMode: item.mode, skipAbortToggle: true });
-                  }}
-                />
               </div>
             ) : (
               <div id="sc-log" className="thread">
@@ -2346,6 +2129,13 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                       <div className="bubble">
                         {m.uploadPreview && (
                           <img className="user-upload-thumb" src={m.uploadPreview} alt="Uploaded source" />
+                        )}
+                        {Array.isArray(m.attachedFileNames) && m.attachedFileNames.length > 0 && (
+                          <div className="user-attach-pills">
+                            {m.attachedFileNames.map((fn, fi) => (
+                              <span key={`${fn}-${fi}`} className="badge mono">{fn}</span>
+                            ))}
+                          </div>
                         )}
                         {editingMsgIdx === i ? (
                           <div className="user-edit-box">
@@ -2408,11 +2198,6 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                               <IconBrandGlyph size={16} alt="" />
                             </div>
                             <span className="asst-model-title">{activeModelLabel}</span>
-                            <span className="asst-mode-tag">
-                              {m.reasoningEffort && m.reasoningEffort !== "off"
-                                ? `Reasoning · ${m.reasoningEffort}`
-                                : "Direct"}
-                            </span>
                             {m.privacyLabel && (
                               <span className="asst-privacy-tag" title="Privacy & data egress tier used for this turn">
                                 {m.privacyLabel}
@@ -2420,12 +2205,12 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                             )}
                           </div>
                         </div>
-                        {(m.reasoning || (m.streaming && m.reasoningEffort && m.reasoningEffort !== "off" && !m.content && !m.queue)) && (
+                        {(m.reasoning || (m.streaming && !m.content && !m.queue && !Array.isArray(m.stickers))) && (
                           <ThinkingTrace
                             reasoning={m.reasoning}
                             streaming={Boolean(m.streaming)}
                             hasAnswer={Boolean(m.content)}
-                            effort={m.reasoningEffort || "moderate"}
+                            effort=""
                             startedAtMs={m.startedAtMs}
                           />
                         )}
@@ -2544,12 +2329,11 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                                     if (!prevPrompt) return;
                                     sendMessage(prevPrompt, {
                                       truncateAtIdx: i - 1,
-                                      forceMode: m.retryMode || null,
                                       skipAbortToggle: true,
                                     });
                                   }}
                                 >
-                                  {m.retryMode === "image" ? "Retry Render" : "Retry"}
+                                  Retry
                                 </button>
                               )}
                               {m.content && (
@@ -2755,12 +2539,11 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         open={pluginsOpen}
         onClose={() => setPluginsOpen(false)}
         authenticated={Boolean(user)}
+        mcpPrivacyMode={mcpPrivacyMode}
+        onPrivacyModeChange={setMcpPrivacyMode}
         onOpenDot={() => setDotOpen(true)}
         onStartSuggest={() => startSuggestFlow("")}
-        onQuickPrompt={(p) => {
-          setStudioMode("sigil");
-          sendMessage(p);
-        }}
+        onQuickPrompt={(p) => sendMessage(p)}
       />
     </div>
   );

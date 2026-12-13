@@ -359,7 +359,7 @@ class GraphiteBrowserChecks(unittest.TestCase):
                 # Home React page + Apple-dark theme tokens
                 ws, cdp, tid = await self._open_page(f"{self.portal_offline_base}/", width, height, mobile)
                 try:
-                    await cdp.wait_for("!!document.getElementById('btn-sc-send') && !!document.getElementById('composer-model-select')")
+                    await cdp.wait_for("!!document.getElementById('btn-sc-send') && !!document.getElementById('btn-sc-plugins')")
                     home = await cdp.eval("""(() => {
                       const cs = getComputedStyle(document.body);
                       const root = getComputedStyle(document.documentElement);
@@ -444,6 +444,8 @@ class GraphiteBrowserChecks(unittest.TestCase):
                     await cdp.wait_for("!document.getElementById('settings-pop')?.classList.contains('open')")
                     closed_esc = await cdp.eval("!document.getElementById('settings-pop').classList.contains('open')")
                     await cdp.eval("document.getElementById('btn-sc-plugins').click()")
+                    await cdp.wait_for("!!document.getElementById('plus-open-connectors')")
+                    await cdp.eval("document.getElementById('plus-open-connectors').click()")
                     await cdp.wait_for("!!document.getElementById('sc-plugins')?.open")
                     await cdp.eval("document.getElementById('sc-plugins-custom').click()")
                     await cdp.wait_for("!!document.getElementById('sc-plugin-name')")
@@ -835,21 +837,18 @@ class GraphiteBrowserChecks(unittest.TestCase):
                   const img = document.querySelector('.sigil-card .sigil-inline-frame img');
                   const hasPreBefore = !!document.querySelector('.sigil-card pre.code-pre');
                   const cardBtns = [...document.querySelectorAll('.sigil-card .code-card-btn')];
-                  const modeBtns = [...document.querySelectorAll('.composer-mode-bar .composer-pill-btn')];
-                  const modeYs = new Set(modeBtns.map(b => Math.round(b.getBoundingClientRect().y)));
                   const sendRect = document.getElementById('btn-sc-send').getBoundingClientRect();
-                  const reasonRect = document.getElementById('btn-reasoning-toggle').getBoundingClientRect();
                   const plugRect = document.getElementById('btn-sc-plugins').getBoundingClientRect();
                   return {
                     overflow: document.documentElement.scrollWidth - window.innerWidth,
                     imgComplete: Boolean(img && img.complete && img.naturalWidth > 0),
                     hasPreBefore,
                     btnMinH: cardBtns.length ? Math.min(...cardBtns.map(b => Math.round(b.getBoundingClientRect().height))) : 0,
-                    modeSingleRow: modeYs.size === 1,
-                    modeBtnH: modeBtns.length ? Math.min(...modeBtns.map(b => Math.round(b.getBoundingClientRect().height))) : 0,
+                    welcomeChipsCount: document.querySelectorAll('.welcome-chip, .welcome-starter-card').length,
+                    modeBarsCount: document.querySelectorAll('.composer-mode-bar, [data-studio-mode]').length,
+                    reasonButtonsCount: document.querySelectorAll('#btn-reasoning-toggle, .effort-pill-btn').length,
                     sendH: Math.round(sendRect.height),
                     plugH: Math.round(plugRect.height),
-                    reasonH: Math.round(reasonRect.height),
                   };
                 })()""")
 
@@ -857,11 +856,28 @@ class GraphiteBrowserChecks(unittest.TestCase):
                 self.assertTrue(sigil_and_mob["imgComplete"], "Sigil SVG blob preview must load (CSP must allow blob:)")
                 self.assertFalse(sigil_and_mob["hasPreBefore"], "Raw SVG XML must be collapsed by default in Sigil cards")
                 self.assertGreaterEqual(sigil_and_mob["btnMinH"], 32)
-                self.assertTrue(sigil_and_mob["modeSingleRow"], "Chat/Code/Sigils/Image tabs must stay on 1 row on 390px mobile")
-                self.assertGreaterEqual(sigil_and_mob["modeBtnH"], 34)
+                self.assertEqual(sigil_and_mob["welcomeChipsCount"], 0, "Suggestion cards must be completely removed")
+                self.assertEqual(sigil_and_mob["modeBarsCount"], 0, "Chat/Code/Sigils/Image mode bar must be removed")
+                self.assertEqual(sigil_and_mob["reasonButtonsCount"], 0, "Reason toggle and effort pills must be removed")
                 self.assertGreaterEqual(sigil_and_mob["sendH"], 44)
-                self.assertGreaterEqual(sigil_and_mob["plugH"], 36)
-                self.assertGreaterEqual(sigil_and_mob["reasonH"], 34)
+                self.assertGreaterEqual(sigil_and_mob["plugH"], 40)
+
+                # Unified + button opens Attach Photo / Attach File / Connectors & Tools / Suggest menu cleanly
+                await cdp.eval("document.getElementById('btn-sc-plugins').click()")
+                await cdp.wait_for("!!document.getElementById('sc-plus-menu')")
+                plus_items = await cdp.eval("""({
+                  photo: !!document.getElementById('plus-attach-photo'),
+                  file: !!document.getElementById('plus-attach-file'),
+                  connectors: !!document.getElementById('plus-open-connectors'),
+                  suggest: !!document.getElementById('plus-start-suggest'),
+                  overflow: document.documentElement.scrollWidth - window.innerWidth,
+                })""")
+                self.assertTrue(plus_items["photo"])
+                self.assertTrue(plus_items["file"])
+                self.assertTrue(plus_items["connectors"])
+                self.assertTrue(plus_items["suggest"])
+                self.assertLessEqual(plus_items["overflow"], 0)
+                await cdp.eval("document.getElementById('btn-sc-plugins').click()")
 
                 # Clicking Code toggle reveals source; clicking Open in Canvas opens drawer cleanly
                 await cdp.eval("""(() => {

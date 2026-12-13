@@ -22,14 +22,14 @@ const WORKSPACE_PLUGINS = [
     description: "Status, models & memory search",
   },
   {
-    name: "Sigil Studio",
+    name: "Stickers, SVGs & Images",
     tool_type: "plugin",
-    description: "SVG crests & vector diagrams",
+    description: "Ask directly in chat for transparent PNG stickers, photo cutouts, SVG badges, or generated images",
   },
   {
-    name: "Code Workbench",
+    name: "Code & Artifacts",
     tool_type: "plugin",
-    description: "Live HTML/JS preview & lint",
+    description: "Runnable code, multi-turn debugging & interactive HTML/JS Canvas previews",
   },
 ];
 
@@ -66,6 +66,8 @@ export default function PluginPickerDialog({
   onOpenDot,
   onQuickPrompt,
   onStartSuggest,
+  mcpPrivacyMode = "standard",
+  onPrivacyModeChange = null,
 }) {
   const dialogRef = useRef(null);
   const [customMode, setCustomMode] = useState(false);
@@ -305,6 +307,36 @@ export default function PluginPickerDialog({
         ))}
       </div>
 
+      {onPrivacyModeChange && (
+        <section className="connector-status-box" aria-label="Tool privacy setting">
+          <div className="connector-status-head" style={{ marginBottom: 6 }}>
+            <span className="kicker" style={{ margin: 0 }}>Tool Egress Privacy</span>
+            <span className="mono" style={{ fontSize: 11, color: "var(--fg-tertiary)" }}>
+              {mcpPrivacyMode}
+            </span>
+          </div>
+          <div className="composer-seg-group" role="group" aria-label="Tool egress mode" style={{ flexWrap: "wrap", borderRadius: 12 }}>
+            {[
+              { id: "standard", label: "Web + MCP" },
+              { id: "direct_web", label: "Direct Web" },
+              { id: "zero_egress", label: "Local Only" },
+              { id: "offline", label: "Tools Off" },
+            ].map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                data-privacy-mode={p.id}
+                className={`composer-pill-btn ${mcpPrivacyMode === p.id ? "active" : ""}`}
+                aria-pressed={String(mcpPrivacyMode === p.id)}
+                onClick={() => onPrivacyModeChange(p.id)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       <section className="connector-status-box" aria-label="Session tools" data-connector-panel="true">
         <div className="connector-status-head">
           <span className="kicker" style={{ margin: 0 }}>Connected Tools</span>
@@ -386,10 +418,10 @@ export default function PluginPickerDialog({
                         className="code-card-btn accent"
                         onClick={() => {
                           onClose?.();
-                          onQuickPrompt("Create a crisp SVG sigil for Symon 27B");
+                          onQuickPrompt("Create a minimalist SVG badge for Symon 27B");
                         }}
                       >
-                        Create Sticker
+                        Try Example
                       </button>
                     </div>
                   )}

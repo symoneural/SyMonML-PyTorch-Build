@@ -453,14 +453,15 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                       const items = [...document.querySelectorAll('.side-drawer a[data-nav-id]')];
                       const heights = items.map(a => Math.round(a.getBoundingClientRect().height));
                       const sendBtn = document.getElementById('btn-sc-send');
-                      const modelSel = document.getElementById('composer-model-select');
+                      const plusBtn = document.getElementById('btn-sc-plugins');
+                      const removedControls = document.querySelectorAll('.composer-mode-bar, #btn-reasoning-toggle, .welcome-chip, #composer-model-select').length;
                       const bodyText = document.body.textContent || '';
                       return {
                         ids: items.map(a => a.dataset.navId),
                         minH: heights.length ? Math.min(...heights) : 0,
                         overflow: document.documentElement.scrollWidth - window.innerWidth,
                         hasSendBtn: Boolean(sendBtn),
-                        hasModelSel: Boolean(modelSel),
+                        hasModelSel: Boolean(plusBtn) && removedControls === 0,
                         sendH: sendBtn ? Math.round(sendBtn.getBoundingClientRect().height) : 0,
                         hasGuestTrialCopy: /3 free|three-message|3-message/i.test(bodyText),
                       };
@@ -470,7 +471,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                     self.assertNotIn("symonchat", guest_nav["ids"])
                     self.assertNotIn("design-preview", guest_nav["ids"])
                     self.assertTrue(guest_nav["hasSendBtn"], "Home landing chatbox Send button missing")
-                    self.assertTrue(guest_nav["hasModelSel"], "Home landing model selector missing")
+                    self.assertTrue(guest_nav["hasModelSel"], "Home landing unified + menu missing or legacy controls remain")
                     self.assertFalse(guest_nav["hasGuestTrialCopy"], "Retired 3-message guest trial copy still present on /")
                     self.assertGreaterEqual(guest_nav["sendH"], 44, f"Home Send button <44px at {width}px")
                     self.assertLessEqual(guest_nav["overflow"], 0, f"Overview overflow at {width}px")
@@ -901,6 +902,8 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
 
                 # Open Plugins picker -> verify server reports Kalshi MCP not_configured even after saving a browser URL
                 await cdp.eval("document.querySelector('button.plugin-trigger').click()")
+                await cdp.wait_for("!!document.getElementById('plus-open-connectors')")
+                await cdp.eval("document.getElementById('plus-open-connectors').click()")
                 await cdp.wait_for("document.querySelector('[data-connector-id=\"kalshi_mcp\"][data-connector-state=\"not_configured\"]') !== null")
                 await cdp.eval("document.getElementById('sc-plugins-custom').click()")
                 await cdp.wait_for("!!document.getElementById('sc-plugin-url')")

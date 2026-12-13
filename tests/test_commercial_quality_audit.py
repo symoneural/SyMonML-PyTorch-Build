@@ -499,9 +499,23 @@ class TestMultiViewportCommercialUx(unittest.TestCase):
                 })()""")
                 await cdp.wait_for("document.getElementById('sc-balance-pill')?.textContent?.includes('25,000')")
 
-                # Test Starter chip click + Retry + Edit turn + Search/Rename + Account modal on 390x844
-                await cdp.wait_for("document.querySelectorAll('.welcome-chip').length === 4")
-                await cdp.eval("document.querySelector('.welcome-chip').click()")
+                # Verify zero welcome suggestion cards, zero mode bar, zero reason controls, and direct unified prompt send on 390x844
+                await cdp.wait_for("document.getElementById('sc-welcome') !== null && document.getElementById('sc-input') !== null")
+                welcome_clean = await cdp.eval("""({
+                    chips: document.querySelectorAll('.welcome-chip, .welcome-starter-card').length,
+                    modeBar: document.querySelectorAll('.composer-mode-bar, [data-studio-mode]').length,
+                    reasonCtrl: document.querySelectorAll('#btn-reasoning-toggle, .effort-pill-btn').length,
+                })""")
+                self.assertEqual(welcome_clean["chips"], 0)
+                self.assertEqual(welcome_clean["modeBar"], 0)
+                self.assertEqual(welcome_clean["reasonCtrl"], 0)
+                await cdp.eval("""(() => {
+                    const s = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+                    const inp = document.getElementById('sc-input');
+                    s.call(inp, 'Compare Raft vs Paxos consensus cleanly');
+                    inp.dispatchEvent(new Event('input', {bubbles: true}));
+                    document.getElementById('btn-sc-send').click();
+                })()""")
                 await cdp.wait_for("document.querySelectorAll('#sc-log .turn.assistant').length === 1 && document.querySelector('#sc-log .asst-body').textContent.includes('Stubbed stream reply.')")
                 await cdp.wait_for("!document.querySelector('#btn-sc-send').classList.contains('stop')")
 

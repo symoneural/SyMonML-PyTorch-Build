@@ -6,15 +6,21 @@ import { downloadSvgFile, extractSvgTitle, sanitizeSvgMarkup } from "../utils/sv
 
 export function StickerAttachmentCard({ sticker, onOpenArtifact }) {
   if (!sticker || !sticker.url) return null;
+  const isImage = sticker.kind === "image";
+  const defaultTitle = isImage ? "Generated Image" : "Symon Sticker";
   return (
-    <div className="sigil-card sticker-card">
+    <div className={`sigil-card ${isImage ? "generated-image-card" : "sticker-card"}`}>
       <div className="code-card-head">
         <div className="sigil-card-head-left">
-          <span className="sigil-card-title">{sticker.alt || "Symon Sticker"}</span>
+          <span className="sigil-card-title">{sticker.alt || defaultTitle}</span>
           <span className="asst-mode-tag">{sticker.matte || "PNG"}</span>
         </div>
         <div className="code-card-actions">
-          <a className="code-card-btn accent" href={sticker.url} download="symon-sticker.png">
+          <a
+            className="code-card-btn accent"
+            href={sticker.url}
+            download={isImage ? "symon-image.png" : "symon-sticker.png"}
+          >
             Download PNG
           </a>
           {onOpenArtifact && (
@@ -25,7 +31,7 @@ export function StickerAttachmentCard({ sticker, onOpenArtifact }) {
                 onOpenArtifact({
                   lang: "png",
                   code: sticker.url,
-                  title: sticker.alt || "Sticker / Symoji",
+                  title: sticker.alt || defaultTitle,
                 })
               }
             >
@@ -34,8 +40,8 @@ export function StickerAttachmentCard({ sticker, onOpenArtifact }) {
           )}
         </div>
       </div>
-      <div className="sigil-inline-frame">
-        <img src={sticker.url} alt={sticker.alt || "Symon Sticker / Symoji"} />
+      <div className={isImage ? "generated-image-frame" : "sigil-inline-frame"}>
+        <img src={sticker.url} alt={sticker.alt || defaultTitle} />
       </div>
     </div>
   );
@@ -72,7 +78,7 @@ export function ThinkingTrace({
 
   const wordCount = trimmed ? trimmed.split(/\s+/).length : 0;
   const active = streaming && !hasAnswer;
-  const effortLabel = effort ? String(effort).toLowerCase() : "moderate";
+  const effortLabel = effort ? String(effort).toLowerCase() : "";
 
   return (
     <div className={`thinking-card ${active ? "active" : ""}`}>
@@ -96,13 +102,13 @@ export function ThinkingTrace({
           )}
           <span className="thinking-label">
             {active
-              ? `Thinking (${effortLabel})`
-              : `Thought process`}
+              ? (effortLabel ? `Thinking (${effortLabel})` : "Thinking…")
+              : "Thought process"}
           </span>
           <span className="thinking-meta-pill">
             {active
               ? `${elapsedSec}s`
-              : `${effortLabel}${wordCount ? ` · ${wordCount}w` : ""}`}
+              : `${effortLabel ? `${effortLabel} · ` : ""}${wordCount ? `${wordCount}w` : ""}`.replace(/ · $/, "")}
           </span>
         </span>
         <span className="thinking-toggle-hint">

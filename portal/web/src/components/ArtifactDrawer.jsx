@@ -130,17 +130,17 @@ export default function ArtifactDrawer({ artifact, onClose }) {
         </div>
         <div className="artifact-pane-actions">
           {canPreview && !isPng && (
-            <div className="effort-seg-group" role="tablist">
+            <div className="composer-seg-group" role="tablist">
               <button
                 type="button"
-                className={`effort-pill-btn ${viewTab === "preview" ? "active" : ""}`}
+                className={`composer-pill-btn ${viewTab === "preview" ? "active" : ""}`}
                 onClick={() => setViewTab("preview")}
               >
                 Preview
               </button>
               <button
                 type="button"
-                className={`effort-pill-btn ${viewTab === "code" ? "active" : ""}`}
+                className={`composer-pill-btn ${viewTab === "code" ? "active" : ""}`}
                 onClick={() => setViewTab("code")}
               >
                 Code

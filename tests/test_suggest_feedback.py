@@ -487,6 +487,8 @@ class TestSuggestBrowserFlow(unittest.TestCase):
                 # 1. Sidebar Feedback option exists + Tools dialog lists symon_suggest
                 self.assertTrue(await cdp.eval("!!document.getElementById('btn-toggle-feedback')"))
                 await cdp.eval("document.getElementById('btn-sc-plugins').click()")
+                await cdp.wait_for("!!document.getElementById('plus-start-suggest') && !!document.getElementById('plus-open-connectors')")
+                await cdp.eval("document.getElementById('plus-open-connectors').click()")
                 await cdp.wait_for("!!document.getElementById('btn-tools-start-suggest')")
                 await cdp.eval("document.getElementById('sc-plugins-close').click()")
 

@@ -398,12 +398,17 @@ class OpenMcpAdminApiTests(unittest.TestCase):
         b_off = _prepare_chat_body({"messages": [{"role": "user", "content": "Hi"}], "reasoning_enabled": False}, stream=False)
         b_mod = _prepare_chat_body({"messages": [{"role": "user", "content": "Hi"}], "reasoning_enabled": True, "reasoning_effort": "moderate", "studio_mode": "sigil"}, stream=False)
         b_ultra = _prepare_chat_body({"messages": [{"role": "user", "content": "Hi"}], "reasoning_enabled": True, "reasoning_effort": "ultra", "studio_mode": "code"}, stream=False)
+        b_default = _prepare_chat_body({"messages": [{"role": "user", "content": "Hi"}]}, stream=False)
         self.assertEqual(b_off["reasoning_budget_tokens"], 0)
         self.assertEqual(b_mod["reasoning_budget_tokens"], 448)
         self.assertEqual(b_ultra["reasoning_budget_tokens"], 1408)
+        self.assertEqual(b_default["reasoning_budget_tokens"], 448)
+        self.assertGreaterEqual(b_default["max_tokens"], 2560)
+        self.assertAlmostEqual(b_default["temperature"], 0.45, places=2)
         self.assertGreater(b_ultra["max_tokens"], b_ultra["reasoning_budget_tokens"] + 1500)
-        self.assertIn("Sigil Studio Mode:", b_mod["messages"][0]["content"])
-        self.assertIn("Code Mode:", b_ultra["messages"][0]["content"])
+        self.assertIn("Unified Capabilities Policy:", b_mod["messages"][0]["content"])
+        self.assertIn("Sigil Studio Mode & SVGs:", b_mod["messages"][0]["content"])
+        self.assertIn("Code Mode & Interactive Artifacts:", b_ultra["messages"][0]["content"])
 
     def test_ios_client_alias_and_privacy_mode_normalization(self) -> None:
         from hooks.open_mcp_gateway import normalize_privacy_mode

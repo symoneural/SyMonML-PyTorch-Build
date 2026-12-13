@@ -1,5 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
-import { IconClose, IconImage, IconPlus, IconSend, IconStop } from "./Icons.jsx";
+import {
+  IconChat,
+  IconClose,
+  IconImage,
+  IconPaperclip,
+  IconPlus,
+  IconRoute,
+  IconSend,
+  IconStop,
+} from "./Icons.jsx";
 
 const SLASH_COMMANDS = [
   {
@@ -10,38 +19,21 @@ const SLASH_COMMANDS = [
   },
 ];
 
-const EFFORT_LEVELS = [
-  {
-    id: "moderate",
-    label: "Moderate",
-    tooltip: "Balanced reasoning — concise step-by-step verification (1× token rate)",
-  },
-  {
-    id: "high",
-    label: "High",
-    tooltip: "Thorough reasoning — deeper multi-step check for code and math (1× token rate)",
-  },
-  {
-    id: "ultra",
-    label: "Ultra",
-    tooltip: "Maximum reasoning depth & extended pass scheduling (1.5× token weight)",
-  },
-];
-
-const WORKSPACE_MODES = [
-  { id: "auto", label: "Chat" },
-  { id: "code", label: "Code" },
-  { id: "sigil", label: "Sigils" },
-  { id: "image", label: "Image" },
-];
+const PRIVACY_LABELS = {
+  standard: "Web + MCP",
+  direct_web: "Direct Web",
+  zero_egress: "Local Only",
+  offline: "Tools Off",
+};
 
 export default function ChatComposer({
   value,
   onChange,
   onSend,
   onOpenPlugins,
+  onStartSuggest,
   streaming = false,
-  placeholder = "Message Symon…",
+  placeholder = "Ask Symon anything…",
   buildNote = "",
   inputRef = null,
   disabled = false,
@@ -49,26 +41,21 @@ export default function ChatComposer({
   disabledNote = "",
   statusLabel = "",
   statusTone = "ok",
-  mode = "auto",
-  onModeChange,
-  reasoningEnabled = true,
-  onToggleReasoning,
-  reasoningEffort = "moderate",
-  onEffortChange,
   attachedImage = null,
   onPickImage,
   onClearImage,
-  modelOptions = [],
-  selectedModel = "",
-  onSelectModel,
-  defaultModelLabel = "Symon 27B",
+  attachedFiles = [],
+  onPickFile,
+  onClearFile,
   mcpPrivacyMode = "standard",
-  onPrivacyModeChange,
 }) {
+  const imageInputRef = useRef(null);
   const fileInputRef = useRef(null);
+  const plusWrapRef = useRef(null);
   const localInputRef = useRef(null);
   const resolvedInputRef = inputRef || localInputRef;
   const [slashDismissed, setSlashDismissed] = useState(false);
+  const [plusOpen, setPlusOpen] = useState(false);
 
   const slashMatch = !disabled ? /^\/([a-z0-9_-]*)$/i.exec(String(value || "")) : null;
   const slashQuery = slashMatch ? slashMatch[1].toLowerCase() : "";
@@ -87,10 +74,28 @@ export default function ChatComposer({
       return;
     }
     el.style.height = "auto";
-    const nextH = Math.min(Math.max(el.scrollHeight, 38), 168);
+    const nextH = Math.min(Math.max(el.scrollHeight, 40), 168);
     el.style.height = `${nextH}px`;
     el.style.overflowY = el.scrollHeight > 168 ? "auto" : "hidden";
   }, [value, resolvedInputRef]);
+
+  useEffect(() => {
+    if (!plusOpen) return undefined;
+    const onDocDown = (e) => {
+      if (plusWrapRef.current && !plusWrapRef.current.contains(e.target)) {
+        setPlusOpen(false);
+      }
+    };
+    const onEsc = (e) => {
+      if (e.key === "Escape") setPlusOpen(false);
+    };
+    document.addEventListener("mousedown", onDocDown);
+    document.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      document.removeEventListener("keydown", onEsc);
+    };
+  }, [plusOpen]);
 
   function acceptSlash(cmd) {
     setSlashDismissed(false);
@@ -118,11 +123,14 @@ export default function ChatComposer({
     }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (!disabled) onSend?.();
+      if (!disabled) {
+        setPlusOpen(false);
+        onSend?.();
+      }
     }
   }
 
-  function handleFileChange(e) {
+  function handleImageInputChange(e) {
     const file = e.target.files?.[0];
     if (file && onPickImage) {
       onPickImage(file);
@@ -130,65 +138,61 @@ export default function ChatComposer({
     e.target.value = "";
   }
 
+  function handleFileInputChange(e) {
+    const file = e.target.files?.[0];
+    if (file && onPickFile) {
+      onPickFile(file);
+    }
+    e.target.value = "";
+  }
+
+  const hasAttachments = Boolean(attachedImage) || (Array.isArray(attachedFiles) && attachedFiles.length > 0);
+  const hasSendable = Boolean(String(value || "").trim()) || hasAttachments;
+
   return (
     <div className="composer-bar">
       <div className="composer-wrap">
-        {attachedImage && (
+        {hasAttachments && (
           <div className="composer-attach-row">
-            <div className="composer-attach-chip">
-              <img src={attachedImage.dataUrl} alt={attachedImage.name || "Upload"} />
-              <div className="composer-attach-meta">
-                <strong>{attachedImage.name || "Image attached"}</strong>
-                <span>{mode === "sigil" ? "Sticker cutout (CPU)" : "Ask Symon 27B (Vision)"}</span>
-              </div>
-              {onModeChange && (
+            {attachedImage && (
+              <div className="composer-attach-chip">
+                <img src={attachedImage.dataUrl} alt={attachedImage.name || "Photo attachment"} />
+                <div className="composer-attach-meta">
+                  <strong>{attachedImage.name || "Photo attached"}</strong>
+                  <span>Ask about this photo or request a sticker cutout</span>
+                </div>
                 <button
                   type="button"
-                  className="composer-pill-btn"
-                  style={{ marginRight: 4 }}
-                  onClick={() => onModeChange(mode === "sigil" ? "auto" : "sigil")}
+                  className="bar-icon-btn"
+                  aria-label="Remove attached photo"
+                  onClick={() => onClearImage?.()}
                 >
-                  {mode === "sigil" ? "Ask 27B" : "Sticker"}
+                  <IconClose />
                 </button>
-              )}
-              <button
-                type="button"
-                className="bar-icon-btn"
-                aria-label="Remove attached image"
-                onClick={() => onClearImage?.()}
-              >
-                <IconClose />
-              </button>
-            </div>
+              </div>
+            )}
+            {Array.isArray(attachedFiles) &&
+              attachedFiles.map((f, idx) => (
+                <div key={`${f.name}-${idx}`} className="composer-attach-chip">
+                  <span className="composer-file-badge" aria-hidden="true">
+                    <IconPaperclip />
+                  </span>
+                  <div className="composer-attach-meta">
+                    <strong>{f.name}</strong>
+                    <span>{f.sizeLabel || "File attached"}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="bar-icon-btn"
+                    aria-label={`Remove ${f.name}`}
+                    onClick={() => onClearFile?.(idx)}
+                  >
+                    <IconClose />
+                  </button>
+                </div>
+              ))}
           </div>
         )}
-
-        <div className="composer-mode-bar" aria-label="Studio workspace mode">
-          <div className={`composer-seg-group ${disabled ? "disabled" : ""}`} role="group" aria-label="Mode">
-            {WORKSPACE_MODES.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                className={`composer-pill-btn ${mode === m.id ? "active" : ""}`}
-                data-studio-mode={m.id}
-                aria-pressed={String(mode === m.id)}
-                disabled={disabled}
-                onClick={() => onModeChange?.(m.id)}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-          {mode !== "auto" && (
-            <span className="composer-mode-hint hide-sm">
-              {mode === "sigil"
-                ? "Vector Symoji SVG or photo cutout"
-                : mode === "image"
-                ? "SSD-1B image generation"
-                : "Code generation & live preview"}
-            </span>
-          )}
-        </div>
 
         <div className={`composer composer-claude ${disabled ? "composer-disabled" : ""}`}>
           {matchedSlash.length > 0 && (
@@ -215,6 +219,7 @@ export default function ChatComposer({
               ))}
             </div>
           )}
+
           <textarea
             id="sc-input"
             ref={resolvedInputRef}
@@ -230,133 +235,139 @@ export default function ChatComposer({
             placeholder={disabled ? disabledPlaceholder : placeholder}
           />
 
+          <input
+            ref={imageInputRef}
+            id="sc-image-upload"
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={handleImageInputChange}
+          />
+          <input
+            ref={fileInputRef}
+            id="sc-file-upload"
+            type="file"
+            accept=".txt,.md,.py,.js,.ts,.tsx,.jsx,.json,.csv,.html,.css,.sql,.rs,.swift,.yaml,.yml,.xml,.toml,.sh,.c,.h,.cpp"
+            hidden
+            onChange={handleFileInputChange}
+          />
+
           <div className="composer-toolbar">
-            <div
-              className={`composer-toolbar-left composer-action-rail ${disabled ? "disabled" : ""}`}
-              aria-label="Tools, attachments, reasoning, and model controls"
-            >
+            <div ref={plusWrapRef} className="composer-plus-wrap">
               <button
                 id="btn-sc-plugins"
                 type="button"
-                className="plugin-trigger composer-icon-btn"
-                title="Tools (Web search, Code, Sigils, Connectors)"
-                aria-label="Open Tools"
-                onClick={onOpenPlugins}
+                className={`plugin-trigger composer-icon-btn ${plusOpen ? "active" : ""}`}
+                title="Attach photos & files, manage MCP connectors & tools"
+                aria-label="Attach files and open tools"
+                aria-haspopup="menu"
+                aria-expanded={String(plusOpen)}
+                onClick={() => setPlusOpen((v) => !v)}
               >
                 <IconPlus />
               </button>
-              <input
-                ref={fileInputRef}
-                id="sc-file-upload"
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={handleFileChange}
-              />
-              <button
-                id="btn-sc-upload"
-                type="button"
-                className="plugin-trigger composer-icon-btn"
-                title={mode === "sigil" ? "Upload photo for instant CPU sticker cutout" : "Attach image for Symon 27B vision"}
-                aria-label="Upload image for sticker"
-                disabled={disabled}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <IconImage />
-              </button>
 
-              <span className="composer-rail-sep" aria-hidden="true" />
+              {plusOpen && (
+                <div id="sc-plus-menu" className="plus-menu" role="menu" aria-label="Attachments, connectors, and tools">
+                  <button
+                    id="plus-attach-photo"
+                    type="button"
+                    role="menuitem"
+                    className="plus-menu-item"
+                    disabled={disabled}
+                    onClick={() => {
+                      setPlusOpen(false);
+                      imageInputRef.current?.click();
+                    }}
+                  >
+                    <IconImage />
+                    <span className="plus-menu-text">
+                      <strong>Attach photo</strong>
+                      <span>Vision Q&amp;A or sticker cutout</span>
+                    </span>
+                  </button>
 
-              <div className="composer-reasoning-cluster" role="group" aria-label="Reasoning control">
-                <button
-                  id="btn-reasoning-toggle"
-                  type="button"
-                  role="switch"
-                  aria-checked={String(Boolean(reasoningEnabled))}
-                  className={`reasoning-switch ${reasoningEnabled ? "on" : "off"}`}
-                  disabled={disabled}
-                  onClick={() => onToggleReasoning?.(!reasoningEnabled)}
-                  title={
-                    reasoningEnabled
-                      ? "Step-by-step reasoning enabled — switch to Direct mode for faster unannotated replies"
-                      : "Direct responses (no exposed thought trace) — click to enable step-by-step Reasoning"
-                  }
-                >
-                  <span className="reasoning-switch-dot" aria-hidden="true" />
-                  <span>{reasoningEnabled ? "Reason" : "Direct"}</span>
-                </button>
-
-                {reasoningEnabled && (
-                  <div className="effort-seg-group" role="group" aria-label="Effort">
-                    {EFFORT_LEVELS.map((lvl) => (
-                      <button
-                        key={lvl.id}
-                        type="button"
-                        data-effort-level={lvl.id}
-                        aria-pressed={String(reasoningEffort === lvl.id)}
-                        aria-label={`${lvl.label} — ${lvl.tooltip}`}
-                        title={lvl.tooltip}
-                        className={`effort-pill-btn ${reasoningEffort === lvl.id ? "active" : ""}`}
-                        disabled={disabled}
-                        onClick={() => onEffortChange?.(lvl.id)}
-                      >
-                        {lvl.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {(onPrivacyModeChange || onSelectModel) && (
-                <div className="composer-selectors">
-                  {onPrivacyModeChange && (
-                    <select
-                      id="composer-privacy-select"
-                      className="composer-model-select"
-                      aria-label="Tool privacy & data egress mode"
+                  {onPickFile && (
+                    <button
+                      id="plus-attach-file"
+                      type="button"
+                      role="menuitem"
+                      className="plus-menu-item"
                       disabled={disabled}
-                      value={mcpPrivacyMode}
-                      onChange={(e) => onPrivacyModeChange(e.target.value)}
-                      title="Data egress tier: Web + Remote MCP (all tools), Direct Fetch Only (local stdio fetchers; no 3rd-party AI MCPs), Offline CPU (zero external network), or Off (model only)"
+                      onClick={() => {
+                        setPlusOpen(false);
+                        fileInputRef.current?.click();
+                      }}
                     >
-                      <option value="standard">Web + MCP</option>
-                      <option value="direct_web">Direct Web</option>
-                      <option value="zero_egress">Local Only</option>
-                      <option value="offline">Tools Off</option>
-                    </select>
+                      <IconPaperclip />
+                      <span className="plus-menu-text">
+                        <strong>Attach file</strong>
+                        <span>Code, Markdown, JSON, CSV, text</span>
+                      </span>
+                    </button>
                   )}
 
-                  {onSelectModel && (
-                    <select
-                      id="composer-model-select"
-                      className="composer-model-select"
-                      aria-label="Model"
-                      disabled={disabled}
-                      value={selectedModel}
-                      onChange={(e) => onSelectModel(e.target.value)}
+                  <button
+                    id="plus-open-connectors"
+                    type="button"
+                    role="menuitem"
+                    className="plus-menu-item"
+                    onClick={() => {
+                      setPlusOpen(false);
+                      onOpenPlugins?.();
+                    }}
+                  >
+                    <IconRoute />
+                    <span className="plus-menu-text">
+                      <strong>Connectors &amp; tools</strong>
+                      <span>MCP integrations · {PRIVACY_LABELS[mcpPrivacyMode] || "Web + MCP"}</span>
+                    </span>
+                  </button>
+
+                  {onStartSuggest && (
+                    <button
+                      id="plus-start-suggest"
+                      type="button"
+                      role="menuitem"
+                      className="plus-menu-item"
+                      onClick={() => {
+                        setPlusOpen(false);
+                        onStartSuggest();
+                      }}
                     >
-                      <option value="">{defaultModelLabel}</option>
-                      {modelOptions
-                        .filter((cm) => cm && cm.id && cm.name !== defaultModelLabel)
-                        .map((cm) => (
-                          <option key={cm.id} value={cm.id}>
-                            {cm.name}
-                          </option>
-                        ))}
-                    </select>
+                      <IconChat />
+                      <span className="plus-menu-text">
+                        <strong>Feedback (/suggest)</strong>
+                        <span>Feature requests &amp; bugs · 0 tokens</span>
+                      </span>
+                    </button>
                   )}
                 </div>
+              )}
+
+              {mcpPrivacyMode && mcpPrivacyMode !== "standard" && (
+                <button
+                  type="button"
+                  className="composer-privacy-pill"
+                  onClick={onOpenPlugins}
+                  title="Change tool data egress setting"
+                >
+                  {PRIVACY_LABELS[mcpPrivacyMode] || mcpPrivacyMode}
+                </button>
               )}
             </div>
 
             <button
               id="btn-sc-send"
               type="button"
-              className={`send-circle ${streaming ? "stop" : ""} ${!streaming && !String(value || "").trim() && !attachedImage ? "is-empty" : ""}`}
+              className={`send-circle ${streaming ? "stop" : ""} ${!streaming && !hasSendable ? "is-empty" : ""}`}
               title={disabled ? "Chat disabled" : streaming ? "Stop generating" : "Send message"}
               aria-label={disabled ? "Chat disabled" : streaming ? "Stop" : "Send"}
               disabled={disabled && !streaming}
-              onClick={onSend}
+              onClick={() => {
+                setPlusOpen(false);
+                onSend?.();
+              }}
             >
               {streaming ? <IconStop /> : <IconSend />}
             </button>
