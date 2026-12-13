@@ -23,9 +23,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PORTAL_DIR = REPO_ROOT / "portal"
 MCP_DIR = REPO_ROOT / "bridges" / "mcp-outputs" / "symon-mcp"
 
-for p in (str(PORTAL_DIR), str(MCP_DIR)):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+if str(PORTAL_DIR) not in sys.path:
+    sys.path.insert(0, str(PORTAL_DIR))
 
 
 class _FakeResponse:
