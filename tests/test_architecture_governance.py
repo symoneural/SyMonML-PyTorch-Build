@@ -181,8 +181,11 @@ class ArchitectureGovernanceTests(unittest.TestCase):
     def test_04_reconciled_existing_rules_skills_and_docs_preserved(self) -> None:
         agents_md = REPO_ROOT / "AGENTS.md"
         gemini_md = REPO_ROOT / "GEMINI.md"
+        claude_md = REPO_ROOT / "CLAUDE.md"
         self.assertTrue(gemini_md.is_symlink())
+        self.assertTrue(claude_md.is_symlink())
         self.assertEqual(agents_md.read_text(encoding="utf-8"), gemini_md.read_text(encoding="utf-8"))
+        self.assertEqual(agents_md.read_text(encoding="utf-8"), claude_md.read_text(encoding="utf-8"))
         agents_txt = agents_md.read_text(encoding="utf-8")
         # Original Sections 1-4 preserved AND Section 5 reconciled
         self.assertIn("## 1. Executive Business Priorities", agents_txt)
@@ -213,6 +216,7 @@ class ArchitectureGovernanceTests(unittest.TestCase):
                 ".agents/rules/git-checkpoints.md",
                 ".agents/skills/symoneural-architecture/SKILL.md",
                 ".agents/skills/symoneural-progressive-development/SKILL.md",
+                ".agents/skills/symoncloud-storage/SKILL.md",
             ],
             capture_output=True,
             text=True,
