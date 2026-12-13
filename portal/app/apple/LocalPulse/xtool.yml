@@ -1,0 +1,6 @@
+version: 1
+bundleID: com.symonsays.localpulse
+product: LocalPulse
+iconPath: Sources/LocalPulse/Resources/localpulseicon.png
+infoPath: Info.plist
+skipLSP: true
