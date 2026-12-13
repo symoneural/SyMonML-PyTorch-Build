@@ -5,7 +5,7 @@ import json
 import re
 from typing import Any
 
-from hooks.open_mcp_security import (
+from engine.api.hooks.open_mcp_security import (
     normalize_privacy_mode,
     sanitize_external_content,
     tool_network_egress,

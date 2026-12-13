@@ -5,8 +5,8 @@ from typing import Any
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request, Response
 
-from hooks.auth_hook import AccessChangedError, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS
-from schemas import (
+from engine.api.hooks.auth_hook import AccessChangedError, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS
+from engine.api.schemas import (
     ApplyRouteAccessRequest,
     ChangePasswordRequest,
     CreateApiTokenRequest,

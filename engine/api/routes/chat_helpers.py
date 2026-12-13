@@ -6,10 +6,10 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 
-from dependencies import CUSTOMER_CHAT_OFF_MESSAGE
-from hooks.billing_hook import InsufficientTokensError
-from hooks.chat_guard import format_symon_prompt
-from schemas import ChatMessage
+from engine.api.dependencies import CUSTOMER_CHAT_OFF_MESSAGE
+from engine.api.hooks.billing_hook import InsufficientTokensError
+from engine.api.hooks.chat_guard import format_symon_prompt
+from engine.api.schemas import ChatMessage
 
 
 def content_to_text(content: Any) -> str:

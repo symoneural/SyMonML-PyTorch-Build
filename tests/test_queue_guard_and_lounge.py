@@ -8,11 +8,11 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 API_DIR = REPO_ROOT / "engine" / "api"
-if str(API_DIR) not in sys.path:
-    sys.path.insert(0, str(API_DIR))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
-from hooks.gpu_changer import DiscSlot, GpuDiscChanger  # noqa: E402
-from hooks.queue_guard import ChatQueueGuard, QueueBusyError  # noqa: E402
+from engine.api.hooks.gpu_changer import DiscSlot, GpuDiscChanger  # noqa: E402
+from engine.api.hooks.queue_guard import ChatQueueGuard, QueueBusyError  # noqa: E402
 
 
 class ChatQueueGuardTests(unittest.TestCase):

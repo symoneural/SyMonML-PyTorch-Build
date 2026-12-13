@@ -19,7 +19,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from hooks.chat_guard import (
+from engine.api.hooks.chat_guard import (
     NATIVE_STOP_SEQUENCES,
     UNVERIFIED_TOOL_CLAIM_NOTICE,
     StreamingStopGuard,
@@ -27,8 +27,8 @@ from hooks.chat_guard import (
     format_symon_prompt,
     strip_at_stop,
 )
-from hooks.cpp_stdio_client import get_stdio_engine
-from hooks.transport_switch import get_local_transport
+from engine.api.hooks.cpp_stdio_client import get_stdio_engine
+from engine.api.hooks.transport_switch import get_local_transport
 
 
 def _use_stdio_inference() -> bool:

@@ -8,9 +8,9 @@ from typing import Any
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 
-from hooks.chat_guard import format_symon_prompt
-from hooks.ide_hook import IdeWorkspaceLockedError
-from schemas import (
+from engine.api.hooks.chat_guard import format_symon_prompt
+from engine.api.hooks.ide_hook import IdeWorkspaceLockedError
+from engine.api.schemas import (
     DotApprovalDecisionRequest,
     DotCreateTaskRequest,
     DotTaskPatchRequest,

@@ -26,39 +26,37 @@ import time
 from pathlib import Path
 from typing import Any
 
-_API_DIR = str(Path(__file__).resolve().parent)
 _STACK_ROOT = str(Path(__file__).resolve().parents[2])
-for _p in (_STACK_ROOT, _API_DIR):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+if _STACK_ROOT not in sys.path:
+    sys.path.insert(0, _STACK_ROOT)
 
 from fastapi import Cookie, FastAPI, Request
 
-import dependencies
+from engine.api import dependencies
 from engine.app import apps_status
-from hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME
-from hooks.billing_hook import BillingLedgerHook
-from hooks.connector_hook import ConnectorRegistry
-from hooks.gpu_changer import GpuDiscChanger
-from hooks.queue_guard import ChatQueueGuard
-from hooks.cpp_hook import cpp_health, cpp_models
-from hooks.cpp_openweight import cpp_chat_completion, cpp_chat_completion_stream, should_use_openweight_chat
-from hooks.cpp_stdio_client import get_stdio_engine
-from hooks.open_mcp_gateway import get_open_mcp_gateway
-from hooks.open_mcp_orchestrator import run_model_controlled_mcp
-from hooks.dot_hook import DotHook
-from hooks.feedback_hook import FeedbackInboxHook
-from hooks.ide_hook import IdeBridgeHook
-from hooks.mcp_stdio_client import get_symon_mcp_stdio
-from hooks.minio_hook import list_artifacts, sync_action
-from hooks.model_hook import ModelRuntimeHook
-from hooks.teach_hook import TeachMemoryHook
-from hooks.telemetry_hook import gpu_telemetry, host_compute_telemetry, read_advisories, scan_stack_ports
-from hooks.training_hook import TrainingControlHook
-from hooks.backup_hook import get_backup_manager
-from inputs.registry import ApiInputRegistry
-from outputs.registry import ApiOutputRegistry
-from routes import (
+from engine.api.hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME
+from engine.api.hooks.billing_hook import BillingLedgerHook
+from engine.api.hooks.connector_hook import ConnectorRegistry
+from engine.api.hooks.gpu_changer import GpuDiscChanger
+from engine.api.hooks.queue_guard import ChatQueueGuard
+from engine.api.hooks.cpp_hook import cpp_health, cpp_models
+from engine.api.hooks.cpp_openweight import cpp_chat_completion, cpp_chat_completion_stream, should_use_openweight_chat
+from engine.api.hooks.cpp_stdio_client import get_stdio_engine
+from engine.api.hooks.open_mcp_gateway import get_open_mcp_gateway
+from engine.api.hooks.open_mcp_orchestrator import run_model_controlled_mcp
+from engine.api.hooks.dot_hook import DotHook
+from engine.api.hooks.feedback_hook import FeedbackInboxHook
+from engine.api.hooks.ide_hook import IdeBridgeHook
+from engine.api.hooks.mcp_stdio_client import get_symon_mcp_stdio
+from engine.api.hooks.minio_hook import list_artifacts, sync_action
+from engine.api.hooks.model_hook import ModelRuntimeHook
+from engine.api.hooks.teach_hook import TeachMemoryHook
+from engine.api.hooks.telemetry_hook import gpu_telemetry, host_compute_telemetry, read_advisories, scan_stack_ports
+from engine.api.hooks.training_hook import TrainingControlHook
+from engine.api.hooks.backup_hook import get_backup_manager
+from engine.api.inputs.registry import ApiInputRegistry
+from engine.api.outputs.registry import ApiOutputRegistry
+from engine.api.routes import (
     apps,
     auth_and_access,
     billing_and_feedback,
@@ -68,7 +66,7 @@ from routes import (
     system_and_models,
     training_and_ops,
 )
-from schemas import ChatCompletionRequest, ChatMessage
+from engine.api.schemas import ChatCompletionRequest, ChatMessage
 
 
 class _ApiRuntimeProxy:
@@ -321,16 +319,6 @@ def _start_dot_scheduler_if_enabled() -> None:
 
 
 _start_dot_scheduler_if_enabled()
-
-# Keep `app` and `engine.api.app` bound to a single module instance across mixed test imports.
-if __name__ == "app":
-    import importlib
-
-    _engine_api_pkg = importlib.import_module("engine.api")
-    setattr(_engine_api_pkg, "app", sys.modules[__name__])
-    sys.modules.setdefault("engine.api.app", sys.modules[__name__])
-elif __name__ == "engine.api.app":
-    sys.modules.setdefault("app", sys.modules[__name__])
 
 
 if __name__ == "__main__":

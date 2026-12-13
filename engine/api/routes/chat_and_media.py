@@ -9,10 +9,10 @@ from typing import Any
 
 from fastapi import APIRouter, Cookie, Header, HTTPException, Request
 
-from dependencies import CUSTOMER_CHAT_OFF_MESSAGE
-from hooks.billing_hook import InsufficientTokensError, image_token_cost
-from hooks.open_mcp_gateway import normalize_privacy_mode
-from schemas import ChatCompletionRequest, ImageGenerateRequest
+from engine.api.dependencies import CUSTOMER_CHAT_OFF_MESSAGE
+from engine.api.hooks.billing_hook import InsufficientTokensError, image_token_cost
+from engine.api.hooks.open_mcp_gateway import normalize_privacy_mode
+from engine.api.schemas import ChatCompletionRequest, ImageGenerateRequest
 
 from .chat_backends import handle_cpp_backend, handle_pytorch_backend
 from .chat_helpers import (

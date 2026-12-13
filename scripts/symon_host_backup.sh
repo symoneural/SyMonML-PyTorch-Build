@@ -17,8 +17,8 @@ chmod 700 "${OFFSITE_DIR}"
 import json, shutil, sqlite3, sys
 from pathlib import Path
 
-sys.path.insert(0, "${STACK_ROOT}/engine/api")
-from hooks.backup_hook import get_backup_manager
+sys.path.insert(0, "${STACK_ROOT}")
+from engine.api.hooks.backup_hook import get_backup_manager
 
 bm = get_backup_manager()
 res = bm.run_backup(label="timer", sync_minio=False)

@@ -16,15 +16,13 @@ from fastapi.testclient import TestClient
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-if str(REPO_ROOT / "engine" / "api") not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT / "engine" / "api"))
 
 
 class MultiSdkAndTransportTests(unittest.TestCase):
     def test_01_transport_switch_api_and_context_profile_redaction(self) -> None:
-        from hooks.auth_hook import AuthAccessHook
-        from hooks.transport_switch import get_local_transport, set_local_transport
-        import app as api_module
+        from engine.api.hooks.auth_hook import AuthAccessHook
+        from engine.api.hooks.transport_switch import get_local_transport, set_local_transport
+        from engine.api import app as api_module
 
         prev = get_local_transport()
         tmp = tempfile.TemporaryDirectory()
@@ -75,9 +73,9 @@ class MultiSdkAndTransportTests(unittest.TestCase):
         self.assertEqual(r_stdio.json()["local_transport"], "stdio")
 
     def test_02_multimodal_chat_message_schema_and_connector_parsing(self) -> None:
-        from app import ChatMessage, _content_to_text
-        from hooks.connector_hook import ConnectorRegistry
-        from hooks.cpp_openweight import _normalize_reasoning
+        from engine.api.app import ChatMessage, _content_to_text
+        from engine.api.hooks.connector_hook import ConnectorRegistry
+        from engine.api.hooks.cpp_openweight import _normalize_reasoning
 
         self.assertEqual(_normalize_reasoning({"reasoning_enabled": False})[:2], (False, "none"))
         self.assertEqual(_normalize_reasoning({"reasoning_enabled": True, "reasoning_effort": "moderate"})[:2], (True, "low"))
@@ -171,8 +169,8 @@ class MultiSdkAndTransportTests(unittest.TestCase):
     def test_04_uds_hybrid_transport_and_zero_tcp_ports(self) -> None:
         import stat
         from bridges.sdks.python.symon_sdk import SymonPythonClient
-        from hooks.cpp_openweight import _use_stdio_inference
-        from hooks.transport_switch import get_local_transport, set_local_transport
+        from engine.api.hooks.cpp_openweight import _use_stdio_inference
+        from engine.api.hooks.transport_switch import get_local_transport, set_local_transport
 
         prev = get_local_transport()
         tmp = tempfile.TemporaryDirectory()

@@ -13,8 +13,8 @@ from typing import Any
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 
-from hooks.billing_hook import InsufficientTokensError, image_token_cost
-from schemas import ChatCompletionRequest
+from engine.api.hooks.billing_hook import InsufficientTokensError, image_token_cost
+from engine.api.schemas import ChatCompletionRequest
 
 from .chat_helpers import ChatBillingSession, extract_latest_attached_image_url
 

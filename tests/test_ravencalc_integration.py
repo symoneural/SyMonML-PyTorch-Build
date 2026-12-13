@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 API_DIR = REPO_ROOT / "engine" / "api"
-for p in (str(REPO_ROOT), str(API_DIR)):
+for p in (str(REPO_ROOT),):
     if p not in sys.path:
         sys.path.insert(0, p)
 
@@ -61,10 +61,10 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
         os.environ["SYMON_CHAT_DEFAULT_BACKEND"] = "cpp"
         os.environ["SYMON_CPP_CHAT_API"] = "chat"
 
-        import hooks.auth_hook as auth_hook
-        import hooks.billing_hook as billing_hook
-        import hooks.open_mcp_gateway as omg
-        import app as api_app
+        import engine.api.hooks.auth_hook as auth_hook
+        import engine.api.hooks.billing_hook as billing_hook
+        import engine.api.hooks.open_mcp_gateway as omg
+        from engine.api import app as api_app
 
         self.auth_hook = auth_hook.AuthAccessHook(tmp_path / "auth.sqlite3")
         self.billing_hook = billing_hook.BillingLedgerHook(tmp_path / "billing.sqlite3")
@@ -175,7 +175,7 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
         self.assertEqual(r_plot.json()["usage"]["remaining_tokens"], 2)
 
         # Admin chat switch OFF blocks customer direct API too (503) without debiting
-        from hooks.auth_hook import SETTING_CUSTOMER_CHAT_ENABLED
+        from engine.api.hooks.auth_hook import SETTING_CUSTOMER_CHAT_ENABLED
 
         self.auth_hook.set_setting(SETTING_CUSTOMER_CHAT_ENABLED, "0", actor_user_id=None, actor_email="test-admin")
         try:
@@ -187,7 +187,7 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
 
     def test_03_first_party_selection_orchestration_and_streaming_app_cards(self) -> None:
         from engine.app.first_party_registry import select_first_party_tools
-        from hooks.open_mcp_orchestrator import run_model_controlled_mcp
+        from engine.api.hooks.open_mcp_orchestrator import run_model_controlled_mcp
 
         # Zero bloat on casual chat; triggers accurately on math/calculus/graphing
         self.assertEqual(select_first_party_tools("Good morning!"), [])
@@ -262,7 +262,7 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
             self.assertIn("product rule", text_out)
 
     def test_04_cpp_hook_stdio_completions_and_native_shape_fallback(self) -> None:
-        from hooks import cpp_hook
+        from engine.api.hooks import cpp_hook
 
         seen_ops: list[str] = []
 

@@ -25,17 +25,17 @@ from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 API_DIR = REPO_ROOT / "engine" / "api"
-if str(API_DIR) not in sys.path:
-    sys.path.insert(0, str(API_DIR))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
-from hooks.auth_hook import AuthAccessHook  # noqa: E402
-from hooks.billing_hook import BillingLedgerHook  # noqa: E402
-from hooks.open_mcp_gateway import (  # noqa: E402
+from engine.api.hooks.auth_hook import AuthAccessHook  # noqa: E402
+from engine.api.hooks.billing_hook import BillingLedgerHook  # noqa: E402
+from engine.api.hooks.open_mcp_gateway import (  # noqa: E402
     OpenMcpGateway,
     is_safe_public_url,
     sanitize_external_content,
 )
-from hooks.open_mcp_orchestrator import (  # noqa: E402
+from engine.api.hooks.open_mcp_orchestrator import (  # noqa: E402
     parse_model_tool_calls,
     run_model_controlled_mcp,
     select_candidate_tools,
@@ -273,8 +273,8 @@ class OpenMcpAdminApiTests(unittest.TestCase):
         os.environ["SYMON_OPEN_MCP_REGISTRY"] = str(tmp / "reg.json")
         os.environ["SYMON_OPEN_MCP_CACHE_DB"] = str(tmp / "cache.sqlite3")
 
-        import hooks.open_mcp_gateway as gw_mod  # noqa: E402
-        import app as api_module  # noqa: E402
+        import engine.api.hooks.open_mcp_gateway as gw_mod  # noqa: E402
+        from engine.api import app as api_module  # noqa: E402
 
         self.gw_mod = gw_mod
         self.api_module = api_module
@@ -361,7 +361,7 @@ class OpenMcpAdminApiTests(unittest.TestCase):
             owner.close()
 
     def test_intent_filtering_sigil_isolation_and_reasoning_budgets(self) -> None:
-        from hooks.cpp_openweight import _prepare_chat_body
+        from engine.api.hooks.cpp_openweight import _prepare_chat_body
 
         gw = self.api_module.get_open_mcp_gateway()
         # Prose slashes and ISO dates should NOT hijack casual chat into Open MCP tool passes
@@ -411,7 +411,7 @@ class OpenMcpAdminApiTests(unittest.TestCase):
         self.assertIn("Code Mode & Interactive Artifacts:", b_ultra["messages"][0]["content"])
 
     def test_ios_client_alias_and_privacy_mode_normalization(self) -> None:
-        from hooks.open_mcp_gateway import normalize_privacy_mode
+        from engine.api.hooks.open_mcp_gateway import normalize_privacy_mode
 
         self.assertEqual(normalize_privacy_mode("strict_local"), "zero_egress")
         self.assertEqual(normalize_privacy_mode("anonymous"), "direct_web")

@@ -23,13 +23,11 @@ _PROTO_FD = os.dup(1)
 _PROTO_OUT = os.fdopen(_PROTO_FD, "w", encoding="utf-8", buffering=1)
 os.dup2(2, 1)
 
-_API_DIR = str(Path(__file__).resolve().parent)
 _STACK_ROOT = str(Path(__file__).resolve().parents[2])
-for _p in (_STACK_ROOT, _API_DIR):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+if _STACK_ROOT not in sys.path:
+    sys.path.insert(0, _STACK_ROOT)
 
-from app import app  # noqa: E402
+from engine.api.app import app  # noqa: E402
 
 
 class _StdioAsgiBridge:

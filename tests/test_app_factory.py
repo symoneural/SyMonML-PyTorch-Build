@@ -93,8 +93,8 @@ class AppFactoryDaemonAndQueueTests(unittest.TestCase):
 
     def test_engineering_overview_exposes_app_factory_catalog_for_admin(self) -> None:
         with patch.dict(os.environ, {"SYMON_AUTOLOAD": "0", "SYMON_REQUIRE_AUTH": "1"}):
-            from hooks.auth_hook import AuthAccessHook
-            import app as api_app
+            from engine.api.hooks.auth_hook import AuthAccessHook
+            from engine.api import app as api_app
 
             prev_req_auth = getattr(api_app, "REQUIRE_AUTH_ENV", False)
             api_app.REQUIRE_AUTH_ENV = True

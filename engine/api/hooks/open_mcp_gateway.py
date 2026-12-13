@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-from hooks.open_mcp_catalog import (
+from engine.api.hooks.open_mcp_catalog import (
     PLAYWRIGHT_OUT_DIR,
     REPO_ROOT,
     SANDBOX_DIR,
@@ -35,7 +35,7 @@ from hooks.open_mcp_catalog import (
     FALLBACK_CHAINS,
     default_open_mcp_servers,
 )
-from hooks.open_mcp_security import (
+from engine.api.hooks.open_mcp_security import (
     PRIVACY_MODE_ALIASES,
     VALID_CATEGORIES,
     VALID_PRIVACY_MODES,

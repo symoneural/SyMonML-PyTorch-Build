@@ -55,9 +55,9 @@ os.environ["STRIPE_WEBHOOK_SECRET"] = _STRIPE_WEBHOOK_SECRET
 from fastapi.testclient import TestClient  # noqa: E402
 
 from _stub_api_runner import StubStreamingModelHook  # noqa: E402
-import app as api_module  # noqa: E402
-from hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME  # noqa: E402
-from hooks.billing_hook import BillingLedgerHook  # noqa: E402
+from engine.api import app as api_module  # noqa: E402
+from engine.api.hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME  # noqa: E402
+from engine.api.hooks.billing_hook import BillingLedgerHook  # noqa: E402
 
 
 class StripeSandboxLifecycleTests(unittest.TestCase):

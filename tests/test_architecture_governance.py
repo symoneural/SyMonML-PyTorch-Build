@@ -277,6 +277,44 @@ class ArchitectureGovernanceTests(unittest.TestCase):
         )
         self.assertEqual(tracked.returncode, 0, f"Governance files not tracked for worktree inheritance:\n{tracked.stderr}")
 
+    def test_06_canonical_entrypoint_and_clean_layer_boundaries(self) -> None:
+        import os
+        import sys
+        from unittest.mock import patch
+
+        # 1. Integrated engine/app modules have zero FastAPI router/HTTP files & centralized tests/apps
+        app_root = REPO_ROOT / "engine" / "app"
+        extra_routes = [
+            p.relative_to(REPO_ROOT).as_posix()
+            for p in app_root.rglob("routes.py")
+            if "remix/" not in p.as_posix()
+        ]
+        self.assertEqual(extra_routes, [], f"HTTP routers must live in engine/api/routes/, found: {extra_routes}")
+
+        stray_app_tests = [
+            p.relative_to(REPO_ROOT).as_posix()
+            for p in app_root.rglob("test_*.py")
+            if "remix/" not in p.as_posix()
+        ]
+        self.assertEqual(stray_app_tests, [], f"App unit tests belong in tests/apps/, found: {stray_app_tests}")
+
+        # 2. Integrated engine/app/ packages (excluding standalone remix/) contain zero FastAPI imports
+        for py in app_root.rglob("*.py"):
+            if "remix/" in py.as_posix():
+                continue
+            txt = py.read_text(encoding="utf-8")
+            self.assertNotIn("from fastapi", txt, f"Domain module {py} imports FastAPI")
+            self.assertNotIn("APIRouter", txt, f"Domain module {py} defines APIRouter")
+
+        # 3. Canonical engine.api.app entrypoint has no sys.modules['app'] aliasing
+        app_src = (REPO_ROOT / "engine" / "api" / "app.py").read_text(encoding="utf-8")
+        self.assertNotIn('sys.modules.setdefault("app"', app_src)
+        with patch.dict(os.environ, {"SYMON_AUTOLOAD": "0"}, clear=False):
+            from engine.api import app as api_module
+
+            self.assertEqual(api_module.__name__, "engine.api.app")
+            self.assertNotIn("app", sys.modules, "sys.modules['app'] alias must not be populated")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

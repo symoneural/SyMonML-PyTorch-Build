@@ -17,7 +17,7 @@ import tiktoken
 import torch
 import torch.nn.functional as F
 
-from hooks.chat_guard import (
+from engine.api.hooks.chat_guard import (
     NATIVE_STOP_SEQUENCES,
     UNVERIFIED_TOOL_CLAIM_NOTICE,
     StreamingStopGuard,

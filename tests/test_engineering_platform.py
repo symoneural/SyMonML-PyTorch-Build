@@ -18,8 +18,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 API_DIR = REPO_ROOT / "engine" / "api"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-if str(API_DIR) not in sys.path:
-    sys.path.insert(0, str(API_DIR))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 
 class EngineeringPlatformAssetsTests(unittest.TestCase):
@@ -65,8 +65,8 @@ class EngineeringPlatformAssetsTests(unittest.TestCase):
 class EngineeringAdminApiTests(unittest.TestCase):
     def test_admin_engineering_overview_rbac(self) -> None:
         with mock.patch.dict(os.environ, {"SYMON_AUTOLOAD": "0", "SYMON_REQUIRE_AUTH": "1"}):
-            from hooks.auth_hook import AuthAccessHook
-            import app as api_module
+            from engine.api.hooks.auth_hook import AuthAccessHook
+            from engine.api import app as api_module
 
             prev_req_auth = getattr(api_module, "REQUIRE_AUTH_ENV", False)
             api_module.REQUIRE_AUTH_ENV = True

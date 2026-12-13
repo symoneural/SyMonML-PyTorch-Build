@@ -34,7 +34,8 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
-sys.path.insert(0, str(REPO_ROOT / "engine" / "api"))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from bridges.sdks.python.symon_sdk import SymonPythonClient  # noqa: E402
 from engine.api.hooks.context_json import concise_system_context  # noqa: E402
@@ -287,8 +288,8 @@ def bench_all_sdks_and_layers() -> dict[str, Any]:
     env_http["SYMON_LOCAL_TRANSPORT"] = "http"
     env_http["SYMON_AUTOLOAD"] = "0"
     api_http = subprocess.Popen(
-        [py, "-m", "uvicorn", "app:app", "--host", "127.0.0.1", "--port", "9195", "--log-level", "warning"],
-        cwd=str(REPO_ROOT / "engine" / "api"),
+        [py, "-m", "uvicorn", "engine.api.app:app", "--host", "127.0.0.1", "--port", "9195", "--log-level", "warning"],
+        cwd=str(REPO_ROOT),
         env=env_http,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

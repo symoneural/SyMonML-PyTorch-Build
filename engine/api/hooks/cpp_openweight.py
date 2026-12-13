@@ -17,21 +17,21 @@ import uuid
 from collections.abc import Iterator
 from typing import Any
 
-from hooks.chat_guard import (
+from engine.api.hooks.chat_guard import (
     RAW_CONTROL_TAGS,
     StreamingStopGuard,
     contains_unverified_tool_claim,
     strip_at_stop,
 )
-from hooks.context_json import concise_system_context
+from engine.api.hooks.context_json import concise_system_context
 # TEMP-SCAFFOLD(owner=inference-api, exit=remove legacy /v1/completions fallback when 322M/mock tests move to /v1/chat/completions) [TS-01]
-from hooks.cpp_hook import (
+from engine.api.hooks.cpp_hook import (
     cpp_chat_completion as legacy_cpp_chat_completion,
     cpp_chat_completion_stream as legacy_cpp_chat_completion_stream,
     cpp_models,
 )
-from hooks.cpp_stdio_client import get_stdio_engine
-from hooks.transport_switch import get_local_transport
+from engine.api.hooks.cpp_stdio_client import get_stdio_engine
+from engine.api.hooks.transport_switch import get_local_transport
 
 OPENWEIGHT_MODEL_HINTS = (
     "symon-27b",

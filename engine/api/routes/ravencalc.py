@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from dependencies import make_ravencalc_guard
+from engine.api.dependencies import make_ravencalc_guard
 from engine.app.ravencalc import (
     OPERATIONS,
     PLOT_SCHEMA_ID,

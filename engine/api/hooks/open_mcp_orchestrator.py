@@ -26,7 +26,7 @@ from engine.app.first_party_registry import (
     is_first_party_server,
     select_first_party_tools,
 )
-from hooks.open_mcp_gateway import (
+from engine.api.hooks.open_mcp_gateway import (
     OpenMcpGateway,
     VALID_PRIVACY_MODES,
     get_open_mcp_gateway,
@@ -34,7 +34,7 @@ from hooks.open_mcp_gateway import (
     sanitize_external_content,
     tool_network_egress,
 )
-from hooks.open_mcp_selection import (
+from engine.api.hooks.open_mcp_selection import (
     _SYMON_CREATIVE_STUDIO_TOOLS,
     _TOOL_CATALOG_DEFS,
     append_evidence_to_last_user as _append_evidence_to_last_user,

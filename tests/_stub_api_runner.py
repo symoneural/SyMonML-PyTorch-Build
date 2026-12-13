@@ -21,11 +21,11 @@ os.environ["SYMON_CHAT_DEFAULT_BACKEND"] = "pytorch"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 API_DIR = REPO_ROOT / "engine" / "api"
-if str(API_DIR) not in sys.path:
-    sys.path.insert(0, str(API_DIR))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 import uvicorn  # noqa: E402
-import app as api_module  # noqa: E402
+from engine.api import app as api_module  # noqa: E402
 
 
 class StubStreamingModelHook:

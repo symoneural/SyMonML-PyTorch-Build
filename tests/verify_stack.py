@@ -177,8 +177,9 @@ def test_4_5_6_live_api_and_mcp() -> None:
             assert exc.code == 401, f"Expected 401 on anonymous chat, got {exc.code}"
 
         # Authenticate owner session on temp API DB for SSE streaming check
-        sys.path.insert(0, str(STACK_ROOT / "engine/api"))
-        from hooks.auth_hook import AuthAccessHook
+        if str(STACK_ROOT) not in sys.path:
+            sys.path.insert(0, str(STACK_ROOT))
+        from engine.api.hooks.auth_hook import AuthAccessHook
         _stack_auth = AuthAccessHook(Path(api_env["SYMON_AUTH_DB"]))
         _stack_auth.create_user("verify-stack-owner@example.test", role="owner", password="VerifyOwner!123")
         _tok, _ = _stack_auth.authenticate_and_create_session("verify-stack-owner@example.test", "VerifyOwner!123")

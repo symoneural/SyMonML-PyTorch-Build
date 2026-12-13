@@ -11,9 +11,9 @@ from typing import Any
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request
 
-from hooks.auth_hook import SETTING_CUSTOMER_CHAT_ENABLED
-from hooks.transport_switch import get_local_transport, set_local_transport, transport_status
-from schemas import (
+from engine.api.hooks.auth_hook import SETTING_CUSTOMER_CHAT_ENABLED
+from engine.api.hooks.transport_switch import get_local_transport, set_local_transport, transport_status
+from engine.api.schemas import (
     AdminCustomerChatSwitchRequest,
     AdminModelActivationRequest,
     AdminTransportRequest,

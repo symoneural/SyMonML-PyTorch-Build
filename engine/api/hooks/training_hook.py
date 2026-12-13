@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from hooks.training_catalog import (
+from engine.api.hooks.training_catalog import (
     API_DATA_DIR,
     BASE_CKPT_REL,
     BASE_CKPT_SHA256,
@@ -55,7 +55,7 @@ from hooks.training_catalog import (
     public_catalog,
     sha256_of_file,
 )
-from hooks.training_discovery import (
+from engine.api.hooks.training_discovery import (
     build_model_monitor,
     build_overview,
     build_simplified_overview,
@@ -71,7 +71,7 @@ from hooks.training_discovery import (
     read_watchdog_status,
     registry_models,
 )
-from hooks.training_preflight import (
+from engine.api.hooks.training_preflight import (
     read_first_token,
     run_preflight_pipeline_2day,
     run_preflight_sft_chat_7h,

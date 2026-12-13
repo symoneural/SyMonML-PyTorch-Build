@@ -8,7 +8,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-from inputs.base import BaseApiInput
+from engine.api.inputs.base import BaseApiInput
 
 CLIENTS_JSON = Path(__file__).resolve().parent / "clients.json"
 
