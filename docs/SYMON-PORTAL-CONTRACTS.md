@@ -39,3 +39,16 @@
 | **FastAPI / Uvicorn** (`engine/api/`) | Session auth, catalog, launch & gateway authorize API | MIT / BSD-3-Clause | Existing SymonStack backend API. |
 | **React 19 + Vite** (`portal/web/`) | Responsive phone-to-desktop `/apps/` catalog & lazy-loaded apps | MIT | Existing SPA; `React.lazy` isolates `/apps/` from chat/model chunks. |
 | **SQLite WAL** (`symon_auth.sqlite3`) | Authoritative per-account grants & session state | Public Domain | Single existing auth database; no parallel auth store. |
+
+---
+
+## 4. Physical Device Verification Checklist (iPhone Safari & Android Chrome)
+
+Automated tests in `tests/test_symon_portal_browser.py` and `tests/test_symon_portal_e2e_matrix.py` exercise real headless Chromium across desktop (`1366×850`), tablet (`768×1024`), mobile portrait (`390×844`, `360×800`), mobile landscape (`844×390`), 200% zoom, touch dispatch, and slow 3G emulation. They do **not** replace physical iOS Safari (WebKit) or physical Android Chrome testing. Run this 5-minute physical check before promoting Symon Portal live:
+
+1. **iPhone Safari & Android Chrome — Landing → Sign In → `/apps/`:** Open `https://symoneural.com/`, tap `Symon Portal` in top bar or bottom tab bar, sign in with Account A, confirm safe-area spacing above the home indicator and zero horizontal scroll in portrait and landscape rotation.
+2. **Touch Launch & Way Back:** Tap `RavenCalc`, compute `d/dx(x^3)` with soft keyboard open (confirm input stays visible above keyboard), then tap `Symon Portal` to return cleanly to `/apps/`.
+3. **Deep Link & Account Isolation:** Open `https://symoneural.com/apps/ravencalc` in a private tab signed in as Account B (without RavenCalc grant) and confirm denial banner + `Back to My apps` button.
+4. **Revocation & bfcache:** Revoke a grant from `/administration/users/`, press browser Back into `/apps/`, and confirm the revoked tile disappears immediately on `pageshow` / refresh.
+5. **Sign Out Hygiene:** Tap `Sign out`, press Back, and confirm zero account email or private tiles appear.
+
