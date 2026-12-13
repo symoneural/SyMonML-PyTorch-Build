@@ -163,8 +163,8 @@ export default function RavenCalcPage() {
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <a
                       className="btn btn-primary"
-                      href="/symonchat/?auth=signin&next=/ravencalc/"
-                      onClick={(e) => handleLinkClick(e, "/symonchat/?auth=signin&next=/ravencalc/", true)}
+                      href="/symonchat/?auth=signin&next=/calculate/"
+                      onClick={(e) => handleLinkClick(e, "/symonchat/?auth=signin&next=/calculate/", true)}
                     >
                       Sign in / Sign up
                     </a>
@@ -210,7 +210,7 @@ export default function RavenCalcPage() {
                     standalone
                     onBalanceUpdate={(rem) => setWallet((p) => ({ ...p, balance_tokens: rem }))}
                     onOpenArtifact={setActiveArtifact}
-                    onRequireAuth={() => navigateTo("/symonchat/?auth=signin&next=/ravencalc/", { spa: true })}
+                    onRequireAuth={() => navigateTo("/symonchat/?auth=signin&next=/calculate/", { spa: true })}
                     onRequireCredits={() => setPacksOpen(true)}
                     onCardUpdate={recordCardHistory}
                     onAskSymon={(promptText) => {

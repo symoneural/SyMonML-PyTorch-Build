@@ -53,9 +53,7 @@ export default function App() {
     } else if (route.page === "gallery") {
       document.title = "Gallery — SyMoNeuRaL";
       document.body.className = "public-page";
-    } else if (route.page === "ravencalc") {
-    viewNode = <RavenCalcPage />;
-  } else if (route.page === "not-found") {
+    } else if (route.page === "not-found") {
       document.title = "404 Not Found — SyMoNeuRaL";
       document.body.className = "public-page";
     } else if (route.view === "stack") {

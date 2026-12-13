@@ -174,7 +174,7 @@ export default function RavenCalcWidget({
         app_id: "ravencalc",
         kind: "compute",
         title: `RavenCalc · ${op.charAt(0).toUpperCase()}${op.slice(1)}`,
-        standalone_href: "/ravencalc/",
+        standalone_href: "/calculate/",
         ...data,
       };
       setComputeDoc(nextCard);
@@ -233,7 +233,7 @@ export default function RavenCalcWidget({
         app_id: "ravencalc",
         kind: computeDoc ? "compute" : "plot",
         title: `RavenCalc · ${expr}`,
-        standalone_href: "/ravencalc/",
+        standalone_href: "/calculate/",
         ...(computeDoc || {}),
         plot: data,
       });
@@ -310,10 +310,10 @@ export default function RavenCalcWidget({
           {!standalone && (
             <a
               className="code-card-btn icon-only"
-              href="/ravencalc/"
+              href="/calculate/"
               aria-label="Open standalone RavenCalc"
               title="Open standalone RavenCalc"
-              onClick={(e) => handleLinkClick(e, "/ravencalc/", true)}
+              onClick={(e) => handleLinkClick(e, "/calculate/", true)}
             >
               <IconExternalLink />
             </a>
@@ -491,11 +491,11 @@ export default function RavenCalcWidget({
           {needsSignIn && (
             <a
               className="btn btn-sm btn-primary"
-              href={`/symonchat/?auth=signin&next=${encodeURIComponent(window.location.pathname || "/ravencalc/")}`}
+              href={`/symonchat/?auth=signin&next=${encodeURIComponent(window.location.pathname || "/calculate/")}`}
               onClick={(e) =>
                 handleLinkClick(
                   e,
-                  `/symonchat/?auth=signin&next=${encodeURIComponent(window.location.pathname || "/ravencalc/")}`,
+                  `/symonchat/?auth=signin&next=${encodeURIComponent(window.location.pathname || "/calculate/")}`,
                   true
                 )
               }

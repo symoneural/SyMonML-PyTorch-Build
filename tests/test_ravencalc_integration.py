@@ -8,7 +8,7 @@ Covers:
   4. Real headless Chromium Desktop (1280x860) and Mobile (390x844) tests:
      - + menu -> RavenCalc manual insertion inside chat
      - Inline interactive KaTeX equation, step derivation toggle, interactive SVG graph & zoom/probe
-     - Standalone /ravencalc/ route + Ask Symon context handoff + auth gating
+     - Canonical standalone /calculate/ route (+ 301 from /ravencalc/) + Ask Symon context handoff + auth gating
 """
 from __future__ import annotations
 
@@ -252,8 +252,10 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
             cards = app_card_chunks[0]["app_cards"]
             self.assertEqual(len(cards), 2)
             self.assertEqual(cards[0]["kind"], "compute")
+            self.assertEqual(cards[0]["standalone_href"], "/calculate/")
             self.assertEqual(cards[0]["result"]["text"], "x**3*cos(x) + 3*x**2*sin(x)")
             self.assertEqual(cards[1]["kind"], "plot")
+            self.assertEqual(cards[1]["standalone_href"], "/calculate/")
             self.assertEqual(len(cards[1]["plot"]["series"]), 2)
             rec_chunks = [c for c in chunks if c.get("tool_executions")]
             self.assertEqual(rec_chunks[0]["tool_executions"][0]["connector_id"], "symon_app_ravencalc")
@@ -321,6 +323,27 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
             res_oai = cpp_hook.cpp_chat_completion({"messages": [{"role": "user", "content": "solve x^2 - 1"}]})
             self.assertEqual(res_oai["choices"][0]["message"]["content"], "The roots are -1 and 1.")
             self.assertEqual(res_oai["usage"]["total_tokens"], 16)
+
+    def test_05_canonical_calculate_route_and_legacy_redirects(self) -> None:
+        from portal import flask_app as pf
+
+        fc = pf.app.test_client()
+        r_bare = fc.get("/calculate", follow_redirects=False)
+        self.assertEqual(r_bare.status_code, 301)
+        self.assertEqual(r_bare.headers.get("Location"), "/calculate/")
+
+        for legacy in ("/ravencalc", "/ravencalc/"):
+            r_old = fc.get(legacy, follow_redirects=False)
+            self.assertEqual(r_old.status_code, 301)
+            self.assertEqual(r_old.headers.get("Location"), "/calculate/")
+
+        r_old_qs = fc.get("/ravencalc/?expr=sin(x)", follow_redirects=False)
+        self.assertEqual(r_old_qs.status_code, 301)
+        self.assertEqual(r_old_qs.headers.get("Location"), "/calculate/?expr=sin(x)")
+
+        if (pf.WEB_DIST_DIR / "index.html").is_file():
+            r_calc = fc.get("/calculate/", follow_redirects=False)
+            self.assertEqual(r_calc.status_code, 200)
 
 
 class RavenCalcBrowserUxTests(unittest.TestCase):
@@ -418,13 +441,18 @@ class RavenCalcBrowserUxTests(unittest.TestCase):
                 await cdp.eval("document.querySelector('.rc-graph-svg')?.scrollIntoView({ block: 'center' })")
                 mob_ov = await cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
                 self.assertLessEqual(mob_ov, 0)
+                self.assertEqual(
+                    await cdp.eval("document.querySelector('.rc-card a[aria-label=\"Open standalone RavenCalc\"]')?.getAttribute('href')"),
+                    "/calculate/",
+                )
                 (shots_dir / "ravencalc_mobile_inline.png").write_bytes(
                     base64.b64decode((await cdp.call("Page.captureScreenshot", {"format": "png"}))["data"])
                 )
 
-                # 5. Navigate to standalone /ravencalc/ application -> compute Factor x^4 - 16 on mobile
+                # 5. Navigate to legacy /ravencalc/ -> redirects cleanly to canonical /calculate/, verify title + Factor x^4 - 16 on mobile
                 await cdp.call("Page.navigate", {"url": f"{self.base.portal_base}/ravencalc/"})
-                await cdp.wait_for("!!document.getElementById('rc-standalone-shell') && !!document.querySelector('.rc-card.is-standalone .rc-expr-input')")
+                await cdp.wait_for("window.location.pathname === '/calculate/' && !!document.getElementById('rc-standalone-shell') && !!document.querySelector('.rc-card.is-standalone .rc-expr-input')")
+                self.assertEqual(await cdp.eval("document.title"), "RavenCalc — SyMoNeuRaL")
                 await cdp.eval("""(() => {
                   const sel = document.querySelector('.rc-card select[aria-label="RavenCalc Operation"]');
                   Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, 'factor');
