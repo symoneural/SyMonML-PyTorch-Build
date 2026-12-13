@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -20,11 +22,14 @@ from shared.storage.minio_recovery import (  # noqa: E402
     LocalWeightEntry,
     apply_recovery,
     b64_sha256_to_hex,
+    backup_live_bucket_to_symoncloud,
     build_reconciliation_plan,
     discover_local_weights,
     hex_to_b64_sha256,
     inspect_stranded_store_summary,
+    load_expected_manifest_items,
     render_recovery_markdown,
+    verify_live_against_manifest,
 )
 
 
@@ -162,6 +167,76 @@ class MinioRecoveryTests(unittest.TestCase):
         )
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("confirm-live-recovery", proc.stderr + proc.stdout)
+
+    def test_05_manifest_live_and_symoncloud_verification_receipts(self) -> None:
+        sha_a = hashlib.sha256(b"payload-a").hexdigest()
+        sha_b = hashlib.sha256(b"payload-b").hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            manifest_path = td / "manifest.json"
+            receipt_path = td / "receipt.md"
+            manifest_path.write_text(
+                json.dumps(
+                    {
+                        "bucket": "symon-model-training",
+                        "stranded": {
+                            "items": [
+                                {
+                                    "key": "track/a.pt",
+                                    "size_bytes": 9,
+                                    "stream_sha256_hex": sha_a,
+                                    "metadata_sha256_hex": sha_a,
+                                }
+                            ]
+                        },
+                        "local_weights": {
+                            "items": [
+                                {
+                                    "key": "track/b.safetensors",
+                                    "size_bytes": 9,
+                                    "sha256_hex": sha_b,
+                                }
+                            ]
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            expected = load_expected_manifest_items(manifest_path)
+            self.assertEqual([e["key"] for e in expected], ["track/a.pt", "track/b.safetensors"])
+
+            fake_live = [
+                ArtifactChecksum("track/a.pt", "symon-model-training", 9, "", "e1", "", sha_a, sha_a, "", True),
+                ArtifactChecksum("track/b.safetensors", "symon-model-training", 9, "", "e2", "", sha_b, sha_b, "", True),
+            ]
+            with mock.patch("shared.storage.minio_recovery.find_mc", return_value="/usr/local/bin/mc"), mock.patch(
+                "shared.storage.minio_recovery.collect_bucket_inventory", return_value=fake_live
+            ):
+                live_res = verify_live_against_manifest(manifest_path=manifest_path, receipt_out=receipt_path)
+            self.assertTrue(live_res["ok"])
+            self.assertEqual(live_res["verified_count"], 2)
+
+            fake_cloud_json = json.dumps(
+                [
+                    {"Path": "track/a.pt", "Size": 9, "IsDir": False, "Hashes": {"sha256": sha_a}},
+                    {"Path": "track/b.safetensors", "Size": 9, "IsDir": False, "Hashes": {"sha256": sha_b}},
+                ]
+            )
+            fake_proc = subprocess.CompletedProcess(["rclone"], 0, stdout=fake_cloud_json, stderr="")
+            with mock.patch("shared.storage.minio_recovery.shutil.which", return_value="/usr/bin/rclone"), mock.patch(
+                "shared.storage.minio_recovery.subprocess.run", return_value=fake_proc
+            ):
+                cloud_res = backup_live_bucket_to_symoncloud(
+                    manifest_path=manifest_path,
+                    verify_only=True,
+                    live_result=live_res,
+                    receipt_out=receipt_path,
+                )
+            self.assertTrue(cloud_res["ok"])
+            self.assertEqual(cloud_res["verified_count"], 2)
+            receipt_txt = receipt_path.read_text(encoding="utf-8")
+            self.assertIn("`2`", receipt_txt)
+            self.assertIn("`PASS`", receipt_txt)
 
 
 if __name__ == "__main__":

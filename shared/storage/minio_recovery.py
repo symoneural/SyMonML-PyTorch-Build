@@ -695,7 +695,7 @@ def _stream_pipe_mc(
     assert p_src.stderr is not None
 
     p_dst = subprocess.Popen(
-        [mc_bin, "pipe", dst_uri],
+        [mc_bin, "pipe", "--checksum", "SHA256", dst_uri],
         env=_mc_env(),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -790,17 +790,23 @@ def apply_recovery(
                     raise RuntimeError(f"Post-copy SHA-256 verification failed on {item.key}")
                 migrated_stranded.append(item.key)
 
-        # Refresh live map after stranded restore, then sync any unsynced local weights safely
-        refreshed_live = {i.key: i for i in collect_bucket_inventory(mc_bin, live_alias, bucket, verify_stream=True)}
+        # Refresh live map (metadata only) after stranded restore, then sync unsynced local weights safely
+        refreshed_live = {i.key: i for i in collect_bucket_inventory(mc_bin, live_alias, bucket, verify_stream=False)}
         for w in discover_local_weights(training_root):
             existing = refreshed_live.get(w.key)
             if existing is not None:
-                live_sha = existing.stream_sha256_hex or existing.metadata_sha256_hex
+                _, live_sha, _ = stream_sha256_mc(mc_bin, f"{live_alias}/{bucket}/{w.key}")
                 if live_sha != w.sha256_hex:
                     conflicts.append({"key": w.key, "local_sha": w.sha256_hex, "live_sha": live_sha})
                 continue
             dst_uri = f"{live_alias}/{bucket}/{w.key}"
-            proc = subprocess.run([mc_bin, "cp", w.local_path, dst_uri], env=_mc_env(), capture_output=True, text=True, check=False)
+            proc = subprocess.run(
+                [mc_bin, "cp", "--checksum", "SHA256", w.local_path, dst_uri],
+                env=_mc_env(),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
             if proc.returncode != 0:
                 raise RuntimeError(f"mc cp failed for {w.local_path}: {(proc.stderr or proc.stdout).strip()}")
             _, verified_sha, _ = stream_sha256_mc(mc_bin, dst_uri)
@@ -824,11 +830,260 @@ def apply_recovery(
     }
 
 
+def load_expected_manifest_items(manifest_path: Path) -> list[dict[str, Any]]:
+    """Extract unified unique expected artifacts (stranded + local weights) from a recovery manifest."""
+    doc = json.loads(manifest_path.read_text(encoding="utf-8"))
+    by_key: dict[str, dict[str, Any]] = {}
+    for source_name, group_key, sha_field in (
+        ("stranded", "stranded", "stream_sha256_hex"),
+        ("local_weights", "local_weights", "sha256_hex"),
+    ):
+        for item in doc.get(group_key, {}).get("items", []):
+            key = str(item.get("key") or "")
+            sha = str(item.get(sha_field) or item.get("metadata_sha256_hex") or "").lower()
+            size_bytes = int(item.get("size_bytes") or 0)
+            if not key or len(sha) != 64:
+                raise ValueError(f"Invalid manifest entry in {source_name}: {item!r}")
+            prev = by_key.get(key)
+            if prev is not None and (prev["sha256_hex"] != sha or prev["size_bytes"] != size_bytes):
+                raise ValueError(f"Conflicting expected manifest entries for {key}")
+            by_key[key] = {"key": key, "size_bytes": size_bytes, "sha256_hex": sha, "source": source_name}
+    return [by_key[k] for k in sorted(by_key)]
+
+
+def _render_receipt_markdown(live_res: dict[str, Any] | None, cloud_res: dict[str, Any] | None) -> str:
+    """Render a non-secret MinIO + SymonCloud verification receipt in Markdown."""
+    lines = [
+        "# MinIO Production Recovery & SymonCloud Backup Receipt",
+        "",
+        f"- **Updated (UTC):** `{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}`",
+        "- **Stranded Source Store (`/home/google/SymonStack/engine/storage/minio-data`):** Preserved untouched pending separate removal authorization",
+        "",
+    ]
+    if live_res is not None:
+        lines.extend(
+            [
+                "## 1. Live MinIO Destination Parity (`local/symon-model-training` -> `/MinIO/minio-data`)",
+                "",
+                f"- **Verified (UTC):** `{live_res['verified_utc']}`",
+                f"- **Expected Objects:** `{live_res['expected_count']}` | **Live Verified Objects:** `{live_res['verified_count']}`",
+                f"- **Total Verified Bytes:** `{live_res['verified_bytes']:,}` (`{round(live_res['verified_bytes'] / (1024**3), 2)} GiB`)",
+                f"- **Missing Keys:** `{len(live_res['missing_keys'])}` | **Mismatches:** `{len(live_res['mismatches'])}` | **Unexpected Extra Live Keys:** `{len(live_res['unexpected_keys'])}`",
+                f"- **Full Byte-Stream SHA-256 Result:** `{'PASS' if live_res['ok'] else 'FAIL'}`",
+                "",
+            ]
+        )
+    if cloud_res is not None:
+        lines.extend(
+            [
+                "## 2. SymonCloud Off-Disk Backup Parity (`symoncloud:SymonStack-MinIO-Backups/symon-model-training`)",
+                "",
+                f"- **Verified (UTC):** `{cloud_res['verified_utc']}`",
+                f"- **Target:** `{cloud_res['cloud_bucket_uri']}`",
+                f"- **Expected Objects:** `{cloud_res['expected_count']}` | **Cloud Verified Objects:** `{cloud_res['verified_count']}`",
+                f"- **Total Cloud Bytes:** `{cloud_res['verified_bytes']:,}` (`{round(cloud_res['verified_bytes'] / (1024**3), 2)} GiB`)",
+                f"- **Missing Keys:** `{len(cloud_res['missing_keys'])}` | **SHA-256 / Size Mismatches:** `{len(cloud_res['mismatches'])}`",
+                f"- **Server-Side Google Drive SHA-256 Verification Result:** `{'PASS' if cloud_res['ok'] else 'FAIL'}`",
+                "",
+            ]
+        )
+    return "\n".join(lines)
+
+
+def verify_live_against_manifest(
+    *,
+    manifest_path: Path = STACK_ROOT / "docs/MINIO-RECOVERY-MANIFEST.json",
+    live_alias: str = DEFAULT_LIVE_ALIAS,
+    bucket: str = DEFAULT_BUCKET,
+    receipt_out: Path | None = STACK_ROOT / "docs/MINIO-RECOVERY-RECEIPT.md",
+) -> dict[str, Any]:
+    """Verify every expected manifest artifact is present in live MinIO with exact size & stream SHA-256."""
+    mc_bin = find_mc()
+    if not mc_bin:
+        raise RuntimeError("Required `mc` binary not found")
+    expected = load_expected_manifest_items(manifest_path)
+    expected_map = {row["key"]: row for row in expected}
+    live_items = collect_bucket_inventory(mc_bin, live_alias, bucket, verify_stream=True)
+    live_map = {item.key: item for item in live_items}
+
+    missing_keys = [k for k in sorted(expected_map) if k not in live_map]
+    unexpected_keys = [k for k in sorted(live_map) if k not in expected_map]
+    mismatches: list[dict[str, Any]] = []
+    verified_bytes = 0
+    verified_count = 0
+
+    for key, exp in expected_map.items():
+        live_obj = live_map.get(key)
+        if live_obj is None:
+            continue
+        if live_obj.size_bytes != exp["size_bytes"] or live_obj.stream_sha256_hex != exp["sha256_hex"]:
+            mismatches.append(
+                {
+                    "key": key,
+                    "expected_bytes": exp["size_bytes"],
+                    "live_bytes": live_obj.size_bytes,
+                    "expected_sha256": exp["sha256_hex"],
+                    "live_sha256": live_obj.stream_sha256_hex,
+                }
+            )
+        else:
+            verified_count += 1
+            verified_bytes += live_obj.size_bytes
+
+    result = {
+        "ok": not missing_keys and not mismatches and verified_count == len(expected),
+        "verified_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "live_uri": f"{live_alias}/{bucket}",
+        "expected_count": len(expected),
+        "live_count": len(live_items),
+        "verified_count": verified_count,
+        "verified_bytes": verified_bytes,
+        "missing_keys": missing_keys,
+        "unexpected_keys": unexpected_keys,
+        "mismatches": mismatches,
+    }
+    if receipt_out is not None:
+        receipt_out.parent.mkdir(parents=True, exist_ok=True)
+        receipt_out.write_text(_render_receipt_markdown(result, None), encoding="utf-8")
+    if not result["ok"]:
+        raise RuntimeError(f"Live MinIO manifest verification failed: missing={len(missing_keys)} mismatches={len(mismatches)}")
+    return result
+
+
+def _load_mc_alias_credentials(alias: str, mc_config_path: Path | None = None) -> tuple[str, str, str]:
+    """Read local MinIO alias endpoint & keys strictly in memory; never echo credentials."""
+    cfg_path = mc_config_path or (Path.home() / ".mc" / "config.json")
+    doc = json.loads(cfg_path.read_text(encoding="utf-8"))
+    entry = doc.get("aliases", {}).get(alias)
+    if not isinstance(entry, dict):
+        raise KeyError(f"Missing alias {alias!r} in {cfg_path}")
+    url = str(entry.get("url") or "").strip()
+    access_key = str(entry.get("accessKey") or "").strip()
+    secret_key = str(entry.get("secretKey") or "").strip()
+    if not url or not access_key or not secret_key:
+        raise ValueError(f"Incomplete credentials for alias {alias!r}")
+    return url, access_key, secret_key
+
+
+def backup_live_bucket_to_symoncloud(
+    *,
+    manifest_path: Path = STACK_ROOT / "docs/MINIO-RECOVERY-MANIFEST.json",
+    live_alias: str = DEFAULT_LIVE_ALIAS,
+    bucket: str = DEFAULT_BUCKET,
+    cloud_target: str = "symoncloud:SymonStack-MinIO-Backups",
+    verify_only: bool = False,
+    live_result: dict[str, Any] | None = None,
+    receipt_out: Path | None = STACK_ROOT / "docs/MINIO-RECOVERY-RECEIPT.md",
+) -> dict[str, Any]:
+    """Mirror verified live MinIO bucket directly to SymonCloud and verify Google Drive SHA-256 parity."""
+    rclone_bin = shutil.which("rclone")
+    if not rclone_bin:
+        raise RuntimeError("Required `rclone` binary not found")
+    expected = load_expected_manifest_items(manifest_path)
+    expected_map = {row["key"]: row for row in expected}
+    cloud_bucket_uri = f"{cloud_target.rstrip('/')}/{bucket}"
+
+    if not verify_only:
+        url, access_key, secret_key = _load_mc_alias_credentials(live_alias)
+        env = dict(os.environ)
+        env.update(
+            {
+                "RCLONE_CONFIG_SYMONMINIO_TYPE": "s3",
+                "RCLONE_CONFIG_SYMONMINIO_PROVIDER": "Minio",
+                "RCLONE_CONFIG_SYMONMINIO_ENV_AUTH": "false",
+                "RCLONE_CONFIG_SYMONMINIO_ENDPOINT": url,
+                "RCLONE_CONFIG_SYMONMINIO_ACCESS_KEY_ID": access_key,
+                "RCLONE_CONFIG_SYMONMINIO_SECRET_ACCESS_KEY": secret_key,
+                "RCLONE_CONFIG_SYMONMINIO_REGION": "us-east-1",
+            }
+        )
+        copy_cmd = [
+            rclone_bin,
+            "copy",
+            f"symonminio:{bucket}",
+            cloud_bucket_uri,
+            "--transfers",
+            "6",
+            "--checkers",
+            "8",
+            "--drive-chunk-size",
+            "128M",
+            "--drive-stop-on-upload-limit",
+            "--retries",
+            "5",
+            "--low-level-retries",
+            "10",
+            "--stats",
+            "15s",
+            "--stats-one-line",
+        ]
+        proc = subprocess.run(copy_cmd, env=env, capture_output=False, text=True, check=False)
+        if proc.returncode != 0:
+            raise RuntimeError(f"rclone copy to {cloud_bucket_uri} failed (rc={proc.returncode})")
+
+    ls_proc = subprocess.run(
+        [rclone_bin, "lsjson", "-R", "--files-only", "--hash", cloud_bucket_uri],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        check=False,
+    )
+    if ls_proc.returncode != 0:
+        raise RuntimeError(f"rclone lsjson failed for {cloud_bucket_uri}: {(ls_proc.stderr or ls_proc.stdout).strip()}")
+
+    remote_rows = json.loads(ls_proc.stdout or "[]")
+    remote_map = {str(r.get("Path") or "").lstrip("/"): r for r in remote_rows if not r.get("IsDir")}
+    missing_keys = [k for k in sorted(expected_map) if k not in remote_map]
+    mismatches: list[dict[str, Any]] = []
+    verified_bytes = 0
+    verified_count = 0
+
+    for key, exp in expected_map.items():
+        row = remote_map.get(key)
+        if row is None:
+            continue
+        remote_size = int(row.get("Size") or -1)
+        remote_sha = str((row.get("Hashes") or {}).get("sha256") or "").lower()
+        if remote_size != exp["size_bytes"] or remote_sha != exp["sha256_hex"]:
+            mismatches.append(
+                {
+                    "key": key,
+                    "expected_bytes": exp["size_bytes"],
+                    "cloud_bytes": remote_size,
+                    "expected_sha256": exp["sha256_hex"],
+                    "cloud_sha256": remote_sha,
+                }
+            )
+        else:
+            verified_count += 1
+            verified_bytes += remote_size
+
+    cloud_res = {
+        "ok": not missing_keys and not mismatches and verified_count == len(expected),
+        "verified_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "cloud_bucket_uri": cloud_bucket_uri,
+        "expected_count": len(expected),
+        "cloud_count": len(remote_map),
+        "verified_count": verified_count,
+        "verified_bytes": verified_bytes,
+        "missing_keys": missing_keys,
+        "mismatches": mismatches,
+    }
+    if receipt_out is not None:
+        receipt_out.parent.mkdir(parents=True, exist_ok=True)
+        receipt_out.write_text(_render_receipt_markdown(live_result, cloud_res), encoding="utf-8")
+    if not cloud_res["ok"]:
+        raise RuntimeError(f"SymonCloud SHA-256 verification failed: missing={len(missing_keys)} mismatches={len(mismatches)}")
+    return cloud_res
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Non-destructive MinIO artifact verification & recovery.")
     mode_grp = parser.add_mutually_exclusive_group(required=True)
     mode_grp.add_argument("--verify-source", action="store_true", help="Verify stranded source via protected copy.")
     mode_grp.add_argument("--apply", action="store_true", help="Copy verified missing objects to live MinIO without overwrite.")
+    mode_grp.add_argument("--verify-live-manifest", action="store_true", help="Verify all manifest artifacts against live MinIO via stream SHA-256.")
+    mode_grp.add_argument("--backup-symoncloud", action="store_true", help="Copy live MinIO bucket to SymonCloud & verify server-side SHA-256 parity.")
     parser.add_argument("--confirm-live-recovery", action="store_true", help="Required explicit guard for --apply.")
     parser.add_argument("--source-dir", type=Path, default=DEFAULT_SOURCE_STORE)
     parser.add_argument("--training-root", type=Path, default=DEFAULT_TRAINING_ROOT)
@@ -838,6 +1093,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keep-copy", action="store_true", help="Retain temporary protected copy after verification.")
     parser.add_argument("--manifest-out", type=Path, default=STACK_ROOT / "docs/MINIO-RECOVERY-MANIFEST.json")
     parser.add_argument("--report-out", type=Path, default=STACK_ROOT / "docs/MINIO-RECOVERY-PROCEDURE.md")
+    parser.add_argument("--manifest-in", type=Path, default=STACK_ROOT / "docs/MINIO-RECOVERY-MANIFEST.json")
+    parser.add_argument("--receipt-out", type=Path, default=STACK_ROOT / "docs/MINIO-RECOVERY-RECEIPT.md")
+    parser.add_argument("--cloud-target", default="symoncloud:SymonStack-MinIO-Backups")
+    parser.add_argument("--verify-only", action="store_true", help="Verify existing SymonCloud backup SHA-256 parity without copying.")
+    parser.add_argument("--include-live-verify", action="store_true", help="Re-verify live MinIO stream SHA-256 into receipt alongside SymonCloud backup.")
     args = parser.parse_args(argv)
 
     if args.verify_source:
@@ -852,6 +1112,39 @@ def main(argv: list[str] | None = None) -> int:
             report_out=args.report_out,
         )
         print(json.dumps(manifest["reconciliation"]["summary"], indent=2))
+        return 0
+
+    if args.verify_live_manifest:
+        res = verify_live_against_manifest(
+            manifest_path=args.manifest_in,
+            live_alias=args.live_alias,
+            bucket=args.bucket,
+            receipt_out=args.receipt_out,
+        )
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.backup_symoncloud:
+        live_res = (
+            verify_live_against_manifest(
+                manifest_path=args.manifest_in,
+                live_alias=args.live_alias,
+                bucket=args.bucket,
+                receipt_out=None,
+            )
+            if args.include_live_verify
+            else None
+        )
+        cloud_res = backup_live_bucket_to_symoncloud(
+            manifest_path=args.manifest_in,
+            live_alias=args.live_alias,
+            bucket=args.bucket,
+            cloud_target=args.cloud_target,
+            verify_only=args.verify_only,
+            live_result=live_res,
+            receipt_out=args.receipt_out,
+        )
+        print(json.dumps(cloud_res, indent=2))
         return 0
 
     result = apply_recovery(
