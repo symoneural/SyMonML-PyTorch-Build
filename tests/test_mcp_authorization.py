@@ -191,6 +191,10 @@ class McpAuthorizationTests(unittest.TestCase):
             spec.loader.exec_module(mod)
         finally:
             _sys.path[:] = before
+            _sys.modules.pop("hooks", None)
+            for k in list(_sys.modules):
+                if k.startswith("hooks."):
+                    _sys.modules.pop(k, None)
             if shadowed is not None:
                 _sys.modules["hooks"] = shadowed
             for k, v in shadowed_subs.items():
