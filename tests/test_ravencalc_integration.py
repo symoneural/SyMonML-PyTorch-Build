@@ -142,18 +142,52 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
 
         self.billing_hook.credit_tokens(user_id=cust["id"], email=cust["email"], tokens=5, kind="admin_grant", note="calc-seed")
 
-        # Invalid expression returns 400 and does NOT lose tokens
-        r_bad = client.post("/api/ravencalc/compute", json={"operation": "simplify", "expression": "x**"}, headers=hdrs)
+        # Invalid expression returns 400 and releases reservation (zero lost tokens)
+        r_bad = client.post(
+            "/api/ravencalc/compute",
+            json={"operation": "simplify", "expression": "x**", "idempotency_key": "rc-err-release-1"},
+            headers=hdrs,
+        )
         self.assertEqual(r_bad.status_code, 400)
         self.assertEqual(self.billing_hook.get_balance(cust["id"], cust["email"]), 5)
+        with self.billing_hook._connect() as conn:
+            rel_row = conn.execute(
+                "SELECT status, reserved_tokens, actual_tokens FROM token_reservations WHERE idempotency_key = ?",
+                ("rc:rc-err-release-1",),
+            ).fetchone()
+        self.assertIsNotNone(rel_row)
+        self.assertEqual(rel_row["status"], "released")
+        self.assertEqual(rel_row["reserved_tokens"], 1)
+        self.assertEqual(rel_row["actual_tokens"], 0)
 
-        # Valid simplify succeeds even with steps=True default (routes.py only sends steps for differentiate!)
-        r_ok = client.post("/api/ravencalc/compute", json={"operation": "simplify", "expression": "x + x"}, headers=hdrs)
+        # Valid simplify settles hold (debits 1 token); duplicate idempotency_key -> 409 with zero extra debit
+        r_ok = client.post(
+            "/api/ravencalc/compute",
+            json={"operation": "simplify", "expression": "x + x", "idempotency_key": "rc-idem-1"},
+            headers=hdrs,
+        )
         self.assertEqual(r_ok.status_code, 200, r_ok.text)
         body = r_ok.json()
         self.assertEqual(body["result"]["text"], "2*x")
         self.assertEqual(body["usage"]["billed_tokens"], 1)
         self.assertEqual(body["usage"]["remaining_tokens"], 4)
+        with self.billing_hook._connect() as conn:
+            set_row = conn.execute(
+                "SELECT status, reserved_tokens, actual_tokens FROM token_reservations WHERE idempotency_key = ?",
+                ("rc:rc-idem-1",),
+            ).fetchone()
+        self.assertIsNotNone(set_row)
+        self.assertEqual(set_row["status"], "settled")
+        self.assertEqual(set_row["reserved_tokens"], 1)
+        self.assertEqual(set_row["actual_tokens"], 1)
+
+        r_dup = client.post(
+            "/api/ravencalc/compute",
+            json={"operation": "simplify", "expression": "x + x", "idempotency_key": "rc-idem-1"},
+            headers=hdrs,
+        )
+        self.assertEqual(r_dup.status_code, 409, r_dup.text)
+        self.assertEqual(self.billing_hook.get_balance(cust["id"], cust["email"]), 4)
 
         # Valid evaluate using `at` & plot both debit 1 each -> 2 left
         r_eval = client.post(
@@ -185,7 +219,47 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
         finally:
             self.auth_hook.set_setting(SETTING_CUSTOMER_CHAT_ENABLED, "1", actor_user_id=None, actor_email="test-admin")
 
+        # 90 req/min rate limit -> 429 with zero debit
+        import time as _time
+        import dependencies as api_deps
+        rl_key = f"u:{cust['id']}"
+        now_m = _time.monotonic()
+        with api_deps._RAVEN_RL_LOCK:
+            orig_hits = list(api_deps._RAVEN_RATE_HITS.get(rl_key, []))
+            api_deps._RAVEN_RATE_HITS[rl_key].clear()
+            api_deps._RAVEN_RATE_HITS[rl_key].extend([now_m] * 90)
+        try:
+            r_429 = client.post("/api/ravencalc/compute", json={"operation": "simplify", "expression": "x + 1"}, headers=hdrs)
+            self.assertEqual(r_429.status_code, 429)
+            self.assertEqual(self.billing_hook.get_balance(cust["id"], cust["email"]), 2)
+        finally:
+            with api_deps._RAVEN_RL_LOCK:
+                api_deps._RAVEN_RATE_HITS[rl_key].clear()
+                api_deps._RAVEN_RATE_HITS[rl_key].extend(orig_hits)
+
+    def test_02b_ravencalc_and_calculate_redirects_exact_location_encoded_repeated_params(self) -> None:
+        """Canonical /ravencalc/ with 301 aliases /ravencalc, /calculate, /calculate/ preserving encoded & repeated query params."""
+        import portal.flask_app as pf
+
+        fc = pf.app.test_client()
+        qs = "expr=x%2B1&tag=a&tag=b&note=hello%20world"
+        for src in ("/ravencalc", "/calculate", "/calculate/"):
+            r_bare = fc.get(src, follow_redirects=False)
+            self.assertEqual(r_bare.status_code, 301, f"{src} should 301")
+            self.assertEqual(r_bare.headers.get("Location"), "/ravencalc/")
+
+            r_qs = fc.get(f"{src}?{qs}", follow_redirects=False)
+            self.assertEqual(r_qs.status_code, 301, f"{src}?{qs} should 301")
+            self.assertEqual(r_qs.headers.get("Location"), f"/ravencalc/?{qs}")
+
+        # Canonical /ravencalc/ serves directly with 200 (zero redirect loop) when dist is present
+        if (pf.WEB_DIST_DIR / "index.html").is_file():
+            r_final = fc.get(f"/ravencalc/?{qs}", follow_redirects=False)
+            self.assertEqual(r_final.status_code, 200)
+            self.assertIn(b'id="root"', r_final.data)
+
     def test_03_first_party_selection_orchestration_and_streaming_app_cards(self) -> None:
+        """Verifies first-party tool routing and MOCKED chat SSE `app_cards` plumbing (explicitly NOT real LLM generation)."""
         from engine.app.first_party_registry import select_first_party_tools
         from hooks.open_mcp_orchestrator import run_model_controlled_mcp
 
@@ -337,7 +411,8 @@ class RavenCalcBrowserUxTests(unittest.TestCase):
         cls._harness_cls.tearDownClass()
 
     def test_ravencalc_plus_menu_inline_interactive_plot_standalone_and_mobile(self) -> None:
-        shots_dir = Path("/home/google/.gemini/antigravity/brain/4b561466-5121-45db-a21b-470307ccc870/screenshots")
+        shots_env = os.environ.get("SYMON_TEST_SHOTS_DIR", "").strip()
+        shots_dir = Path(shots_env) if shots_env else Path(self.base.tmp_dir) / "screenshots"
         shots_dir.mkdir(parents=True, exist_ok=True)
         self.base.billing.credit_tokens(
             user_id=self.base.wallet_user["id"],
@@ -422,9 +497,46 @@ class RavenCalcBrowserUxTests(unittest.TestCase):
                     base64.b64decode((await cdp.call("Page.captureScreenshot", {"format": "png"}))["data"])
                 )
 
-                # 5. Navigate to standalone /ravencalc/ application -> compute Factor x^4 - 16 on mobile
-                await cdp.call("Page.navigate", {"url": f"{self.base.portal_base}/ravencalc/"})
-                await cdp.wait_for("!!document.getElementById('rc-standalone-shell') && !!document.querySelector('.rc-card.is-standalone .rc-expr-input')")
+                # 5. Verify exact HTTP 301 Location with encoded & repeated params, then navigate /calculate -> /ravencalc/, direct refresh on mobile & desktop
+                import urllib.error
+                import urllib.request
+                from tests._browser_harness import NoRedirectHandler
+
+                no_redir = urllib.request.build_opener(NoRedirectHandler())
+                enc_qs = "expr=x%2B1&tag=a&tag=b&note=hello%20world"
+                for src_path, exp_loc in (
+                    ("/ravencalc", "/ravencalc/"),
+                    (f"/ravencalc?{enc_qs}", f"/ravencalc/?{enc_qs}"),
+                    ("/calculate", "/ravencalc/"),
+                    (f"/calculate?{enc_qs}", f"/ravencalc/?{enc_qs}"),
+                    ("/calculate/", "/ravencalc/"),
+                    (f"/calculate/?{enc_qs}", f"/ravencalc/?{enc_qs}"),
+                ):
+                    try:
+                        no_redir.open(f"{self.base.portal_base}{src_path}", timeout=5)
+                        self.fail(f"Expected 301 redirect for {src_path}")
+                    except urllib.error.HTTPError as exc:
+                        self.assertEqual(exc.code, 301)
+                        self.assertEqual(exc.headers.get("Location"), exp_loc)
+                with no_redir.open(f"{self.base.portal_base}/ravencalc/?{enc_qs}", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertIn(b'id="root"', resp.read())
+
+                await cdp.call("Page.navigate", {"url": f"{self.base.portal_base}/calculate?{enc_qs}"})
+                await cdp.wait_for(
+                    f"window.location.pathname === '/ravencalc/' && window.location.search === '?{enc_qs}'"
+                    " && !!document.getElementById('rc-standalone-shell') && !!document.querySelector('.rc-card.is-standalone .rc-expr-input')"
+                )
+                self.assertEqual(await cdp.eval("document.title"), "RavenCalc — SyMoNeuRaL")
+
+                # Direct refresh on mobile must stay 200 with query & standalone shell intact
+                await cdp.call("Page.reload", {"ignoreCache": True})
+                await cdp.wait_for(
+                    f"window.location.pathname === '/ravencalc/' && window.location.search === '?{enc_qs}'"
+                    " && !!document.getElementById('rc-standalone-shell') && !!document.querySelector('.rc-card.is-standalone .rc-expr-input')"
+                )
+                self.assertEqual(await cdp.eval("document.title"), "RavenCalc — SyMoNeuRaL")
+
                 await cdp.eval("""(() => {
                   const sel = document.querySelector('.rc-card select[aria-label="RavenCalc Operation"]');
                   Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, 'factor');
@@ -435,6 +547,12 @@ class RavenCalcBrowserUxTests(unittest.TestCase):
                   document.querySelector('.rc-card .rc-run-btn').click();
                 })()""")
                 await cdp.wait_for("document.querySelector('.rc-card .rc-plain-code')?.textContent?.includes('(x - 2)*(x + 2)')")
+                self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0)
+
+                # Direct refresh on desktop viewport
+                await cdp.call("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 860, "deviceScaleFactor": 1, "mobile": False})
+                await cdp.call("Page.reload", {"ignoreCache": True})
+                await cdp.wait_for("window.location.pathname === '/ravencalc/' && !!document.getElementById('rc-standalone-shell')")
                 self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0)
                 (shots_dir / "ravencalc_mobile_standalone.png").write_bytes(
                     base64.b64decode((await cdp.call("Page.captureScreenshot", {"format": "png"}))["data"])
