@@ -234,3 +234,42 @@ class PortalTests(unittest.TestCase):
                 r_revoked = client.post("/api/ravencalc/compute", json=body)
                 self.assertEqual(r_revoked.status_code, 403)
                 self.assertEqual(billing.get_wallet(self.user["id"])["balance_tokens"], 48)
+
+    def test_concurrent_admin_grant_revoke_and_catalog_reads(self) -> None:
+        """Concurrent per-account admin grant/revoke mutations + catalog reads complete with 0 lock errors."""
+        import concurrent.futures
+
+        self.auth.create_user("concurrent-b@example.test", role="customer", password="fixture-concurrent-pass")
+        tok_other, _ = self.auth.authenticate_and_create_session("concurrent-b@example.test", "fixture-concurrent-pass")
+        app = self.client.app
+        errors: list[str] = []
+
+        def _worker(i: int) -> None:
+            try:
+                if i % 3 == 0:
+                    self.auth.set_user_route_access(self.user["id"], self.calc["id"], bool((i // 3) % 2 == 0))
+                elif i % 3 == 1:
+                    with TestClient(app) as c_a:
+                        c_a.cookies.set(SESSION_COOKIE_NAME, self.token)
+                        r = c_a.get(CATALOG)
+                        if r.status_code != 200:
+                            errors.append(f"user_a_catalog={r.status_code}")
+                else:
+                    with TestClient(app) as c_b:
+                        c_b.cookies.set(SESSION_COOKIE_NAME, tok_other)
+                        r_b = c_b.get(CATALOG)
+                        if r_b.status_code != 200 or [a["id"] for a in r_b.json()["apps"]] != []:
+                            errors.append(f"user_b_leak={r_b.status_code}:{r_b.text}")
+            except Exception as exc:
+                errors.append(f"exc:{exc!r}")
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+            list(pool.map(_worker, range(48)))
+        self.assertEqual(errors, [], f"Concurrent grant/revoke errors: {errors}")
+
+        # Final deterministic state after concurrent burst: explicit revoke leaves user_a denied (404) & user_b still empty
+        self.auth.set_user_route_access(self.user["id"], self.calc["id"], False)
+        self.assertEqual(self.launch("ravencalc").status_code, 404)
+        with TestClient(app) as c_b:
+            c_b.cookies.set(SESSION_COOKIE_NAME, tok_other)
+            self.assertEqual(c_b.get(CATALOG).json()["apps"], [])
