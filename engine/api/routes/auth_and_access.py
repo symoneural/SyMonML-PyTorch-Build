@@ -1,0 +1,312 @@
+"""Authentication, route-permission RBAC, user, session, and admin token routes."""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request, Response
+
+from hooks.auth_hook import AccessChangedError, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS
+from schemas import (
+    ApplyRouteAccessRequest,
+    ChangePasswordRequest,
+    CreateApiTokenRequest,
+    CreateRouteRequest,
+    CreateUserRequest,
+    LoginRequest,
+    RegisterRequest,
+    SetAccessRequest,
+    SetupPasswordRequest,
+    UpdateRouteRequest,
+    UpdateUserRequest,
+)
+
+
+def build_router(rt: Any) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/api/auth/status")
+    def auth_status(
+        request: Request,
+        authorization: str | None = Header(default=None),
+        symon_session: str | None = Cookie(default=None),
+    ) -> dict[str, Any]:
+        user = rt._extract_session_user(request, symon_session)
+        token_ok = False
+        if rt.ADMIN_TOKEN and authorization and authorization.startswith("Bearer "):
+            token_ok = authorization.removeprefix("Bearer ").strip() == rt.ADMIN_TOKEN
+        enforced = bool(rt.REQUIRE_AUTH_ENV or rt.ADMIN_TOKEN or rt._is_remote_host(request))
+        return {
+            "auth_required": enforced,
+            "token_enabled": bool(rt.ADMIN_TOKEN),
+            "authorized": bool(user is not None or token_ok or not enforced),
+            "authenticated": user is not None,
+            "user": user,
+            "customer_chat_status": rt._customer_chat_status_payload(),
+        }
+
+    @router.post("/api/auth/login")
+    def auth_login(req: LoginRequest, request: Request, response: Response) -> dict[str, Any]:
+        client_ip = rt._client_ip_from_request(request)
+        rt._check_login_rate_limit(client_ip, req.email)
+        try:
+            raw_token, user = rt.auth_hook.authenticate_and_create_session(
+                req.email,
+                req.password,
+                user_agent=request.headers.get("user-agent", ""),
+                ip_addr=client_ip,
+            )
+        except (ValueError, PermissionError) as exc:
+            rt._record_login_result(client_ip, req.email, success=False)
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        rt._record_login_result(client_ip, req.email, success=True)
+
+        is_https = (request.headers.get("x-forwarded-proto") or request.url.scheme).lower() == "https"
+        response.set_cookie(
+            key=SESSION_COOKIE_NAME,
+            value=raw_token,
+            max_age=SESSION_TTL_SECONDS,
+            httponly=True,
+            samesite="lax",
+            secure=is_https,
+            path="/",
+        )
+        default_redirect = "/administration/" if user["role"] in ("owner", "admin") else "/symonchat/"
+        return {"ok": True, "user": user, "redirect": default_redirect}
+
+    @router.post("/api/auth/register")
+    def auth_register(req: RegisterRequest, request: Request, response: Response) -> dict[str, Any]:
+        """Public commercial customer signup (0 starter tokens, redirected straight to /symonchat/)."""
+        client_ip = rt._client_ip_from_request(request)
+        rt._check_signup_rate_limit(client_ip)
+        try:
+            raw_token, user = rt.auth_hook.register_customer(
+                req.email,
+                req.password,
+                user_agent=request.headers.get("user-agent", ""),
+                ip_addr=client_ip,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        rt.billing_hook.get_wallet(user["id"], user["email"])
+        is_https = (request.headers.get("x-forwarded-proto") or request.url.scheme).lower() == "https"
+        response.set_cookie(
+            key=SESSION_COOKIE_NAME,
+            value=raw_token,
+            max_age=SESSION_TTL_SECONDS,
+            httponly=True,
+            samesite="lax",
+            secure=is_https,
+            path="/",
+        )
+        return {"ok": True, "user": user, "redirect": "/symonchat/"}
+
+    @router.post("/api/auth/logout")
+    def auth_logout(
+        request: Request,
+        response: Response,
+        symon_session: str | None = Cookie(default=None),
+    ) -> dict[str, Any]:
+        token = symon_session or request.cookies.get(SESSION_COOKIE_NAME)
+        rt.auth_hook.revoke_session_token(token)
+        response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+        return {"ok": True}
+
+    @router.get("/api/auth/me")
+    def auth_me(request: Request, symon_session: str | None = Cookie(default=None)) -> dict[str, Any]:
+        user = rt._extract_session_user(request, symon_session)
+        return {"authenticated": user is not None, "user": user}
+
+    @router.get("/api/auth/check")
+    def auth_check(
+        request: Request,
+        route: str = Query(default=""),
+        symon_session: str | None = Cookie(default=None),
+    ) -> dict[str, Any]:
+        """Server-side route permission check (also compatible with Caddy forward_auth via X-Forwarded-Uri)."""
+        target_route = route.strip() or request.headers.get("x-forwarded-uri", "/").split("?")[0]
+        user = rt._extract_session_user(request, symon_session)
+        res = rt.auth_hook.check_route_access(target_route, user)
+        if not res["allowed"]:
+            raise HTTPException(status_code=int(res.get("status", 401)), detail=res["reason"])
+        return {"ok": True, **res, "email": user["email"] if user else None}
+
+    @router.post("/api/auth/setup-password")
+    def auth_setup_password(req: SetupPasswordRequest) -> dict[str, Any]:
+        try:
+            res = rt.auth_hook.consume_invite_and_set_password(req.token, req.new_password)
+            return {"ok": True, **res}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/api/auth/change-password")
+    def auth_change_password(
+        req: ChangePasswordRequest,
+        user: dict[str, Any] = Depends(rt.require_logged_in_user),
+    ) -> dict[str, Any]:
+        try:
+            rt.auth_hook.change_own_password(user["id"], req.current_password, req.new_password)
+            return {"ok": True}
+        except PermissionError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.get("/api/admin/users")
+    def admin_list_users(_: dict[str, Any] = Depends(rt.require_logged_in_admin)) -> dict[str, Any]:
+        return {"ok": True, "users": rt.auth_hook.list_users()}
+
+    @router.post("/api/admin/users")
+    def admin_create_user(
+        req: CreateUserRequest,
+        _: dict[str, Any] = Depends(rt.require_logged_in_admin),
+    ) -> dict[str, Any]:
+        try:
+            user = rt.auth_hook.create_user(req.email, role=req.role, password=req.password)
+            return {"ok": True, "user": user}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.patch("/api/admin/users/{user_id}")
+    def admin_update_user(
+        user_id: int,
+        req: UpdateUserRequest,
+        _: dict[str, Any] = Depends(rt.require_logged_in_admin),
+    ) -> dict[str, Any]:
+        try:
+            user = rt.auth_hook.update_user(user_id, role=req.role, active=req.active)
+            return {"ok": True, "user": user}
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/api/admin/users/{user_id}/invite")
+    def admin_create_invite(
+        user_id: int,
+        _: dict[str, Any] = Depends(rt.require_logged_in_admin),
+    ) -> dict[str, Any]:
+        try:
+            inv = rt.auth_hook.create_invite_token(user_id)
+            return {"ok": True, "invite": inv}
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @router.get("/api/admin/routes")
+    def admin_list_routes(_: dict[str, Any] = Depends(rt.require_logged_in_admin)) -> dict[str, Any]:
+        return {"ok": True, "routes": rt.auth_hook.list_routes()}
+
+    @router.post("/api/admin/routes")
+    def admin_create_route(
+        req: CreateRouteRequest,
+        _: dict[str, Any] = Depends(rt.require_logged_in_admin),
+    ) -> dict[str, Any]:
+        try:
+            route = rt.auth_hook.create_route(
+                slug=req.slug,
+                name=req.name,
+                target_url=req.target_url,
+                is_public=req.is_public,
+                description=req.description,
+            )
+            return {"ok": True, "route": route}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.patch("/api/admin/routes/{route_id}")
+    def admin_update_route(
+        route_id: int,
+        req: UpdateRouteRequest,
+        _: dict[str, Any] = Depends(rt.require_logged_in_admin),
+    ) -> dict[str, Any]:
+        try:
+            route = rt.auth_hook.update_route(
+                route_id,
+                name=req.name,
+                target_url=req.target_url,
+                is_public=req.is_public,
+                description=req.description,
+            )
+            return {"ok": True, "route": route}
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.delete("/api/admin/routes/{route_id}")
+    def admin_delete_route(
+        route_id: int,
+        _: dict[str, Any] = Depends(rt.require_logged_in_admin),
+    ) -> dict[str, Any]:
+        try:
+            rt.auth_hook.delete_route(route_id)
+            return {"ok": True}
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.put("/api/admin/access")
+    def admin_set_access(
+        req: SetAccessRequest,
+        _: dict[str, Any] = Depends(rt.require_logged_in_admin),
+    ) -> dict[str, Any]:
+        try:
+            res = rt.auth_hook.set_user_route_access(req.user_id, req.route_id, req.allowed)
+            return {"ok": True, **res}
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.put("/api/admin/access/apply")
+    def admin_apply_access(
+        req: ApplyRouteAccessRequest,
+        _: dict[str, Any] = Depends(rt.require_logged_in_admin),
+    ) -> dict[str, Any]:
+        try:
+            user = rt.auth_hook.apply_user_route_access(req.user_id, [change.model_dump() for change in req.changes])
+            return {"ok": True, "user": user}
+        except AccessChangedError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.get("/api/admin/sessions")
+    def admin_list_sessions(_: dict[str, Any] = Depends(rt.require_logged_in_admin)) -> dict[str, Any]:
+        return {"ok": True, "sessions": rt.auth_hook.list_sessions()}
+
+    @router.delete("/api/admin/sessions/{session_id}")
+    def admin_revoke_session(
+        session_id: int,
+        _: dict[str, Any] = Depends(rt.require_logged_in_admin),
+    ) -> dict[str, Any]:
+        return {"ok": True, "revoked": rt.auth_hook.revoke_session_by_id(session_id)}
+
+    @router.get("/api/admin/tokens")
+    def admin_list_tokens(_: dict[str, Any] = Depends(rt.require_logged_in_admin)) -> dict[str, Any]:
+        return {"ok": True, "tokens": rt.auth_hook.list_api_tokens()}
+
+    @router.post("/api/admin/tokens")
+    def admin_create_token(
+        req: CreateApiTokenRequest,
+        _: dict[str, Any] = Depends(rt.require_logged_in_admin),
+    ) -> dict[str, Any]:
+        try:
+            tok = rt.auth_hook.create_api_token(req.user_id, label=req.label, scope=req.scope)
+            return {"ok": True, "token": tok}
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.delete("/api/admin/tokens/{token_id}")
+    def admin_revoke_token(
+        token_id: int,
+        _: dict[str, Any] = Depends(rt.require_logged_in_admin),
+    ) -> dict[str, Any]:
+        return {"ok": True, "revoked": rt.auth_hook.revoke_api_token(token_id)}
+
+    return router

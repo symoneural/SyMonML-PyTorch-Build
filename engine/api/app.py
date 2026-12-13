@@ -19,8 +19,6 @@ Endpoints:
 
 from __future__ import annotations
 
-import base64
-import binascii
 import json
 import os
 import re
@@ -40,19 +38,16 @@ for _p in (_STACK_ROOT, _API_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field, model_validator
 
 from engine.app import apps_status, register_app_routers
 from engine.app.first_party_registry import list_first_party_apps
 from engine.app import ravencalc as _ravencalc_app
 from hooks.auth_hook import (
-    AccessChangedError,
     AuthAccessHook,
     SESSION_COOKIE_NAME,
-    SESSION_TTL_SECONDS,
     SETTING_CUSTOMER_CHAT_ENABLED,
 )
 from hooks.billing_hook import (
@@ -72,16 +67,8 @@ from hooks.cpp_stdio_client import get_stdio_engine
 from hooks.open_mcp_gateway import get_open_mcp_gateway, normalize_privacy_mode
 from hooks.open_mcp_orchestrator import run_model_controlled_mcp
 from hooks.dot_hook import DotHook
-from hooks.feedback_hook import (
-    DuplicateFeedbackError,
-    FeedbackInboxHook,
-    FeedbackValidationError,
-    RateLimitFeedbackError,
-    VALID_CATEGORIES as FEEDBACK_CATEGORIES,
-    VALID_STATUSES as FEEDBACK_STATUSES,
-    organize_feedback,
-)
-from hooks.ide_hook import IdeBridgeHook, IdeWorkspaceLockedError
+from hooks.feedback_hook import FeedbackInboxHook
+from hooks.ide_hook import IdeBridgeHook
 from hooks.mcp_stdio_client import get_symon_mcp_stdio
 from hooks.minio_hook import list_artifacts, sync_action
 from hooks.model_hook import ModelRuntimeHook
@@ -92,6 +79,51 @@ from hooks.backup_hook import get_backup_manager
 from hooks.transport_switch import get_local_transport, set_local_transport, transport_status
 from inputs.registry import ApiInputRegistry
 from outputs.registry import ApiOutputRegistry
+from routes import auth_and_access, billing_and_feedback, dot_and_ide
+from schemas import (
+    AdminCustomerChatSwitchRequest,
+    AdminFeedbackUpdateRequest,
+    AdminGrantTokensRequest,
+    AdminModelActivationRequest,
+    AdminTransportRequest,
+    ApiInputPromptRequest,
+    ApplyRouteAccessRequest,
+    BackupRunRequest,
+    BackupVerifyRequest,
+    ChangePasswordRequest,
+    ChatCompletionRequest,
+    ChatMessage,
+    CheckoutRequest,
+    CommercialInquiryRequest,
+    CreateApiTokenRequest,
+    CreateCustomerTokenRequest,
+    CreateRouteRequest,
+    CreateUserRequest,
+    DotApprovalDecisionRequest,
+    DotCreateTaskRequest,
+    DotTaskPatchRequest,
+    DotTickRequest,
+    DotUpdateRequest,
+    FeedbackOrganizeRequest,
+    FeedbackSubmitRequest,
+    IdeAttachmentUploadRequest,
+    IdeDispatchRequest,
+    ImageGenerateRequest,
+    LoadModelRequest,
+    LoginRequest,
+    OpenMcpBudgetUpdateRequest,
+    OpenMcpServerUpdateRequest,
+    RegisterRequest,
+    RouteAccessChange,
+    SetAccessRequest,
+    SetupPasswordRequest,
+    StartTrainingJobRequest,
+    SyncRequest,
+    TeachRequest,
+    UpdateRouteRequest,
+    UpdateUserRequest,
+    VerifyCheckoutRequest,
+)
 
 
 def _read_port() -> int:
@@ -592,154 +624,6 @@ def serve_generated_sigil(filename: str) -> FileResponse:
     return FileResponse(target, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
 
 
-class ChatMessage(BaseModel):
-    role: str
-    content: Any
-
-
-class ChatCompletionRequest(BaseModel):
-    model: str | None = None
-    messages: list[ChatMessage]
-    max_tokens: int = Field(default=1024, ge=1, le=4096)
-    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
-    top_p: float = Field(default=0.9, ge=0.05, le=1.0)
-    stream: bool = False
-    backend: str | None = Field(default=None, description="pytorch | cpp (defaults to SYMON_CHAT_DEFAULT_BACKEND)")
-    reasoning_enabled: bool | None = Field(default=None, description="Optional explicit thinking toggle for Symon 27B")
-    reasoning_effort: str | None = Field(default=None, description="off | moderate | high | ultra")
-    studio_mode: str | None = Field(default="chat", description="Optional legacy hint (unified routing ignores mode gating)")
-    use_open_mcp: bool | None = Field(default=None, description="Enable/disable keyless Open MCP Gateway (None=auto)")
-    mcp_privacy_mode: str | None = Field(default=None, description="standard | direct_web | zero_egress | offline")
-    open_mcp_approved: bool = Field(default=False, description="Explicit user approval for gated write/heavy operations")
-    idempotency_key: str | None = Field(default=None, max_length=120, description="Optional idempotency key to prevent duplicate charges")
-    # Native/mobile SDK compatibility aliases (SymonKit iOS/macOS)
-    reasoning: bool | None = Field(default=None, description="Alias for reasoning_enabled")
-    open_mcp_enabled: bool | None = Field(default=None, description="Alias for use_open_mcp")
-    privacy_mode: str | None = Field(default=None, description="Alias for mcp_privacy_mode")
-
-    @model_validator(mode="after")
-    def _normalize_client_aliases(self) -> "ChatCompletionRequest":
-        if self.reasoning_enabled is None and self.reasoning is not None:
-            self.reasoning_enabled = self.reasoning
-        if self.use_open_mcp is None and self.open_mcp_enabled is not None:
-            self.use_open_mcp = self.open_mcp_enabled
-        if self.mcp_privacy_mode and str(self.mcp_privacy_mode).strip():
-            self.mcp_privacy_mode = normalize_privacy_mode(self.mcp_privacy_mode)
-        elif self.privacy_mode and str(self.privacy_mode).strip():
-            self.mcp_privacy_mode = normalize_privacy_mode(self.privacy_mode)
-        else:
-            self.mcp_privacy_mode = None
-        return self
-
-
-class LoadModelRequest(BaseModel):
-    checkpoint: str
-
-
-class TeachRequest(BaseModel):
-    prompt: str
-    desired_response: str
-    model_reply: str = ""
-    source: str = "portal"
-    tags: str = ""
-    apply_update: bool = False
-    lr: float = Field(default=2e-5, gt=0.0, le=1e-2)
-    steps: int = Field(default=2, ge=1, le=8)
-
-
-class SyncRequest(BaseModel):
-    action: str = Field(description="push | pull | verify | list")
-
-
-class StartTrainingJobRequest(BaseModel):
-    job_id: str
-    unload_serving_model: bool = True
-    confirm_long_run: bool = False
-
-
-class LoginRequest(BaseModel):
-    email: str
-    password: str
-
-
-class SetupPasswordRequest(BaseModel):
-    token: str
-    new_password: str
-
-
-class ChangePasswordRequest(BaseModel):
-    current_password: str
-    new_password: str
-
-
-class CreateUserRequest(BaseModel):
-    email: str
-    role: str = "member"
-    password: str | None = None
-
-
-class UpdateUserRequest(BaseModel):
-    role: str | None = None
-    active: bool | None = None
-
-
-class CreateRouteRequest(BaseModel):
-    slug: str
-    name: str
-    target_url: str = ""
-    is_public: bool = False
-    description: str = ""
-
-
-class UpdateRouteRequest(BaseModel):
-    name: str | None = None
-    target_url: str | None = None
-    is_public: bool | None = None
-    description: str | None = None
-
-
-class SetAccessRequest(BaseModel):
-    user_id: int
-    route_id: int
-    allowed: bool
-
-
-class RouteAccessChange(BaseModel):
-    route_id: int
-    allowed: bool
-    expected_allowed: bool
-
-
-class ApplyRouteAccessRequest(BaseModel):
-    user_id: int
-    changes: list[RouteAccessChange] = Field(min_length=1, max_length=100)
-
-
-class RegisterRequest(BaseModel):
-    email: str
-    password: str
-
-
-class CreateApiTokenRequest(BaseModel):
-    user_id: int
-    label: str = "symontraining-control"
-    scope: str = "symontraining"
-
-
-class CheckoutRequest(BaseModel):
-    pack_id: str = Field(description="starter | pro | power | pro_monthly")
-
-
-class VerifyCheckoutRequest(BaseModel):
-    session_id: str = Field(min_length=6, max_length=200)
-
-
-class AdminGrantTokensRequest(BaseModel):
-    user_id: int
-    tokens: int = Field(gt=0, le=50_000_000)
-    note: str = "Admin complimentary grant"
-
-
 def _content_to_text(content: Any) -> str:
     if isinstance(content, str):
         return content
@@ -842,14 +726,6 @@ def public_context_profile(
         "concise_context": concise_system_context() if is_admin else "",
         **bundle,
     }
-
-
-class ImageGenerateRequest(BaseModel):
-    prompt: str = Field(..., min_length=1, max_length=600)
-    size: int = Field(default=768, ge=256, le=1024, multiple_of=64)
-    steps: int = Field(default=10, ge=4, le=28)
-    seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
-    idempotency_key: str | None = Field(default=None, max_length=120)
 
 
 def _resolve_chat_or_admin_caller(
@@ -1038,108 +914,6 @@ def list_models(
     }
 
 
-@app.get("/api/auth/status")
-def auth_status(
-    request: Request,
-    authorization: str | None = Header(default=None),
-    symon_session: str | None = Cookie(default=None),
-) -> dict[str, Any]:
-    user = _extract_session_user(request, symon_session)
-    token_ok = False
-    if ADMIN_TOKEN and authorization and authorization.startswith("Bearer "):
-        token_ok = authorization.removeprefix("Bearer ").strip() == ADMIN_TOKEN
-    enforced = bool(REQUIRE_AUTH_ENV or ADMIN_TOKEN or _is_remote_host(request))
-    return {
-        "auth_required": enforced,
-        "token_enabled": bool(ADMIN_TOKEN),
-        "authorized": bool(user is not None or token_ok or not enforced),
-        "authenticated": user is not None,
-        "user": user,
-        "customer_chat_status": _customer_chat_status_payload(),
-    }
-
-
-@app.post("/api/auth/login")
-def auth_login(req: LoginRequest, request: Request, response: Response) -> dict[str, Any]:
-    client_ip = _client_ip_from_request(request)
-    _check_login_rate_limit(client_ip, req.email)
-    try:
-        raw_token, user = auth_hook.authenticate_and_create_session(
-            req.email,
-            req.password,
-            user_agent=request.headers.get("user-agent", ""),
-            ip_addr=client_ip,
-        )
-    except (ValueError, PermissionError) as exc:
-        _record_login_result(client_ip, req.email, success=False)
-        raise HTTPException(status_code=401, detail=str(exc)) from exc
-    _record_login_result(client_ip, req.email, success=True)
-
-    is_https = (request.headers.get("x-forwarded-proto") or request.url.scheme).lower() == "https"
-    response.set_cookie(
-        key=SESSION_COOKIE_NAME,
-        value=raw_token,
-        max_age=SESSION_TTL_SECONDS,
-        httponly=True,
-        samesite="lax",
-        secure=is_https,
-        path="/",
-    )
-    default_redirect = "/administration/" if user["role"] in ("owner", "admin") else "/symonchat/"
-    return {"ok": True, "user": user, "redirect": default_redirect}
-
-
-@app.post("/api/auth/register")
-def auth_register(req: RegisterRequest, request: Request, response: Response) -> dict[str, Any]:
-    """Public commercial customer signup (0 starter tokens, redirected straight to /symonchat/)."""
-    client_ip = _client_ip_from_request(request)
-    _check_signup_rate_limit(client_ip)
-    try:
-        raw_token, user = auth_hook.register_customer(
-            req.email,
-            req.password,
-            user_agent=request.headers.get("user-agent", ""),
-            ip_addr=client_ip,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    billing_hook.get_wallet(user["id"], user["email"])
-    is_https = (request.headers.get("x-forwarded-proto") or request.url.scheme).lower() == "https"
-    response.set_cookie(
-        key=SESSION_COOKIE_NAME,
-        value=raw_token,
-        max_age=SESSION_TTL_SECONDS,
-        httponly=True,
-        samesite="lax",
-        secure=is_https,
-        path="/",
-    )
-    return {"ok": True, "user": user, "redirect": "/symonchat/"}
-
-
-@app.post("/api/auth/logout")
-def auth_logout(
-    request: Request,
-    response: Response,
-    symon_session: str | None = Cookie(default=None),
-) -> dict[str, Any]:
-    token = symon_session or request.cookies.get(SESSION_COOKIE_NAME)
-    auth_hook.revoke_session_token(token)
-    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
-    return {"ok": True}
-
-
-@app.get("/api/auth/me")
-def auth_me(request: Request, symon_session: str | None = Cookie(default=None)) -> dict[str, Any]:
-    user = _extract_session_user(request, symon_session)
-    return {"authenticated": user is not None, "user": user}
-
-
-class CreateCustomerTokenRequest(BaseModel):
-    label: str = Field(default="Symon API Key", min_length=1, max_length=64)
-
-
 def _require_session_or_customer_bearer(
     request: Request,
     authorization: str | None = Header(default=None),
@@ -1165,703 +939,6 @@ def _require_session_or_customer_bearer(
                 return cust_user
         raise HTTPException(status_code=401, detail="Invalid or revoked Bearer token.")
     raise HTTPException(status_code=401, detail="Authentication required.")
-
-
-@app.get("/api/billing/tokens")
-def list_customer_tokens(user: dict[str, Any] = Depends(require_logged_in_user)) -> dict[str, Any]:
-    return {"ok": True, "tokens": auth_hook.list_customer_api_tokens(int(user["id"]))}
-
-
-@app.post("/api/billing/tokens")
-def create_customer_token(
-    req: CreateCustomerTokenRequest,
-    user: dict[str, Any] = Depends(require_logged_in_user),
-) -> dict[str, Any]:
-    try:
-        tok = auth_hook.create_customer_api_token(int(user["id"]), req.label)
-        return {"ok": True, "token": tok}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.delete("/api/billing/tokens/{token_id}")
-def delete_customer_token(
-    token_id: int,
-    user: dict[str, Any] = Depends(require_logged_in_user),
-) -> dict[str, Any]:
-    revoked = auth_hook.revoke_customer_api_token(int(user["id"]), token_id)
-    if not revoked:
-        raise HTTPException(status_code=404, detail="API key not found or already revoked.")
-    return {"ok": True}
-
-
-class DotUpdateRequest(BaseModel):
-    name: str | None = Field(default=None, max_length=60)
-    color: str | None = Field(default=None, max_length=24)
-    persona: str | None = Field(default=None, max_length=500)
-    proactive_enabled: bool | None = None
-    interval_minutes: int | None = Field(default=None, ge=5, le=1440)
-
-
-class DotCreateTaskRequest(BaseModel):
-    title: str = Field(..., min_length=1, max_length=120)
-    instructions: str = Field(..., min_length=1, max_length=1200)
-    target_url: str = Field(default="", max_length=300)
-    cadence_minutes: int = Field(default=60, ge=5, le=1440)
-
-
-class DotTaskPatchRequest(BaseModel):
-    status: str = Field(..., min_length=1, max_length=24)
-
-
-class DotApprovalDecisionRequest(BaseModel):
-    decision: str = Field(..., min_length=1, max_length=24)
-
-
-class DotTickRequest(BaseModel):
-    task_id: int | None = None
-    prompt: str = Field(default="", max_length=1200)
-
-
-def _dot_infer(messages: list[dict[str, str]], max_tokens: int) -> dict[str, Any]:
-    backend = CHAT_DEFAULT_BACKEND if CHAT_DEFAULT_BACKEND in ("pytorch", "cpp") else "pytorch"
-    if backend == "cpp":
-        res = cpp_chat_completion(
-            {"messages": messages, "max_tokens": max_tokens, "temperature": 0.25, "top_p": 0.9, "_connector_verified": True}
-        )
-        msg = ((res.get("choices") or [{}])[0].get("message") or {})
-        usage = res.get("usage") or {}
-        return {
-            "content": str(msg.get("content") or ""),
-            "prompt_tokens": int(usage.get("prompt_tokens") or 1),
-            "completion_tokens": int(usage.get("completion_tokens") or 1),
-        }
-    prompt_str = format_symon_prompt(messages)
-    out = model_hook.generate(prompt_str, max_tokens=max_tokens, temperature=0.25, top_p=0.9)
-    return {
-        "content": str(out.get("text") or ""),
-        "prompt_tokens": int(out.get("prompt_tokens") or 1),
-        "completion_tokens": int(out.get("completion_tokens") or 1),
-    }
-
-
-@app.get("/api/dot")
-def dot_overview(user: dict[str, Any] = Depends(_require_session_or_customer_bearer)) -> dict[str, Any]:
-    snap = dot_hook.get_snapshot(int(user["id"]))
-    bal = billing_hook.get_balance(int(user["id"]), user["email"])
-    return {
-        "ok": True,
-        "balance_tokens": bal,
-        "customer_chat_enabled": _customer_chat_enabled(),
-        **snap,
-    }
-
-
-@app.put("/api/dot")
-def dot_update_profile(
-    req: DotUpdateRequest,
-    user: dict[str, Any] = Depends(_require_session_or_customer_bearer),
-) -> dict[str, Any]:
-    dot = dot_hook.update_dot(
-        int(user["id"]),
-        name=req.name,
-        color=req.color,
-        persona=req.persona,
-        proactive_enabled=req.proactive_enabled,
-        interval_minutes=req.interval_minutes,
-    )
-    return {"ok": True, "dot": dot}
-
-
-@app.post("/api/dot/tasks")
-def dot_add_task(
-    req: DotCreateTaskRequest,
-    user: dict[str, Any] = Depends(_require_session_or_customer_bearer),
-) -> dict[str, Any]:
-    try:
-        task = dot_hook.create_task(
-            int(user["id"]),
-            title=req.title,
-            instructions=req.instructions,
-            target_url=req.target_url,
-            cadence_minutes=req.cadence_minutes,
-        )
-        return {"ok": True, "task": task}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.patch("/api/dot/tasks/{task_id}")
-def dot_patch_task(
-    task_id: int,
-    req: DotTaskPatchRequest,
-    user: dict[str, Any] = Depends(_require_session_or_customer_bearer),
-) -> dict[str, Any]:
-    try:
-        task = dot_hook.set_task_status(int(user["id"]), task_id, req.status)
-        return {"ok": True, "task": task}
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.delete("/api/dot/tasks/{task_id}")
-def dot_delete_task(
-    task_id: int,
-    user: dict[str, Any] = Depends(_require_session_or_customer_bearer),
-) -> dict[str, Any]:
-    if not dot_hook.delete_task(int(user["id"]), task_id):
-        raise HTTPException(status_code=404, detail="Task not found.")
-    return {"ok": True}
-
-
-@app.post("/api/dot/approvals/{approval_id}/decide")
-def dot_decide_approval(
-    approval_id: int,
-    req: DotApprovalDecisionRequest,
-    user: dict[str, Any] = Depends(_require_session_or_customer_bearer),
-) -> dict[str, Any]:
-    try:
-        appr = dot_hook.decide_approval(int(user["id"]), approval_id, req.decision)
-        return {"ok": True, "approval": appr}
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.post("/api/dot/tick")
-def dot_manual_tick(
-    req: DotTickRequest,
-    user: dict[str, Any] = Depends(_require_session_or_customer_bearer),
-) -> dict[str, Any]:
-    lock = _get_user_chat_lock(int(user["id"]))
-    if not lock.acquire(blocking=False):
-        raise HTTPException(status_code=409, detail="Another Symon Dot or chat request is already running.")
-    try:
-        res = dot_hook.run_tick(
-            user_id=int(user["id"]),
-            email=user["email"],
-            role=user["role"],
-            billing_hook=billing_hook,
-            customer_chat_enabled_fn=_customer_chat_enabled,
-            infer_fn=_dot_infer,
-            task_id=req.task_id,
-            manual_prompt=req.prompt,
-        )
-        return res
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Symon Dot inference error: {exc}") from exc
-    finally:
-        lock.release()
-
-
-class CommercialInquiryRequest(BaseModel):
-    name: str = Field(..., min_length=1, max_length=120)
-    email: str = Field(..., min_length=3, max_length=160)
-    company: str = Field(default="", max_length=120)
-    tier: str = Field(default="Private AI Appliance ($500–$2,500)", max_length=120)
-    notes: str = Field(default="", max_length=1500)
-
-
-@app.post("/api/commercial/inquiries")
-def create_commercial_inquiry(req: CommercialInquiryRequest) -> dict[str, Any]:
-    try:
-        inq = billing_hook.create_inquiry(
-            name=req.name,
-            email=req.email,
-            company=req.company,
-            tier=req.tier,
-            notes=req.notes,
-        )
-        return {"ok": True, "inquiry": inq}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.get("/api/admin/commercial/inquiries")
-def admin_list_inquiries(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
-    return {"ok": True, "inquiries": billing_hook.list_inquiries()}
-
-
-# --- First-Party /suggest Feedback & Admin Inbox (Zero Customer Token Cost) ---
-class FeedbackOrganizeRequest(BaseModel):
-    text: str = Field(default="", max_length=4200)
-    category_hint: str = Field(default="", max_length=40)
-    conversation_title: str = Field(default="", max_length=160)
-
-
-class FeedbackSubmitRequest(BaseModel):
-    category: str = Field(..., min_length=1, max_length=40)
-    title: str = Field(..., min_length=1, max_length=160)
-    description: str = Field(..., min_length=1, max_length=4000)
-    conversation_consent: bool = Field(default=False)
-    conversation_id: str = Field(default="", max_length=80)
-    conversation_title: str = Field(default="", max_length=160)
-    conversation_excerpt: str = Field(default="", max_length=3200)
-    source: str = Field(default="chat_suggest", max_length=40)
-    idempotency_key: str = Field(default="", max_length=120)
-
-
-class AdminFeedbackUpdateRequest(BaseModel):
-    status: str | None = Field(default=None, max_length=40)
-    admin_note: str | None = Field(default=None, max_length=2000)
-
-
-@app.post("/api/feedback/organize")
-def feedback_organize(
-    req: FeedbackOrganizeRequest,
-    user: dict[str, Any] = Depends(_require_session_or_customer_bearer),
-) -> dict[str, Any]:
-    """Organize raw /suggest text into category/title/details for confirmation (0 tokens)."""
-    draft = organize_feedback(
-        req.text,
-        category_hint=req.category_hint,
-        conversation_title=req.conversation_title,
-    )
-    return {"ok": True, "zero_tokens": True, "draft": draft}
-
-
-@app.post("/api/feedback")
-def feedback_submit(
-    req: FeedbackSubmitRequest,
-    request: Request,
-    user: dict[str, Any] = Depends(_require_session_or_customer_bearer),
-) -> dict[str, Any]:
-    """Submit confirmed customer feedback to Ben & Garrett's admin inbox (0 tokens)."""
-    xff = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-    client_ip = xff or (request.client.host if request.client else "")
-    try:
-        item = feedback_hook.submit_feedback(
-            user_id=int(user["id"]),
-            user_email=str(user.get("email") or ""),
-            category=req.category,
-            title=req.title,
-            description=req.description,
-            conversation_consent=bool(req.conversation_consent),
-            conversation_id=req.conversation_id,
-            conversation_title=req.conversation_title,
-            conversation_excerpt=req.conversation_excerpt,
-            source=req.source,
-            idempotency_key=req.idempotency_key,
-            client_ip=client_ip,
-        )
-        return {"ok": True, "zero_tokens": True, "feedback": item}
-    except DuplicateFeedbackError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except RateLimitFeedbackError as exc:
-        raise HTTPException(
-            status_code=429,
-            detail=str(exc),
-            headers={"Retry-After": str(exc.retry_after_seconds)},
-        ) from exc
-    except FeedbackValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.get("/api/feedback/mine")
-def feedback_list_mine(
-    limit: int = Query(default=25, ge=1, le=100),
-    user: dict[str, Any] = Depends(_require_session_or_customer_bearer),
-) -> dict[str, Any]:
-    """List only the authenticated user's submitted feedback and live status (0 tokens)."""
-    return {
-        "ok": True,
-        "items": feedback_hook.list_user_feedback(int(user["id"]), limit=limit),
-        "categories": [{"id": k, "label": v} for k, v in FEEDBACK_CATEGORIES.items()],
-        "statuses": [{"id": k, "label": v} for k, v in FEEDBACK_STATUSES.items()],
-    }
-
-
-@app.get("/api/admin/feedback")
-def admin_list_feedback(
-    status: str = Query(default=""),
-    category: str = Query(default=""),
-    q: str = Query(default=""),
-    limit: int = Query(default=200, ge=1, le=500),
-    _: dict[str, Any] = Depends(require_logged_in_admin),
-) -> dict[str, Any]:
-    """Admin-only centralized feedback inbox for Garrett & Ben."""
-    data = feedback_hook.list_admin_feedback(status=status, category=category, query=q, limit=limit)
-    return {
-        "ok": True,
-        **data,
-        "categories": [{"id": k, "label": v} for k, v in FEEDBACK_CATEGORIES.items()],
-        "statuses": [{"id": k, "label": v} for k, v in FEEDBACK_STATUSES.items()],
-    }
-
-
-@app.patch("/api/admin/feedback/{feedback_id}")
-def admin_update_feedback(
-    feedback_id: int,
-    req: AdminFeedbackUpdateRequest,
-    admin: dict[str, Any] = Depends(require_logged_in_admin),
-) -> dict[str, Any]:
-    """Update triage status or internal team note on a customer feedback submission."""
-    try:
-        item = feedback_hook.update_admin_feedback(
-            feedback_id,
-            status=req.status,
-            admin_note=req.admin_note,
-            reviewer_email=str(admin.get("email") or ""),
-        )
-        return {"ok": True, "feedback": item}
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except FeedbackValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.get("/api/auth/check")
-def auth_check(
-    request: Request,
-    route: str = Query(default=""),
-    symon_session: str | None = Cookie(default=None),
-) -> dict[str, Any]:
-    """Server-side route permission check (also compatible with Caddy forward_auth via X-Forwarded-Uri)."""
-    target_route = route.strip() or request.headers.get("x-forwarded-uri", "/").split("?")[0]
-    user = _extract_session_user(request, symon_session)
-    res = auth_hook.check_route_access(target_route, user)
-    if not res["allowed"]:
-        raise HTTPException(status_code=int(res.get("status", 401)), detail=res["reason"])
-    return {"ok": True, **res, "email": user["email"] if user else None}
-
-
-@app.post("/api/auth/setup-password")
-def auth_setup_password(req: SetupPasswordRequest) -> dict[str, Any]:
-    try:
-        res = auth_hook.consume_invite_and_set_password(req.token, req.new_password)
-        return {"ok": True, **res}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.post("/api/auth/change-password")
-def auth_change_password(
-    req: ChangePasswordRequest,
-    user: dict[str, Any] = Depends(require_logged_in_user),
-) -> dict[str, Any]:
-    try:
-        auth_hook.change_own_password(user["id"], req.current_password, req.new_password)
-        return {"ok": True}
-    except PermissionError as exc:
-        raise HTTPException(status_code=401, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-# --- Administration Console Endpoints (ALWAYS require owner/admin login) ---
-@app.get("/api/admin/users")
-def admin_list_users(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
-    return {"ok": True, "users": auth_hook.list_users()}
-
-
-@app.post("/api/admin/users")
-def admin_create_user(
-    req: CreateUserRequest,
-    _: dict[str, Any] = Depends(require_logged_in_admin),
-) -> dict[str, Any]:
-    try:
-        user = auth_hook.create_user(req.email, role=req.role, password=req.password)
-        return {"ok": True, "user": user}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.patch("/api/admin/users/{user_id}")
-def admin_update_user(
-    user_id: int,
-    req: UpdateUserRequest,
-    _: dict[str, Any] = Depends(require_logged_in_admin),
-) -> dict[str, Any]:
-    try:
-        user = auth_hook.update_user(user_id, role=req.role, active=req.active)
-        return {"ok": True, "user": user}
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.post("/api/admin/users/{user_id}/invite")
-def admin_create_invite(
-    user_id: int,
-    _: dict[str, Any] = Depends(require_logged_in_admin),
-) -> dict[str, Any]:
-    try:
-        inv = auth_hook.create_invite_token(user_id)
-        return {"ok": True, "invite": inv}
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-
-@app.get("/api/admin/routes")
-def admin_list_routes(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
-    return {"ok": True, "routes": auth_hook.list_routes()}
-
-
-@app.post("/api/admin/routes")
-def admin_create_route(
-    req: CreateRouteRequest,
-    _: dict[str, Any] = Depends(require_logged_in_admin),
-) -> dict[str, Any]:
-    try:
-        route = auth_hook.create_route(
-            slug=req.slug,
-            name=req.name,
-            target_url=req.target_url,
-            is_public=req.is_public,
-            description=req.description,
-        )
-        return {"ok": True, "route": route}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.patch("/api/admin/routes/{route_id}")
-def admin_update_route(
-    route_id: int,
-    req: UpdateRouteRequest,
-    _: dict[str, Any] = Depends(require_logged_in_admin),
-) -> dict[str, Any]:
-    try:
-        route = auth_hook.update_route(
-            route_id,
-            name=req.name,
-            target_url=req.target_url,
-            is_public=req.is_public,
-            description=req.description,
-        )
-        return {"ok": True, "route": route}
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.delete("/api/admin/routes/{route_id}")
-def admin_delete_route(
-    route_id: int,
-    _: dict[str, Any] = Depends(require_logged_in_admin),
-) -> dict[str, Any]:
-    try:
-        auth_hook.delete_route(route_id)
-        return {"ok": True}
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.put("/api/admin/access")
-def admin_set_access(
-    req: SetAccessRequest,
-    _: dict[str, Any] = Depends(require_logged_in_admin),
-) -> dict[str, Any]:
-    try:
-        res = auth_hook.set_user_route_access(req.user_id, req.route_id, req.allowed)
-        return {"ok": True, **res}
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.put("/api/admin/access/apply")
-def admin_apply_access(
-    req: ApplyRouteAccessRequest,
-    _: dict[str, Any] = Depends(require_logged_in_admin),
-) -> dict[str, Any]:
-    try:
-        user = auth_hook.apply_user_route_access(req.user_id, [change.model_dump() for change in req.changes])
-        return {"ok": True, "user": user}
-    except AccessChangedError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.get("/api/admin/sessions")
-def admin_list_sessions(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
-    return {"ok": True, "sessions": auth_hook.list_sessions()}
-
-
-@app.delete("/api/admin/sessions/{session_id}")
-def admin_revoke_session(
-    session_id: int,
-    _: dict[str, Any] = Depends(require_logged_in_admin),
-) -> dict[str, Any]:
-    return {"ok": True, "revoked": auth_hook.revoke_session_by_id(session_id)}
-
-
-# --- Scoped Bearer API Tokens (Owner/Admin -> SymonTraining Control) ---
-@app.get("/api/admin/tokens")
-def admin_list_tokens(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
-    return {"ok": True, "tokens": auth_hook.list_api_tokens()}
-
-
-@app.post("/api/admin/tokens")
-def admin_create_token(
-    req: CreateApiTokenRequest,
-    _: dict[str, Any] = Depends(require_logged_in_admin),
-) -> dict[str, Any]:
-    try:
-        tok = auth_hook.create_api_token(req.user_id, label=req.label, scope=req.scope)
-        return {"ok": True, "token": tok}
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.delete("/api/admin/tokens/{token_id}")
-def admin_revoke_token(
-    token_id: int,
-    _: dict[str, Any] = Depends(require_logged_in_admin),
-) -> dict[str, Any]:
-    return {"ok": True, "revoked": auth_hook.revoke_api_token(token_id)}
-
-
-# --- Commercial Stripe Billing & Token Wallet Endpoints ---
-@app.get("/api/billing/packs")
-def billing_packs() -> dict[str, Any]:
-    st = billing_hook.stripe_status()
-    return {
-        "ok": True,
-        "stripe": {k: v for k, v in st.items() if k != "env_file"},
-        "packs": billing_hook.list_packs(),
-    }
-
-
-@app.get("/api/billing/balance")
-def billing_balance(user: dict[str, Any] = Depends(require_logged_in_user)) -> dict[str, Any]:
-    unlimited = user["role"] in ("owner", "admin")
-    wallet = billing_hook.get_wallet(user["id"], user["email"])
-    return {
-        "ok": True,
-        "unlimited": unlimited,
-        "role": user["role"],
-        "email": user["email"],
-        "balance_tokens": wallet["balance_tokens"],
-        "lifetime_purchased": wallet["lifetime_purchased"],
-        "lifetime_spent": wallet["lifetime_spent"],
-        "subscription": billing_hook.get_active_subscription(user["id"]),
-        "ledger": billing_hook.get_ledger(user_id=user["id"], limit=30),
-        **_active_chat_meta(),
-    }
-
-
-@app.post("/api/billing/verify-session")
-def billing_verify_session(
-    req: VerifyCheckoutRequest,
-    user: dict[str, Any] = Depends(require_logged_in_user),
-) -> dict[str, Any]:
-    try:
-        res = billing_hook.verify_and_fulfill_session(req.session_id, expected_user_id=user["id"])
-        return {
-            **res,
-            "ledger": billing_hook.get_ledger(user_id=user["id"], limit=30),
-        }
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-
-
-@app.post("/api/billing/checkout")
-def billing_checkout(
-    req: CheckoutRequest,
-    request: Request,
-    user: dict[str, Any] = Depends(require_logged_in_user),
-) -> dict[str, Any]:
-    # Pin the Stripe-returned success/cancel URL to an allow-listed origin.
-    # SYMON_PUBLIC_ORIGINS is a comma-separated allow-list like
-    # "https://symoneural.com,https://www.symoneural.com,http://127.0.0.1:8000".
-    # Falling back to the client-sent Host header made success_url an open
-    # redirect at the Stripe boundary (an attacker with `Host: evil.example`
-    # could issue a Checkout session whose post-pay redirect lands on their
-    # origin). Now we reject any proto/host combination not on the allow-list.
-    _allow = [o.strip().rstrip("/") for o in os.environ.get(
-        "SYMON_PUBLIC_ORIGINS",
-        "https://symoneural.com,https://www.symoneural.com,http://127.0.0.1:8000",
-    ).split(",") if o.strip()]
-    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0].strip()
-    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "127.0.0.1:8000").split(",")[0].strip()
-    candidate = f"{proto}://{host}".rstrip("/")
-    if candidate not in _allow:
-        # Choose the first HTTPS allow-listed origin (production), or the first
-        # entry if no HTTPS one exists. Never accept the client's Host blindly.
-        origin = next((o for o in _allow if o.startswith("https://")), _allow[0] if _allow else "https://symoneural.com")
-    else:
-        origin = candidate
-    try:
-        session = billing_hook.create_checkout_session(
-            user_id=user["id"],
-            email=user["email"],
-            pack_id=req.pack_id,
-            success_url=f"{origin}/?checkout=success",
-            cancel_url=f"{origin}/?checkout=cancelled",
-        )
-        return {"ok": True, **session}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-
-
-@app.post("/api/billing/portal")
-def billing_portal(
-    request: Request,
-    user: dict[str, Any] = Depends(require_logged_in_user),
-) -> dict[str, Any]:
-    _allow = [
-        o.strip().rstrip("/")
-        for o in os.environ.get(
-            "SYMON_PUBLIC_ORIGINS",
-            "https://symoneural.com,https://www.symoneural.com,http://127.0.0.1:8000",
-        ).split(",")
-        if o.strip()
-    ]
-    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0].strip()
-    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "127.0.0.1:8000").split(",")[0].strip()
-    candidate = f"{proto}://{host}".rstrip("/")
-    if candidate not in _allow:
-        origin = next((o for o in _allow if o.startswith("https://")), _allow[0] if _allow else "https://symoneural.com")
-    else:
-        origin = candidate
-    try:
-        portal = billing_hook.create_portal_session(user_id=user["id"], return_url=f"{origin}/pricing/")
-        return {"ok": True, **portal}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-
-
-@app.post("/api/billing/webhook")
-async def billing_webhook(
-    request: Request,
-    stripe_signature: str | None = Header(default=None, alias="Stripe-Signature"),
-) -> dict[str, Any]:
-    payload = await request.body()
-    try:
-        return billing_hook.process_webhook_event(payload, stripe_signature)
-    except PermissionError as exc:
-        # Signature verification failure is semantically an auth error, so 401
-        # is a better status than 400. Stripe's retry behaviour is defined by
-        # Stripe and may change across accounts/versions — don't claim a
-        # particular retry outcome here; keep this change scoped to status-code
-        # correctness and let Stripe decide what to retry.
-        raise HTTPException(status_code=401, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 def _classify_minio_artifact(key: str) -> tuple[str, str, str]:
@@ -2054,15 +1131,6 @@ def get_gpu_changer(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dic
     return {"ok": True, **gpu_changer.status()}
 
 
-class BackupRunRequest(BaseModel):
-    label: str = "manual"
-    sync_minio: bool = False
-
-
-class BackupVerifyRequest(BaseModel):
-    snapshot_id: str | None = None
-
-
 @app.get("/api/admin/backups")
 def admin_list_backups(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
     return backup_manager.list_backups()
@@ -2095,16 +1163,6 @@ def admin_verify_backup(
 def public_chat_queue_status() -> dict[str, Any]:
     """Public read-only snapshot of active GPU chat lanes and waiting lounge depth."""
     return {"ok": True, **chat_queue_guard.status()}
-
-
-class AdminCustomerChatSwitchRequest(BaseModel):
-    enabled: bool
-    note: str = ""
-
-
-class AdminModelActivationRequest(BaseModel):
-    enabled: bool
-    note: str = ""
 
 
 def _infer_catalog_model_id(raw: str | None) -> str:
@@ -2223,10 +1281,6 @@ def admin_list_settings(_: dict[str, Any] = Depends(require_logged_in_admin)) ->
     }
 
 
-class AdminTransportRequest(BaseModel):
-    mode: str = Field(description="stdio | uds | http")
-
-
 @app.get("/api/admin/transport")
 def admin_get_transport(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
     return {"ok": True, **transport_status()}
@@ -2275,35 +1329,6 @@ def admin_set_customer_chat_enabled(
         "change": result,
         "customer_chat_status": _customer_chat_status_payload(),
     }
-
-
-@app.get("/api/admin/billing/summary")
-def admin_billing_summary(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
-    return {"ok": True, **billing_hook.admin_summary()}
-
-
-@app.get("/api/admin/billing/stripe-readiness")
-def admin_stripe_readiness(_: dict[str, Any] = Depends(require_logged_in_admin)) -> dict[str, Any]:
-    return billing_hook.stripe_readiness_audit()
-
-
-@app.post("/api/admin/billing/grant")
-def admin_billing_grant(
-    req: AdminGrantTokensRequest,
-    _: dict[str, Any] = Depends(require_logged_in_admin),
-) -> dict[str, Any]:
-    users = {u["id"]: u for u in auth_hook.list_users()}
-    if req.user_id not in users:
-        raise HTTPException(status_code=404, detail=f"User not found: {req.user_id}")
-    target = users[req.user_id]
-    wallet = billing_hook.credit_tokens(
-        user_id=target["id"],
-        email=target["email"],
-        tokens=req.tokens,
-        kind="admin_grant",
-        note=req.note,
-    )
-    return {"ok": True, "wallet": wallet}
 
 
 @app.post("/api/models/load", dependencies=[Depends(require_admin_auth)])
@@ -3815,21 +2840,6 @@ def mcp_architecture(
     }
 
 
-class OpenMcpServerUpdateRequest(BaseModel):
-    enabled: bool | None = None
-    categories: list[str] | None = None
-    rate_limit_rpm: int | None = Field(default=None, ge=1, le=600)
-    cache_ttl_sec: int | None = Field(default=None, ge=0, le=86400)
-    timeout_sec: int | None = Field(default=None, ge=2, le=60)
-
-
-class OpenMcpBudgetUpdateRequest(BaseModel):
-    max_calls_per_turn: int | None = Field(default=None, ge=1, le=12)
-    max_exposed_tools: int | None = Field(default=None, ge=1, le=20)
-    max_chars_per_tool_result: int | None = Field(default=None, ge=300, le=12000)
-    max_total_evidence_chars: int | None = Field(default=None, ge=600, le=24000)
-
-
 @app.get("/api/chat/open-mcp/catalog")
 def chat_open_mcp_catalog(_: dict[str, Any] = Depends(_require_session_or_customer_bearer)) -> dict[str, Any]:
     """Return user-visible keyless public Open MCP servers/capabilities (private/admin tools excluded)."""
@@ -3902,12 +2912,6 @@ def apis_architecture() -> dict[str, Any]:
         },
         "outputs": api_output_registry.summary(),
     }
-
-
-class ApiInputPromptRequest(BaseModel):
-    messages: list[ChatMessage]
-    model: str | None = None
-    max_tokens: int = Field(default=256, ge=1, le=2048)
 
 
 _HF_REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
@@ -4136,31 +3140,6 @@ def admin_telemetry() -> dict[str, Any]:
     }
 
 
-class IdeDispatchRequest(BaseModel):
-    prompt: str = Field(default="", max_length=4000)
-    conversation_id: str = Field(default="", max_length=128)
-    mode: str = Field(default="accept-edits", max_length=24)
-    attachment_ids: list[str] = Field(default_factory=list, max_length=6)
-
-
-class IdeAttachmentUploadRequest(BaseModel):
-    """Owner-only base64 payload for SymonControl IDE attachment uploads."""
-
-    filename: str = Field(..., min_length=1, max_length=160)
-    mime_type: str = Field(default="application/octet-stream", max_length=128)
-    data_base64: str = Field(..., min_length=1, max_length=29_000_000)
-
-
-def _decode_attachment_base64(raw_b64: str) -> bytes:
-    text = (raw_b64 or "").strip()
-    if text.startswith("data:") and "," in text:
-        text = text.split(",", 1)[1].strip()
-    try:
-        return base64.b64decode(text, validate=True)
-    except (binascii.Error, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="Invalid base64 attachment payload.") from exc
-
-
 @app.get("/api/admin/ops/overview", dependencies=[Depends(require_admin_auth)])
 def admin_ops_overview() -> dict[str, Any]:
     """Unified owner/admin operational snapshot for the SymonOps iPhone app and Admin console."""
@@ -4226,100 +3205,26 @@ def admin_ops_overview() -> dict[str, Any]:
     }
 
 
-@app.get("/api/admin/ide/status", dependencies=[Depends(require_admin_auth)])
-def admin_ide_status() -> dict[str, Any]:
-    return {
-        "ok": True,
-        "remote_control": ide_hook.remote_control_status(),
-        "workspace_lock": ide_hook.workspace_lock_status(),
-        "conversations": ide_hook.list_brain_conversations(limit=15),
-        "jobs": ide_hook.list_jobs(limit=20),
-        "attachments": ide_hook.list_attachments(limit=20),
-    }
+class _ApiRuntimeProxy:
+    """Late-bound module namespace proxy preserving test monkeypatching on engine.api.app."""
+
+    def __init__(self, module_name: str) -> None:
+        self._module_name = module_name
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(sys.modules[self._module_name], name)
 
 
-@app.get("/api/admin/ide/attachments", dependencies=[Depends(require_admin_auth)])
-def admin_ide_attachments(limit: int = Query(default=20, ge=1, le=50)) -> dict[str, Any]:
-    return {"ok": True, "attachments": ide_hook.list_attachments(limit=limit)}
+_RUNTIME = _ApiRuntimeProxy(__name__)
 
 
-@app.post("/api/admin/ide/attachments", dependencies=[Depends(require_admin_auth)])
-def admin_ide_upload_attachment(
-    req: IdeAttachmentUploadRequest,
-    request: Request,
-    symon_session: str | None = Cookie(default=None),
-) -> dict[str, Any]:
-    """Store an uploaded screenshot, photo, document, or log inside the owner IDE workspace."""
-    user = _extract_session_user(request, symon_session)
-    who = user["email"] if user else "owner-token"
-    raw_bytes = _decode_attachment_base64(req.data_base64)
-    try:
-        att = ide_hook.save_attachment(
-            filename=req.filename,
-            raw_bytes=raw_bytes,
-            mime_type=req.mime_type,
-            uploaded_by=who,
-        )
-        return {"ok": True, "attachment": att}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+def _dot_infer(messages: list[dict[str, str]], max_tokens: int) -> dict[str, Any]:
+    return dot_and_ide.dot_infer(_RUNTIME, messages, max_tokens)
 
 
-@app.get("/api/admin/ide/attachments/{att_id}/download", dependencies=[Depends(require_admin_auth)])
-def admin_ide_download_attachment(att_id: str) -> FileResponse:
-    """Download a stored owner IDE attachment by ID."""
-    att = ide_hook.get_attachment(att_id)
-    if not att:
-        raise HTTPException(status_code=404, detail="Attachment not found.")
-    return FileResponse(att["abs_path"], filename=att["filename"], media_type=att["mime_type"])
-
-
-@app.delete("/api/admin/ide/attachments/{att_id}", dependencies=[Depends(require_admin_auth)])
-def admin_ide_delete_attachment(att_id: str) -> dict[str, Any]:
-    """Delete an uploaded owner IDE attachment by ID."""
-    if not ide_hook.delete_attachment(att_id):
-        raise HTTPException(status_code=404, detail="Attachment not found.")
-    return {"ok": True, "deleted": att_id}
-
-
-@app.get("/api/admin/ide/conversations/{conversation_id}/messages", dependencies=[Depends(require_admin_auth)])
-def admin_ide_messages(conversation_id: str, limit: int = Query(default=30, ge=1, le=80)) -> dict[str, Any]:
-    try:
-        msgs = ide_hook.read_transcript(conversation_id, limit=limit)
-        return {"ok": True, "conversation_id": conversation_id, "messages": msgs}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.post("/api/admin/ide/dispatch", dependencies=[Depends(require_admin_auth)])
-def admin_ide_dispatch(
-    req: IdeDispatchRequest,
-    request: Request,
-    symon_session: str | None = Cookie(default=None),
-) -> dict[str, Any]:
-    user = _extract_session_user(request, symon_session)
-    who = user["email"] if user else "owner-token"
-    try:
-        job = ide_hook.dispatch_prompt(
-            prompt=req.prompt,
-            conversation_id=req.conversation_id,
-            mode=req.mode,
-            requested_by=who,
-            attachment_ids=req.attachment_ids,
-        )
-        return {"ok": True, "job": job}
-    except IdeWorkspaceLockedError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.get("/api/admin/ide/jobs/{job_id}", dependencies=[Depends(require_admin_auth)])
-def admin_ide_job(job_id: str) -> dict[str, Any]:
-    job = ide_hook.get_job(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="IDE job not found.")
-    return {"ok": True, "job": job}
+app.include_router(auth_and_access.build_router(_RUNTIME))
+app.include_router(billing_and_feedback.build_router(_RUNTIME))
+app.include_router(dot_and_ide.build_router(_RUNTIME))
 
 
 def _start_dot_scheduler_if_enabled() -> None:
