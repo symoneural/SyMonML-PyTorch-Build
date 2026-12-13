@@ -58,6 +58,20 @@ def is_admin_only_route(slug: str) -> bool:
     return any(slug == root or slug.startswith(root + "/") for root in ADMIN_ONLY_SLUGS)
 
 
+def is_account_app_route(slug: str) -> bool:
+    """The app host namespace always requires an individual grant, even for operators."""
+    return slug.startswith("/apps/")
+
+
+def grant_admin_defaults(conn: sqlite3.Connection, user_id: int) -> None:
+    """Idempotent role grants for the traditional site, excluding remote applications."""
+    conn.executemany(
+        "INSERT OR IGNORE INTO user_route_access (user_id, route_id) VALUES (?, ?)",
+        ((user_id, row["id"]) for row in conn.execute("SELECT id, slug FROM routes")
+         if not is_account_app_route(row["slug"])),
+    )
+
+
 class AccessChangedError(ValueError):
     """A reviewed change no longer matches the saved state."""
 
@@ -214,15 +228,12 @@ def init_auth_db(conn: sqlite3.Connection, *, seed_now: str | None = None) -> No
             (slug, name, target_url, is_public, desc, now),
         )
 
-    # Grant initial seeded owner/admin accounts access to all seeded routes
+    # Grant initial seeded owner/admin accounts the traditional site defaults.
     for email, _ in INITIAL_USERS:
-        u = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+        u = conn.execute("SELECT id, role FROM users WHERE email = ?", (email,)).fetchone()
         if not u:
             continue
-        for r in conn.execute("SELECT id FROM routes").fetchall():
-            conn.execute(
-                "INSERT OR IGNORE INTO user_route_access (user_id, route_id) VALUES (?, ?)",
-                (u["id"], r["id"]),
-            )
+        if u["role"] in ("admin", "owner"):
+            grant_admin_defaults(conn, u["id"])
 
     conn.commit()

@@ -59,7 +59,9 @@ from hooks.training_hook import TrainingControlHook
 from hooks.backup_hook import get_backup_manager
 from inputs.registry import ApiInputRegistry
 from outputs.registry import ApiOutputRegistry
+from routes.app_gateway import build_router as build_app_gateway_router
 from routes import (
+    app_portal,
     auth_and_access,
     billing_and_feedback,
     chat_and_media,
@@ -280,6 +282,8 @@ def _dot_infer(messages: list[dict[str, str]], max_tokens: int) -> dict[str, Any
 
 
 app.include_router(auth_and_access.build_router(_RUNTIME))
+app.include_router(app_portal.build_router(_RUNTIME))
+app.include_router(build_app_gateway_router(_RUNTIME))
 app.include_router(billing_and_feedback.build_router(_RUNTIME))
 app.include_router(dot_and_ide.build_router(_RUNTIME))
 app.include_router(system_and_models.build_router(_RUNTIME))
