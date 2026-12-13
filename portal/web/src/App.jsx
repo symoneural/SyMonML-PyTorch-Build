@@ -8,6 +8,7 @@ const LandingPage = lazy(() => import("./pages/LandingPage.jsx"));
 const LearnPage = lazy(() => import("./pages/LearnPage.jsx"));
 const NotFoundPage = lazy(() => import("./pages/NotFoundPage.jsx"));
 const PortalPage = lazy(() => import("./pages/PortalPage.jsx"));
+const RavenCalcPage = lazy(() => import("./pages/RavenCalcPage.jsx"));
 
 function readLocation() {
   return {
@@ -52,12 +53,17 @@ export default function App() {
     } else if (route.page === "gallery") {
       document.title = "Gallery — SyMoNeuRaL";
       document.body.className = "public-page";
-    } else if (route.page === "not-found") {
+    } else if (route.page === "ravencalc") {
+    viewNode = <RavenCalcPage />;
+  } else if (route.page === "not-found") {
       document.title = "404 Not Found — SyMoNeuRaL";
       document.body.className = "public-page";
     } else if (route.view === "stack") {
       document.title = "Architecture — SyMoNeuRaL";
       document.body.className = "public-page";
+    } else if (route.page === "ravencalc") {
+      document.title = "RavenCalc — SyMoNeuRaL";
+      document.body.className = "chat-page";
     } else if (route.view === "pricing") {
       document.title = "Pricing — SyMoNeuRaL";
       document.body.className = "public-page";
@@ -98,6 +104,8 @@ export default function App() {
     viewNode = <LearnPage />;
   } else if (route.page === "gallery") {
     viewNode = <GalleryPage />;
+  } else if (route.page === "ravencalc") {
+    viewNode = <RavenCalcPage />;
   } else if (route.page === "not-found") {
     viewNode = <NotFoundPage path={route.path} />;
   } else {

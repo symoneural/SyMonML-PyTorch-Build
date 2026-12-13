@@ -46,6 +46,8 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
 from engine.app import apps_status, register_app_routers
+from engine.app.first_party_registry import list_first_party_apps
+from engine.app import ravencalc as _ravencalc_app
 from hooks.auth_hook import (
     AccessChangedError,
     AuthAccessHook,
@@ -480,6 +482,98 @@ def _check_signup_rate_limit(client_ip: str) -> None:
 
 
 register_app_routers(app)
+
+_RAVEN_RL_LOCK = threading.Lock()
+_RAVEN_RATE_HITS: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _ravencalc_request_guard(request: Request, op_label: str, idem_key: str = "") -> dict[str, Any] | None:
+    """Enforce rate limit, session/Bearer auth, admin switch, and 1-token metering on /api/ravencalc."""
+    client_ip = (request.client.host if request.client else "") or "127.0.0.1"
+    raw_host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(":")[0].strip().lower()
+    remote_real = bool(raw_host) and raw_host not in ("127.0.0.1", "localhost", "::1", "testserver", "testclient")
+    has_creds = bool(request.cookies.get(SESSION_COOKIE_NAME) or (request.headers.get("authorization") or "").startswith("Bearer "))
+    enforce_auth = bool(REQUIRE_AUTH_ENV or os.environ.get("SYMON_REQUIRE_AUTH", "0") == "1" or remote_real or has_creds)
+
+    user: dict[str, Any] | None = None
+    if enforce_auth:
+        user = _require_session_or_customer_bearer(
+            request,
+            authorization=request.headers.get("authorization"),
+            symon_session=request.cookies.get(SESSION_COOKIE_NAME),
+        )
+        is_admin = bool(user.get("role") in ("owner", "admin"))
+        if not is_admin and not _customer_chat_enabled():
+            raise HTTPException(status_code=503, detail=_CUSTOMER_CHAT_OFF_MESSAGE)
+    else:
+        is_admin = True
+
+    rl_key = f"u:{user['id']}" if user else f"ip:{client_ip}"
+    now = time.monotonic()
+    with _RAVEN_RL_LOCK:
+        dq = _RAVEN_RATE_HITS[rl_key]
+        while dq and now - dq[0] > 60.0:
+            dq.popleft()
+        if len(dq) >= 90:
+            raise HTTPException(status_code=429, detail="RavenCalc rate limit exceeded. Try again in a minute.")
+        dq.append(now)
+
+    if not user or user.get("role") in ("owner", "admin"):
+        return None
+
+    cost = 1
+    try:
+        hold = billing_hook.reserve_tokens(
+            user_id=user["id"],
+            email=user["email"],
+            tokens=cost,
+            kind="chat_usage",
+            note=f"ravencalc:{op_label}:hold",
+            idempotency_key=f"rc:{idem_key}" if idem_key else "",
+            allow_partial=False,
+        )
+    except InsufficientTokensError:
+        raise HTTPException(
+            status_code=402,
+            detail="Insufficient SymonChat tokens (balance: 0). Purchase a token pack to continue.",
+        ) from None
+    if hold.get("duplicate"):
+        raise HTTPException(status_code=409, detail="Duplicate RavenCalc request blocked by idempotency_key.")
+    res_id = str(hold["reservation_id"])
+    settled_done = False
+
+    def _on_abort(reason: str) -> None:
+        nonlocal settled_done
+        if settled_done:
+            return
+        settled_done = True
+        try:
+            billing_hook.release_reservation(reservation_id=res_id, reason=reason)
+        except Exception:
+            pass
+
+    def _on_commit() -> dict[str, Any]:
+        nonlocal settled_done
+        if settled_done:
+            return {"billed_tokens": 0}
+        settled_done = True
+        w = billing_hook.settle_reservation(
+            reservation_id=res_id,
+            actual_tokens=cost,
+            note=f"ravencalc:{op_label}",
+        )
+        return {"billed_tokens": cost, "remaining_tokens": int(w["balance_tokens"])}
+
+    return {"on_abort": _on_abort, "on_commit": _on_commit}
+
+
+_ravencalc_app.set_request_guard(_ravencalc_request_guard)
+
+
+@app.get("/api/apps/integrations")
+def api_first_party_integrations() -> dict[str, Any]:
+    """List native SyMoNeuRaL application capabilities integrated with SymonChat."""
+    return {"ok": True, "apps": list_first_party_apps()}
 
 _GEN_FILE_RE = re.compile(r"^gen-\d{13}-\d{1,10}\.png$")
 
@@ -3124,8 +3218,19 @@ def chat_completions(
                             tele = mcp_res.get("telemetry") or {}
                             for sev in mcp_events:
                                 yield f"data: {json.dumps({'id': f'mcp-{uuid.uuid4().hex[:8]}', 'object': 'chat.completion.chunk', 'created': int(time.time()), 'model': cpp_label, 'mcp_status': sev, 'choices': [{'index': 0, 'delta': {}, 'finish_reason': None}]})}\n\n"
-                            if mcp_res.get("tool_executions") or tele:
-                                yield f"data: {json.dumps({'id': f'mcp-{uuid.uuid4().hex[:8]}', 'object': 'chat.completion.chunk', 'created': int(time.time()), 'model': cpp_label, 'tool_executions': mcp_res.get('tool_executions') or [], 'open_mcp_telemetry': tele, 'choices': [{'index': 0, 'delta': {}, 'finish_reason': None}]})}\n\n"
+                            if mcp_res.get("tool_executions") or mcp_res.get("app_cards") or tele:
+                                chunk_meta: dict[str, Any] = {
+                                    "id": f"mcp-{uuid.uuid4().hex[:8]}",
+                                    "object": "chat.completion.chunk",
+                                    "created": int(time.time()),
+                                    "model": cpp_label,
+                                    "tool_executions": mcp_res.get("tool_executions") or [],
+                                    "open_mcp_telemetry": tele,
+                                    "choices": [{"index": 0, "delta": {}, "finish_reason": None}],
+                                }
+                                if mcp_res.get("app_cards"):
+                                    chunk_meta["app_cards"] = mcp_res["app_cards"]
+                                yield f"data: {json.dumps(chunk_meta)}\n\n"
                             if mcp_res.get("media_action") is not None:
                                 def _release_stream_hold(rsn: str) -> None:
                                     nonlocal reservation_id
@@ -3364,6 +3469,8 @@ def chat_completions(
             if mcp_res is not None:
                 if mcp_res.get("tool_executions"):
                     res["tool_executions"] = mcp_res["tool_executions"]
+                if mcp_res.get("app_cards"):
+                    res["app_cards"] = mcp_res["app_cards"]
                 if mcp_res.get("telemetry"):
                     res["open_mcp_telemetry"] = mcp_res["telemetry"]
             return res

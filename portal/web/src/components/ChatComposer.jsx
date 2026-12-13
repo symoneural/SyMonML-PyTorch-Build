@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  IconCalculator,
   IconChat,
   IconClose,
   IconImage,
@@ -31,6 +32,7 @@ export default function ChatComposer({
   onChange,
   onSend,
   onOpenPlugins,
+  onOpenRavenCalc = null,
   onStartSuggest,
   streaming = false,
   placeholder = "Ask Symon anything…",
@@ -308,6 +310,24 @@ export default function ChatComposer({
                       </span>
                     </button>
                   )}
+
+                  <button
+                    id="plus-open-ravencalc"
+                    type="button"
+                    role="menuitem"
+                    className="plus-menu-item"
+                    disabled={disabled}
+                    onClick={() => {
+                      setPlusOpen(false);
+                      onOpenRavenCalc?.();
+                    }}
+                  >
+                    <IconCalculator />
+                    <span className="plus-menu-text">
+                      <strong>RavenCalc</strong>
+                      <span>Calculus, algebra &amp; interactive graphs</span>
+                    </span>
+                  </button>
 
                   <button
                     id="plus-open-connectors"

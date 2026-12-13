@@ -12,6 +12,11 @@ const TOOL_TYPE_FILTERS = [
 
 const WORKSPACE_PLUGINS = [
   {
+    name: "RavenCalc",
+    tool_type: "plugin",
+    description: "Deterministic SymPy calculus, equation solver, algebra & interactive graphing",
+  },
+  {
     name: "Suggest & Feedback (/suggest)",
     tool_type: "plugin",
     description: "Zero-token feature requests, bugs, improvements & feedback inbox",
@@ -64,6 +69,7 @@ export default function PluginPickerDialog({
   onClose,
   authenticated = false,
   onOpenDot,
+  onOpenRavenCalc,
   onQuickPrompt,
   onStartSuggest,
   mcpPrivacyMode = "standard",
@@ -409,6 +415,30 @@ export default function PluginPickerDialog({
                       >
                         Open Tool
                       </button>
+                    </div>
+                  )}
+                  {c.state === "connected" && c.id === "symon_ravencalc" && (
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                      {onOpenRavenCalc && (
+                        <button
+                          id="btn-tools-open-ravencalc"
+                          type="button"
+                          className="code-card-btn accent"
+                          onClick={() => {
+                            onClose?.();
+                            onOpenRavenCalc();
+                          }}
+                        >
+                          Open in Chat
+                        </button>
+                      )}
+                      <a
+                        className="code-card-btn"
+                        href="/ravencalc/"
+                        onClick={onClose}
+                      >
+                        Standalone ↗
+                      </a>
                     </div>
                   )}
                   {c.state === "connected" && c.id === "symon_sigil_studio" && onQuickPrompt && (

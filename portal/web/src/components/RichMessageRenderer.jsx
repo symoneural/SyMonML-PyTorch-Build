@@ -152,7 +152,7 @@ function isLikelyMathDollar(inner) {
   return true;
 }
 
-function MathSpan({ tex, display = false }) {
+export function MathSpan({ tex, display = false }) {
   const html = renderLatexHtml(tex, display);
   if (!html) {
     return display ? (

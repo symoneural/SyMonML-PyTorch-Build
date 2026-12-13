@@ -66,6 +66,8 @@ OPERATIONS: dict[str, set[str]] = {
     "series": {"variable"},
     "solve": {"variable"},
     "simplify": set(),
+    "factor": set(),
+    "expand": set(),
     "evaluate": set(),
 }
 
@@ -628,6 +630,16 @@ def _compute(
             # The one check that is free: simplify must not change what the expression means.
             same = _zero(symbolic.expand(expression - result)) if isinstance(result, symbolic.Expr) else None
             return result, _check(same, "subtracted the simplified form from the original"), ""
+
+        if operation == "factor":
+            result = symbolic.factor(expression)
+            same = _zero(symbolic.expand(expression - result)) if isinstance(result, symbolic.Expr) else None
+            return result, _check(same, "verified expanded factored form equals original"), ""
+
+        if operation == "expand":
+            result = symbolic.expand(expression)
+            same = _zero(symbolic.expand(expression - result)) if isinstance(result, symbolic.Expr) else None
+            return result, _check(same, "subtracted expanded form from original"), ""
 
         if operation == "evaluate":
             return _evaluate(request, expression, symbols)

@@ -371,6 +371,53 @@ export function IconPaperclip(props) {
   );
 }
 
+export function IconCalculator(props) {
+  return (
+    <svg {...sm} {...props}>
+      <rect x="4" y="2" width="16" height="20" rx="3" />
+      <line x1="8" y1="6" x2="16" y2="6" />
+      <circle cx="8" cy="11" r="0.8" fill="currentColor" />
+      <circle cx="12" cy="11" r="0.8" fill="currentColor" />
+      <circle cx="16" cy="11" r="0.8" fill="currentColor" />
+      <circle cx="8" cy="15" r="0.8" fill="currentColor" />
+      <circle cx="12" cy="15" r="0.8" fill="currentColor" />
+      <line x1="16" y1="14.5" x2="16" y2="18.5" />
+      <circle cx="8" cy="18.5" r="0.8" fill="currentColor" />
+      <circle cx="12" cy="18.5" r="0.8" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function IconChartLine(props) {
+  return (
+    <svg {...sm} {...props}>
+      <path d="M3 3v18h18" />
+      <path d="M5 16c2.5-6 4.5-6 6.5-1s4 4 7.5-7" />
+    </svg>
+  );
+}
+
+export function IconZoomIn(props) {
+  return (
+    <svg {...sm} {...props}>
+      <circle cx="11" cy="11" r="7" />
+      <line x1="11" y1="8" x2="11" y2="14" />
+      <line x1="8" y1="11" x2="14" y2="11" />
+      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+    </svg>
+  );
+}
+
+export function IconZoomOut(props) {
+  return (
+    <svg {...sm} {...props}>
+      <circle cx="11" cy="11" r="7" />
+      <line x1="8" y1="11" x2="14" y2="11" />
+      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+    </svg>
+  );
+}
+
 export function IconBrandGlyph({ size = 76, className = "", style = {}, ...props }) {
   return (
     <img

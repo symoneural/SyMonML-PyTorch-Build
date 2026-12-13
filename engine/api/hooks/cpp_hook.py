@@ -111,10 +111,26 @@ def _build_completion_payload(payload: dict, *, stream: bool) -> tuple[dict, lis
     return out, stops
 
 
+def _usage_from_raw(raw: dict[str, Any]) -> dict[str, Any]:
+    """Return OpenAI usage metrics, synthesizing counts from native llama `timings` when absent."""
+    usage = dict(raw.get("usage") or {})
+    timings = raw.get("timings")
+    if not usage and isinstance(timings, dict):
+        prompt_n = int(timings.get("prompt_n") or raw.get("tokens_evaluated") or 0)
+        pred_n = int(timings.get("predicted_n") or raw.get("tokens_predicted") or 0)
+        if prompt_n or pred_n:
+            usage = {
+                "prompt_tokens": prompt_n,
+                "completion_tokens": pred_n,
+                "total_tokens": prompt_n + pred_n,
+            }
+    return usage
+
+
 def cpp_chat_completion(payload: dict) -> dict:
     clean, stops = _build_completion_payload(payload, stream=False)
     if _use_stdio_inference():
-        status, raw = get_stdio_engine().request_json("legacy_completions", clean, timeout=180.0)
+        status, raw = get_stdio_engine().request_json("completions", clean, timeout=180.0)
         if status >= 400 or not isinstance(raw, dict):
             raise RuntimeError(f"symon-stdio error HTTP {status}: {raw}")
     else:
@@ -129,10 +145,17 @@ def cpp_chat_completion(payload: dict) -> dict:
         with _urlopen(req, timeout=180) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
 
-    raw_choice = (raw.get("choices") or [{}])[0]
-    raw_text = str(raw_choice.get("text") or "")
+    choices = raw.get("choices") or []
+    if choices:
+        raw_choice = choices[0] or {}
+        raw_text = str(raw_choice.get("text") or (raw_choice.get("message") or {}).get("content") or "")
+        default_fr = raw_choice.get("finish_reason") or "stop"
+    else:
+        raw_text = str(raw.get("content") or "")
+        default_fr = "length" if raw.get("stop_type") == "limit" else "stop"
+
     clean_text, hit_stop, _ = strip_at_stop(raw_text, stops)
-    finish_reason = "stop" if hit_stop else (raw_choice.get("finish_reason") or "stop")
+    finish_reason = "stop" if hit_stop else default_fr
     if contains_unverified_tool_claim(clean_text):
         clean_text = UNVERIFIED_TOOL_CLAIM_NOTICE
         finish_reason = "stop"
@@ -148,7 +171,7 @@ def cpp_chat_completion(payload: dict) -> dict:
                 "finish_reason": finish_reason,
             }
         ],
-        "usage": raw.get("usage") or {},
+        "usage": _usage_from_raw(raw),
     }
 
 
@@ -183,7 +206,7 @@ def cpp_chat_completion_stream(payload: dict):
             line_iter = (
                 (
                     sub.encode("utf-8")
-                    for pkt in get_stdio_engine().stream_sse("legacy_completions", clean, timeout=180.0)
+                    for pkt in get_stdio_engine().stream_sse("completions", clean, timeout=180.0)
                     for sub in pkt.decode("utf-8", errors="replace").splitlines(keepends=True)
                 )
                 if use_stdio
@@ -227,7 +250,7 @@ def cpp_chat_completion_stream(payload: dict):
                     model_id = str(src["model"])
 
                 src_choices = src.get("choices") or []
-                usage = src.get("usage")
+                usage = _usage_from_raw(src) or None
                 raw_delta = ""
                 fr = None
                 if src_choices:
@@ -239,6 +262,11 @@ def cpp_chat_completion_stream(payload: dict):
                     fr = c0.get("finish_reason")
                     if fr:
                         last_finish_reason = str(fr)
+                elif "content" in src:
+                    raw_delta = str(src.get("content") or "")
+                    if src.get("stop"):
+                        fr = "length" if src.get("stop_type") == "limit" else "stop"
+                        last_finish_reason = fr
 
                 safe_text = guard.feed(raw_delta) if raw_delta else ""
                 if safe_text:

@@ -179,6 +179,12 @@ public final class SymonAPIClient: Sendable {
         return try await perform(req, as: RavenCalcResponse.self)
     }
 
+    public func plotRavenCalc(_ plotRequest: RavenCalcPlotRequest) async throws -> RavenCalcPlotResponse {
+        let encoded = try JSONEncoder().encode(plotRequest)
+        let req = makeURLRequest(path: "api/ravencalc/plot", method: "POST", body: encoded)
+        return try await perform(req, as: RavenCalcPlotResponse.self)
+    }
+
     public func fetchApps() async throws -> AppsCatalogResponse {
         let req = makeURLRequest(path: "api/apps")
         return try await perform(req, as: AppsCatalogResponse.self)

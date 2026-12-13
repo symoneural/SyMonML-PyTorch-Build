@@ -144,6 +144,8 @@ public struct RavenCalcRequest: Codable, Sendable, Equatable {
     public let order: Int?
     public let lower: String?
     public let upper: String?
+    public let at: [String: String]?
+    public let digits: Int?
     public let steps: Bool
 
     public init(
@@ -155,6 +157,8 @@ public struct RavenCalcRequest: Codable, Sendable, Equatable {
         order: Int? = nil,
         lower: String? = nil,
         upper: String? = nil,
+        at: [String: String]? = nil,
+        digits: Int? = nil,
         steps: Bool = true
     ) {
         self.operation = operation
@@ -165,8 +169,63 @@ public struct RavenCalcRequest: Codable, Sendable, Equatable {
         self.order = order
         self.lower = lower
         self.upper = upper
+        self.at = at
+        self.digits = digits
         self.steps = steps
     }
+}
+
+public struct RavenCalcCheck: Codable, Sendable, Equatable {
+    public let performed: Bool
+    public let passed: Bool?
+    public let how: String?
+}
+
+public struct RavenCalcPlotRequest: Codable, Sendable, Equatable {
+    public let expression: String
+    public let variable: String
+    public let x_min: Double
+    public let x_max: Double
+    public let samples: Int
+    public let include_derivative: Bool
+
+    public init(
+        expression: String,
+        variable: String = "x",
+        x_min: Double = -10.0,
+        x_max: Double = 10.0,
+        samples: Int = 160,
+        include_derivative: Bool = false
+    ) {
+        self.expression = expression
+        self.variable = variable
+        self.x_min = x_min
+        self.x_max = x_max
+        self.samples = samples
+        self.include_derivative = include_derivative
+    }
+}
+
+public struct RavenCalcPlotSeries: Codable, Sendable, Equatable {
+    public let label: String
+    public let role: String
+    public let expression: String
+    public let latex: String
+    public let points: [[Double]?]
+    public let y_intercept: Double?
+    public let approx_zeros: [Double]?
+}
+
+public struct RavenCalcPlotResponse: Codable, Sendable, Equatable {
+    public let schema: String?
+    public let ok: Bool
+    public let variable: String
+    public let x_min: Double
+    public let x_max: Double
+    public let y_min: Double
+    public let y_max: Double
+    public let series: [RavenCalcPlotSeries]
+    public let engine: String?
 }
 
 public struct RavenCalcRendered: Codable, Sendable, Equatable {
@@ -201,6 +260,7 @@ public struct RavenCalcResponse: Codable, Sendable, Equatable {
     public let input: RavenCalcRendered?
     public let result: RavenCalcRendered
     public let exact: Bool
+    public let check: RavenCalcCheck?
     public let note: String?
     public let engine: String?
     public let derivation: RavenCalcDerivation?

@@ -4,6 +4,8 @@ This module is the ONLY file in the `ravencalc` package allowed to `import sympy
 Every other file imports from here. This satisfies the architectural requirement 
 to keep third-party vendor names out of the application's domain vocabulary.
 """
+import math
+import cmath
 import sympy
 from typing import Any
 
@@ -65,11 +67,24 @@ def simplify(expression):
 def expand(expression):
     return sympy.expand(expression)
 
+def factor(expression):
+    return sympy.factor(expression)
+
 def solve(equation, variable, dict=False):
     return sympy.solve(equation, variable, dict=dict)
 
 def evalf(expression, digits):
     return sympy.N(expression, digits)
+
+def compile_numeric_fn(expression, variable):
+    """Compile a validated symbolic expression into a fast numerical function f(x)."""
+    try:
+        fn = sympy.lambdify(variable, expression, modules=["math", "cmath"])
+        return fn, None
+    except Exception:
+        def _fallback(x_val):
+            return complex(sympy.N(expression.subs(variable, x_val)))
+        return _fallback, None
 
 # Formatting
 def sstr(expression):

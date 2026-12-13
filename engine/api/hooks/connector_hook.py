@@ -157,6 +157,22 @@ class ConnectorRegistry:
                 "evidence": "server_gateway:builtin:symon_sigil_studio",
                 "handler": self._builtin_sigil_tool,
             },
+            "symon_ravencalc": {
+                "id": "symon_ravencalc",
+                "tool_type": "plugin",
+                "label": "RavenCalc Symbolic Math & Graphing",
+                "state": "connected",
+                "wired_to_symon": True,
+                "read_only": True,
+                "allowlisted_tools": ["ravencalc_compute", "ravencalc_plot"],
+                "reference_endpoint": "/api/ravencalc/compute",
+                "detail": (
+                    "First-party SymPy symbolic engine for calculus (derivatives with steps, integrals, limits, series), "
+                    "algebra (solve, factor, expand, simplify), exact evaluation, and interactive graphing."
+                ),
+                "evidence": "server_gateway:builtin:symon_ravencalc",
+                "handler": None,
+            },
             "symon_dot_agent": {
                 "id": "symon_dot_agent",
                 "tool_type": "agent",

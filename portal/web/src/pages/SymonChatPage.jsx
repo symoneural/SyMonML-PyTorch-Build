@@ -5,6 +5,7 @@ import { Toolbar } from "../components/TopBar.jsx";
 import ChatComposer from "../components/ChatComposer.jsx";
 import ArtifactDrawer from "../components/ArtifactDrawer.jsx";
 import RichMarkdown, { StickerAttachmentCard, ThinkingTrace } from "../components/RichMessageRenderer.jsx";
+import FirstPartyAppCard from "../components/FirstPartyAppCard.jsx";
 import WaitingLoungeCard from "../components/WaitingLoungeCard.jsx";
 import CreditsDialog from "../components/CreditsDialog.jsx";
 import HistoryDialog from "../components/HistoryDialog.jsx";
@@ -811,6 +812,46 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     return res;
   }
 
+  function openRavenCalcInline() {
+    if (!user) {
+      navigateTo("/ravencalc/", { spa: true });
+      return;
+    }
+    const existing = convs.find((c) => c.id === activeConvId) || null;
+    const convId = existing
+      ? existing.id
+      : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const calcTurn = {
+      role: "assistant",
+      content: "",
+      reasoningEffort: "off",
+      meta: "RavenCalc · interactive",
+      streaming: false,
+      appCards: [
+        {
+          app_id: "ravencalc",
+          kind: "interactive",
+          title: "RavenCalc",
+          standalone_href: "/ravencalc/",
+          request: { operation: "differentiate", expression: "x**3 * sin(x)", variable: "x" },
+        },
+      ],
+    };
+    setConvs((prev) => {
+      const list = [...prev];
+      const idx = list.findIndex((c) => c.id === convId);
+      if (idx === -1) {
+        list.unshift({ id: convId, title: "RavenCalc Workbench", messages: [calcTurn] });
+      } else {
+        list[idx] = { ...list[idx], messages: [...list[idx].messages, calcTurn] };
+      }
+      saveConvs(user.email, list);
+      return list;
+    });
+    setActiveConvId(convId);
+    setTimeout(() => scrollToBottom(true), 30);
+  }
+
   function startSuggestFlow(categoryHint = "") {
     if (!user) {
       setInputText("/suggest ");
@@ -1166,6 +1207,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     let fullReasoning = "";
     let usage = null;
     let toolExecutions = [];
+    let appCards = [];
     let stickers = [];
     let streamError = null;
     const reqMaxTokens = Math.min(4096, Math.max(Number(maxTokens || 2560), 2560));
@@ -1242,6 +1284,10 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
             if (Array.isArray(chunk.stickers) && chunk.stickers.length > 0) {
               stickers = chunk.stickers;
               updateLastAssistant({ stickers, streaming: true });
+            }
+            if (Array.isArray(chunk.app_cards) && chunk.app_cards.length > 0) {
+              appCards = chunk.app_cards;
+              updateLastAssistant({ appCards, streaming: true });
             }
             if (chunk.queue) {
               updateLastAssistant({ queue: chunk.queue, streaming: true });
@@ -1322,6 +1368,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         meta: metaText,
         streaming: false,
         ...(toolExecutions.length > 0 ? { toolExecutions } : {}),
+        ...(appCards.length > 0 ? { appCards } : {}),
         ...(stickers.length > 0 ? { stickers } : {}),
       });
       refreshBalance().catch(() => {});
@@ -1456,6 +1503,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
               onFocusInput={() => setTimeout(() => textareaRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 140)}
               onSend={() => submitGuestPrompt()}
               onOpenPlugins={() => setPluginsOpen(true)}
+              onOpenRavenCalc={() => navigateTo("/ravencalc/", { spa: true })}
               onStartSuggest={() => {
                 setInputText("/suggest ");
                 submitGuestPrompt("/suggest");
@@ -2178,6 +2226,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
             onFocusInput={() => setTimeout(() => scrollToBottom(true), 140)}
             onSend={() => sendMessage()}
             onOpenPlugins={() => setPluginsOpen(true)}
+            onOpenRavenCalc={openRavenCalcInline}
             onStartSuggest={() => startSuggestFlow("")}
             streaming={streaming}
             placeholder={chatUi.placeholder || "Ask Symon anything…"}
@@ -2361,6 +2410,33 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                               : undefined
                           }
                         >
+                          {Array.isArray(m.appCards) &&
+                            m.appCards.map((ac, ai) => (
+                              <FirstPartyAppCard
+                                key={`app-${ai}`}
+                                card={ac}
+                                onOpenArtifact={setActiveArtifact}
+                                onBalanceUpdate={(rem) => setWallet((prev) => ({ ...prev, balance_tokens: rem }))}
+                                onRequireCredits={openPacksModal}
+                                onAskSymon={(promptText) => sendMessage(promptText)}
+                                onCardUpdate={(updatedCard) => {
+                                  setConvs((prev) => {
+                                    const next = prev.map((c) => {
+                                      if (c.id !== activeConv.id) return c;
+                                      const msgs = c.messages.map((msg, mi) => {
+                                        if (mi !== i) return msg;
+                                        const nextCards = Array.isArray(msg.appCards) ? [...msg.appCards] : [];
+                                        nextCards[ai] = updatedCard;
+                                        return { ...msg, appCards: nextCards };
+                                      });
+                                      return { ...c, messages: msgs };
+                                    });
+                                    saveConvs(user.email, next);
+                                    return next;
+                                  });
+                                }}
+                              />
+                            ))}
                           {Array.isArray(m.stickers) &&
                             m.stickers.map((st, si) => (
                               <StickerAttachmentCard
@@ -2619,6 +2695,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         mcpPrivacyMode={mcpPrivacyMode}
         onPrivacyModeChange={setMcpPrivacyMode}
         onOpenDot={() => setDotOpen(true)}
+        onOpenRavenCalc={openRavenCalcInline}
         onStartSuggest={() => startSuggestFlow("")}
         onQuickPrompt={(p) => sendMessage(p)}
       />
