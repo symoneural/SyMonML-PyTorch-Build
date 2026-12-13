@@ -68,7 +68,7 @@ from routes import (
     system_and_models,
     training_and_ops,
 )
-from schemas import ChatCompletionRequest
+from schemas import ChatCompletionRequest, ChatMessage
 
 
 class _ApiRuntimeProxy:
@@ -247,6 +247,8 @@ def _resolve_chat_or_admin_caller(
 
 
 _CUSTOMER_CHAT_OFF_MESSAGE = dependencies.CUSTOMER_CHAT_OFF_MESSAGE
+_content_to_text = chat_and_media.content_to_text
+_format_messages = chat_and_media.format_messages
 
 
 def _customer_chat_enabled() -> bool:
