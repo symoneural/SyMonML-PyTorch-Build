@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Verify SyMoNeuRaL permanent architectural rule, skill, coverage register, and reconciliations."""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _parse_frontmatter(path: Path) -> tuple[dict[str, str], str]:
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    if len(lines) < 3 or lines[0].strip() != "---":
+        return {}, text
+    end = lines.index("---", 1)
+    fm: dict[str, str] = {}
+    cur_key: str | None = None
+    buf: list[str] = []
+    for line in lines[1:end]:
+        if ":" in line and not line.startswith((" ", "\t")):
+            if cur_key is not None:
+                fm[cur_key] = " ".join(buf).strip()
+            k, v = line.split(":", 1)
+            cur_key = k.strip()
+            val = v.strip()
+            if val in (">-", "|"):
+                buf = []
+            else:
+                buf = [val.strip('"').strip("'")]
+        elif cur_key is not None:
+            buf.append(line.strip())
+    if cur_key is not None:
+        fm[cur_key] = " ".join(buf).strip()
+    return fm, "\n".join(lines[end + 1 :])
+
+
+class ArchitectureGovernanceTests(unittest.TestCase):
+    def test_01_always_on_workspace_rule_structure_and_budget(self) -> None:
+        rule_path = REPO_ROOT / ".agents" / "rules" / "architecture.md"
+        self.assertTrue(rule_path.is_file(), "Missing .agents/rules/architecture.md")
+        raw_bytes = rule_path.read_bytes()
+        # Antigravity rules.md enforces a 24,000-byte per-file ceiling.
+        self.assertLess(len(raw_bytes), 24_000)
+
+        fm, body = _parse_frontmatter(rule_path)
+        self.assertEqual(fm.get("trigger"), "always_on")
+        self.assertTrue(fm.get("description"))
+
+        required_phrases = [
+            "Top-Down Functional Decomposition",
+            "Explicit Architectural Ownership",
+            "Predictable Dependency Direction",
+            "Human-Readable Execution Paths",
+            "Pre-Code Placement Invariant",
+            "Temporary Scaffolding Discipline",
+            "TEMP-SCAFFOLD",
+            "Architectural Acceptance Gate",
+            "Root Entry Points",
+            "Configuration & Dependency Management",
+            "APIs, Interfaces & Contracts",
+            "Engines, Runtimes & Model Execution",
+            "Applications, Services & Shared Libraries",
+            "Classes, Functions, Imports & Data Structures",
+            "Frontend Components & Native Applications",
+            "Testing, Packaging & Deployment",
+        ]
+        for phrase in required_phrases:
+            self.assertIn(phrase, body, f"Rule missing {phrase!r}")
+
+    def test_02_workspace_skill_structure_and_recursive_scope(self) -> None:
+        skill_path = REPO_ROOT / ".agents" / "skills" / "symoneural-architecture" / "SKILL.md"
+        self.assertTrue(skill_path.is_file(), "Missing .agents/skills/symoneural-architecture/SKILL.md")
+        fm, body = _parse_frontmatter(skill_path)
+        self.assertEqual(fm.get("name"), "symoneural-architecture")
+        self.assertGreater(len(fm.get("description", "")), 40)
+        self.assertIn("docs/ARCHITECTURAL-COVERAGE-REGISTER.md", body)
+        self.assertIn("TEMP-SCAFFOLD", body)
+        self.assertIn("not** constitute acceptance", body)
+
+    def test_03_coverage_register_covers_all_first_party_trees_and_classifications(self) -> None:
+        reg_path = REPO_ROOT / "docs" / "ARCHITECTURAL-COVERAGE-REGISTER.md"
+        self.assertTrue(reg_path.is_file(), "Missing docs/ARCHITECTURAL-COVERAGE-REGISTER.md")
+        text = reg_path.read_text(encoding="utf-8")
+
+        for cls_tag in ("`compliant`", "`requires_refinement`", "`exempt_with_justification`"):
+            self.assertIn(cls_tag, text)
+
+        required_dirs_and_components = [
+            "engine/api/app.py",
+            "engine/api/hooks/",
+            "engine/api/data/",
+            "engine/app/ravencalc/",
+            "engine/app/sigils/",
+            "engine/app/streamer/",
+            "engine/app/live/",
+            "engine/app/mining/",
+            "engine/app/remix/",
+            "engine/app/voice/",
+            "engine/cpp/symon_stdio.cpp",
+            "engine/cpp/src/",
+            "engine/storage/",
+            "portal/flask_app.py",
+            "portal/stdio_bridge.py",
+            "portal/web/src/pages/SymonChatPage.jsx",
+            "portal/web/src/styles/apple-dark.css",
+            "portal/app/apple/SymonKit/",
+            "portal/app/android/SymonTV/",
+            "bridges/mcp-inputs/",
+            "bridges/mcp-outputs/symon-mcp/",
+            "bridges/sdks/",
+            "training/engines/",
+            "training/symon-27b/",
+            "platform/skills/",
+            "platform/agents/",
+            "platform/factory/",
+            "scripts/",
+            "systemd/",
+            "tests/",
+            "docs/",
+            ".agents/rules/architecture.md",
+            ".worktrees/",
+        ]
+        for target in required_dirs_and_components:
+            self.assertIn(target, text, f"Coverage register missing {target!r}")
+
+    def test_04_reconciled_existing_rules_skills_and_docs_preserved(self) -> None:
+        agents_md = REPO_ROOT / "AGENTS.md"
+        gemini_md = REPO_ROOT / "GEMINI.md"
+        self.assertTrue(gemini_md.is_symlink())
+        self.assertEqual(agents_md.read_text(encoding="utf-8"), gemini_md.read_text(encoding="utf-8"))
+        agents_txt = agents_md.read_text(encoding="utf-8")
+        # Original Sections 1-4 preserved AND Section 5 reconciled
+        self.assertIn("## 1. Executive Business Priorities", agents_txt)
+        self.assertIn("## 2. SymonCloud 30 TB Global Development Storage Policy", agents_txt)
+        self.assertIn("## 5. Permanent Architectural Standard", agents_txt)
+        self.assertIn(".agents/rules/architecture.md", agents_txt)
+
+        arch_skill = (REPO_ROOT / "platform" / "skills" / "architecture-selection" / "SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("symoneural-architecture", arch_skill)
+        self.assertIn("ARCHITECTURAL-COVERAGE-REGISTER.md", arch_skill)
+
+        # Verify workspace still holds 20 platform skills & 23 custom agents intact
+        self.assertEqual(len(list((REPO_ROOT / "platform" / "skills").glob("*/SKILL.md"))), 20)
+        self.assertEqual(len(list((REPO_ROOT / "platform" / "agents").glob("*.md"))), 23)
+
+        # Ensure .agents/rules/architecture.md & symoneural-architecture/SKILL.md are NOT gitignored
+        ign = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(REPO_ROOT),
+                "check-ignore",
+                ".agents/rules/architecture.md",
+                ".agents/skills/symoneural-architecture/SKILL.md",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(ign.returncode, 0, f"Unexpectedly ignored by git: {ign.stdout}")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

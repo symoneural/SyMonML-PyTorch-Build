@@ -12,13 +12,16 @@ license: SymonSaysLLC Proprietary License 1.0
 
 ## Verified SymonStack References
 - `docs/ARCHITECTURE.md`
+- `docs/ARCHITECTURAL-COVERAGE-REGISTER.md`
 - `docs/STDIO-VS-HTTP-BENCHMARK.md`
 - `platform/factory/component-registry.json`
+- `.agents/skills/symoneural-architecture/SKILL.md`
 
 ## Procedure
 1. Prefer SymonStack's shared FastAPI/UDS core (`engine/api/app.py`) over spawning duplicate auth, billing, or inference backends.
 2. Choose transport by boundary: `stdio` or `AF_UNIX` `0600` (`symon-api.sock`) for local IPC; FastAPI HTTPS over Caddy for network clients (`bridges/sdks/README.md`).
-3. Confirm license compatibility via `~/.agents/skills/placement-triage/SKILL.md` (`SymonSayDistribute` proprietary default).
+3. Establish permanent layer placement, acyclic zone dependencies, and decomposition boundaries using `.agents/rules/architecture.md` and `.agents/skills/symoneural-architecture/SKILL.md`.
+4. Confirm license compatibility via `~/.agents/skills/placement-triage/SKILL.md` (`SymonSayDistribute` proprietary default).
 
 ## Verification Step
 ```bash

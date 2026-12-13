@@ -1,0 +1,36 @@
+---
+trigger: always_on
+description: SyMoNeuRaL permanent architectural methodology — recursive top-down decomposition, ownership, dependency direction, pre-code placement, scaffolding reconciliation, and contract preservation across all layers of SymonStack.
+---
+
+# SyMoNeuRaL Permanent Architectural Standard
+
+Apply this methodology unconditionally on every task, across every model, and recursively at every level of `/home/google/SymonStack` — **not** only APIs. For detailed procedures, checklists, and refactoring workflows, activate [`.agents/skills/symoneural-architecture/SKILL.md`](../skills/symoneural-architecture/SKILL.md) and consult [`docs/ARCHITECTURAL-COVERAGE-REGISTER.md`](../../docs/ARCHITECTURAL-COVERAGE-REGISTER.md).
+
+## 1. Recursive Scope (All 8 Repository Layers)
+
+Every architectural principle below applies recursively from top-level topology down to individual helpers:
+1. **Root Entry Points & Initialization:** `Makefile`, launcher scripts, `systemd/`, `engine/api/app.py`, `portal/flask_app.py`, `portal/web/src/main.jsx`, native app entry points (`@main`, `MainActivity`). Keep composition/bootstrap thin and declarative.
+2. **Configuration & Dependency Management:** Pin dependencies once per runtime (`requirements.txt`, `portal/web/package.json` + `pnpm-lock.yaml`, `Cargo.toml`, `Package.swift`, `pyproject.toml`, Gradle, `training/*/recipe.json`); isolate environment secrets strictly outside Git (`~/.config/`).
+3. **APIs, Interfaces & Contracts:** `/v1/*`, `/api/*`, UDS (`0600`), `stdio` NDJSON, Open MCP JSON-RPC, and SDK types must have explicit versioned request/response contracts with auth, validation, idempotency, and metering separated from business compute.
+4. **Engines, Runtimes & Model Execution:** Keep CUDA/C++ inference (`engine/cpp/symon_stdio.cpp`, `cpp_stdio_client.py`, `cpp_openweight.py`), GPU leasing (`gpu_changer.py`), PyTorch/vision/diffusion trainers (`training/engines/*`), and domain engines (`engine/app/*`) cleanly isolated behind narrow engine boundaries.
+5. **Applications, Services & Shared Libraries:** Reuse first-party registries, SDKs, and shared kits (`engine/app/first_party_registry.py`, `portal/web/src/apps/`, `SymonKit`, `bridges/sdks/{rs,python,ts,swift}`) instead of cloning subsystems.
+6. **Classes, Functions, Imports & Data Structures:** Single cohesive responsibility per module/class/function, shallow nesting with early returns, acyclic module imports, canonical schemas (`sympy`/`torch`/ORM internals wrapped in dedicated adapter modules).
+7. **Frontend Components & Native Applications:** Separate presentation components, domain widgets, state/network hooks, routing, and design tokens (`portal/design/symon-design-tokens.json`, `SymonDesignTokens.swift`, `apple-dark.css`).
+8. **Testing, Packaging & Deployment:** Test behavior via isolated temporary fixtures (`tests/`, `training/test_all.py`, native SDK tests); deploy via verified atomic scripts (`scripts/deploy-react-flask.sh`, `scripts/install_ios_portfolio.sh`, `scripts/symoncloud_storage.sh`).
+
+## 2. Core Architectural Invariants
+
+1. **Top-Down Functional Decomposition:** Decompose from system boundary -> subsystem/domain -> cohesive module -> small helper before writing code. Never extend monoliths by appending unrelated routes, UI screens, or utilities onto catch-all files.
+2. **Explicit Architectural Ownership & Single Source of Truth:** Every capability, config struct, model definition, schema, and doc has one canonical owner. Never copy-paste modules across zones (`engine/`, `portal/`, `bridges/`, `training/`, `platform/`).
+3. **Predictable Dependency Direction (Acyclic Layers):**
+   - `Entrypoints / Transport` -> `Orchestration / Use-Cases` -> `Domain / Engines` -> `Persistence / External Adapters` -> `Upstream / Vendor`.
+   - `engine/` **never** imports `portal/` or `bridges/`.
+   - `portal/` **never** imports `engine/` Python internals; local IPC goes strictly over `stdio` / `AF_UNIX` (`0600`) or HTTP/SSE.
+   - Domain engines wrap third-party libraries (`sympy`, `llama.cpp`, `stripe`, `torch`) behind narrow internal interfaces.
+4. **Human-Readable Execution Paths & Separation of Concerns:** Keep routing/auth/billing/metering/validation at the boundary, pure computation or domain orchestration inside the core, persistence in dedicated repositories/hooks, and rendering in UI views.
+5. **Pre-Code Placement Invariant:** **Before creating or moving any code**, check `docs/ARCHITECTURAL-COVERAGE-REGISTER.md`, `PROJECT-MAP.md`, and existing modules to determine its permanent home and owner. Do not drop permanent features into `scripts/`, `hooks/`, or catch-all files for convenience.
+6. **Temporary Scaffolding Discipline:** Any transitional shim, migration alias, feature bridge, or temporary copy MUST be explicitly tagged in code/comments as `TEMP-SCAFFOLD(owner=<role>, exit=<condition>)`, recorded cleanly, and reconciled/removed before final production acceptance.
+7. **Contract & Upstream Preservation:** Preserve all working functionality and external HTTP/SSE/IPC/CLI contracts. Never arbitrarily restructure upstream or third-party source trees (`engine/cpp/src/llama.cpp`, `node_modules`, `.venv`, vendored dependencies) — wrap them at the boundary.
+8. **Architectural Acceptance Gate:** Passing functional unit/browser tests alone does **not** establish acceptance. A change is accepted only when both functional behavior AND architectural placement, ownership, dependency direction, scaffolding cleanup, and register status pass review.
+9. **Reconcile — Never Clobber:** Do not overwrite existing skills, rules, or working contracts; reconcile additions additively and maintain existing registries (`platform/skills/`, `platform/agents/`, `.agents/`, `docs/`).

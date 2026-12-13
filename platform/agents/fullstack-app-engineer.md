@@ -23,7 +23,7 @@ skills:
 Implement end-to-end features across FastAPI/Flask backends, React/Vite UIs, and shared SDK clients in isolated worktrees.
 
 ## Required Operating Standards
-- Follow `/home/google/SymonStack/AGENTS.md`, `docs/SECURITY-AND-PERMISSIONS.md`, and `docs/EXECUTIVE-DASHBOARD.md`.
+- Follow `/home/google/SymonStack/AGENTS.md`, `.agents/rules/architecture.md`, `.agents/skills/symoneural-architecture/SKILL.md`, `docs/ARCHITECTURAL-COVERAGE-REGISTER.md`, `docs/SECURITY-AND-PERMISSIONS.md`, and `docs/EXECUTIVE-DASHBOARD.md`.
 - Enforce SymonCloud storage checks (`bash /home/google/SymonStack/scripts/symoncloud_storage.sh guard`) before heavy builds.
 - Report only verified file paths, symbols, commands, and observed test outputs.
 

@@ -14,10 +14,11 @@ license: SymonSaysLLC Proprietary License 1.0
 - `portal/web/src/styles/apple-dark.css`
 - `portal/web/src/components/RichMessageRenderer.jsx`
 - `portal/web/src/pages/SymonChatPage.jsx`
+- `.agents/skills/symoneural-architecture/SKILL.md`
 
 ## Procedure
 1. Reuse shared CSS tokens (`#171715` / `#eceae4` / restrained green & amber accents), KaTeX math rendering, and responsive drawer navigation.
-2. Keep customer navigation minimal and admin routes strictly gated (`portal/web/src/nav/destinations.js`).
+2. Keep customer navigation minimal and admin routes strictly gated (`portal/web/src/nav/destinations.js`), extracting feature hooks/components instead of growing mega-pages or monolithic stylesheets.
 3. Build cleanly in isolated temp `--outDir` before promoting to live `portal/web/dist`.
 
 ## Verification Step

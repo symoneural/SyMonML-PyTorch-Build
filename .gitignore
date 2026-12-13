@@ -40,8 +40,12 @@ training/**/exports/
 training/**/runs/
 training/**/shared_4k_pool/
 
-# Local third-party agent skills
-.agents/
+# Local third-party / generated agent customizations (keep SyMoNeuRaL rules & first-party architecture skill version-controlled)
+.agents/*
+!.agents/rules/
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/symoneural-architecture/
 
 # Personal local drive/backup indexers & local residential network sheets
 scripts/gdrive_dedup/output/

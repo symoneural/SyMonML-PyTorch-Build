@@ -33,3 +33,8 @@ Apply these rules across all SyMoNeuRaL agents, subagents, skills, worktrees, an
 - Every product release requires: working functionality, verified provenance (`placement-triage`), reproducible build command, automated tests, security & license review, docs, versioned SymonCloud artifact, and rollback/recovery path.
 - Executive overview & project registry: [`docs/EXECUTIVE-DASHBOARD.md`](docs/EXECUTIVE-DASHBOARD.md)
 - Portfolio storage skill: `~/.agents/skills/symoncloud-storage/SKILL.md`
+
+## 5. Permanent Architectural Standard
+- **Always-active workspace rule:** [`.agents/rules/architecture.md`](.agents/rules/architecture.md) applies recursively across every layer of SymonStack (`root/init`, `config/deps`, `APIs/contracts`, `engines/runtimes`, `apps/libs`, `classes/functions/imports/data`, `frontend/native UIs`, and `tests/packaging/deploy`) regardless of active model or harness.
+- **Methodology skill & coverage ledger:** Consult [`.agents/skills/symoneural-architecture/SKILL.md`](.agents/skills/symoneural-architecture/SKILL.md) and [`docs/ARCHITECTURAL-COVERAGE-REGISTER.md`](docs/ARCHITECTURAL-COVERAGE-REGISTER.md) before placing new code, decomposing monoliths, tagging/reconciling `TEMP-SCAFFOLD` items, or signing off changes beyond functional tests.
+- **Non-clobber reconciliation:** Preserve working contracts, upstream/third-party trees, and existing domain skills (`platform/skills/`).

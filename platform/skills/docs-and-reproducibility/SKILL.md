@@ -12,12 +12,14 @@ license: SymonSaysLLC Proprietary License 1.0
 
 ## Verified SymonStack References
 - `AGENTS.md`
+- `.agents/rules/architecture.md`
+- `docs/ARCHITECTURAL-COVERAGE-REGISTER.md`
 - `docs/EXECUTIVE-DASHBOARD.md`
 - `RELEASE-NOTES.md`
 - `PROJECT-MAP.md`
 
 ## Procedure
-1. Update single authoritative specs (`EXECUTIVE-DASHBOARD.md`, `CAPABILITY-REGISTRY.json`) instead of spawning redundant summaries.
+1. Update single authoritative specs (`EXECUTIVE-DASHBOARD.md`, `ARCHITECTURAL-COVERAGE-REGISTER.md`, `CAPABILITY-REGISTRY.json`) instead of spawning redundant summaries.
 2. Record only directly observed versions, SHA-256 hashes, timings, and test outputs; clearly mark `[Estimate]` and `[Proposal]` items.
 3. Commit cleanly with clear messages and push fast-forward verified checkpoints to GitHub.
 

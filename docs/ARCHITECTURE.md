@@ -43,3 +43,10 @@ Commercial architecture overview for **SymonStack** (`Symon 27B` / `Qwen3.8-27B`
   `symon_auth.sqlite3`, `symon_billing.sqlite3`, `symon_feedback.sqlite3`, `symon_memory.sqlite3`, `symon_dots.sqlite3`, `symon_ide_jobs.sqlite3`, and `open_mcp_cache.sqlite`.
 * **Automated Online Hot Backups:**
   `backup_hook.py` performs consistent SQLite `sqlite3.Connection.backup()` snapshots with integrity checks, rotation, and restore verification (avoiding unsafe raw file copies under live WAL writes).
+
+---
+
+## 4. Architectural Methodology & Repository Coverage Register
+
+* **Always-On Workspace Standard:** [`.agents/rules/architecture.md`](../.agents/rules/architecture.md) & [`.agents/skills/symoneural-architecture/SKILL.md`](../.agents/skills/symoneural-architecture/SKILL.md) govern recursive decomposition, explicit ownership, acyclic zone dependencies (`engine/` never imports `portal/` or `bridges/`), temporary scaffolding reconciliation, and contract preservation across all repository layers.
+* **Coverage Ledger:** Every first-party directory and component classification (`compliant`, `requires_refinement`, `exempt_with_justification`) lives in [`docs/ARCHITECTURAL-COVERAGE-REGISTER.md`](ARCHITECTURAL-COVERAGE-REGISTER.md).
