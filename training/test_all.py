@@ -138,27 +138,6 @@ def test_05_transformer_torch_sanity_suite() -> None:
     assert "ALL TESTS PASSED!" in res.stdout
 
 
-def test_06_tiny_shakespeare_standalone_isolation() -> None:
-    """Copy symon-322m-instruct/labs/tiny_shakespeare/*.py into /tmp and verify forward/backward/generate."""
-    with tempfile.TemporaryDirectory() as tmp:
-        td = Path(tmp)
-        src_dir = MODEL_322M / "labs" / "tiny_shakespeare"
-        shutil.copy2(src_dir / "train.py", td / "train.py")
-        shutil.copy2(src_dir / "sample.py", td / "sample.py")
-
-        code = (
-            "import sys, torch; sys.path.insert(0, '.'); import train as tt; "
-            "tt.D_MODEL=32; tt.N_HEADS=2; tt.N_LAYERS=1; tt.CONTEXT_LEN=16; "
-            "m = tt.TinyTransformerLM(vocab_size=32); "
-            "x = torch.randint(0, 32, (2, 16)); y = torch.randint(0, 32, (2, 16)); "
-            "logits, loss = m(x, y); loss.backward(); "
-            "out = m.generate(x[:1, :4], max_new_tokens=5); "
-            "assert out.shape == (1, 9) and torch.isfinite(loss).item(); print('OK')"
-        )
-        res = subprocess.run([PYTHON, "-c", code], cwd=str(td), capture_output=True, text=True)
-        assert res.returncode == 0 and "OK" in res.stdout, f"TinyShakespeare isolated test failed:\n{res.stdout}\n{res.stderr}"
-
-
 def test_07_live_teach_and_modalities() -> None:
     """Verify live_teach + multimodal_omni modalities (telemetry, vision, voice, masked teach_step, sysadmin monitor)."""
     code = f"""

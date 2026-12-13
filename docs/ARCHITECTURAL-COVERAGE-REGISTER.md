@@ -181,7 +181,7 @@ Any temporary compatibility shim, dual-route alias, fallback adapter, or transit
 
 ## 10. Root-Level Directory Responsibilities, Independent Boundaries & Feature-First Audit
 
-Every tracked root-level directory (`11` total) plus `.worktrees/` has a single functional role under [`.agents/rules/architecture.md`](../.agents/rules/architecture.md) Section 3:
+Every tracked root-level directory (`12` total) plus `.worktrees/` has a single functional role under [`.agents/rules/architecture.md`](../.agents/rules/architecture.md) Section 3:
 
 | Root Directory | Functional Responsibility | Independent Exceptions Preserved |
 | :--- | :--- | :--- |
@@ -200,5 +200,5 @@ Every tracked root-level directory (`11` total) plus `.worktrees/` has a single 
 | `.worktrees/` | Gitignored ephemeral parallel dev checkouts | Exempt sandbox isolation |
 
 **Feature-First Audit Disposition Summary:**
-- **Resolved (`R12`–`R14`):** Wave-named CSS partials (`part-01`..`06`) -> UI-domain modules (`01`..`06`); dead initiative components (`ArenaShowcase`, `CommercialInquiryModal`, `arenaResults`) deleted; duplicated `minio_hook.py` unified into `shared/storage/minio_cli.py`; cross-stack transport/queue/MCP/commercial stress benchmarks moved from `training/symon-27b/` to `tests/benchmarks/`.
-- **Intentionally Retained / Compatibility-Wrapped:** `portal/app/apple/*`, `SymonTV/`, `bridges/sdks/*`, `symon-{trade,weather}`, `engine/app/remix/`, and `engine/cpp/src/llama.cpp/` (justified independent build/packaging/license boundaries); `engine/app/{live,mining,ravencalc,sigils,streamer,voice}/` (already domain-scoped under `engine/app/`); `scripts/symon-*/` (20 model wrapper dirs tied to `Makefile:visual-asap-dry`, `training_catalog.py`, and `docs/symon-*.md`); `training/docs/` (historical commissioning receipts/PDFs linked from `PROJECT-MAP.md`).
+- **Resolved (`R12`–`R15`):** Wave-named CSS partials (`part-01`..`06`) -> UI-domain modules (`01`..`06`); dead initiative components (`ArenaShowcase`, `CommercialInquiryModal`, `arenaResults`) deleted; duplicated `minio_hook.py` unified into `shared/storage/minio_cli.py`; cross-stack transport/queue/MCP/commercial stress benchmarks moved from `training/symon-27b/` to `tests/benchmarks/`; `scripts/symon-*/` (`20` model wrapper dirs) consolidated into `scripts/symon_model_ops.sh`.
+- **Intentionally Retained / Compatibility-Wrapped:** `portal/app/apple/*`, `SymonTV/`, `bridges/sdks/*`, `symon-{trade,weather}`, `engine/app/remix/`, and `engine/cpp/src/llama.cpp/` (justified independent build/packaging/license boundaries); `engine/app/{live,mining,ravencalc,sigils,streamer,voice}/` (already domain-scoped under `engine/app/`); `training/docs/` (historical commissioning receipts/PDFs linked from `PROJECT-MAP.md`).

@@ -1,15 +1,15 @@
 """
-learn_by_interaction/capacity_monitor.py — Private Sysadmin Hardware & Capacity Advisor
-========================================================================================
+training/engines/transformer_torch/capacity_monitor.py — Private Sysadmin Hardware & Capacity Advisor
+====================================================================================================
 Monitors live GPU VRAM pressure, accumulated human-interaction volume, and anchor
 retention drift during interactive learning — writing structured upgrade advisories
-ONLY to the private sysadmin log (`learn_by_interaction/admin_alerts/hardware_advisory.jsonl`),
+ONLY to the private sysadmin log (`training/symon-322m-instruct/align/admin_alerts/hardware_advisory.jsonl`),
 never interrupting or cluttering the end-user conversation!
 
 Why this architecture works in the real world:
   1. Start on a compact edge/single-GPU model (e.g., 322M -> 1.7B -> 4B).
   2. Continuously learn from user interactions & archive every verified pair in
-     `learn_by_interaction/sessions/interactions.jsonl`.
+     `training/symon-322m-instruct/align/sessions/interactions.jsonl`.
   3. When VRAM utilization crosses threshold (>88%), or interaction volume / anchor
      drift signals that the current parameter tier is saturated, emit a structured
      JSON advisory to the sysadmin recommending the exact next capacity tier
@@ -78,7 +78,7 @@ class SysadminCapacityMonitor:
         if total_updates > 0 and total_updates % self.saturation_updates_threshold == 0 and total_updates != self._last_alert_step:
             reasons.append(f"interaction_milestone_reached ({total_updates} live updates on {model_params/1e6:.1f}M params)")
             recommendations.append(
-                "Run consolidated replay SFT/DPO from learn_by_interaction/sessions/interactions.jsonl; "
+                "Run consolidated replay SFT/DPO from training/symon-322m-instruct/align/sessions/interactions.jsonl; "
                 "if anchor retention loss drifts > +0.15, promote to next parameter tier (e.g. 1.7B-4B on >=24 GB GPU)."
             )
 

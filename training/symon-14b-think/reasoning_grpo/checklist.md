@@ -1,6 +1,6 @@
 # Checklist — Track 9 · GRPO Verifiable-Reward Reasoning RL
 
-Recommended Final Checkpoint: `learn_by_code/reasoning_grpo_322m/checkpoints/best.pt` (`+15%` verifier `pass@1`)
+Recommended Final Checkpoint: `training/symon-14b-think/reasoning_grpo/checkpoints/best.pt` (`+15%` verifier `pass@1`)
 
 - [ ] Prepare `5k–10k` verifiable math/logic problems + 500-problem eval set in `data/`
 - [ ] Build & unit-test deterministic `<think>/<answer>` Python reward verifier

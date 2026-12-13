@@ -7,8 +7,6 @@ ENGINE := engines/transformer_torch
 M322   := symon-322m-instruct
 
 .PHONY: help preflight test test-all pdfs tensorboard \
-        train-tiny sample-tiny \
-        train-tinystories train-tinystories-2k sample-tinystories \
         train-fineweb train-fineweb-14k train-fineweb-10k train-fineweb-8k sample-fineweb \
         live-teach export-hf serve-api
 
@@ -46,21 +44,6 @@ pdfs:
 
 tensorboard:
 	source $(ENGINE)/env.sh && ensure_env bin && "$$PYTHON_BIN" -m tensorboard.main --logdir $(M322)/pretrain/runs
-
-train-tiny:
-	bash $(M322)/labs/tiny_shakespeare/train.sh
-
-sample-tiny:
-	bash $(M322)/labs/tiny_shakespeare/sample.sh
-
-train-tinystories:
-	bash $(M322)/labs/tinystories/run_smoke.sh
-
-train-tinystories-2k:
-	bash $(M322)/labs/tinystories/run_2k.sh
-
-sample-tinystories:
-	bash $(M322)/labs/tinystories/sample.sh
 
 train-fineweb:
 	bash $(M322)/pretrain/run_15k.sh

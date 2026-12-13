@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-deploy/export_hf_and_gguf.py — Native *.pt -> Symon SafeTensors & GGUF Exporter
-==================================================================================
+training/engines/transformer_torch/export_hf_and_gguf.py — Native *.pt -> Symon SafeTensors & GGUF Exporter
+========================================================================================================
 Because our 322.1M ModernTransformerLM uses Pre-RMSNorm + 4:1 GQA + per-head
 QK-Norm + half-split RoPE + SwiGLU + tied embeddings, it is mathematically
 serialized as SyMoNeuRaL's native `SymonForCausalLM` (`model_type: "symon"`) — which
@@ -17,9 +17,9 @@ What this script does:
      `convert_hf_to_gguf.py` + `llama-quantize` to emit `F16`, `Q8_0`, and `Q4_K_M` GGUFs!
 
 Usage:
-  .venv/bin/python deploy/export_hf_and_gguf.py \
-      --checkpoint learn_by_bin/fineweb_322m/checkpoints/best.pt \
-      --out-dir deploy/quant_serve_322m/exports/fineweb_322m_hf
+  .venv/bin/python training/engines/transformer_torch/export_hf_and_gguf.py \
+      --checkpoint training/symon-322m-instruct/pretrain/checkpoints/best.pt \
+      --out-dir training/symon-322m-instruct/deploy/exports/fineweb_322m_hf
 """
 
 from __future__ import annotations

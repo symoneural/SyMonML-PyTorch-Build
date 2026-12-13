@@ -442,6 +442,8 @@ def replenish_queue_from_market(cat: dict[str, Any], pulse: list[dict[str, Any]]
     existing_names = {str(a.get("name", "")).lower() for a in cat.get("apps", [])}
     pulse_text = json.dumps(pulse[:4], indent=1)[:2200]
     prompt = (
+        "Read AGENTS.md, .agents/rules/architecture.md, .agents/rules/git-checkpoints.md, "
+        "and .agents/skills/symoncloud-storage/SKILL.md first. "
         "Given these live US App Store chart trends and existing SymonSays iOS apps "
         f"({sorted(existing_names)}), propose ONE genuinely useful, offline-capable, non-cloning iPhone/iPad utility or prosumer app "
         "using SymonKit / SwiftUI that avoids subscription fatigue.\n"
@@ -516,6 +518,10 @@ def invoke_agy_for_queued_app(app: dict[str, Any], log_file: Path) -> tuple[bool
 
     app_dir = APPLE_ROOT / app["folder_name"]
     prompt = (
+        f"First read AGENTS.md, .agents/rules/architecture.md, .agents/rules/git-checkpoints.md, "
+        f".agents/skills/symoneural-architecture/SKILL.md, .agents/skills/symoneural-progressive-development/SKILL.md, "
+        f"and .agents/skills/symoncloud-storage/SKILL.md. Place code by functional ownership, preserve independent Apple package boundaries, "
+        f"and commit completed increments locally per the git checkpoint rule.\n\n"
         f"You are operating inside /home/google/SymonStack/.worktrees/app-factory implementing the next queued Apple App Factory iOS/iPadOS application: "
         f"{app['name']} ({app['bundle_id']}) at {app_dir}.\n\n"
         f"Idea & Opportunity: {app['market_opportunity']}\n"

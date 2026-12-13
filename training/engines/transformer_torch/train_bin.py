@@ -524,7 +524,7 @@ def main() -> None:
         # The recovery point is the most recent save_every-boundary save,
         # which is the one still sitting at `latest_path` (or its preserved
         # fallback at `latest.pt.prev`). Resume with:
-        #     python learn_by_bin/train_bin.py --resume ...
+        #     python training/engines/transformer_torch/train_bin.py --resume ...
         interrupted = True
         print(
             f"\n[Ctrl+C] Interrupted at step {step}. NOT saving — would risk clobbering "

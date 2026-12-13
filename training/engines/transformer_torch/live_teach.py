@@ -194,7 +194,7 @@ def save_interactive_checkpoints(
             "val_loss": None,
             "tokenizer": "gpt2",
             "dtype": "bfloat16",
-            "source": "learn_by_interaction/live_teach.py",
+            "source": "training/engines/transformer_torch/live_teach.py",
         },
         best_tmp,
     )
@@ -209,7 +209,7 @@ def save_interactive_checkpoints(
             "model_config": mcfg.to_dict(),
             "step": updates,
             "tokenizer": "gpt2",
-            "source": "learn_by_interaction/live_teach.py",
+            "source": "training/engines/transformer_torch/live_teach.py",
         },
         latest_tmp,
     )

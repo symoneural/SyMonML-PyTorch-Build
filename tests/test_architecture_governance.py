@@ -225,6 +225,44 @@ class ArchitectureGovernanceTests(unittest.TestCase):
         )
         self.assertNotEqual(ign.returncode, 0, f"Unexpectedly ignored by git: {ign.stdout}")
 
+    def test_05_scheduled_daemons_and_worktree_inheritance(self) -> None:
+        factory_txt = (REPO_ROOT / "scripts" / "symon_app_factory.py").read_text(encoding="utf-8")
+        for token in (
+            "AGENTS.md",
+            ".agents/rules/architecture.md",
+            ".agents/rules/git-checkpoints.md",
+            ".agents/skills/symoneural-architecture/SKILL.md",
+            ".agents/skills/symoneural-progressive-development/SKILL.md",
+            ".agents/skills/symoncloud-storage/SKILL.md",
+        ):
+            self.assertIn(token, factory_txt, f"symon_app_factory.py prompt missing {token!r}")
+
+        reg_txt = (REPO_ROOT / "docs" / "ARCHITECTURAL-COVERAGE-REGISTER.md").read_text(encoding="utf-8")
+        self.assertIn("Every tracked root-level directory (`12` total)", reg_txt)
+        self.assertIn("Resolved (`R12`–`R15`):**", reg_txt)
+        self.assertIn("scripts/symon_model_ops.sh", reg_txt)
+
+        tracked = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(REPO_ROOT),
+                "ls-files",
+                "--error-unmatch",
+                "AGENTS.md",
+                "CLAUDE.md",
+                "GEMINI.md",
+                ".agents/rules/architecture.md",
+                ".agents/rules/git-checkpoints.md",
+                ".agents/skills/symoneural-architecture/SKILL.md",
+                ".agents/skills/symoneural-progressive-development/SKILL.md",
+                ".agents/skills/symoncloud-storage/SKILL.md",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(tracked.returncode, 0, f"Governance files not tracked for worktree inheritance:\n{tracked.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
