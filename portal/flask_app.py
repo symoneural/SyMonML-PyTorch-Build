@@ -34,10 +34,12 @@ _ORIG_HTTP_CONNECTION = http.client.HTTPConnection
 _ORIG_HTTPS_CONNECTION = http.client.HTTPSConnection
 
 PORTAL_DIR = Path(__file__).resolve().parent
-if str(PORTAL_DIR) not in sys.path:
-    sys.path.insert(0, str(PORTAL_DIR))
+STACK_ROOT = PORTAL_DIR.parent
+for _p in (str(STACK_ROOT), str(PORTAL_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
-from stdio_bridge import (  # noqa: E402
+from shared.ipc import (  # noqa: E402
     get_api_stdio_bridge,
     get_api_uds_bridge,
     get_http_supervisor,

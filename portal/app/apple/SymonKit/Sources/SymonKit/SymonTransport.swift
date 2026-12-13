@@ -54,14 +54,38 @@ public final class SymonLocalStdioBridge: @unchecked Sendable {
         close()
     }
 
+    private static func resolvePythonExecutable(stackRoot: URL) -> String {
+        if let envPy = ProcessInfo.processInfo.environment["SYMON_PYTHON"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !envPy.isEmpty,
+           FileManager.default.isExecutableFile(atPath: envPy) {
+            return envPy
+        }
+        var cursor = stackRoot
+        for _ in 0..<6 {
+            let candidate = cursor.appendingPathComponent(".venv/bin/python").path
+            if FileManager.default.isExecutableFile(atPath: candidate) {
+                return candidate
+            }
+            let parent = cursor.deletingLastPathComponent()
+            if parent.path == cursor.path {
+                break
+            }
+            cursor = parent
+        }
+        let defaultVenv = "/home/google/SymonStack/.venv/bin/python"
+        if FileManager.default.isExecutableFile(atPath: defaultVenv) {
+            return defaultVenv
+        }
+        return "/usr/bin/python3"
+    }
+
     private func ensureStartedLocked() throws {
         if let p = process, p.isRunning {
             return
         }
         closeLocked()
 
-        let venvPy = stackRoot.appendingPathComponent(".venv/bin/python")
-        let pyPath = FileManager.default.isExecutableFile(atPath: venvPy.path) ? venvPy.path : "/usr/bin/python3"
+        let pyPath = Self.resolvePythonExecutable(stackRoot: stackRoot)
         let scriptPath = stackRoot.appendingPathComponent("engine/api/stdio_server.py").path
 
         let proc = Process()

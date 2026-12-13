@@ -1,0 +1,1637 @@
+{
+  "schema": "symon/minio-recovery-manifest/v1",
+  "generated_utc": "2026-12-13T08:06:14Z",
+  "bucket": "symon-model-training",
+  "stranded": {
+    "source_dir": "/home/google/SymonStack/engine/storage/minio-data",
+    "verified_via": "ephemeral_protected_copy",
+    "items": [
+      {
+        "key": "symon-322m-instruct/align/checkpoints/best.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 747298345,
+        "last_modified": "2026-12-10T06:50:09-05:00",
+        "etag": "6033d6c872f408fa08bbd5711e334a12-45",
+        "metadata_sha256_b64": "uzFykgTnJBazP5orv2/tEu7g2nE0Ky68f0b500GWlb8=-45",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "b30d2bb3f9b4c628345156672001344f6b646136d9177974e87d4138d313225a",
+        "stream_sha256_b64": "sw0rs/m0xig0UVZnIAE0T2tkYTbZF3l06H1BONMTIlo=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/align/checkpoints/latest.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 1288475723,
+        "last_modified": "2026-12-10T06:50:16-05:00",
+        "etag": "55f0687ba49269731defbb744f6bcfdf-77",
+        "metadata_sha256_b64": "WpK9geTmM1Nq8S/6KZ+1eLKESud2v7JFgy/goiLcKg8=-77",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "046399e16455e20ba0372e455cd145127094500035ceee369b1e1672e99ff688",
+        "stream_sha256_b64": "BGOZ4WRV4gugNy5FXNFFEnCUUAA1zu42mx4Wcumf9og=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/align/dpo/data/dpo_commercial_cache.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 50186939,
+        "last_modified": "2026-12-10T11:01:35-05:00",
+        "etag": "e3081e2ea0959e941a81e63367836820-3",
+        "metadata_sha256_b64": "gOvLj/fDVn3Ujir1SImnt1oWC33qpcTMmxcw2j0BV1s=-3",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "defb9859ad4edd376ac5e508c0008e3aa142c52f68a3324d8ac53f2df246c3c4",
+        "stream_sha256_b64": "3vuYWa1O3TdqxeUIwACOOqFCxS9oozJNisU/LfJGw8Q=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/align/dpo/runs/coder-dpo/checkpoints/best.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 747298345,
+        "last_modified": "2026-12-10T15:17:56-05:00",
+        "etag": "d607742767282960e97e7bb17e9d37d0-45",
+        "metadata_sha256_b64": "nj2yAmuvkPQjsWcgm8l5P907YIabExQ2ZW5eaQ1LhVM=-45",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "a728af3d55efa1c8eb12f105242dba9dd08b2b4a9709a164645455a6d5c82bc5",
+        "stream_sha256_b64": "pyivPVXvocjrEvEFJC26ndCLK0qXCaFkZFRVptXIK8U=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/align/dpo/runs/coder-dpo/checkpoints/latest.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 3865481483,
+        "last_modified": "2026-12-10T15:18:08-05:00",
+        "etag": "9b61ffa5140a7dfcbdec3687d5b23417-231",
+        "metadata_sha256_b64": "+XgaexCfEIG2Tm/iFBqzAK2iSAzGGyhzDRikEmVX3jM=-231",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "9070c0a1c1f2604010d053026c4f384330f466d9e5b97d7680de9b0579b7177d",
+        "stream_sha256_b64": "kHDAocHyYEAQ0FMCbE84QzD0ZtnluX12gN6bBXm3F30=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/fineweb_322m_hf/model.safetensors",
+        "bucket": "symon-model-training",
+        "size_bytes": 644224352,
+        "last_modified": "2026-12-10T06:50:19-05:00",
+        "etag": "712920ba9704509ddf5203ca8499e01e-39",
+        "metadata_sha256_b64": "pcQfzDIVPMeoWVIEQAesy239NFgTz+2JDEzUylkbItY=-39",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "e12d4731fe2fb8b161b28cd21d6482f88e9f1e6f7180691001b489ee6b75ce86",
+        "stream_sha256_b64": "4S1HMf4vuLFhsozSHWSC+I6fHm9xgGkQAbSJ7mt1zoY=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/fineweb_322m_hf/pytorch_model.bin",
+        "bucket": "symon-model-training",
+        "size_bytes": 644280587,
+        "last_modified": "2026-12-10T06:50:22-05:00",
+        "etag": "694854ce7fd849f10ad1d5947af37b63-39",
+        "metadata_sha256_b64": "3o6HnKSOL8DJmpdCCjooGOaUdjRqQOznxMwTlMtO1IM=-39",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "7d1fe2f91e0767a6bc6c76d8d74384bada8b271e98e076c44b003ef3438801ef",
+        "stream_sha256_b64": "fR/i+R4HZ6a8bHbY10OEutqLJx6Y4HbESwA+80OIAe8=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/fineweb_322m_hf_f16.gguf",
+        "bucket": "symon-model-training",
+        "size_bytes": 646084832,
+        "last_modified": "2026-12-10T06:50:26-05:00",
+        "etag": "13ef7b9557612fda5de67a258578c7a4-39",
+        "metadata_sha256_b64": "DlWUyHP0hKr9rIV++aJ5RMnoorjDx+MZXQEd3CxFa5g=-39",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "059da4f8d010449de699ec72b0751cad37afac348ccb2db9305a415db2ed117c",
+        "stream_sha256_b64": "BZ2k+NAQRJ3mmexysHUcrTevrDSMyy25MFpBXbLtEXw=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/fineweb_322m_hf_q4_k_m.gguf",
+        "bucket": "symon-model-training",
+        "size_bytes": 206159072,
+        "last_modified": "2026-12-10T06:50:27-05:00",
+        "etag": "6cb3dcdaa3e91a6dab9a2362d2d08723-13",
+        "metadata_sha256_b64": "QC6NTG/9NPE43AuVLx3cMJOmV+QEkOtOH89cYL1N+fI=-13",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "6fa52752b0b0df4024ceb2b0a42379ea4e915b8d2658e883ca68cd7b752b5aed",
+        "stream_sha256_b64": "b6UnUrCw30AkzrKwpCN56k6RW40mWOiDymjNe3UrWu0=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/fineweb_322m_hf_q8_0.gguf",
+        "bucket": "symon-model-training",
+        "size_bytes": 344168672,
+        "last_modified": "2026-12-10T06:50:29-05:00",
+        "etag": "561df9fd3134e05ee9e0ee399b541318-21",
+        "metadata_sha256_b64": "/gvDuaJ/eke7wEzowXvDxVscjt+upfUqVnZvVh/Nxxk=-21",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "6c21492e8d5d9e3449d80e0693ed261df767e7d130361eab1d812f98887b8249",
+        "stream_sha256_b64": "bCFJLo1dnjRJ2A4Gk+0mHfdn59EwNh6rHYEvmIh7gkk=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/sft_chat_322m_hf_f16.gguf",
+        "bucket": "symon-model-training",
+        "size_bytes": 646084832,
+        "last_modified": "2026-12-10T06:58:43-05:00",
+        "etag": "b0206b60436487e4d5a4fc5229c5fd97-39",
+        "metadata_sha256_b64": "YSKtgLCRk8jFQJSo4oMje2jVNlM8cmfeoM+di9+B/ZY=-39",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "425c8f8e3d78cbe6d8f180f7b13cc597c91a29ae86c168a5dad02c390ff9869a",
+        "stream_sha256_b64": "QlyPjj14y+bY8YD3sTzFl8kaKa6GwWil2tAsOQ/5hpo=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/sft_chat_322m_hf_q4_k_m.gguf",
+        "bucket": "symon-model-training",
+        "size_bytes": 206159072,
+        "last_modified": "2026-12-10T06:58:44-05:00",
+        "etag": "42b08906e2dfaf8ea2c5ebc32abd581f-13",
+        "metadata_sha256_b64": "icr4qcC94znhKg9zNT7BFkzFHzw5IMRc1y3bwUUbIS0=-13",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "8c44c3c19b4fbde3d0dcf789c8634045b9ba53b75052f9edc5ea81e5db5a4483",
+        "stream_sha256_b64": "jETDwZtPvePQ3PeJyGNARbm6U7dQUvntxeqB5dtaRIM=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/sft_chat_322m_hf_q8_0.gguf",
+        "bucket": "symon-model-training",
+        "size_bytes": 344168672,
+        "last_modified": "2026-12-10T06:58:45-05:00",
+        "etag": "80bd47f9950989f75b658e9a26f7d95c-21",
+        "metadata_sha256_b64": "Dpzzt1J7+R8rjtHVBRKiAKeK3M606Dten4dlM96F5/w=-21",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "043ef5e2d2a617972d465730208a038bc15c3051ceea1d2101db2be10853efe1",
+        "stream_sha256_b64": "BD714tKmF5ctRlcwIIoDi8FcMFHO6h0hAdsr4QhT7+E=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_coder_dpo_hf_f16.gguf",
+        "bucket": "symon-model-training",
+        "size_bytes": 646085376,
+        "last_modified": "2026-12-10T15:22:18-05:00",
+        "etag": "4d35d8e67ac7a8cb411f0a499bb3cb39-39",
+        "metadata_sha256_b64": "T/AETaWseGz06RSMQ9ZsOnpLE5z7iUxKdhW0akNr7Gg=-39",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "5b11ae6c6c609e9c29024c75d79fe41b0389298db0bce3b5361c598c9525fa41",
+        "stream_sha256_b64": "WxGubGxgnpwpAkx115/kGwOJKY2wvOO1NhxZjJUl+kE=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_coder_dpo_hf_q4_k_m.gguf",
+        "bucket": "symon-model-training",
+        "size_bytes": 206159616,
+        "last_modified": "2026-12-10T15:22:18-05:00",
+        "etag": "e3450b540ff230a8a8867309b0d9829f-13",
+        "metadata_sha256_b64": "BFhSssqsCniNTzVUWME5GFhP2p8uVstE/yWolM9A5lk=-13",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "ef3393ca1fd209cefdaa9da3323773383744e27bd2a5570248fbba2e8a3d2350",
+        "stream_sha256_b64": "7zOTyh/SCc79qp2jMjdzODdE4nvSpVcCSPu6Loo9I1A=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_coder_dpo_hf_q8_0.gguf",
+        "bucket": "symon-model-training",
+        "size_bytes": 344169216,
+        "last_modified": "2026-12-10T15:22:19-05:00",
+        "etag": "7f937a105a61cffefdf523e77722666c-21",
+        "metadata_sha256_b64": "ARDQx/Xl/P8+Rfwt2Bo+qrizFzPfaJshdXauw5nGQbw=-21",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "f9fb748fe481300a5ff99d5f64eb470d0eca8e9050289935756d29ef3cde5c88",
+        "stream_sha256_b64": "+ft0j+SBMApf+Z1fZOtHDQ7KjpBQKJk1dW0p7zzeXIg=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_coder_hf_f16.gguf",
+        "bucket": "symon-model-training",
+        "size_bytes": 646085376,
+        "last_modified": "2026-12-10T14:57:13-05:00",
+        "etag": "baaa6cc890b1d3fb994ca73f19ee4a05-39",
+        "metadata_sha256_b64": "xDnOMb9KOLgQiC5zxOg5BzliBGKomZLUEd2OZO7NTXg=-39",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "614a303f8bad9316c7f0c3f3cbecfa89df63b664a8df1bc91044c01f0afefa83",
+        "stream_sha256_b64": "YUowP4utkxbH8MPzy+z6id9jtmSo3xvJEETAHwr++oM=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_coder_hf_q4_k_m.gguf",
+        "bucket": "symon-model-training",
+        "size_bytes": 206159616,
+        "last_modified": "2026-12-10T14:57:14-05:00",
+        "etag": "673bbfec8053e99c053a4b5633ffa754-13",
+        "metadata_sha256_b64": "eJt7HKK86te67m8To75FOx5PEP6UobUrUoIQBVoiEX0=-13",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "d4679e3d95413d4489df93dfb58333c5c8f2812d53d2aecbfb6eb8377f2ab491",
+        "stream_sha256_b64": "1GeePZVBPUSJ35PftYMzxcjygS1T0q7L+264N38qtJE=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_coder_hf_q8_0.gguf",
+        "bucket": "symon-model-training",
+        "size_bytes": 344169216,
+        "last_modified": "2026-12-10T14:57:15-05:00",
+        "etag": "1688572e28868fb6517e51b1fdebb64e-21",
+        "metadata_sha256_b64": "PIRE09rSOh2puuddzMUZOg9iz9TO+QQjxsSUCDxiQSU=-21",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "90a00394415e484f239045744a3de9d65cab3f86d3b1cbb684f9ac8d8d457c71",
+        "stream_sha256_b64": "kKADlEFeSE8jkEV0Sj3p1lyrP4bTscu2hPmsjY1FfHE=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_instruct_4k_hf_f16.gguf",
+        "bucket": "symon-model-training",
+        "size_bytes": 646085376,
+        "last_modified": "2026-12-10T19:24:16-05:00",
+        "etag": "acc317592f67408bab7a331868a90c09-39",
+        "metadata_sha256_b64": "iskJVErybwRRGHzaAL9K1dvtQR+s7DBwVkUNE46Df0o=-39",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "87959cd9431dfe6e389b3c26efa28deede7eaa90bc148a13650ccbdf3f432a99",
+        "stream_sha256_b64": "h5Wc2UMd/m44mzwm76KN7t5+qpC8FIoTZQzL3z9DKpk=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_instruct_4k_hf_q4_k_m.gguf",
+        "bucket": "symon-model-training",
+        "size_bytes": 206159616,
+        "last_modified": "2026-12-10T19:24:17-05:00",
+        "etag": "9d4c459195afed546f928f888ac6f1e0-13",
+        "metadata_sha256_b64": "vQKkc2qNau4+0IOhxWAAIWbRiO3K1T4sNfJZlrUtGtw=-13",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "4b90c6d7cdb69a06b128ff2b48279444a4e842fd5f43ad1a5a4934b7aaeb733c",
+        "stream_sha256_b64": "S5DG1822mgaxKP8rSCeURKToQv1fQ60aWkk0t6rrczw=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_instruct_4k_hf_q8_0.gguf",
+        "bucket": "symon-model-training",
+        "size_bytes": 344169216,
+        "last_modified": "2026-12-10T19:24:18-05:00",
+        "etag": "f3161a24a272a1804e77f6e9ed1e7d97-21",
+        "metadata_sha256_b64": "yfUMIE63/HO4ST49H4iDqCdSnwBeNxihMsTK97twyNc=-21",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "79f15869027a625ed94e71e68838da43c0864e9f9f016061a9b898d18f9c9e38",
+        "stream_sha256_b64": "efFYaQJ6Yl7ZTnHmiDjaQ8CGTp+fAWBhqbiY0Y+cnjg=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/sft_chat_322m_hf/model.safetensors",
+        "bucket": "symon-model-training",
+        "size_bytes": 644224352,
+        "last_modified": "2026-12-10T06:58:47-05:00",
+        "etag": "9eadca783ca84e2a6c18f22db69cc596-39",
+        "metadata_sha256_b64": "m3SLfhw8fC2yP/ir+3ILYMFwVwwZ8NNCVhIxpmNifqs=-39",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "061bbde03373e543dcb3ce9af33c9ffefa49b35a880ff9728d92b6875e205fd7",
+        "stream_sha256_b64": "Bhu94DNz5UPcs86a8zyf/vpJs1qID/lyjZK2h14gX9c=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/symon_322m_coder_dpo_hf/model.safetensors",
+        "bucket": "symon-model-training",
+        "size_bytes": 644224544,
+        "last_modified": "2026-12-10T15:22:28-05:00",
+        "etag": "141dbaf101eab1cd7cc749b3bf6c7fd9-39",
+        "metadata_sha256_b64": "C0veDqsYG8Kv5+9B8CTJXNF+JWAewrhviZEFbZ908OQ=-39",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "cc6f9d0561661e96961af6e846121dfc4f5d3f27055aa7ec5deb80a62fef1259",
+        "stream_sha256_b64": "zG+dBWFmHpaWGvboRhId/E9dPycFWqfsXeuApi/vElk=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/symon_322m_coder_hf/model.safetensors",
+        "bucket": "symon-model-training",
+        "size_bytes": 644224536,
+        "last_modified": "2026-12-10T14:57:19-05:00",
+        "etag": "572c4e10d89deaab1f0e3d4d902f14f7-39",
+        "metadata_sha256_b64": "+VC/umMseIrIkczShNu72onKi62QnlgA8QoMgA5GfFo=-39",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "0d1cf407b82f8d7a2d4282c68412f90b826e700bb420c045d6cf0c081161f5b0",
+        "stream_sha256_b64": "DRz0B7gvjXotQoLGhBL5C4JucAu0IMBF1s8MCBFh9bA=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/symon_322m_instruct_4k_hf/model.safetensors",
+        "bucket": "symon-model-training",
+        "size_bytes": 644224544,
+        "last_modified": "2026-12-10T19:24:28-05:00",
+        "etag": "7328cfee11574f098c436feda3f52b19-39",
+        "metadata_sha256_b64": "ScDoznQKB9v0HjcTIauv3n6G9CzdSEv4K7Ykq72b7uU=-39",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "8875dad8d446d1edd714425b2d14dc4e4c42dfac566785b3cb2d1ea9e7dfb8bc",
+        "stream_sha256_b64": "iHXa2NRG0e3XFEJbLRTcTkxC36xWZ4Wzyy0eqeffuLw=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/labs/long_context/checkpoints/best.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 747298345,
+        "last_modified": "2026-12-10T11:01:53-05:00",
+        "etag": "758cbcfb395ccd2dbe34a6320d9183a9-45",
+        "metadata_sha256_b64": "MOUaAC01whA/LlcagCQCPTBydVkBOS/2vE70yUPMUTw=-45",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "9a2ca018d2870723c17222774b4e4b0e032d4907dd534576a14c03ca4e38f910",
+        "stream_sha256_b64": "miygGNKHByPBciJ3S05LDgMtSQfdU0V2oUwDyk44+RA=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/labs/long_context/checkpoints/latest.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 3865491981,
+        "last_modified": "2026-12-10T14:53:57-05:00",
+        "etag": "926b8e6c1fe560e0436cf37633f74a3e-231",
+        "metadata_sha256_b64": "ceUacTzmr50DgAfjN+6Q45pUHxDK4LjpKyOfE0Ypcag=-231",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "51b0f0c5e8da21b03462121d7b20d1e3c5b36e67851a62737c0f0ef4cdde3370",
+        "stream_sha256_b64": "UbDwxejaIbA0YhIdeyDR48WzbmeFGmJzfA8O9M3eM3A=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/labs/tiny_shakespeare/checkpoints/best.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 42997969,
+        "last_modified": "2026-12-10T06:50:29-05:00",
+        "etag": "1f948d0484d8349380e737b8c263f7c2-3",
+        "metadata_sha256_b64": "+LDiPxNKiY+Rqkccv56bOADXe5ZTSwawshQ5TFtwCVs=-3",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "f5946d0082db3da9e6d1ec30292bdb2670ee9f621a7ba28d345163e5826fc810",
+        "stream_sha256_b64": "9ZRtAILbPanm0ewwKSvbJnDun2Iae6KNNFFj5YJvyBA=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/labs/tiny_shakespeare/checkpoints/latest.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 42997969,
+        "last_modified": "2026-12-10T06:50:29-05:00",
+        "etag": "1f948d0484d8349380e737b8c263f7c2-3",
+        "metadata_sha256_b64": "+LDiPxNKiY+Rqkccv56bOADXe5ZTSwawshQ5TFtwCVs=-3",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "f5946d0082db3da9e6d1ec30292bdb2670ee9f621a7ba28d345163e5826fc810",
+        "stream_sha256_b64": "9ZRtAILbPanm0ewwKSvbJnDun2Iae6KNNFFj5YJvyBA=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/labs/tinystories/checkpoints/best.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 747298345,
+        "last_modified": "2026-12-10T06:50:33-05:00",
+        "etag": "37e1fb4a19be53c12d522877f61baace-45",
+        "metadata_sha256_b64": "Vf61Gq8dQNpGw+tWU9+nGRWLZFss2Zbw+42SXL6bgho=-45",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "9b2d21aa5c1737bf5d45a52f59bd982c51dd42ebc651064835cd966c94026dda",
+        "stream_sha256_b64": "my0hqlwXN79dRaUvWb2YLFHdQuvGUQZINc2WbJQCbdo=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/labs/tinystories/checkpoints/latest.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 3865481995,
+        "last_modified": "2026-12-10T06:50:52-05:00",
+        "etag": "9ddc516982580288c14d4074ec9ba1b7-231",
+        "metadata_sha256_b64": "Sa1y5121w757k5zi5cYC5VGXr1sJgtuRl6SK24Wxbko=-231",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "ba568d9b6a7bad7f8b9787b6a81a9f02607a41e2d59aa5001c4cff51db87c91b",
+        "stream_sha256_b64": "ulaNm2p7rX+Ll4e2qBqfAmB6QeLVmqUAHEz/UduHyRs=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/labs/tinystories/data/train.bin",
+        "bucket": "symon-model-training",
+        "size_bytes": 947984012,
+        "last_modified": "2026-12-10T06:50:57-05:00",
+        "etag": "f6f725c04c8445ad8ff13f5bd2a1a723-57",
+        "metadata_sha256_b64": "NGR8Y9CCHyQujuvi4Dhw/kL5SR0W6VcB4BtLg6bx81g=-57",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "b04350cd39c5737a936ea1221624fc8c070f9b70cebe6b9ee5aba91887c097cc",
+        "stream_sha256_b64": "sENQzTnFc3qTbqEiFiT8jAcPm3DOvmue5aupGIfAl8w=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/labs/tinystories/data/val.bin",
+        "bucket": "symon-model-training",
+        "size_bytes": 9531836,
+        "last_modified": "2026-12-10T06:50:57-05:00",
+        "etag": "742a4eb0d4680794e1847534e525507f",
+        "metadata_sha256_b64": "8NR8AA/fL3+64RWYMgArB5ozjP3pzkxfZUE9poOG9b4=",
+        "metadata_sha256_hex": "f0d47c000fdf2f7fbae1159832002b079a338cfde9ce4c5f65413da68386f5be",
+        "stream_sha256_hex": "f0d47c000fdf2f7fbae1159832002b079a338cfde9ce4c5f65413da68386f5be",
+        "stream_sha256_b64": "8NR8AA/fL3+64RWYMgArB5ozjP3pzkxfZUE9poOG9b4=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/pretrain/checkpoints/best.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 747298345,
+        "last_modified": "2026-12-10T06:51:01-05:00",
+        "etag": "c49c94770284840f3951df1607387543-45",
+        "metadata_sha256_b64": "h+8zQhFhxZ+drGMN+kDlunlBUDjTj4pUsFfcstBeSu8=-45",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "aa7df6d570f62400d4fcb1529fa6d301840e4bcc291d964bdd835b7a3857187a",
+        "stream_sha256_b64": "qn321XD2JADU/LFSn6bTAYQOS8wpHZZL3YNbejhXGHo=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/pretrain/checkpoints/latest.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 3865491981,
+        "last_modified": "2026-12-10T06:51:22-05:00",
+        "etag": "1506fdbf20fde24cd18730176adc9bf3-231",
+        "metadata_sha256_b64": "ol7ZOdtMN/XunsV0gjk7Dlcqoy3VRPWcL4xIVK+uSEc=-231",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "d3a533ea7ac7687e599f0763451ef77ed05076adb4ad9944cf2e5c2d58aa4cf8",
+        "stream_sha256_b64": "06Uz6nrHaH5ZnwdjRR73ftBQdq20rZlEzy5cLViqTPg=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/pretrain/data/train.bin",
+        "bucket": "symon-model-training",
+        "size_bytes": 5000000000,
+        "last_modified": "2026-12-10T06:51:46-05:00",
+        "etag": "55426cd46bc3a54cf5ed83abbef28178-299",
+        "metadata_sha256_b64": "BIOCEYIARuvpRsxtCcEWdkdhewUYVvSUmMLOFRbwrnI=-299",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "0385bc5b28e3aba5d1d489f26791ada56cbfba7ce8290c0954e61bb846dd459f",
+        "stream_sha256_b64": "A4W8Wyjjq6XR1InyZ5GtpWy/unzoKQwJVOYbuEbdRZ8=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/pretrain/data/val.bin",
+        "bucket": "symon-model-training",
+        "size_bytes": 10000000,
+        "last_modified": "2026-12-10T06:51:46-05:00",
+        "etag": "219bd239a68ef88a2af6cc78321df799",
+        "metadata_sha256_b64": "WKMztI0NmfNPFwW7JD8RDKoU7Yc2v0h7uE5AOUtujMU=",
+        "metadata_sha256_hex": "58a333b48d0d99f34f1705bb243f110caa14ed8736bf487bb84e40394b6e8cc5",
+        "stream_sha256_hex": "58a333b48d0d99f34f1705bb243f110caa14ed8736bf487bb84e40394b6e8cc5",
+        "stream_sha256_b64": "WKMztI0NmfNPFwW7JD8RDKoU7Yc2v0h7uE5AOUtujMU=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/sft/checkpoints/best.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 747298345,
+        "last_modified": "2026-12-10T06:51:50-05:00",
+        "etag": "8b6a3603a0776c2f21100f6908054c6e-45",
+        "metadata_sha256_b64": "Dme4l8V7QZYfxZ89LI01n1dOm2ulZ/P1f/0SDwWcuX0=-45",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "2d7382ded53550686778be32f3a88e09392c1910f76f35696e29b0830ec7ca28",
+        "stream_sha256_b64": "LXOC3tU1UGhneL4y86iOCTksGRD3bzVpbimwgw7Hyig=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/sft/checkpoints/latest.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 3865481483,
+        "last_modified": "2026-12-10T06:52:11-05:00",
+        "etag": "b5b4444639fd29702648d2692f636948-231",
+        "metadata_sha256_b64": "C4yO1vp2w+cAJsLovEvHGbaA9G4TKYJ9AXH0n0j2hZw=-231",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "953f64a5afc22a7e06b564def8cbb256d1c402322aa90b27cec07581880ff86c",
+        "stream_sha256_b64": "lT9kpa/CKn4GtWTe+MuyVtHEAjIqqQsnzsB1gYgP+Gw=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/sft/data/sft_cache.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 4502905,
+        "last_modified": "2026-12-10T06:52:11-05:00",
+        "etag": "64a3856ce75c4fd4a6904310ba2d20ed",
+        "metadata_sha256_b64": "i+O+cofDdbEfSIxucFaQS2dnXmtLpLPJL9uu/ySqXiE=",
+        "metadata_sha256_hex": "8be3be7287c375b11f488c6e7056904b67675e6b4ba4b3c92fdbaeff24aa5e21",
+        "stream_sha256_hex": "8be3be7287c375b11f488c6e7056904b67675e6b4ba4b3c92fdbaeff24aa5e21",
+        "stream_sha256_b64": "i+O+cofDdbEfSIxucFaQS2dnXmtLpLPJL9uu/ySqXiE=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/sft/data/sft_coder_4k_cache.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 289737199,
+        "last_modified": "2026-12-10T14:55:08-05:00",
+        "etag": "2eb9b1c1a74b16e99be5b3bccd98a1c8-18",
+        "metadata_sha256_b64": "3nzCkYK11NdJmPBG4yxOND41l8YZPSeYNDj5Q0bFOQk=-18",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "9dff79b57b5aa8e5d70e61e086f2d6e679321452d0624573d40d6097c5aaf9bb",
+        "stream_sha256_b64": "nf95tXtaqOXXDmHghvLW5nkyFFLQYkVz1A1gl8Wq+bs=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/sft/data/sft_instruct_4k_cache.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 232152065,
+        "last_modified": "2026-12-10T14:55:09-05:00",
+        "etag": "a0ef2f1ef7a52e9d430d619f92a77951-14",
+        "metadata_sha256_b64": "O+w4V/M8enwcyS1wmP3vWfvRv/lK3aV9m7th9ONLQPg=-14",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "d57f48499fa43d3f4bc20b3629632848be5b7aa2bc0e27bfbd2312f5b52fb15b",
+        "stream_sha256_b64": "1X9ISZ+kPT9Lwgs2KWMoSL5beqK8Die/vSMS9bUvsVs=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/commercial-7h/continue-2280-20261209-164739/checkpoints/latest.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 3865481483,
+        "last_modified": "2026-12-10T06:52:32-05:00",
+        "etag": "52ff680f0b2d58a733664c422a66a6eb-231",
+        "metadata_sha256_b64": "Asz1aYnUFh1n9C1T+qLtB8HORYA8pJ9tDv8KSv90z0Q=-231",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "9552be2f816fb0b0e3c923c6166c81fe73ea139da6ab7e2ec6c277f0824a9a22",
+        "stream_sha256_b64": "lVK+L4FvsLDjySPGFmyB/nPqE52mq34uxsJ38IJKmiI=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/commercial-7h/continue-3040-20261209-232515/checkpoints/latest.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 3865481483,
+        "last_modified": "2026-12-10T06:52:52-05:00",
+        "etag": "12746f43c92d098b493be4cbdcf888ba-231",
+        "metadata_sha256_b64": "9OFt0LM680vKt/kQuCmVvYIMrHYBXx2cVF1WECe0PJk=-231",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "c20c2d1f7128b530faed14d8e798627df5ec5b7873684c8b454567da7899df4e",
+        "stream_sha256_b64": "wgwtH3EotTD67RTY55hiffXsW3hzaEyLRUVn2niZ304=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/checkpoints/best.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 747298345,
+        "last_modified": "2026-12-10T06:52:56-05:00",
+        "etag": "fbe2de9d85252070f8ce0fa139f10089-45",
+        "metadata_sha256_b64": "cBOsXWckx42hu12TRAgrBeUg3/sgZj0qewBdH05kIAo=-45",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "ec17e4b111c0a6ab1e6d5f294df4c63d29ce1b95315a513541a6a55a55a05d0e",
+        "stream_sha256_b64": "7BfksRHApqsebV8pTfTGPSnOG5UxWlE1QaalWlWgXQ4=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/checkpoints/latest.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 3865481483,
+        "last_modified": "2026-12-10T06:53:17-05:00",
+        "etag": "403a093d46278c2f3eb572c01f5b08d7-231",
+        "metadata_sha256_b64": "jGfyAyjH2k+UDGvTjRrCcH43D2U37DDkMfl/l7lH9Lg=-231",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "e179e6ec5b912d6db8efea7c1120f664297ce23f57fe30821f1d5dcac0f43e8b",
+        "stream_sha256_b64": "4Xnm7FuRLW247+p8ESD2ZCl84j9X/jCCHx1dysD0Pos=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/repro-36k/baseline-a/checkpoints/best.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 747298345,
+        "last_modified": "2026-12-10T06:53:20-05:00",
+        "etag": "6d26309446eb56890761d405da24a137-45",
+        "metadata_sha256_b64": "ee9UckBxplI83XRiHvvpfWUILlQBegeNhPkPzdsooWQ=-45",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "212a142421f408a1b9ff84141b0da0d0fc1f3d60e3ccf978e5f6a542fec508fd",
+        "stream_sha256_b64": "ISoUJCH0CKG5/4QUGw2g0PwfPWDjzPl45falQv7FCP0=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/repro-36k/baseline-a/checkpoints/latest.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 3865481483,
+        "last_modified": "2026-12-10T06:53:42-05:00",
+        "etag": "deecf5e27b88a5d0a1440b5edffdf95c-231",
+        "metadata_sha256_b64": "v+1nwmedMPr3CoGVHw/7si+B2n0ciuYklcpvcL8mhrw=-231",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "68e56fce891b2c14b7a55fd10f88b70af81a0387a0ab42d60b9105bc8ff9fab3",
+        "stream_sha256_b64": "aOVvzokbLBS3pV/RD4i3CvgaA4egq0LWC5EFvI/5+rM=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/repro-36k/baseline-b/checkpoints/best.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 747298345,
+        "last_modified": "2026-12-10T06:53:46-05:00",
+        "etag": "6d26309446eb56890761d405da24a137-45",
+        "metadata_sha256_b64": "ee9UckBxplI83XRiHvvpfWUILlQBegeNhPkPzdsooWQ=-45",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "212a142421f408a1b9ff84141b0da0d0fc1f3d60e3ccf978e5f6a542fec508fd",
+        "stream_sha256_b64": "ISoUJCH0CKG5/4QUGw2g0PwfPWDjzPl45falQv7FCP0=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/repro-36k/baseline-b/checkpoints/latest.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 3865481483,
+        "last_modified": "2026-12-10T06:54:07-05:00",
+        "etag": "deecf5e27b88a5d0a1440b5edffdf95c-231",
+        "metadata_sha256_b64": "v+1nwmedMPr3CoGVHw/7si+B2n0ciuYklcpvcL8mhrw=-231",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "68e56fce891b2c14b7a55fd10f88b70af81a0387a0ab42d60b9105bc8ff9fab3",
+        "stream_sha256_b64": "aOVvzokbLBS3pV/RD4i3CvgaA4egq0LWC5EFvI/5+rM=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/symon-322m-coder/checkpoints/best.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 747298345,
+        "last_modified": "2026-12-10T14:56:24-05:00",
+        "etag": "8b99bc5a3a2bd469b3ebfd4e90ed4f54-45",
+        "metadata_sha256_b64": "tZu1zQ7tBPgBisxFyYqLOEmPLsknkKJptL132u0dHvQ=-45",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "e79d29a22fadd34ac2c6e4bf864fd46f9a68fc9e8f4bc7e9c988c5f4ae5ff50f",
+        "stream_sha256_b64": "550poi+t00rCxuS/hk/Ub5po/J6PS8fpyYjF9K5f9Q8=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/symon-322m-coder/checkpoints/latest.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 3865481483,
+        "last_modified": "2026-12-10T14:56:36-05:00",
+        "etag": "e0d4f8556fe552b3fb28c505a0ff772d-231",
+        "metadata_sha256_b64": "nmUSU5VCuSGJ+HgSwcoywI/69fXzHa6lL0/WJZ7H3zk=-231",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "464321ed1a2d74126aebc88066d005d6cc3032ab3653d0648bb9fb1c7fa83a63",
+        "stream_sha256_b64": "RkMh7RotdBJq68iAZtAF1swwMqs2U9Bki7n7HH+oOmM=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/symon-322m-instruct-4k/checkpoints/best.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 747298345,
+        "last_modified": "2026-12-10T19:22:58-05:00",
+        "etag": "edcd7aaf1653dfc79bb576348fe92dbb-45",
+        "metadata_sha256_b64": "UAeM6vCmkVcFMozMINF2IU6sIjNIj/hDcv2G/H2fyr8=-45",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "f1cd5accbbecaf3945b4377a533fb7065cf9117ed78c4129fbc404c843bb9b63",
+        "stream_sha256_b64": "8c1azLvsrzlFtDd6Uz+3Blz5EX7XjEEp+8QEyEO7m2M=",
+        "checksum_verified": true
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/symon-322m-instruct-4k/checkpoints/latest.pt",
+        "bucket": "symon-model-training",
+        "size_bytes": 3865481483,
+        "last_modified": "2026-12-10T19:23:10-05:00",
+        "etag": "8f43903b8d5d6c8d37281804b96c224d-231",
+        "metadata_sha256_b64": "rtZk/Ad5vCTqM9L4bMK/on9b0pL+B86OydIPlJl1xzk=-231",
+        "metadata_sha256_hex": "",
+        "stream_sha256_hex": "fbcf8a91211d9d5060c5367caf4a6c9e943091e45ab766822c2621f9bdbd8232",
+        "stream_sha256_b64": "+8+KkSEdnVBgxTZ8r0psnpQwkeRat2aCLCYh+b29gjI=",
+        "checksum_verified": true
+      }
+    ]
+  },
+  "live": {
+    "alias": "local",
+    "error": "",
+    "items": []
+  },
+  "local_weights": {
+    "root": "/home/google/SymonStack/training",
+    "items": [
+      {
+        "key": "engines/latent_diffusion/core/symon_unet_core.safetensors",
+        "local_path": "/home/google/SymonStack/training/engines/latent_diffusion/core/symon_unet_core.safetensors",
+        "size_bytes": 350104,
+        "sha256_hex": "1855e5ac41ed54e12aa21ae23302a453056d870bd5f7880e6d0d940bfe066869",
+        "sha256_b64": "GFXlrEHtVOEqohriMwKkUwVthwvV94gObQ2UC/4GaGk="
+      },
+      {
+        "key": "engines/latent_diffusion/core/symon_vae_core.safetensors",
+        "local_path": "/home/google/SymonStack/training/engines/latent_diffusion/core/symon_vae_core.safetensors",
+        "size_bytes": 69438,
+        "sha256_hex": "c8feb0ebc4945ebbc8f805c1cdecdb44caa2b3f0f00dd63288c91193b3a2c65e",
+        "sha256_b64": "yP6w68SUXrvI+AXBzezbRMqis/DwDdYyiMkRk7Oixl4="
+      },
+      {
+        "key": "engines/vision_cnn/core/symon_vision_core.safetensors",
+        "local_path": "/home/google/SymonStack/training/engines/vision_cnn/core/symon_vision_core.safetensors",
+        "size_bytes": 113880,
+        "sha256_hex": "3bafadeaf6f93dd0a373e0f4dd985c756ba01636eceebbdafc684e2c6f3f8d3e",
+        "sha256_b64": "O6+t6vb5PdCjc+D03ZhcdWugFjbs7rva/GhOLG8/jT4="
+      },
+      {
+        "key": "symon-14b-coder/shared_4k_pool/train_4k_blocks.pt",
+        "local_path": "/home/google/SymonStack/training/symon-14b-coder/shared_4k_pool/train_4k_blocks.pt",
+        "size_bytes": 196839357,
+        "sha256_hex": "84f019e9311dcb5741d78f4f6769124a45723751fdc06c97e7b754a88df1b9c5",
+        "sha256_b64": "hPAZ6TEdy1dB149PZ2kSSkVyN1H9wGyX57dUqI3xucU="
+      },
+      {
+        "key": "symon-27b/checkpoints/symon_27b_lora/adapter_model.safetensors",
+        "local_path": "/home/google/SymonStack/training/symon-27b/checkpoints/symon_27b_lora/adapter_model.safetensors",
+        "size_bytes": 435280528,
+        "sha256_hex": "9bb9aae15cd66153e8c5836ed89fac4b3d54f2407ebffe10f2db77db2cb9528c",
+        "sha256_b64": "m7mq4VzWYVPoxYNu2J+sSz1U8kB+v/4Q8tt32yy5Uow="
+      },
+      {
+        "key": "symon-generate/checkpoints/best.pt",
+        "local_path": "/home/google/SymonStack/training/symon-generate/checkpoints/best.pt",
+        "size_bytes": 429051,
+        "sha256_hex": "fefe0805e6927fed06166b9c82c161596cba9af32a29bafaf1013c3e8a983f83",
+        "sha256_b64": "/v4IBeaSf+0GFmucgsFhWWy6mvMqKbr68QE8PoqYP4M="
+      },
+      {
+        "key": "symon-generate/checkpoints/latest.pt",
+        "local_path": "/home/google/SymonStack/training/symon-generate/checkpoints/latest.pt",
+        "size_bytes": 846457,
+        "sha256_hex": "2699173b3c81c18e178ed85220e715381b8a920ffb202da119e412bceba9aab4",
+        "sha256_b64": "JpkXOzyBwY4XjthSIOcVOBuKkg/7IC2hGeQSvOupqrQ="
+      },
+      {
+        "key": "symon-generate/exports/symon-generate.safetensors",
+        "local_path": "/home/google/SymonStack/training/symon-generate/exports/symon-generate.safetensors",
+        "size_bytes": 419838,
+        "sha256_hex": "de4d503e514ac096bc7dc5a085620374c49969fc99b126cc90cacb863020df5b",
+        "sha256_b64": "3k1QPlFKwJa8fcWghWIDdMSZafyZsSbMkMrLhjAg31s="
+      },
+      {
+        "key": "symon-generate/exports/symon_unet_core.safetensors",
+        "local_path": "/home/google/SymonStack/training/symon-generate/exports/symon_unet_core.safetensors",
+        "size_bytes": 350112,
+        "sha256_hex": "8aab2b79923d100f95f1bc8af0da4c7b2bdf26a20dedfb2af01dedb898deb1ea",
+        "sha256_b64": "iqsreZI9EA+V8byK8NpMeyvfJqIN7fsq8B3tuJjeseo="
+      },
+      {
+        "key": "symon-generate/exports/symon_vae_core.safetensors",
+        "local_path": "/home/google/SymonStack/training/symon-generate/exports/symon_vae_core.safetensors",
+        "size_bytes": 69438,
+        "sha256_hex": "c6abea1f91abf7c3b98b48ba1d2cf4daafc6dcfde7bf478c9203c86f146ff840",
+        "sha256_b64": "xqvqH5Gr98O5i0i6HSz02q/G3P3nv0eMkgPIbxRv+EA="
+      },
+      {
+        "key": "symon-restyle/checkpoints/best.pt",
+        "local_path": "/home/google/SymonStack/training/symon-restyle/checkpoints/best.pt",
+        "size_bytes": 429051,
+        "sha256_hex": "a7f1ad262649b711c1901181b924de0b24fd31ff78d574a82786f92c08d54a4b",
+        "sha256_b64": "p/GtJiZJtxHBkBGBuSTeCyT9Mf941XSoJ4b5LAjVSks="
+      },
+      {
+        "key": "symon-restyle/checkpoints/latest.pt",
+        "local_path": "/home/google/SymonStack/training/symon-restyle/checkpoints/latest.pt",
+        "size_bytes": 846457,
+        "sha256_hex": "c7d6ecadbec10eb930d2e8940d272c6e7a44f0d2928704f6d86917d34270a3d1",
+        "sha256_b64": "x9bsrb7BDrkw0uiUDScsbnpE8NKShwT22GkX00Jwo9E="
+      },
+      {
+        "key": "symon-restyle/exports/symon-restyle.safetensors",
+        "local_path": "/home/google/SymonStack/training/symon-restyle/exports/symon-restyle.safetensors",
+        "size_bytes": 419838,
+        "sha256_hex": "381e2997a61cec610c7d9c1a0ba4009771bef780801e6dd6896e74619e95b691",
+        "sha256_b64": "OB4pl6Yc7GEMfZwaC6QAl3G+94CAHm3WiW50YZ6VtpE="
+      },
+      {
+        "key": "symon-restyle/exports/symon_unet_core.safetensors",
+        "local_path": "/home/google/SymonStack/training/symon-restyle/exports/symon_unet_core.safetensors",
+        "size_bytes": 350104,
+        "sha256_hex": "191cfb4e34e04b851587c58f76cb7bcdfb725dd78b0cc47ba7e48805c4920163",
+        "sha256_b64": "GRz7TjTgS4UVh8WPdst7zftyXdeLDMR7p+SIBcSSAWM="
+      },
+      {
+        "key": "symon-restyle/exports/symon_vae_core.safetensors",
+        "local_path": "/home/google/SymonStack/training/symon-restyle/exports/symon_vae_core.safetensors",
+        "size_bytes": 69438,
+        "sha256_hex": "dbb10001a1572879746af413509a3ba4029a8f3ae623c1ed9ab56d09c62a4c86",
+        "sha256_b64": "27EAAaFXKHl0avQTUJo7pAKajzrmI8HtmrVtCcYqTIY="
+      },
+      {
+        "key": "symon-sticker/checkpoints/best.pt",
+        "local_path": "/home/google/SymonStack/training/symon-sticker/checkpoints/best.pt",
+        "size_bytes": 625681,
+        "sha256_hex": "e79e67e7c9624ae34f5e2dca613143f3164b854686d65ddabdc48dfaa9b5f7c3",
+        "sha256_b64": "555n58liSuNPXi3KYTFD8xZLhUaG1l3avcSN+qm198M="
+      },
+      {
+        "key": "symon-sticker/checkpoints/latest.pt",
+        "local_path": "/home/google/SymonStack/training/symon-sticker/checkpoints/latest.pt",
+        "size_bytes": 3724857,
+        "sha256_hex": "92291f886590f4f81db4a5c0f50aa667c8424410a07928c1cedf1a02767ab6ff",
+        "sha256_b64": "kikfiGWQ9PgdtKXA9QqmZ8hCRBCgeSjBzt8aAnZ6tv8="
+      },
+      {
+        "key": "symon-sticker/exports/symon-sticker.safetensors",
+        "local_path": "/home/google/SymonStack/training/symon-sticker/exports/symon-sticker.safetensors",
+        "size_bytes": 611080,
+        "sha256_hex": "f11e2681ff04684114b63badc21214d13b34261187e1c78baa8edbf992c204fa",
+        "sha256_b64": "8R4mgf8EaEEUtjutwhIU0Ts0JhGH4ceLqo7b+ZLCBPo="
+      },
+      {
+        "key": "symon-sticker/exports/symon_vision_core.safetensors",
+        "local_path": "/home/google/SymonStack/training/symon-sticker/exports/symon_vision_core.safetensors",
+        "size_bytes": 113880,
+        "sha256_hex": "e4862701e59c7fed8b7d7c3d82888b0a11edb3ecbc6db54885ffeb90cc1e51f2",
+        "sha256_b64": "5IYnAeWcf+2LfXw9goiLChHts+y8bbVIhf/rkMweUfI="
+      },
+      {
+        "key": "symon-upscale/checkpoints/best.pt",
+        "local_path": "/home/google/SymonStack/training/symon-upscale/checkpoints/best.pt",
+        "size_bytes": 246337,
+        "sha256_hex": "26bae02aa164a1fbcc50e21c2533b6796cbb06d422c5d08237f8244cf9694454",
+        "sha256_b64": "JrrgKqFkofvMUOIcJTO2eWy7BtQixdCCN/gkTPlpRFQ="
+      },
+      {
+        "key": "symon-upscale/checkpoints/latest.pt",
+        "local_path": "/home/google/SymonStack/training/symon-upscale/checkpoints/latest.pt",
+        "size_bytes": 1078623,
+        "sha256_hex": "b95075976f50ee9c1e81aac81753f6689d5bfae1679b0004832b3d0fb4ca422c",
+        "sha256_b64": "uVB1l29Q7pwegarIF1P2aJ1b+uFnmwAEgys9D7TKQiw="
+      },
+      {
+        "key": "symon-upscale/exports/symon-upscale.safetensors",
+        "local_path": "/home/google/SymonStack/training/symon-upscale/exports/symon-upscale.safetensors",
+        "size_bytes": 232814,
+        "sha256_hex": "0053c38ea4136d34020ead9ef583bfd96a6716bbd538974006750d54e3339d47",
+        "sha256_b64": "AFPDjqQTbTQCDq2e9YO/2WpnFrvVOJdABnUNVOMznUc="
+      },
+      {
+        "key": "symon-upscale/exports/symon_vision_core.safetensors",
+        "local_path": "/home/google/SymonStack/training/symon-upscale/exports/symon_vision_core.safetensors",
+        "size_bytes": 113880,
+        "sha256_hex": "d293a638d9e5f83935f2d4dd302b46c04ee23b57c12fb5325d9540f8e3967214",
+        "sha256_b64": "0pOmONnl+Dk18tTdMCtGwE7iO1fBL7UyXZVA+OOWchQ="
+      }
+    ]
+  },
+  "reconciliation": {
+    "summary": {
+      "total_unique_keys": 78,
+      "stranded_objects": 55,
+      "live_objects": 0,
+      "local_weights": 23,
+      "recoverable_from_stranded_only": 55,
+      "already_synced_live_identical": 0,
+      "local_weights_unsynced": 23,
+      "stranded_and_local_identical": 0,
+      "conflicts_differing_sha256": 0
+    },
+    "entries": [
+      {
+        "key": "engines/latent_diffusion/core/symon_unet_core.safetensors",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 350104,
+        "local_sha256_hex": "1855e5ac41ed54e12aa21ae23302a453056d870bd5f7880e6d0d940bfe066869"
+      },
+      {
+        "key": "engines/latent_diffusion/core/symon_vae_core.safetensors",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 69438,
+        "local_sha256_hex": "c8feb0ebc4945ebbc8f805c1cdecdb44caa2b3f0f00dd63288c91193b3a2c65e"
+      },
+      {
+        "key": "engines/vision_cnn/core/symon_vision_core.safetensors",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 113880,
+        "local_sha256_hex": "3bafadeaf6f93dd0a373e0f4dd985c756ba01636eceebbdafc684e2c6f3f8d3e"
+      },
+      {
+        "key": "symon-14b-coder/shared_4k_pool/train_4k_blocks.pt",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 196839357,
+        "local_sha256_hex": "84f019e9311dcb5741d78f4f6769124a45723751fdc06c97e7b754a88df1b9c5"
+      },
+      {
+        "key": "symon-27b/checkpoints/symon_27b_lora/adapter_model.safetensors",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 435280528,
+        "local_sha256_hex": "9bb9aae15cd66153e8c5836ed89fac4b3d54f2407ebffe10f2db77db2cb9528c"
+      },
+      {
+        "key": "symon-322m-instruct/align/checkpoints/best.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 747298345,
+        "stranded_sha256_hex": "b30d2bb3f9b4c628345156672001344f6b646136d9177974e87d4138d313225a",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/align/checkpoints/latest.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 1288475723,
+        "stranded_sha256_hex": "046399e16455e20ba0372e455cd145127094500035ceee369b1e1672e99ff688",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/align/dpo/data/dpo_commercial_cache.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 50186939,
+        "stranded_sha256_hex": "defb9859ad4edd376ac5e508c0008e3aa142c52f68a3324d8ac53f2df246c3c4",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/align/dpo/runs/coder-dpo/checkpoints/best.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 747298345,
+        "stranded_sha256_hex": "a728af3d55efa1c8eb12f105242dba9dd08b2b4a9709a164645455a6d5c82bc5",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/align/dpo/runs/coder-dpo/checkpoints/latest.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 3865481483,
+        "stranded_sha256_hex": "9070c0a1c1f2604010d053026c4f384330f466d9e5b97d7680de9b0579b7177d",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/fineweb_322m_hf/model.safetensors",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 644224352,
+        "stranded_sha256_hex": "e12d4731fe2fb8b161b28cd21d6482f88e9f1e6f7180691001b489ee6b75ce86",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/fineweb_322m_hf/pytorch_model.bin",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 644280587,
+        "stranded_sha256_hex": "7d1fe2f91e0767a6bc6c76d8d74384bada8b271e98e076c44b003ef3438801ef",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/fineweb_322m_hf_f16.gguf",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 646084832,
+        "stranded_sha256_hex": "059da4f8d010449de699ec72b0751cad37afac348ccb2db9305a415db2ed117c",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/fineweb_322m_hf_q4_k_m.gguf",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 206159072,
+        "stranded_sha256_hex": "6fa52752b0b0df4024ceb2b0a42379ea4e915b8d2658e883ca68cd7b752b5aed",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/fineweb_322m_hf_q8_0.gguf",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 344168672,
+        "stranded_sha256_hex": "6c21492e8d5d9e3449d80e0693ed261df767e7d130361eab1d812f98887b8249",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/sft_chat_322m_hf_f16.gguf",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 646084832,
+        "stranded_sha256_hex": "425c8f8e3d78cbe6d8f180f7b13cc597c91a29ae86c168a5dad02c390ff9869a",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/sft_chat_322m_hf_q4_k_m.gguf",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 206159072,
+        "stranded_sha256_hex": "8c44c3c19b4fbde3d0dcf789c8634045b9ba53b75052f9edc5ea81e5db5a4483",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/sft_chat_322m_hf_q8_0.gguf",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 344168672,
+        "stranded_sha256_hex": "043ef5e2d2a617972d465730208a038bc15c3051ceea1d2101db2be10853efe1",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_coder_dpo_hf_f16.gguf",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 646085376,
+        "stranded_sha256_hex": "5b11ae6c6c609e9c29024c75d79fe41b0389298db0bce3b5361c598c9525fa41",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_coder_dpo_hf_q4_k_m.gguf",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 206159616,
+        "stranded_sha256_hex": "ef3393ca1fd209cefdaa9da3323773383744e27bd2a5570248fbba2e8a3d2350",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_coder_dpo_hf_q8_0.gguf",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 344169216,
+        "stranded_sha256_hex": "f9fb748fe481300a5ff99d5f64eb470d0eca8e9050289935756d29ef3cde5c88",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_coder_hf_f16.gguf",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 646085376,
+        "stranded_sha256_hex": "614a303f8bad9316c7f0c3f3cbecfa89df63b664a8df1bc91044c01f0afefa83",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_coder_hf_q4_k_m.gguf",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 206159616,
+        "stranded_sha256_hex": "d4679e3d95413d4489df93dfb58333c5c8f2812d53d2aecbfb6eb8377f2ab491",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_coder_hf_q8_0.gguf",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 344169216,
+        "stranded_sha256_hex": "90a00394415e484f239045744a3de9d65cab3f86d3b1cbb684f9ac8d8d457c71",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_instruct_4k_hf_f16.gguf",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 646085376,
+        "stranded_sha256_hex": "87959cd9431dfe6e389b3c26efa28deede7eaa90bc148a13650ccbdf3f432a99",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_instruct_4k_hf_q4_k_m.gguf",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 206159616,
+        "stranded_sha256_hex": "4b90c6d7cdb69a06b128ff2b48279444a4e842fd5f43ad1a5a4934b7aaeb733c",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/gguf/symon_322m_instruct_4k_hf_q8_0.gguf",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 344169216,
+        "stranded_sha256_hex": "79f15869027a625ed94e71e68838da43c0864e9f9f016061a9b898d18f9c9e38",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/sft_chat_322m_hf/model.safetensors",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 644224352,
+        "stranded_sha256_hex": "061bbde03373e543dcb3ce9af33c9ffefa49b35a880ff9728d92b6875e205fd7",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/symon_322m_coder_dpo_hf/model.safetensors",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 644224544,
+        "stranded_sha256_hex": "cc6f9d0561661e96961af6e846121dfc4f5d3f27055aa7ec5deb80a62fef1259",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/symon_322m_coder_hf/model.safetensors",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 644224536,
+        "stranded_sha256_hex": "0d1cf407b82f8d7a2d4282c68412f90b826e700bb420c045d6cf0c081161f5b0",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/deploy/exports/symon_322m_instruct_4k_hf/model.safetensors",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 644224544,
+        "stranded_sha256_hex": "8875dad8d446d1edd714425b2d14dc4e4c42dfac566785b3cb2d1ea9e7dfb8bc",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/labs/long_context/checkpoints/best.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 747298345,
+        "stranded_sha256_hex": "9a2ca018d2870723c17222774b4e4b0e032d4907dd534576a14c03ca4e38f910",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/labs/long_context/checkpoints/latest.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 3865491981,
+        "stranded_sha256_hex": "51b0f0c5e8da21b03462121d7b20d1e3c5b36e67851a62737c0f0ef4cdde3370",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/labs/tiny_shakespeare/checkpoints/best.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 42997969,
+        "stranded_sha256_hex": "f5946d0082db3da9e6d1ec30292bdb2670ee9f621a7ba28d345163e5826fc810",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/labs/tiny_shakespeare/checkpoints/latest.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 42997969,
+        "stranded_sha256_hex": "f5946d0082db3da9e6d1ec30292bdb2670ee9f621a7ba28d345163e5826fc810",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/labs/tinystories/checkpoints/best.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 747298345,
+        "stranded_sha256_hex": "9b2d21aa5c1737bf5d45a52f59bd982c51dd42ebc651064835cd966c94026dda",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/labs/tinystories/checkpoints/latest.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 3865481995,
+        "stranded_sha256_hex": "ba568d9b6a7bad7f8b9787b6a81a9f02607a41e2d59aa5001c4cff51db87c91b",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/labs/tinystories/data/train.bin",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 947984012,
+        "stranded_sha256_hex": "b04350cd39c5737a936ea1221624fc8c070f9b70cebe6b9ee5aba91887c097cc",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/labs/tinystories/data/val.bin",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 9531836,
+        "stranded_sha256_hex": "f0d47c000fdf2f7fbae1159832002b079a338cfde9ce4c5f65413da68386f5be",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/pretrain/checkpoints/best.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 747298345,
+        "stranded_sha256_hex": "aa7df6d570f62400d4fcb1529fa6d301840e4bcc291d964bdd835b7a3857187a",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/pretrain/checkpoints/latest.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 3865491981,
+        "stranded_sha256_hex": "d3a533ea7ac7687e599f0763451ef77ed05076adb4ad9944cf2e5c2d58aa4cf8",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/pretrain/data/train.bin",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 5000000000,
+        "stranded_sha256_hex": "0385bc5b28e3aba5d1d489f26791ada56cbfba7ce8290c0954e61bb846dd459f",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/pretrain/data/val.bin",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 10000000,
+        "stranded_sha256_hex": "58a333b48d0d99f34f1705bb243f110caa14ed8736bf487bb84e40394b6e8cc5",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/sft/checkpoints/best.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 747298345,
+        "stranded_sha256_hex": "2d7382ded53550686778be32f3a88e09392c1910f76f35696e29b0830ec7ca28",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/sft/checkpoints/latest.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 3865481483,
+        "stranded_sha256_hex": "953f64a5afc22a7e06b564def8cbb256d1c402322aa90b27cec07581880ff86c",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/sft/data/sft_cache.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 4502905,
+        "stranded_sha256_hex": "8be3be7287c375b11f488c6e7056904b67675e6b4ba4b3c92fdbaeff24aa5e21",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/sft/data/sft_coder_4k_cache.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 289737199,
+        "stranded_sha256_hex": "9dff79b57b5aa8e5d70e61e086f2d6e679321452d0624573d40d6097c5aaf9bb",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/sft/data/sft_instruct_4k_cache.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 232152065,
+        "stranded_sha256_hex": "d57f48499fa43d3f4bc20b3629632848be5b7aa2bc0e27bfbd2312f5b52fb15b",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/commercial-7h/continue-2280-20261209-164739/checkpoints/latest.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 3865481483,
+        "stranded_sha256_hex": "9552be2f816fb0b0e3c923c6166c81fe73ea139da6ab7e2ec6c277f0824a9a22",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/commercial-7h/continue-3040-20261209-232515/checkpoints/latest.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 3865481483,
+        "stranded_sha256_hex": "c20c2d1f7128b530faed14d8e798627df5ec5b7873684c8b454567da7899df4e",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/checkpoints/best.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 747298345,
+        "stranded_sha256_hex": "ec17e4b111c0a6ab1e6d5f294df4c63d29ce1b95315a513541a6a55a55a05d0e",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/checkpoints/latest.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 3865481483,
+        "stranded_sha256_hex": "e179e6ec5b912d6db8efea7c1120f664297ce23f57fe30821f1d5dcac0f43e8b",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/repro-36k/baseline-a/checkpoints/best.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 747298345,
+        "stranded_sha256_hex": "212a142421f408a1b9ff84141b0da0d0fc1f3d60e3ccf978e5f6a542fec508fd",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/repro-36k/baseline-a/checkpoints/latest.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 3865481483,
+        "stranded_sha256_hex": "68e56fce891b2c14b7a55fd10f88b70af81a0387a0ab42d60b9105bc8ff9fab3",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/repro-36k/baseline-b/checkpoints/best.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 747298345,
+        "stranded_sha256_hex": "212a142421f408a1b9ff84141b0da0d0fc1f3d60e3ccf978e5f6a542fec508fd",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/repro-36k/baseline-b/checkpoints/latest.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 3865481483,
+        "stranded_sha256_hex": "68e56fce891b2c14b7a55fd10f88b70af81a0387a0ab42d60b9105bc8ff9fab3",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/symon-322m-coder/checkpoints/best.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 747298345,
+        "stranded_sha256_hex": "e79d29a22fadd34ac2c6e4bf864fd46f9a68fc9e8f4bc7e9c988c5f4ae5ff50f",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/symon-322m-coder/checkpoints/latest.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 3865481483,
+        "stranded_sha256_hex": "464321ed1a2d74126aebc88066d005d6cc3032ab3653d0648bb9fb1c7fa83a63",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/symon-322m-instruct-4k/checkpoints/best.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 747298345,
+        "stranded_sha256_hex": "f1cd5accbbecaf3945b4377a533fb7065cf9117ed78c4129fbc404c843bb9b63",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-322m-instruct/sft/runs/symon-322m-instruct-4k/checkpoints/latest.pt",
+        "classification": "recoverable_from_stranded_only",
+        "stranded_bytes": 3865481483,
+        "stranded_sha256_hex": "fbcf8a91211d9d5060c5367caf4a6c9e943091e45ab766822c2621f9bdbd8232",
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": null,
+        "local_sha256_hex": null
+      },
+      {
+        "key": "symon-generate/checkpoints/best.pt",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 429051,
+        "local_sha256_hex": "fefe0805e6927fed06166b9c82c161596cba9af32a29bafaf1013c3e8a983f83"
+      },
+      {
+        "key": "symon-generate/checkpoints/latest.pt",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 846457,
+        "local_sha256_hex": "2699173b3c81c18e178ed85220e715381b8a920ffb202da119e412bceba9aab4"
+      },
+      {
+        "key": "symon-generate/exports/symon-generate.safetensors",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 419838,
+        "local_sha256_hex": "de4d503e514ac096bc7dc5a085620374c49969fc99b126cc90cacb863020df5b"
+      },
+      {
+        "key": "symon-generate/exports/symon_unet_core.safetensors",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 350112,
+        "local_sha256_hex": "8aab2b79923d100f95f1bc8af0da4c7b2bdf26a20dedfb2af01dedb898deb1ea"
+      },
+      {
+        "key": "symon-generate/exports/symon_vae_core.safetensors",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 69438,
+        "local_sha256_hex": "c6abea1f91abf7c3b98b48ba1d2cf4daafc6dcfde7bf478c9203c86f146ff840"
+      },
+      {
+        "key": "symon-restyle/checkpoints/best.pt",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 429051,
+        "local_sha256_hex": "a7f1ad262649b711c1901181b924de0b24fd31ff78d574a82786f92c08d54a4b"
+      },
+      {
+        "key": "symon-restyle/checkpoints/latest.pt",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 846457,
+        "local_sha256_hex": "c7d6ecadbec10eb930d2e8940d272c6e7a44f0d2928704f6d86917d34270a3d1"
+      },
+      {
+        "key": "symon-restyle/exports/symon-restyle.safetensors",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 419838,
+        "local_sha256_hex": "381e2997a61cec610c7d9c1a0ba4009771bef780801e6dd6896e74619e95b691"
+      },
+      {
+        "key": "symon-restyle/exports/symon_unet_core.safetensors",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 350104,
+        "local_sha256_hex": "191cfb4e34e04b851587c58f76cb7bcdfb725dd78b0cc47ba7e48805c4920163"
+      },
+      {
+        "key": "symon-restyle/exports/symon_vae_core.safetensors",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 69438,
+        "local_sha256_hex": "dbb10001a1572879746af413509a3ba4029a8f3ae623c1ed9ab56d09c62a4c86"
+      },
+      {
+        "key": "symon-sticker/checkpoints/best.pt",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 625681,
+        "local_sha256_hex": "e79e67e7c9624ae34f5e2dca613143f3164b854686d65ddabdc48dfaa9b5f7c3"
+      },
+      {
+        "key": "symon-sticker/checkpoints/latest.pt",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 3724857,
+        "local_sha256_hex": "92291f886590f4f81db4a5c0f50aa667c8424410a07928c1cedf1a02767ab6ff"
+      },
+      {
+        "key": "symon-sticker/exports/symon-sticker.safetensors",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 611080,
+        "local_sha256_hex": "f11e2681ff04684114b63badc21214d13b34261187e1c78baa8edbf992c204fa"
+      },
+      {
+        "key": "symon-sticker/exports/symon_vision_core.safetensors",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 113880,
+        "local_sha256_hex": "e4862701e59c7fed8b7d7c3d82888b0a11edb3ecbc6db54885ffeb90cc1e51f2"
+      },
+      {
+        "key": "symon-upscale/checkpoints/best.pt",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 246337,
+        "local_sha256_hex": "26bae02aa164a1fbcc50e21c2533b6796cbb06d422c5d08237f8244cf9694454"
+      },
+      {
+        "key": "symon-upscale/checkpoints/latest.pt",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 1078623,
+        "local_sha256_hex": "b95075976f50ee9c1e81aac81753f6689d5bfae1679b0004832b3d0fb4ca422c"
+      },
+      {
+        "key": "symon-upscale/exports/symon-upscale.safetensors",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 232814,
+        "local_sha256_hex": "0053c38ea4136d34020ead9ef583bfd96a6716bbd538974006750d54e3339d47"
+      },
+      {
+        "key": "symon-upscale/exports/symon_vision_core.safetensors",
+        "classification": "local_weights_unsynced",
+        "stranded_bytes": null,
+        "stranded_sha256_hex": null,
+        "live_bytes": null,
+        "live_sha256_hex": null,
+        "local_bytes": 113880,
+        "local_sha256_hex": "d293a638d9e5f83935f2d4dd302b46c04ee23b57c12fb5325d9540f8e3967214"
+      }
+    ]
+  }
+}

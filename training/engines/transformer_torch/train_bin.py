@@ -27,11 +27,7 @@ import argparse
 import json
 import math
 import os
-import platform
-import socket
-import subprocess
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
 os.environ.setdefault("TRITON_DEFAULT_FP_FUSION", "1")
@@ -50,6 +46,8 @@ _REPO_ROOT = str(_Path(__file__).resolve().parent)
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
+import ckpt_io
+from ckpt_io import REQUIRED_CKPT_KEYS, capture_rng_state, restore_rng_state
 from config_322m import ModelConfig, TrainConfig
 from transformer_322m import ModernTransformerLM
 
@@ -183,67 +181,7 @@ def generate_preview(
 # CHECKPOINTING (Resumable latest.pt + Lightweight BF16 best.pt)
 # =============================================================================
 def collect_env_metadata(mcfg: ModelConfig, tcfg: TrainConfig) -> dict:
-    """Capture exact hardware, driver, library, and training config metadata for reproducibility."""
-    try:
-        import triton
-        triton_ver = getattr(triton, "__version__", "unknown")
-    except Exception:
-        triton_ver = None
-
-    try:
-        driver_ver = subprocess.check_output(
-            ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
-            text=True,
-            timeout=5,
-        ).strip().splitlines()[0]
-    except Exception:
-        driver_ver = None
-
-    props = torch.cuda.get_device_properties(0) if torch.cuda.is_available() else None
-    return {
-        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-        "hostname": socket.gethostname(),
-        "os": f"{platform.system()} {platform.release()}",
-        "python_version": platform.python_version(),
-        "torch_version": torch.__version__,
-        "cuda_version": torch.version.cuda,
-        "cudnn_version": torch.backends.cudnn.version(),
-        "triton_version": triton_ver,
-        "driver_version": driver_ver,
-        "gpu_name": props.name if props else None,
-        "gpu_vram_gb": round(props.total_memory / (1024 ** 3), 2) if props else None,
-        "precision": "bfloat16",
-        "model_config": mcfg.to_dict(),
-        "train_config": tcfg.__dict__,
-    }
-
-
-def capture_rng_state() -> dict:
-    """Capture Python/NumPy/PyTorch/CUDA RNG states for exact resume reproducibility."""
-    state: dict = {
-        "torch": torch.get_rng_state(),
-        "numpy": np.random.get_state(),
-    }
-    if torch.cuda.is_available():
-        state["torch_cuda"] = torch.cuda.get_rng_state()
-    return state
-
-
-def restore_rng_state(state: dict | None) -> bool:
-    """Restore saved RNG states if present in a checkpoint. Returns True when restored."""
-    if not isinstance(state, dict):
-        return False
-    restored = False
-    if "torch" in state:
-        torch.set_rng_state(state["torch"])
-        restored = True
-    if "numpy" in state:
-        np.random.set_state(state["numpy"])
-        restored = True
-    if "torch_cuda" in state and torch.cuda.is_available():
-        torch.cuda.set_rng_state(state["torch_cuda"])
-        restored = True
-    return restored
+    return ckpt_io.collect_env_metadata(mcfg, tcfg)
 
 
 def load_weights_only(
@@ -253,63 +191,13 @@ def load_weights_only(
     rope_theta: float | None = None,
     grad_ckpt: bool = False,
 ) -> tuple[ModelConfig, dict[str, torch.Tensor], dict]:
-    """
-    Load ONLY model weights from a checkpoint (for --init-from mid-training / SFT)
-    with optional context_len / rope_theta overrides and stripped _orig_mod keys.
-    """
-    if not ckpt_path.is_file():
-        raise FileNotFoundError(f"Init checkpoint not found: {ckpt_path}")
-    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
-    if "model_config" not in ckpt or "model_state_dict" not in ckpt:
-        raise ValueError(f"Invalid checkpoint (missing model_config/model_state_dict): {ckpt_path}")
-    mcfg = ModelConfig.from_dict(ckpt["model_config"])
-    if context_len is not None:
-        mcfg.context_len = int(context_len)
-    if rope_theta is not None:
-        mcfg.rope_theta = float(rope_theta)
-    mcfg.use_grad_checkpoint = grad_ckpt
-    clean_sd = {k.replace("._orig_mod.", "."): v for k, v in ckpt["model_state_dict"].items()}
-    return mcfg, clean_sd, ckpt
-
-
-def load_resume_checkpoint(latest_path: Path) -> tuple[dict, Path]:
-    """Load a resumable checkpoint, preferring latest.pt and falling back to
-    latest.pt.prev. Raises RuntimeError if neither file exists OR if neither
-    is loadable — --resume MUST NOT silently start fresh (that's what
-    omitting --resume is for). See train_bin tests for coverage.
-    """
-    prev_path = latest_path.with_suffix(".pt.prev")
-    last_err: str | None = None
-    for candidate in (latest_path, prev_path):
-        if not candidate.exists():
-            continue
-        try:
-            ckpt = torch.load(candidate, map_location="cpu", weights_only=False)
-            return ckpt, candidate
-        except Exception as exc:  # noqa: BLE001 — any torch.load error is a load failure
-            last_err = f"{candidate}: {exc}"
-            print(f"  WARN: torch.load({candidate}) failed ({exc})")
-    if last_err:
-        raise RuntimeError(
-            f"--resume: no valid checkpoint found; tried {latest_path} and {prev_path}; "
-            f"last error: {last_err}"
-        )
-    raise RuntimeError(
-        f"--resume: no checkpoint found at {latest_path} or {prev_path}. "
-        f"Omit --resume to start a fresh run, or populate one of these files first."
+    return ckpt_io.load_weights_only(
+        ckpt_path, context_len=context_len, rope_theta=rope_theta, grad_ckpt=grad_ckpt, torch_mod=torch
     )
 
 
-REQUIRED_CKPT_KEYS = (
-    "model_state_dict",
-    "optimizer_state_dict",
-    "rng_state",
-    "model_config",
-    "train_config",
-    "step",
-    "best_val_loss",
-    "tokens_seen",
-)
+def load_resume_checkpoint(latest_path: Path) -> tuple[dict, Path]:
+    return ckpt_io.load_resume_checkpoint(latest_path, torch_mod=torch)
 
 
 def save_latest_checkpoint(
@@ -322,75 +210,9 @@ def save_latest_checkpoint(
     best_val_loss: float,
     tokens_seen: int,
 ) -> None:
-    """Publish-after-verify checkpoint write.
-
-    Only publishes `path` after the serialized checkpoint re-parses and the
-    recorded `step` matches the caller's argument. On any failure, the old
-    `path` is left untouched. The previous known-good `path` is preserved as
-    `path + ".prev"` BEFORE the atomic rename, so a subsequent resume has a
-    fallback if the newly-published file is corrupted on disk later.
-
-    Callers must invoke this ONLY from a post-optimizer.step() code point —
-    saving from an outer `finally` after a mid-step exception can serialize
-    partially-updated optimizer state. See the loop in main() for the single
-    legitimate call site inside the step cadence.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_suffix(".pt.tmp")
-    prev_path = path.with_suffix(".pt.prev")
-    payload = {
-        "model_state_dict": model.clean_state_dict(),
-        "optimizer_state_dict": optimizer.state_dict(),
-        "rng_state": capture_rng_state(),
-        "model_config": mcfg.to_dict(),
-        "train_config": tcfg.__dict__,
-        "step": step,
-        "best_val_loss": best_val_loss,
-        "tokens_seen": tokens_seen,
-        "tokenizer": "gpt2",
-    }
-    # Write to the tmp file. If this raises mid-write, tmp_path is left on
-    # disk but `path` is unchanged. Cleanup on failure.
-    try:
-        torch.save(payload, tmp_path)
-    except Exception:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except Exception:
-            pass
-        raise
-    # Verify the published artifact by reloading and sanity-checking keys and
-    # the step we just claimed. If verification fails the existing `path` is
-    # NOT overwritten — the resume fallback at startup still has the previous
-    # known-good file.
-    try:
-        verify = torch.load(tmp_path, map_location="cpu", weights_only=False)
-    except Exception as exc:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except Exception:
-            pass
-        raise RuntimeError(f"save_latest_checkpoint: verify reload failed: {exc}") from exc
-    missing = [k for k in REQUIRED_CKPT_KEYS if k not in verify]
-    if missing:
-        tmp_path.unlink(missing_ok=True)
-        raise RuntimeError(f"save_latest_checkpoint: verify missing keys {missing}")
-    if int(verify.get("step", -1)) != int(step):
-        tmp_path.unlink(missing_ok=True)
-        raise RuntimeError(
-            f"save_latest_checkpoint: verify step {verify.get('step')!r} != expected {step}"
-        )
-    # Preserve the previous known-good so resume has a fallback if the newly
-    # published file is later corrupted on disk (bitflip, mid-copy during a
-    # botched manual rsync, etc).
-    if path.exists():
-        try:
-            path.replace(prev_path)
-        except Exception:
-            # If we can't preserve prev, still publish — losing the fallback
-            # is strictly better than losing the newly verified checkpoint.
-            pass
-    tmp_path.replace(path)  # Atomic rename — path is either prev+tmp or new
+    ckpt_io.save_latest_checkpoint(
+        path, model, optimizer, mcfg, tcfg, step, best_val_loss, tokens_seen, torch_mod=torch
+    )
 
 
 def save_best_inference_checkpoint(
@@ -401,23 +223,9 @@ def save_best_inference_checkpoint(
     val_loss: float,
     tokens_seen: int,
 ) -> None:
-    """Save lightweight BF16 weights (~615 MB on SSD) for fast Step 2D sample.py loading."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_suffix(".pt.tmp")
-    bf16_state = {k: v.detach().to(torch.bfloat16).cpu() for k, v in model.clean_state_dict().items()}
-    torch.save(
-        {
-            "model_state_dict": bf16_state,
-            "model_config": mcfg.to_dict(),
-            "step": step,
-            "val_loss": val_loss,
-            "tokens_seen": tokens_seen,
-            "tokenizer": "gpt2",
-            "dtype": "bfloat16",
-        },
-        tmp_path,
+    ckpt_io.save_best_inference_checkpoint(
+        path, model, mcfg, step, val_loss, tokens_seen, torch_mod=torch
     )
-    tmp_path.replace(path)
 
 
 # =============================================================================
@@ -716,7 +524,7 @@ def main() -> None:
         # The recovery point is the most recent save_every-boundary save,
         # which is the one still sitting at `latest_path` (or its preserved
         # fallback at `latest.pt.prev`). Resume with:
-        #     python learn_by_bin/train_bin.py --resume ...
+        #     python training/engines/transformer_torch/train_bin.py --resume ...
         interrupted = True
         print(
             f"\n[Ctrl+C] Interrupted at step {step}. NOT saving — would risk clobbering "

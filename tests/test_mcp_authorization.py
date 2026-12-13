@@ -13,6 +13,7 @@ Covers:
 """
 from __future__ import annotations
 
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -22,9 +23,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PORTAL_DIR = REPO_ROOT / "portal"
 MCP_DIR = REPO_ROOT / "bridges" / "mcp-outputs" / "symon-mcp"
 
-for p in (str(PORTAL_DIR), str(MCP_DIR)):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+if str(PORTAL_DIR) not in sys.path:
+    sys.path.insert(0, str(PORTAL_DIR))
 
 
 class _FakeResponse:
@@ -156,12 +156,13 @@ class McpAuthorizationTests(unittest.TestCase):
         # No X-Forwarded-Host → _is_remote_host is False; SYMON_REQUIRE_AUTH
         # is not set in this test env → the gate is intentionally skipped
         # to keep dev ergonomics on 127.0.0.1.
-        _ScriptedConn.auth_status = 401  # would 401 if auth were checked
-        resp = self._client().post(
-            "/mcp",
-            data='{"jsonrpc":"2.0","method":"tools/list","id":1}',
-            headers={"Host": "127.0.0.1:8000"},
-        )
+        with mock.patch.dict(os.environ, {"SYMON_REQUIRE_AUTH": "0"}, clear=False):
+            _ScriptedConn.auth_status = 401  # would 401 if auth were checked
+            resp = self._client().post(
+                "/mcp",
+                data='{"jsonrpc":"2.0","method":"tools/list","id":1}',
+                headers={"Host": "127.0.0.1:8000"},
+            )
         self.assertEqual(resp.status_code, 200, f"loopback dev path should pass, got {resp.status_code}")
         paths = [p for _, p in _ScriptedConn.calls]
         self.assertFalse(any(p.startswith("/api/auth/check") for p in paths),
@@ -189,6 +190,10 @@ class McpAuthorizationTests(unittest.TestCase):
             spec.loader.exec_module(mod)
         finally:
             _sys.path[:] = before
+            _sys.modules.pop("hooks", None)
+            for k in list(_sys.modules):
+                if k.startswith("hooks."):
+                    _sys.modules.pop(k, None)
             if shadowed is not None:
                 _sys.modules["hooks"] = shadowed
             for k, v in shadowed_subs.items():

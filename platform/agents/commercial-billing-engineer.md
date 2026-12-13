@@ -19,7 +19,7 @@ skills:
 Verify Stripe Managed Payments, webhook signature verification, tax codes (`txcd_10105001`), idempotent wallet ledgers, and StoreKit/Play parity.
 
 ## Required Operating Standards
-- Follow `/home/google/SymonStack/AGENTS.md`, `.agents/rules/architecture.md`, `.agents/skills/symoneural-architecture/SKILL.md`, `docs/ARCHITECTURAL-COVERAGE-REGISTER.md`, `docs/SECURITY-AND-PERMISSIONS.md`, and `docs/EXECUTIVE-DASHBOARD.md`.
+- Follow `/home/google/SymonStack/AGENTS.md`, `.agents/rules/architecture.md`, `.agents/rules/git-checkpoints.md`, `.agents/skills/symoneural-architecture/SKILL.md`, `.agents/skills/symoneural-progressive-development/SKILL.md`, `docs/ARCHITECTURAL-COVERAGE-REGISTER.md`, `docs/SECURITY-AND-PERMISSIONS.md`, and `docs/EXECUTIVE-DASHBOARD.md`.
 - Enforce SymonCloud storage checks (`bash /home/google/SymonStack/scripts/symoncloud_storage.sh guard`) before heavy builds.
 - Report only verified file paths, symbols, commands, and observed test outputs.
 

@@ -59,23 +59,23 @@ SymonStack/
 Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when claiming full NVIDIA 16 GB VRAM, and ensure no competing LLM trainer holds the GPU before launching CUDA runs:
 
 ```bash
-bash scripts/symon-compare/01_preflight.sh
+bash scripts/symon_model_ops.sh symon-compare preflight
 ```
 
 ### Step 2 — Prepare Owned Data & Manifest
 Creates `training/symon-compare/{data,checkpoints,runs,exports}` and validates dataset provenance (`mvtec` strictly blocked):
 
 ```bash
-bash scripts/symon-compare/02_prepare_data.sh
+bash scripts/symon_model_ops.sh symon-compare prepare
 ```
 
 ### Step 3 — Train & Transfer Shared Symon Core (`.safetensors`)
 Controlled engineering optimizations (no shortcuts): mixed-precision `BF16` autocast, `channels_last` NHWC layout on Conv2d layers, TF32 tensor cores, and shared core `.safetensors` reuse:
 
 ```bash
-SYMON_TRAINING_DEVICE=cpu bash scripts/symon-compare/03_train.sh check   # safe offline verification
-bash scripts/symon-compare/03_train.sh smoke                             # short verified run + held-out eval + core export
-bash scripts/symon-compare/03_train.sh run                               # full GPU BF16 run
+SYMON_TRAINING_DEVICE=cpu bash scripts/symon_model_ops.sh symon-compare train check   # safe offline verification
+bash scripts/symon_model_ops.sh symon-compare train smoke                             # short verified run + held-out eval + core export
+bash scripts/symon_model_ops.sh symon-compare train run                               # full GPU BF16 run
 ```
 
 Monitor live progress at:
@@ -86,7 +86,7 @@ Monitor live progress at:
 Runs held-out verification and audits BF16 `.safetensors` artifacts under `training/symon-compare/exports/`:
 
 ```bash
-bash scripts/symon-compare/04_export_and_verify.sh
+bash scripts/symon_model_ops.sh symon-compare export
 ```
 
 ---
@@ -94,7 +94,7 @@ bash scripts/symon-compare/04_export_and_verify.sh
 ## 4. Commissioning & Activation
 
 ```bash
-bash scripts/symon-compare/05_commission.sh
+bash scripts/symon_model_ops.sh symon-compare commission
 ```
 
 Once held-out proof gates pass:

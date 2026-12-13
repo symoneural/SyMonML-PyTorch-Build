@@ -138,11 +138,23 @@ def run_preflight(quick: bool = False) -> dict[str, Any]:
     else:
         add("symoncloud_catalog", False, "SymonBuilds/.symoncloud-catalog.json not found", warning=True)
 
-    # 6. Toolchains & runtimes
+    # 6. Toolchains & runtimes (worktree-aware for gitignored .venv / C++ binary)
+    runtime_roots = [REPO_ROOT]
+    if REPO_ROOT.parent.name == ".worktrees":
+        runtime_roots.append(REPO_ROOT.parent.parent)
+    runtime_roots.append(Path("/home/google/SymonStack"))
+
+    def _find_runtime(rel_path: str) -> str | None:
+        for base in runtime_roots:
+            cand = base / rel_path
+            if cand.exists():
+                return str(cand)
+        return None
+
     swift_bin = shutil.which("swift", path=f"{Path.home()}/.local/share/swiftly/toolchains/6.4.0/usr/bin:{os.environ.get('PATH','')}")
     toolchains = {
         "git": shutil.which("git"),
-        "python_venv": str(REPO_ROOT / ".venv/bin/python") if (REPO_ROOT / ".venv/bin/python").is_file() else None,
+        "python_venv": _find_runtime(".venv/bin/python"),
         "node": shutil.which("node"),
         "cargo": shutil.which("cargo"),
         "swift_6_4": swift_bin,
@@ -152,7 +164,7 @@ def run_preflight(quick: bool = False) -> dict[str, Any]:
         "qemu": shutil.which("qemu-system-x86_64"),
         "rclone": shutil.which("rclone"),
         "nvcc": "/usr/local/cuda/bin/nvcc" if Path("/usr/local/cuda/bin/nvcc").exists() else None,
-        "llama_server": str(REPO_ROOT / "engine/cpp/build/bin/llama-server") if (REPO_ROOT / "engine/cpp/build/bin/llama-server").exists() else None,
+        "llama_server": _find_runtime("engine/cpp/build/bin/llama-server"),
     }
     missing_tc = [k for k, v in toolchains.items() if not v]
     add("core_toolchains", not missing_tc, f"All 12 core toolchains present" if not missing_tc else f"Missing: {missing_tc}")

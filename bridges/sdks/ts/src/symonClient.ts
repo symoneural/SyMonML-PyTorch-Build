@@ -37,8 +37,18 @@ const API_STDIO_SCRIPT = path.join(STACK_ROOT, "engine", "api", "stdio_server.py
 const MCP_STDIO_SCRIPT = path.join(STACK_ROOT, "bridges", "mcp-outputs", "symon-mcp", "stdio_server.py");
 
 function resolvePython(): string {
-  const venvPy = path.join(STACK_ROOT, ".venv", "bin", "python");
-  return existsSync(venvPy) ? venvPy : "python3";
+  const envPy = (process.env.SYMON_PYTHON || "").trim();
+  if (envPy && existsSync(envPy)) return envPy;
+  let dir = STACK_ROOT;
+  for (let i = 0; i < 6; i += 1) {
+    const candidate = path.join(dir, ".venv", "bin", "python");
+    if (existsSync(candidate)) return candidate;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  const fallback = "/home/google/SymonStack/.venv/bin/python";
+  return existsSync(fallback) ? fallback : "python3";
 }
 
 export function detectLocalTransport(): LocalTransportMode {

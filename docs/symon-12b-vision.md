@@ -55,23 +55,23 @@ SymonStack/
 Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `training/engines/multimodal_omni/`:
 
 ```bash
-bash scripts/symon-12b-vision/01_preflight.sh
+bash scripts/symon_model_ops.sh symon-12b-vision preflight
 ```
 
 ### Step 2 — Prepare Data & Isolated Directories
 Creates/verifies `training/symon-12b-vision/{data,checkpoints,runs,exports}` and validates staged training sources:
 
 ```bash
-bash scripts/symon-12b-vision/02_prepare_data.sh
+bash scripts/symon_model_ops.sh symon-12b-vision prepare
 ```
 
 ### Step 3 — Launch Training (CLI / Detached Shell Only)
 Training launches stay in the terminal / `systemd` while the WebUI acts purely as a live monitor:
 
 ```bash
-bash scripts/symon-12b-vision/03_train.sh check        # verify engine & staging
+bash scripts/symon_model_ops.sh symon-12b-vision train check        # verify engine & staging
 # Once dataset & base checkpoint are staged under training/symon-12b-vision/data/:
-bash scripts/symon-12b-vision/03_train.sh run
+bash scripts/symon_model_ops.sh symon-12b-vision train run
 ```
 
 Monitor live step counters, loss curves, sample outputs, logs, and NVIDIA GPU thermals/power/VRAM at:
@@ -82,7 +82,7 @@ Monitor live step counters, loss curves, sample outputs, logs, and NVIDIA GPU th
 Validate exported HuggingFace/GGUF artifacts and smoke/holdout checks before commissioning:
 
 ```bash
-bash scripts/symon-12b-vision/04_export_and_verify.sh
+bash scripts/symon_model_ops.sh symon-12b-vision export
 ```
 
 ---
@@ -92,7 +92,7 @@ bash scripts/symon-12b-vision/04_export_and_verify.sh
 Run the commissioning verification checklist:
 
 ```bash
-bash scripts/symon-12b-vision/05_commission.sh
+bash scripts/symon_model_ops.sh symon-12b-vision commission
 ```
 
 Once verified:

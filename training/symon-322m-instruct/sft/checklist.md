@@ -1,6 +1,6 @@
 # Checklist — Track 11 · Full-Weight ChatML Instruction SFT
 
-Recommended Final Checkpoint: `learn_by_interaction/sft_chat_322m/checkpoints/best.pt`
+Recommended Final Checkpoint: `training/symon-322m-instruct/sft/checkpoints/best.pt`
 
 - [ ] Format `50k–100k` clean dialogues (SmolTalk/UltraChat + your `sessions/interactions.jsonl`) into `data/`
 - [ ] Verify `ignore_index=-100` unit test (zero gradient on prompt tokens) using spare vocab IDs `50257/50258`

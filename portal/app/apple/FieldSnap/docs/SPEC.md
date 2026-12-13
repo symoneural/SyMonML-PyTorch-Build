@@ -1,0 +1,10 @@
+# FieldSnap — Product Specification
+
+- **Application ID:** `fieldsnap` (`com.symonsays.fieldsnap`) · **Version:** `1.0 (1)`
+- **Target Devices:** iPhone (iOS 17+) & iPad (iPadOS 17+ adaptive regular-width layout)
+- **Customer Problem:** Travelers and marketplace sellers (eBay, Poshmark, Depop, Etsy, Mercari, Facebook Marketplace) accidentally leak home GPS coordinates and camera metadata when posting listing photos, waste time manually cropping photos to marketplace and print aspect ratios, and struggle to track travel or sourcing receipts offline without paying recurring SaaS fees.
+- **Solution & Core Features:**
+  1. **Zero-Cloud EXIF Inspector & One-Tap GPS Scrubber (`ExifScrubberEngine` + `ScrubberTabView`):** Parses binary JPEG APP1/EXIF/GPS/XMP/IPTC/COM segments on-device, surfaces GPS coordinates, camera make/model, software, and timestamps with a clear privacy risk badge, and strips sensitive metadata in one tap while optionally preserving ICC color profiles and orientation. Includes a built-in synthetic GPS-tagged sample photo for instant verification without requiring photo permissions.
+  2. **Batch Aspect Crops (`AspectCropEngine` + `CropLabTabView`):** Calculates and executes pixel-accurate batch aspect ratio crops for marketplace listings (`1:1` Poshmark/Depop/Mercari, `4:3` eBay/Etsy, `4:5` Portrait, `9:16` Story) and standard prints (`4×6`, `5×7`, `8×10`, `Passport 1:1`), complete with anchor alignment, DPI print-size preview, resolution warnings, and lossless pixel cropping.
+  3. **Offline Expense CSV Vault (`ExpenseVaultStore` + `ExpenseVaultTabView`):** Persistent local Application Support JSON ledger for travel and seller expenses with multi-currency totals, category summaries, trip/listing tags, reimbursable flags, scrubbed-receipt tracking, and RFC 4180 CSV + Markdown report export via system Share Sheet.
+- **Competitor Differentiation:** 100% zero-cloud on-device processing, zero accounts or telemetry, combined EXIF GPS scrubbing + batch marketplace/print cropping + offline expense CSV vault for a single **$4.99 One-Time Purchase** instead of $5–$12/month subscriptions.

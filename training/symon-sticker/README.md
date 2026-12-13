@@ -16,9 +16,9 @@
 ## Quick Commands (`.venv` Integrated)
 
 ```bash
-bash scripts/symon-sticker/01_preflight.sh
-bash scripts/symon-sticker/02_prepare_data.sh
-bash scripts/symon-sticker/03_train.sh smoke       # or 'run' for full CUDA BF16 training
-bash scripts/symon-sticker/04_export_and_verify.sh
-bash scripts/symon-sticker/05_commission.sh
+bash scripts/symon_model_ops.sh symon-sticker preflight
+bash scripts/symon_model_ops.sh symon-sticker prepare
+bash scripts/symon_model_ops.sh symon-sticker train smoke       # or 'run' for full CUDA BF16 training
+bash scripts/symon_model_ops.sh symon-sticker export
+bash scripts/symon_model_ops.sh symon-sticker commission
 ```

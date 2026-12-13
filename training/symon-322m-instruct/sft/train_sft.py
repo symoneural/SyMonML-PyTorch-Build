@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
-learn_by_interaction/sft_chat_322m/train_sft.py — Standalone Assistant-Masked Chat SFT
+training/symon-322m-instruct/sft/train_sft.py — Standalone Assistant-Masked Chat SFT
 ======================================================================================
 Transforms the 322M FineWeb-Edu base Transformer into a coherent conversational
 assistant that answers concisely and stops cleanly on <|endoftext|>.
 
 Key features:
-  - 100% standalone inside learn_by_interaction/ (imports ONLY sibling config_322m & transformer_322m)
+  - Uses shared `training/engines/transformer_torch/` (`config_322m` & `transformer_322m`)
   - Initializes weights from any *.pt checkpoint (--init-from) with a fresh AdamW optimizer
   - Streams high-quality chat datasets (HuggingFaceTB/smoltalk, HuggingFaceH4/ultrachat_200k)
-    plus any local human-taught interactions in learn_by_interaction/sessions/interactions.jsonl
+    plus any local human-taught interactions in training/symon-322m-instruct/align/sessions/interactions.jsonl
   - Assistant-only loss masking (-100 on all User/System tokens) so SFT never overwrites English
   - Prints exact structured progress lines (step X/Y | loss | lr | gnorm | tok/s | VRAM | ETA),
     [EVAL step ...] val_loss (ppl), and live [SAMPLE] chat replies for terminal & /symontraining UI

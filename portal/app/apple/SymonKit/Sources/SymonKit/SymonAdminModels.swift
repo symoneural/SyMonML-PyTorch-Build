@@ -129,6 +129,7 @@ public struct GpuComputeModeSummary: Codable, Sendable {
 public struct DriveUsageSummary: Codable, Sendable, Identifiable {
     public var id: String { label }
     public let label: String
+    public let role: String?
     public let totalGb: Double
     public let usedGb: Double
     public let freeGb: Double
@@ -136,10 +137,147 @@ public struct DriveUsageSummary: Codable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case label
+        case role
         case totalGb = "total_gb"
         case usedGb = "used_gb"
         case freeGb = "free_gb"
         case pctUsed = "pct_used"
+    }
+}
+
+public struct StrandedStoreSummary: Codable, Sendable {
+    public let exists: Bool
+    public let storeId: String?
+    public let bucket: String?
+    public let xlMetaObjects: Int
+    public let totalBytes: Int64
+    public let totalGib: Double
+    public let status: String
+
+    enum CodingKeys: String, CodingKey {
+        case exists
+        case storeId = "store_id"
+        case bucket
+        case xlMetaObjects = "xl_meta_objects"
+        case totalBytes = "total_bytes"
+        case totalGib = "total_gib"
+        case status
+    }
+}
+
+public struct MinioBucketStorageSummary: Codable, Sendable {
+    public let ok: Bool
+    public let alias: String?
+    public let bucket: String
+    public let mountpoint: String?
+    public let objectCount: Int
+    public let totalBytes: Int64
+    public let totalGib: Double
+    public let error: String?
+    public let strandedPrecutoverStore: StrandedStoreSummary?
+
+    enum CodingKeys: String, CodingKey {
+        case ok
+        case alias
+        case bucket
+        case mountpoint
+        case objectCount = "object_count"
+        case totalBytes = "total_bytes"
+        case totalGib = "total_gib"
+        case error
+        case strandedPrecutoverStore = "stranded_precutover_store"
+    }
+}
+
+public struct UnsyncedWeightsSummary: Codable, Sendable {
+    public let totalCount: Int
+    public let totalGib: Double
+    public let notInLiveMinioCount: Int
+    public let notInLiveMinioGib: Double
+
+    enum CodingKeys: String, CodingKey {
+        case totalCount = "total_count"
+        case totalGib = "total_gib"
+        case notInLiveMinioCount = "not_in_live_minio_count"
+        case notInLiveMinioGib = "not_in_live_minio_gib"
+    }
+}
+
+public struct UnsynchronizedArtifactsSummary: Codable, Sendable {
+    public let trainingWeights: UnsyncedWeightsSummary?
+
+    enum CodingKeys: String, CodingKey {
+        case trainingWeights = "training_weights"
+    }
+}
+
+public struct StorageBackupSummary: Codable, Sendable {
+    public let snapshotCount: Int
+    public let latestSnapshotId: String?
+    public let latestCreatedUtc: String?
+    public let liveDatabaseCount: Int?
+    public let schedulerRunning: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case snapshotCount = "snapshot_count"
+        case latestSnapshotId = "latest_snapshot_id"
+        case latestCreatedUtc = "latest_created_utc"
+        case liveDatabaseCount = "live_database_count"
+        case schedulerRunning = "scheduler_running"
+    }
+}
+
+public struct SymonCloudDevStorageSummary: Codable, Sendable {
+    public let remote: String?
+    public let catalogCount: Int
+    public let totalGib: Double?
+    public let updatedUtc: String?
+
+    enum CodingKeys: String, CodingKey {
+        case remote
+        case catalogCount = "catalog_count"
+        case totalGib = "total_gib"
+        case updatedUtc = "updated_utc"
+    }
+}
+
+public struct PersonalBisyncSummary: Codable, Sendable {
+    public let mountpoint: String?
+    public let separateFromMinioAndDev: Bool?
+    public let freeGb: Double?
+    public let pctUsed: Double?
+    public let logTail: String?
+
+    enum CodingKeys: String, CodingKey {
+        case mountpoint
+        case separateFromMinioAndDev = "separate_from_minio_and_dev"
+        case freeGb = "free_gb"
+        case pctUsed = "pct_used"
+        case logTail = "log_tail"
+    }
+}
+
+public struct SymonCloudStorageSummary: Codable, Sendable {
+    public let devStorage: SymonCloudDevStorageSummary?
+    public let personalGdriveBisync: PersonalBisyncSummary?
+
+    enum CodingKeys: String, CodingKey {
+        case devStorage = "dev_storage"
+        case personalGdriveBisync = "personal_gdrive_bisync"
+    }
+}
+
+public struct StorageOverviewSummary: Codable, Sendable {
+    public let minioBucket: MinioBucketStorageSummary?
+    public let unsynchronizedArtifacts: UnsynchronizedArtifactsSummary?
+    public let backups: StorageBackupSummary?
+    public let symoncloud: SymonCloudStorageSummary?
+
+    enum CodingKeys: String, CodingKey {
+        case minioBucket = "minio_bucket"
+        case unsynchronizedArtifacts = "unsynchronized_artifacts"
+        case backups
+        case symoncloud
     }
 }
 
@@ -401,6 +539,7 @@ public struct AdminOpsOverviewResponse: Codable, Sendable {
     public let activeChatModel: ActiveModelMetaSummary?
     public let watchdog: WatchdogStatusSummary?
     public let drives: [DriveUsageSummary]?
+    public let storage: StorageOverviewSummary?
     public let rcloneTail: String?
     public let billing: AdminBillingSummary?
     public let ide: IdeOverviewSummary?
@@ -416,6 +555,7 @@ public struct AdminOpsOverviewResponse: Codable, Sendable {
         case activeChatModel = "active_chat_model"
         case watchdog
         case drives
+        case storage
         case rcloneTail = "rclone_tail"
         case billing
         case ide
@@ -704,4 +844,56 @@ public struct TrainingMonitorResponse: Codable, Sendable {
         case logTotalLines = "log_total_lines"
         case logText = "log_text"
     }
+}
+
+public struct AdminFeedbackInboxResponse: Codable, Sendable {
+    public let ok: Bool
+    public let items: [FeedbackItemSummary]
+    public let countsByStatus: [String: Int]?
+    public let total: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, items, total
+        case countsByStatus = "counts_by_status"
+    }
+}
+
+public struct AdminUserListResponse: Codable, Sendable {
+    public struct UserEntry: Codable, Sendable, Identifiable {
+        public let id: Int
+        public let email: String
+        public let role: String
+        public let active: Bool
+        public let createdUtc: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, email, role, active
+            case createdUtc = "created_utc"
+        }
+    }
+
+    public let ok: Bool
+    public let users: [UserEntry]
+}
+
+public struct AdminModelsResponse: Codable, Sendable {
+    public let ok: Bool
+    public let models: [TrainingMonitorModelSummary]
+}
+
+public struct AdminBillingGrantResponse: Codable, Sendable {
+    public struct WalletSummary: Codable, Sendable {
+        public let userId: Int?
+        public let email: String?
+        public let balanceTokens: Int
+
+        enum CodingKeys: String, CodingKey {
+            case email
+            case userId = "user_id"
+            case balanceTokens = "balance_tokens"
+        }
+    }
+
+    public let ok: Bool
+    public let wallet: WalletSummary
 }

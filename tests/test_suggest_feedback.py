@@ -34,6 +34,7 @@ from hooks.auth_hook import AuthAccessHook  # noqa: E402
 from hooks.backup_hook import discover_databases  # noqa: E402
 from hooks.billing_hook import BillingLedgerHook  # noqa: E402
 from hooks.feedback_hook import FeedbackInboxHook  # noqa: E402
+from tests._browser_harness import build_vite_bundle  # noqa: E402
 
 
 def _free_port() -> int:
@@ -292,19 +293,10 @@ class TestSuggestBrowserFlow(unittest.TestCase):
         cls.user_data = cls.tmp_dir / "chrome"
         cls.user_data.mkdir()
 
-        vite_bin = REPO_ROOT / "portal" / "web" / "node_modules" / ".bin" / "vite"
-        if not vite_bin.is_file():
+        built, _, msg = build_vite_bundle(REPO_ROOT, cls.dist_dir, timeout=60)
+        if not built:
             shutil.rmtree(cls.tmp_dir, ignore_errors=True)
-            raise unittest.SkipTest("Vite binary missing")
-        build = subprocess.run(
-            [str(vite_bin), "build", str(REPO_ROOT / "portal" / "web"), "--outDir", str(cls.dist_dir), "--emptyOutDir"],
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        if build.returncode != 0:
-            shutil.rmtree(cls.tmp_dir, ignore_errors=True)
-            raise RuntimeError(build.stderr)
+            raise unittest.SkipTest(msg)
 
         cls.auth_db = cls.tmp_dir / "auth.sqlite3"
         cls.billing_db = cls.tmp_dir / "billing.sqlite3"

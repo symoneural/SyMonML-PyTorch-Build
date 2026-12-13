@@ -36,17 +36,30 @@ mkdir -p "${OUT_DIR}/portal/web"
 
 TRACKED_FILES=(
     engine/api/app.py
-    engine/api/hooks/auth_hook.py
-    engine/api/hooks/billing_hook.py
-    engine/api/hooks/chat_guard.py
-    engine/api/hooks/connector_hook.py
-    engine/api/hooks/cpp_hook.py
-    engine/api/hooks/model_hook.py
+    engine/api/dependencies.py
+    engine/api/schemas.py
+    engine/api/stdio_server.py
+    engine/api/webhook_edge.py
     portal/flask_app.py
     portal/requirements-flask.txt
     portal/run_portal.sh
+    portal/design/symon-design-tokens.json
     .gitignore
 )
+for tree in shared engine/api/routes engine/api/hooks; do
+    while IFS= read -r rel; do
+        [[ -n "${rel}" ]] || continue
+        case " ${TRACKED_FILES[*]} " in
+            *" ${rel} "*) ;;
+            *) TRACKED_FILES+=("${rel}") ;;
+        esac
+    done < <(
+        {
+            git -C "${LIVE}" ls-tree -r --name-only "${PRIOR_COMMIT}" "${tree}" 2>/dev/null || true
+            git -C "${LIVE}" ls-tree -r --name-only HEAD "${tree}" 2>/dev/null || true
+        } | sort -u
+    )
+done
 
 extracted=0
 absent=0

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import gc
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -16,17 +17,22 @@ import tiktoken
 import torch
 import torch.nn.functional as F
 
-from config_322m import ModelConfig
 from hooks.chat_guard import (
     NATIVE_STOP_SEQUENCES,
     UNVERIFIED_TOOL_CLAIM_NOTICE,
     StreamingStopGuard,
     contains_unverified_tool_claim,
 )
-from transformer_322m import ModernTransformerLM
-
 
 STACK_ROOT = Path(__file__).resolve().parents[3]
+_ENGINE_TORCH_DIR = str(STACK_ROOT / "training" / "engines" / "transformer_torch")
+if _ENGINE_TORCH_DIR not in sys.path:
+    sys.path.insert(0, _ENGINE_TORCH_DIR)
+
+from config_322m import ModelConfig  # noqa: E402
+from transformer_322m import ModernTransformerLM  # noqa: E402
+
+
 DEFAULT_TRAINING_ROOT = Path(os.environ.get("SYMON_TRAINING_ROOT", str(STACK_ROOT / "training")))
 DEFAULT_CHECKPOINT = Path(
     os.environ.get(
@@ -94,7 +100,10 @@ class ModelRuntimeHook:
             if "model_config" not in ckpt or "model_state_dict" not in ckpt:
                 raise ValueError(f"Unsupported checkpoint format (missing model_config/model_state_dict): {ckpt_path}")
 
-            mcfg = ModelConfig.from_dict(ckpt["model_config"])
+            known_fields = {
+                k: v for k, v in ckpt["model_config"].items() if k in ModelConfig.__dataclass_fields__
+            }
+            mcfg = ModelConfig.from_dict(known_fields)
             mcfg.use_grad_checkpoint = False
             model = ModernTransformerLM(mcfg).to(dtype=torch.bfloat16)
             state = {k.replace("._orig_mod.", "."): v for k, v in ckpt["model_state_dict"].items()}

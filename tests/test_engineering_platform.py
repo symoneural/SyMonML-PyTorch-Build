@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
@@ -63,43 +64,45 @@ class EngineeringPlatformAssetsTests(unittest.TestCase):
 
 class EngineeringAdminApiTests(unittest.TestCase):
     def test_admin_engineering_overview_rbac(self) -> None:
-        os.environ["SYMON_AUTOLOAD"] = "0"
-        os.environ["SYMON_REQUIRE_AUTH"] = "1"
-        from hooks.auth_hook import AuthAccessHook
-        import app as api_module
+        with mock.patch.dict(os.environ, {"SYMON_AUTOLOAD": "0", "SYMON_REQUIRE_AUTH": "1"}):
+            from hooks.auth_hook import AuthAccessHook
+            import app as api_module
 
-        with tempfile.TemporaryDirectory() as td:
-            old_auth = api_module.auth_hook
-            api_module.auth_hook = AuthAccessHook(db_path=Path(td) / "auth.sqlite3")
-            try:
-                api_module.auth_hook.create_user("cust@example.com", role="customer", password="Password123!")
-                api_module.auth_hook.create_user("owner@example.com", role="owner", password="Password123!")
-
-                anon = TestClient(api_module.app)
-                cust = TestClient(api_module.app)
-                owner = TestClient(api_module.app)
+            prev_req_auth = getattr(api_module, "REQUIRE_AUTH_ENV", False)
+            api_module.REQUIRE_AUTH_ENV = True
+            with tempfile.TemporaryDirectory() as td:
+                old_auth = api_module.auth_hook
+                api_module.auth_hook = AuthAccessHook(db_path=Path(td) / "auth.sqlite3")
                 try:
-                    self.assertEqual(anon.get("/api/admin/engineering/overview").status_code, 401)
-                    self.assertEqual(cust.post("/api/auth/login", json={"email": "cust@example.com", "password": "Password123!"}).status_code, 200)
-                    self.assertEqual(cust.get("/api/admin/engineering/overview").status_code, 403)
+                    api_module.auth_hook.create_user("cust@example.com", role="customer", password="Password123!")
+                    api_module.auth_hook.create_user("owner@example.com", role="owner", password="Password123!")
 
-                    self.assertEqual(owner.post("/api/auth/login", json={"email": "owner@example.com", "password": "Password123!"}).status_code, 200)
-                    res = owner.get("/api/admin/engineering/overview")
-                    self.assertEqual(res.status_code, 200)
-                    body = res.json()
-                    self.assertTrue(body["ok"])
-                    self.assertGreaterEqual(body["capabilities"]["total"], 100)
-                    self.assertEqual(body["agents"]["count"], 23)
-                    self.assertEqual(body["skills"]["count"], 20)
-                    self.assertEqual(body["app_factory"]["archetypes"], 12)
-                    self.assertEqual(body["models"]["production_baseline"], "symon-27b")
-                    self.assertFalse(body["separation_policy"]["auto_publish"])
+                    anon = TestClient(api_module.app)
+                    cust = TestClient(api_module.app)
+                    owner = TestClient(api_module.app)
+                    try:
+                        self.assertEqual(anon.get("/api/admin/engineering/overview").status_code, 401)
+                        self.assertEqual(cust.post("/api/auth/login", json={"email": "cust@example.com", "password": "Password123!"}).status_code, 200)
+                        self.assertEqual(cust.get("/api/admin/engineering/overview").status_code, 403)
+
+                        self.assertEqual(owner.post("/api/auth/login", json={"email": "owner@example.com", "password": "Password123!"}).status_code, 200)
+                        res = owner.get("/api/admin/engineering/overview")
+                        self.assertEqual(res.status_code, 200)
+                        body = res.json()
+                        self.assertTrue(body["ok"])
+                        self.assertGreaterEqual(body["capabilities"]["total"], 100)
+                        self.assertEqual(body["agents"]["count"], 23)
+                        self.assertEqual(body["skills"]["count"], 20)
+                        self.assertEqual(body["app_factory"]["archetypes"], 12)
+                        self.assertEqual(body["models"]["production_baseline"], "symon-27b")
+                        self.assertFalse(body["separation_policy"]["auto_publish"])
+                    finally:
+                        anon.close()
+                        cust.close()
+                        owner.close()
                 finally:
-                    anon.close()
-                    cust.close()
-                    owner.close()
-            finally:
-                api_module.auth_hook = old_auth
+                    api_module.auth_hook = old_auth
+                    api_module.REQUIRE_AUTH_ENV = prev_req_auth
 
 
 if __name__ == "__main__":

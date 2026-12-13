@@ -53,6 +53,12 @@ class VisualEnginesTest(unittest.TestCase):
         models = {m["id"]: m for m in reg.get("models") or []}
         self.assertEqual(len(models), 20)
 
+        ops_script = STACK_ROOT / "scripts" / "symon_model_ops.sh"
+        self.assertTrue(ops_script.is_file(), f"Missing {ops_script}")
+        self.assertTrue(os.access(ops_script, os.X_OK), f"Script not executable: {ops_script}")
+        res = subprocess.run(["bash", "-n", str(ops_script)], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+
         for mid in VISUAL_IDS:
             self.assertIn(mid, models, f"Missing {mid} in training/registry.json")
             m = models[mid]
@@ -61,19 +67,15 @@ class VisualEnginesTest(unittest.TestCase):
             self.assertTrue((TRAINING_ROOT / mid / "recipe.json").is_file())
             self.assertTrue((TRAINING_ROOT / mid / "README.md").is_file())
             self.assertTrue((STACK_ROOT / "docs" / f"{mid}.md").is_file())
-            sdir = STACK_ROOT / "scripts" / mid
-            for sname in (
-                "01_preflight.sh",
-                "02_prepare_data.sh",
-                "03_train.sh",
-                "04_export_and_verify.sh",
-                "05_commission.sh",
-            ):
-                sp = sdir / sname
-                self.assertTrue(sp.is_file(), f"Missing {sp}")
-                self.assertTrue(os.access(sp, os.X_OK), f"Script not executable: {sp}")
-                res = subprocess.run(["bash", "-n", str(sp)], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 0, res.stderr)
+            if mid == "symon-sticker":
+                chk = subprocess.run(
+                    ["bash", str(ops_script), mid, "train", "check"],
+                    env={**os.environ, "SYMON_TRAINING_DEVICE": "cpu"},
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
 
     def test_02_mvtec_commercial_block_enforced(self) -> None:
         with tempfile.TemporaryDirectory() as td:

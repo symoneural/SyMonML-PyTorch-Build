@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Symon Mining OS — Allwinner H616 CB6-V10 Control Board Candidate DTS (Telemetry/OEM Only) */
+/dts-v1/;
+
+/ {
+	model = "SyMoNeuRaL Whatsminer CB6-V10 H616 Candidate";
+	compatible = "symonsays,whatsminer-cb6-h616", "allwinner,sun50i-h616";
+	#address-cells = <2>;
+	#size-cells = <2>;
+
+	chosen {
+		bootargs = "console=ttyS0,115200 earlycon=uart,mmio32,0x05000000";
+	};
+};

@@ -2,16 +2,16 @@
 
 This is one isolated, 100-step replayable baseline, not a deployment or a claim of bit-for-bit cross-GPU parity. It initializes from the exact FineWeb 36k checkpoint. It never ingests private lessons, uses Alpaca, resumes old SFT state, changes serving, or commits checkpoints into Git.
 
-Use a committed checkout of `main` on SYMON. Run the following **from the repo root**, using the already-qualified project Python environment. Keep the checkout fixed for both repeats. Outputs write into the **documented, gitignored, persistent ext4 in-project `runs/` directory** (`training/learn_by_interaction/sft_chat_322m/runs/repro-36k/...`, verified via `git check-ignore`), never into RAM-backed `/tmp` or tracked paths. The first step reads only the pinned public [UltraChat train_sft split](https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k/tree/8049631) (`8049631c405ae6576f93f445c6b8166f76f5505a`). It freezes 2,000 unique tokenized rows where exact tokenized initial prompt groups never cross the train/validation split. This is not a semantic deduplication or a locked final holdout.
+Use a committed checkout of `main` on SYMON. Run the following **from the repo root**, using the already-qualified project Python environment. Keep the checkout fixed for both repeats. Outputs write into the **documented, gitignored, persistent ext4 in-project `runs/` directory** (`training/symon-322m-instruct/sft/runs/repro-36k/...`, verified via `git check-ignore`), never into RAM-backed `/tmp` or tracked paths. The first step reads only the pinned public [UltraChat train_sft split](https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k/tree/8049631) (`8049631c405ae6576f93f445c6b8166f76f5505a`). It freezes 2,000 unique tokenized rows where exact tokenized initial prompt groups never cross the train/validation split. This is not a semantic deduplication or a locked final holdout.
 
 ```bash
 set -e
 cd /home/google/SymonStack
 PY=".venv/bin/python"
-RUNNER="training/learn_by_interaction/sft_chat_322m/repro_sft.py"
-BASE="training/learn_by_bin/fineweb_322m/checkpoints/best.pt"
-DATA_DIR="training/learn_by_interaction/sft_chat_322m/data/repro-36k"
-RUNS_DIR="training/learn_by_interaction/sft_chat_322m/runs/repro-36k"
+RUNNER="training/symon-322m-instruct/sft/repro_sft.py"
+BASE="training/symon-322m-instruct/pretrain/checkpoints/best.pt"
+DATA_DIR="training/symon-322m-instruct/sft/data/repro-36k"
+RUNS_DIR="training/symon-322m-instruct/sft/runs/repro-36k"
 mkdir -p "$RUNS_DIR"
 
 # Verify the frozen split already staged in-project (strictly offline):

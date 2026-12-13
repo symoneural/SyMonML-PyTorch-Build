@@ -55,23 +55,23 @@ SymonStack/
 Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `training/engines/transformer_torch/`:
 
 ```bash
-bash scripts/symon-322m-instruct/01_preflight.sh
+bash scripts/symon_model_ops.sh symon-322m-instruct preflight
 ```
 
 ### Step 2 — Prepare Data & Isolated Directories
 Creates/verifies `training/symon-322m-instruct/{data,checkpoints,runs,exports}` and validates staged training sources:
 
 ```bash
-bash scripts/symon-322m-instruct/02_prepare_data.sh
+bash scripts/symon_model_ops.sh symon-322m-instruct prepare
 ```
 
 ### Step 3 — Launch Training (CLI / Detached Shell Only)
 Training launches stay in the terminal / `systemd` while the WebUI acts purely as a live monitor:
 
 ```bash
-bash scripts/symon-322m-instruct/03_train.sh sft-smoke    # 100-step verification
-bash scripts/symon-322m-instruct/03_train.sh pretrain-10k # desktop-safe FineWeb pretrain
-bash scripts/symon-322m-instruct/03_train.sh sft-7h       # commercial Apache-2.0 Chat SFT
+bash scripts/symon_model_ops.sh symon-322m-instruct train sft-smoke    # 100-step verification
+bash scripts/symon_model_ops.sh symon-322m-instruct train pretrain-10k # desktop-safe FineWeb pretrain
+bash scripts/symon_model_ops.sh symon-322m-instruct train sft-7h       # commercial Apache-2.0 Chat SFT
 ```
 
 Monitor live step counters, loss curves, sample outputs, logs, and NVIDIA GPU thermals/power/VRAM at:
@@ -82,7 +82,7 @@ Monitor live step counters, loss curves, sample outputs, logs, and NVIDIA GPU th
 Validate exported HuggingFace/GGUF artifacts and smoke/holdout checks before commissioning:
 
 ```bash
-bash scripts/symon-322m-instruct/04_export_and_verify.sh
+bash scripts/symon_model_ops.sh symon-322m-instruct export
 ```
 
 ---
@@ -92,7 +92,7 @@ bash scripts/symon-322m-instruct/04_export_and_verify.sh
 Run the commissioning verification checklist:
 
 ```bash
-bash scripts/symon-322m-instruct/05_commission.sh
+bash scripts/symon_model_ops.sh symon-322m-instruct commission
 ```
 
 Once verified:

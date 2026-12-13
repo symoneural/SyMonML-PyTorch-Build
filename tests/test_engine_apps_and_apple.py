@@ -16,10 +16,22 @@ APPLE_ROOT = REPO_ROOT / "portal" / "app" / "apple"
 class TestEngineAppsIntegration(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        os.environ.setdefault("SYMON_AUTOLOAD", "0")
-        from engine.api.app import app
+        cls._env_patch = patch.dict(os.environ, {"SYMON_AUTOLOAD": "0", "SYMON_REQUIRE_AUTH": "0"})
+        cls._env_patch.start()
+        from engine.api import app as api_module
 
-        cls.client = TestClient(app)
+        cls._api_module = api_module
+        cls._prev_req_auth = getattr(api_module, "REQUIRE_AUTH_ENV", False)
+        api_module.REQUIRE_AUTH_ENV = False
+        cls.client = TestClient(api_module.app)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        try:
+            cls.client.close()
+        finally:
+            cls._api_module.REQUIRE_AUTH_ENV = cls._prev_req_auth
+            cls._env_patch.stop()
 
     def test_apps_catalog_lists_all_six_surfaces(self) -> None:
         resp = self.client.get("/api/apps")
@@ -27,12 +39,21 @@ class TestEngineAppsIntegration(unittest.TestCase):
         body = resp.json()
         self.assertTrue(body["ok"])
         self.assertEqual(body["count"], 6)
+        self.assertEqual(body["theme"]["endpoint"], "/api/apps/theme.css")
+        self.assertEqual(body["theme"]["tokens"]["bg"], "#171715")
+        self.assertEqual(set(body["portfolio"].keys()), set(body["apps"].keys()))
         self.assertEqual(
             set(body["apps"].keys()),
             {"ravencalc", "sigils", "streamer", "voice", "live", "remix"},
         )
         self.assertTrue(body["apps"]["ravencalc"]["ready"])
         self.assertEqual(body["apps"]["remix"]["state"], "pending_license_confirmation")
+
+        theme_css = self.client.get("/api/apps/theme.css")
+        self.assertEqual(theme_css.status_code, 200)
+        self.assertIn("text/css", theme_css.headers["content-type"])
+        self.assertIn("--symon-bg: #171715;", theme_css.text)
+        self.assertIn("--symon-green: #2dbe60;", theme_css.text)
 
     def test_ravencalc_compute_and_wide_int_guard(self) -> None:
         ok = self.client.post(
@@ -99,8 +120,15 @@ class TestAppleWorkspaceCleanliness(unittest.TestCase):
     def test_apple_packages_present_and_free_of_sdk_or_build_artifacts(self) -> None:
         expected = {
             "SymonKit/Package.swift",
+            "SymonKit/Sources/SymonKit/SymonPalette.swift",
             "Symoneural/Package.swift",
+            "Symoneural/Info.plist",
+            "Symoneural/PrivacyInfo.xcprivacy",
+            "Symoneural/Sources/Symoneural/SyMoNeuRaLApp.swift",
             "Symoneural/Sources/Symoneural/ContentView.swift",
+            "SymonControl/Package.swift",
+            "SymonControl/PrivacyInfo.xcprivacy",
+            "SymonControl/Sources/SymonControl/AdminConsoleTabView.swift",
             "RavenCalc/Package.swift",
             "RavenCalc/Sources/RavenCalc/RavenCalcRootView.swift",
             "SymonSays/Package.swift",

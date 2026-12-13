@@ -130,14 +130,29 @@ NEW_FILES=(
 )
 UPDATED_FILES=(
     engine/api/app.py
-    engine/api/hooks/auth_hook.py
-    engine/api/hooks/billing_hook.py
-    engine/api/hooks/chat_guard.py
-    engine/api/hooks/connector_hook.py
-    engine/api/hooks/cpp_hook.py
-    engine/api/hooks/model_hook.py
     .gitignore
 )
+for rel in \
+    portal/design/symon-design-tokens.json \
+    engine/api/dependencies.py \
+    engine/api/schemas.py \
+    engine/api/stdio_server.py \
+    engine/api/webhook_edge.py; do
+    [[ -f "${WT}/${rel}" || -f "${LIVE}/${rel}" ]] && UPDATED_FILES+=("${rel}")
+done
+for tree in shared engine/api/routes engine/api/hooks; do
+    for root_dir in "${WT}" "${LIVE}"; do
+        if [[ -d "${root_dir}/${tree}" ]]; then
+            while IFS= read -r -d '' pyf; do
+                rel="${pyf#${root_dir}/}"
+                case " ${UPDATED_FILES[*]} " in
+                    *" ${rel} "*) ;;
+                    *) UPDATED_FILES+=("${rel}") ;;
+                esac
+            done < <(find "${root_dir}/${tree}" -type f -name '*.py' -print0 | sort -z)
+        fi
+    done
+done
 WEB_SUBDIRS=(index.html package.json pnpm-lock.yaml vite.config.js src dist)
 
 if [[ ${DRY_RUN} -eq 1 ]]; then
@@ -171,9 +186,9 @@ if [[ -n "${PRIOR_COMMIT:-}" ]]; then
 else
     mkdir -p "${BACKUP}"
     for f in portal/run_portal.sh \
-             engine/api/app.py \
-             engine/api/hooks/auth_hook.py engine/api/hooks/billing_hook.py engine/api/hooks/chat_guard.py engine/api/hooks/connector_hook.py engine/api/hooks/cpp_hook.py engine/api/hooks/model_hook.py \
-             scripts/start_stack.sh start_stack.sh .gitignore portal/flask_app.py portal/requirements-flask.txt; do
+             "${NEW_FILES[@]}" \
+             "${UPDATED_FILES[@]}" \
+             scripts/start_stack.sh start_stack.sh; do
         dest="${BACKUP}/${f}"
         if [[ -f "${LIVE}/${f}" ]]; then
             mkdir -p "$(dirname "${dest}")"
@@ -211,16 +226,12 @@ else
         fi
     done
 
-    mkdir -p "${LIVE}/engine/api/hooks"
-    cp -a "${WT}/engine/api/app.py"                "${LIVE}/engine/api/app.py"
-    cp -a "${WT}/engine/api/hooks/auth_hook.py"    "${LIVE}/engine/api/hooks/auth_hook.py"
-    cp -a "${WT}/engine/api/hooks/billing_hook.py" "${LIVE}/engine/api/hooks/billing_hook.py"
-    [[ -f "${WT}/engine/api/hooks/chat_guard.py" ]] && cp -a "${WT}/engine/api/hooks/chat_guard.py" "${LIVE}/engine/api/hooks/chat_guard.py"
-    [[ -f "${WT}/engine/api/hooks/connector_hook.py" ]] && cp -a "${WT}/engine/api/hooks/connector_hook.py" "${LIVE}/engine/api/hooks/connector_hook.py"
-    cp -a "${WT}/engine/api/hooks/cpp_hook.py"     "${LIVE}/engine/api/hooks/cpp_hook.py"
-    [[ -f "${WT}/engine/api/hooks/model_hook.py" ]] && cp -a "${WT}/engine/api/hooks/model_hook.py" "${LIVE}/engine/api/hooks/model_hook.py"
-
-    cp -a "${WT}/.gitignore" "${LIVE}/.gitignore"
+    for rel in "${UPDATED_FILES[@]}" "${NEW_FILES[@]}"; do
+        if [[ -f "${WT}/${rel}" ]]; then
+            mkdir -p "$(dirname "${LIVE}/${rel}")"
+            cp -a "${WT}/${rel}" "${LIVE}/${rel}"
+        fi
+    done
 fi
 
 # ---------- Ensure .venv-aware portal launcher ----------

@@ -16,9 +16,9 @@
 ## Quick Commands (`.venv` Integrated)
 
 ```bash
-bash scripts/symon-upscale/01_preflight.sh
-bash scripts/symon-upscale/02_prepare_data.sh
-bash scripts/symon-upscale/03_train.sh smoke       # or 'run' for full CUDA BF16 training
-bash scripts/symon-upscale/04_export_and_verify.sh
-bash scripts/symon-upscale/05_commission.sh
+bash scripts/symon_model_ops.sh symon-upscale preflight
+bash scripts/symon_model_ops.sh symon-upscale prepare
+bash scripts/symon_model_ops.sh symon-upscale train smoke       # or 'run' for full CUDA BF16 training
+bash scripts/symon_model_ops.sh symon-upscale export
+bash scripts/symon_model_ops.sh symon-upscale commission
 ```

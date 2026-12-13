@@ -1,10 +1,10 @@
-# Track 12 · Direct Preference Optimization (DPO) (`learn_by_interaction/dpo_align_322m/`)
+# Track 12 · Direct Preference Optimization (DPO) (`training/symon-322m-instruct/align/dpo/`)
 
 Status: **`[Planned]`**
 
-Align `sft_chat_322m` on `(prompt, chosen, rejected)` pairs from your live teaching sessions (`sessions/interactions.jsonl`) + UltraFeedback.
+Align `symon-322m-instruct/sft` on `(prompt, chosen, rejected)` pairs from your live teaching sessions (`sessions/interactions.jsonl`) + UltraFeedback.
 
-- **Recommended Final Checkpoint:** `learn_by_interaction/dpo_align_322m/checkpoints/best.pt` (`margin > +0.5`, `acc > 65%`)
+- **Recommended Final Checkpoint:** `training/symon-322m-instruct/align/dpo/checkpoints/best.pt` (`margin > +0.5`, `acc > 65%`)
 - **Checklist:** [`checklist.md`](checklist.md)
 - **Local folders:** `data/` · `checkpoints/` · `runs/`
-- **Launcher:** `bash learn_by_interaction/dpo_align_322m/run.sh`
+- **Launcher:** `bash training/symon-322m-instruct/align/dpo/run.sh`

@@ -32,9 +32,15 @@ Apply these rules across all SyMoNeuRaL agents, subagents, skills, worktrees, an
 ## 4. Engineering Completeness & References
 - Every product release requires: working functionality, verified provenance (`placement-triage`), reproducible build command, automated tests, security & license review, docs, versioned SymonCloud artifact, and rollback/recovery path.
 - Executive overview & project registry: [`docs/EXECUTIVE-DASHBOARD.md`](docs/EXECUTIVE-DASHBOARD.md)
-- Portfolio storage skill: `~/.agents/skills/symoncloud-storage/SKILL.md`
+- Portfolio storage skill: [`.agents/skills/symoncloud-storage/SKILL.md`](.agents/skills/symoncloud-storage/SKILL.md) (mirrored at `~/.agents/skills/symoncloud-storage/SKILL.md`)
 
 ## 5. Permanent Architectural Standard
 - **Always-active workspace rule:** [`.agents/rules/architecture.md`](.agents/rules/architecture.md) applies recursively across every layer of SymonStack (`root/init`, `config/deps`, `APIs/contracts`, `engines/runtimes`, `apps/libs`, `classes/functions/imports/data`, `frontend/native UIs`, and `tests/packaging/deploy`) regardless of active model or harness.
+- **Functional ownership over feature grouping:** Place capabilities into the authoritative root functional layers (`shared/`, `engine/`, `portal/`, `bridges/`, `training/`, `platform/`, `scripts/`, `tests/`, `docs/`, `systemd/`, `firmware/`, `.agents/`) rather than creating parallel initiative hierarchies, while preserving genuinely independent packages, native apps, and upstream trees.
+- **Cross-agent entrypoints:** `GEMINI.md` and `CLAUDE.md` symlink directly to [`AGENTS.md`](AGENTS.md); keep all workspace rules and methodology standards single-sourced here and in `.agents/`, never in separate provider-specific copies.
 - **Methodology skill & coverage ledger:** Consult [`.agents/skills/symoneural-architecture/SKILL.md`](.agents/skills/symoneural-architecture/SKILL.md) and [`docs/ARCHITECTURAL-COVERAGE-REGISTER.md`](docs/ARCHITECTURAL-COVERAGE-REGISTER.md) before placing new code, decomposing monoliths, tagging/reconciling `TEMP-SCAFFOLD` items, or signing off changes beyond functional tests.
 - **Non-clobber reconciliation:** Preserve working contracts, upstream/third-party trees, and existing domain skills (`platform/skills/`).
+
+## 6. Progressive Development & Contemporaneous Git Checkpoints
+- **Progressive reconciliation skill:** Apply [`.agents/skills/symoneural-progressive-development/SKILL.md`](.agents/skills/symoneural-progressive-development/SKILL.md) continuously across Python, C/C++, JS/TS, Swift/SwiftUI, Kotlin/Java, APIs, AI/ML, OS/embedded, DBs, and shell workflows: establish ownership first, relocate exploratory code to its rightful layer, remove superseded scaffolding, and let architecture govern implementation.
+- **Contemporaneous local commits:** Follow [`.agents/rules/git-checkpoints.md`](.agents/rules/git-checkpoints.md): a commit is a recoverable milestone, not a release. Stage only files for the current coherent task, commit immediately upon completion, preserve unrelated work, never rewrite history or bypass hooks, and keep implementation checkpoints local until validation/deployment approval.

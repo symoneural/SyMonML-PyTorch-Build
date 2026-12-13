@@ -22,11 +22,11 @@ STACK_ROOT = Path(__file__).resolve().parents[3]
 if str(STACK_ROOT) not in sys.path:
     sys.path.insert(0, str(STACK_ROOT))
 
-from engine.api.hooks.transport_switch import get_local_transport  # noqa: E402
-from portal.stdio_bridge import (  # noqa: E402
+from shared.ipc import (  # noqa: E402
     StdioAsgiProxyClient,
     StdioMcpProxyClient,
     UdsAsgiProxyClient,
+    get_local_transport,
 )
 
 

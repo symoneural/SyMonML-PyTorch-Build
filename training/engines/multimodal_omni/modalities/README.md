@@ -1,6 +1,6 @@
-# Multimodal Adapters (`learn_by_interaction/modalities/`)
+# Multimodal Adapters (`training/engines/multimodal_omni/modalities/`)
 
-Modular, local-first sensors that plug directly into [`live_teach.py`](../live_teach.py) — and archive every multimodal interaction (`audio/`, `frames/`, `telemetry`) inside `learn_by_interaction/sessions/` so your data grows into a real multimodal training corpus!
+Modular, local-first sensors that plug directly into [`live_teach.py`](../../transformer_torch/live_teach.py) — and archive every multimodal interaction (`audio/`, `frames/`, `telemetry`) inside `training/symon-322m-instruct/align/sessions/` so your data grows into a real multimodal training corpus!
 
 | Adapter | File | Capabilities | Optional Installs |
 | :--- | :--- | :--- | :--- |
@@ -15,4 +15,4 @@ Modular, local-first sensors that plug directly into [`live_teach.py`](../live_t
 - `/see <path>` — show an image file to the model and teach it about what's inside
 - `/screen` — capture your current screen (with local OCR!) and talk/teach about it
 - `/cam` — capture a live webcam frame and talk/teach about it
-- `/admin` — inspect private sysadmin hardware advisories (`learn_by_interaction/admin_alerts/hardware_advisory.jsonl`)
+- `/admin` — inspect private sysadmin hardware advisories (`training/symon-322m-instruct/align/admin_alerts/hardware_advisory.jsonl`)

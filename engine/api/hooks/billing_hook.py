@@ -21,21 +21,33 @@ Environment / Secrets (stored outside git in ~/.config/symon/stripe.env):
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
 import json
 import os
 import sqlite3
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from hooks.stripe_adapter import (
+    CHECKOUT_INTEGRATION_SHAPE,
+    STRIPE_API_VERSION,
+    STRIPE_DEFAULT_TAX_CODE,
+    STRIPE_ENV_FILE,
+    STRIPE_PRICE_LOOKUP_CACHE as _STRIPE_PRICE_LOOKUP_CACHE,
+    build_stripe_readiness_audit,
+    build_stripe_status,
+    create_checkout_session_remote,
+    create_portal_session_remote,
+    fetch_checkout_session_remote,
+    load_stripe_env,
+    resolve_api_key,
+    resolve_stripe_price_id,
+    verify_stripe_webhook_signature,
+)
+
 
 class InsufficientTokensError(Exception):
     """Raised cleanly when a wallet lacks enough available tokens for atomic reservation."""
@@ -48,19 +60,10 @@ class InsufficientTokensError(Exception):
 
 API_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 BILLING_DB_PATH = Path(os.environ.get("SYMON_BILLING_DB", str(API_DATA_DIR / "symon_billing.sqlite3")))
-STRIPE_ENV_FILE = Path(os.environ.get("SYMON_STRIPE_ENV", str(Path.home() / ".config/symon/stripe.env")))
-STRIPE_API_VERSION = "2026-11-18.endive"
-# Finalized via Stripe Implementation Planner (guide_id: iguide_61VtUaf2ZlWYg0imj41D3FFhxdqYt)
-CHECKOUT_INTEGRATION_SHAPE: dict[str, str] = {
-    "integration_identifier": "hosted_web_0001",
-    "ui_mode": "hosted_page",
-    "origin_context": "web",
-}
 
 STANDARD_IMAGE_TOKENS = 500
 HD_IMAGE_TOKENS = 750
 ULTRA_TOKEN_MULTIPLIER = 1.5
-STRIPE_DEFAULT_TAX_CODE = os.environ.get("STRIPE_PRODUCT_TAX_CODE", "txcd_10105001").strip() or "txcd_10105001"
 
 TOKEN_PACKS: dict[str, dict[str, Any]] = {
     "starter": {
@@ -115,9 +118,6 @@ TOKEN_PACKS: dict[str, dict[str, Any]] = {
     },
 }
 
-_STRIPE_PRICE_LOOKUP_CACHE: dict[str, str] = {}
-
-
 def image_token_cost(size: int = 768, steps: int = 10) -> int:
     """Meter CUDA diffusion renders proportionally to GPU time + disc-swap cost."""
     return HD_IMAGE_TOKENS if (int(size or 768) > 768 or int(steps or 10) > 12) else STANDARD_IMAGE_TOKENS
@@ -138,66 +138,13 @@ def apply_reasoning_multiplier(
 
 
 def _load_stripe_env() -> dict[str, str]:
-    """Load Stripe keys from process env first, falling back to ~/.config/symon/stripe.env."""
-    cfg: dict[str, str] = {}
-    if STRIPE_ENV_FILE.is_file():
-        for raw in STRIPE_ENV_FILE.read_text(encoding="utf-8", errors="ignore").splitlines():
-            line = raw.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            cfg[k.strip()] = v.strip().strip('"').strip("'")
-    for key in (
-        "STRIPE_API_KEY",
-        "STRIPE_SECRET_KEY",
-        "STRIPE_WEBHOOK_SECRET",
-        "STRIPE_PRICE_STARTER",
-        "STRIPE_PRICE_PRO",
-        "STRIPE_PRICE_POWER",
-        "STRIPE_PRICE_PRO_MONTHLY",
-        "STRIPE_PRICE_SCHEMA",
-        "STRIPE_AUTOMATIC_TAX",
-    ):
-        if os.environ.get(key):
-            cfg[key] = os.environ[key].strip()
-    return cfg
+    """Load Stripe keys from process env first, falling back to configured STRIPE_ENV_FILE."""
+    return load_stripe_env(STRIPE_ENV_FILE)
 
 
 def _resolve_api_key(cfg: dict[str, str]) -> str:
     """Prefer Restricted API Key (rk_*) over Secret Key (sk_*)."""
-    return (cfg.get("STRIPE_API_KEY") or cfg.get("STRIPE_SECRET_KEY") or "").strip()
-
-
-def verify_stripe_webhook_signature(
-    payload: bytes,
-    sig_header: str | None,
-    webhook_secret: str,
-    tolerance_seconds: int = 300,
-) -> bool:
-    """Verify Stripe's `Stripe-Signature: t=...,v1=...` HMAC-SHA256 header."""
-    if not sig_header or not webhook_secret:
-        return False
-    timestamp: int | None = None
-    v1_sigs: list[str] = []
-    for part in sig_header.split(","):
-        if "=" not in part:
-            continue
-        k, v = part.strip().split("=", 1)
-        if k == "t":
-            try:
-                timestamp = int(v)
-            except ValueError:
-                return False
-        elif k == "v1":
-            v1_sigs.append(v)
-    if timestamp is None or not v1_sigs:
-        return False
-    if abs(int(time.time()) - timestamp) > tolerance_seconds:
-        return False
-
-    signed_payload = f"{timestamp}.".encode("utf-8") + payload
-    expected = hmac.new(webhook_secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest()
-    return any(hmac.compare_digest(expected, sig) for sig in v1_sigs)
+    return resolve_api_key(cfg)
 
 
 class BillingLedgerHook:
@@ -337,66 +284,11 @@ class BillingLedgerHook:
             conn.commit()
 
     def stripe_status(self) -> dict[str, Any]:
-        cfg = _load_stripe_env()
-        key = _resolve_api_key(cfg)
-        wh = cfg.get("STRIPE_WEBHOOK_SECRET", "")
-        if key.startswith(("rk_live_", "sk_live_")):
-            mode = "live"
-        elif key.startswith(("rk_test_", "sk_test_")):
-            mode = "test"
-        else:
-            mode = "unconfigured"
-        return {
-            "configured": bool(key),
-            "key_kind": "restricted" if key.startswith("rk_") else ("secret" if key.startswith("sk_") else "none"),
-            "api_version": STRIPE_API_VERSION,
-            "webhook_configured": bool(wh),
-            "mode": mode,
-            "env_file": str(STRIPE_ENV_FILE),
-        }
+        return build_stripe_status(_load_stripe_env(), env_file=STRIPE_ENV_FILE)
 
     def stripe_readiness_audit(self) -> dict[str, Any]:
         """Return concrete production Stripe live-switch readiness status and blockers."""
-        cfg = _load_stripe_env()
-        st = self.stripe_status()
-        public_origins = [
-            o.strip()
-            for o in os.environ.get(
-                "SYMON_PUBLIC_ORIGINS",
-                "https://symoneural.com,https://www.symoneural.com,http://127.0.0.1:8000",
-            ).split(",")
-            if o.strip()
-        ]
-        https_origin_pinned = any(o.startswith("https://") for o in public_origins) and "*" not in public_origins
-        v2_prices = cfg.get("STRIPE_PRICE_SCHEMA") == "v2" and all(cfg.get(p["price_env"]) for p in TOKEN_PACKS.values())
-        auto_tax = cfg.get("STRIPE_AUTOMATIC_TAX") == "1"
-        blockers: list[str] = []
-        if st["mode"] != "live":
-            blockers.append("STRIPE_API_KEY is currently in test/sandbox mode (needs rk_live_... restricted key).")
-        if not st["webhook_configured"]:
-            blockers.append("STRIPE_WEBHOOK_SECRET missing (needs live webhook endpoint signing secret whsec_...).")
-        if not https_origin_pinned:
-            blockers.append("SYMON_PUBLIC_ORIGINS must explicitly pin https://symoneural.com without wildcards.")
-        return {
-            "ok": True,
-            "ready_for_live": len(blockers) == 0,
-            "mode": st["mode"],
-            "key_kind": st["key_kind"],
-            "webhook_configured": st["webhook_configured"],
-            "price_schema_v2_configured": v2_prices,
-            "dynamic_price_data_fallback": not v2_prices,
-            "automatic_tax_enabled": auto_tax,
-            "https_origin_pinned": https_origin_pinned,
-            "refund_dispute_clawback_supported": True,
-            "blocking_prerequisites": blockers,
-            "recommended_checklist": [
-                "Complete Stripe business verification, payout bank account, and statement descriptor (SYMONEURAL).",
-                "Create a live webhook destination in Stripe Dashboard pointing to https://symoneural.com/api/billing/webhook for checkout.session.completed, checkout.session.async_payment_succeeded, charge.refunded, and charge.dispute.created.",
-                "Run `bash ~/SymonStack/engine/api/stripe_setup.sh --live` (or set STRIPE_API_KEY=rk_live_... + STRIPE_WEBHOOK_SECRET=whsec_... in ~/.config/symon/stripe.env chmod 600).",
-                "Enable Stripe Tax registrations + set STRIPE_AUTOMATIC_TAX=1 once tax nexus is configured.",
-                "Publish public /terms/ and /privacy/ pages linked from checkout/footer and execute one real $9 Starter live smoke purchase + refund test.",
-            ],
-        }
+        return build_stripe_readiness_audit(_load_stripe_env(), self.stripe_status(), TOKEN_PACKS)
 
     def list_packs(self) -> list[dict[str, Any]]:
         cfg = _load_stripe_env()
@@ -445,36 +337,7 @@ class BillingLedgerHook:
             return rec
 
     def _resolve_stripe_price_id(self, cfg: dict[str, str], api_key: str, pack: dict[str, Any]) -> str:
-        use_v2 = cfg.get("STRIPE_PRICE_SCHEMA") == "v2" or pack.get("billing_mode") == "subscription"
-        configured = cfg.get(pack["price_env"], "").strip() if use_v2 else ""
-        if configured:
-            return configured
-        lookup_key = str(pack.get("lookup_key") or "").strip()
-        mode_tag = "live" if api_key.startswith(("rk_live_", "sk_live_")) else "test"
-        if lookup_key:
-            cache_key = f"{mode_tag}:{lookup_key}"
-            if cache_key in _STRIPE_PRICE_LOOKUP_CACHE:
-                return _STRIPE_PRICE_LOOKUP_CACHE[cache_key]
-            try:
-                auth_b64 = base64.b64encode(f"{api_key}:".encode("utf-8")).decode("ascii")
-                q = urllib.parse.urlencode([("lookup_keys[]", lookup_key), ("active", "true"), ("limit", "1")])
-                req = urllib.request.Request(
-                    f"https://api.stripe.com/v1/prices?{q}",
-                    headers={"Authorization": f"Basic {auth_b64}", "Stripe-Version": STRIPE_API_VERSION},
-                    method="GET",
-                )
-                with urllib.request.urlopen(req, timeout=8) as resp:
-                    pdata = json.loads(resp.read().decode("utf-8"))
-                    items = pdata.get("data") or []
-                    if items and items[0].get("id"):
-                        pid = str(items[0]["id"])
-                        _STRIPE_PRICE_LOOKUP_CACHE[cache_key] = pid
-                        return pid
-            except Exception:
-                pass
-        if mode_tag == "live" and pack.get("live_price_id"):
-            return str(pack["live_price_id"])
-        return ""
+        return resolve_stripe_price_id(cfg, api_key, pack)
 
     def get_wallet(self, user_id: int, email: str = "") -> dict[str, Any]:
         now = datetime.now(timezone.utc).isoformat()
@@ -933,9 +796,7 @@ class BillingLedgerHook:
         if pack_id not in TOKEN_PACKS:
             raise ValueError(f"Unknown token pack: {pack_id}")
         pack = TOKEN_PACKS[pack_id]
-        billing_mode = str(pack.get("billing_mode") or "one_time")
-        is_sub = billing_mode == "subscription"
-        if is_sub:
+        if str(pack.get("billing_mode") or "one_time") == "subscription":
             existing_sub = self.get_active_subscription(user_id)
             if existing_sub and existing_sub.get("active"):
                 raise ValueError(
@@ -948,12 +809,6 @@ class BillingLedgerHook:
                 "Stripe is not configured on this server yet. Run `bash ~/SymonStack/engine/api/stripe_setup.sh` first."
             )
 
-        # Ensure Stripe substitutes the real Checkout Session ID on redirect so client reconciliation is atomic
-        final_success_url = success_url
-        if "{CHECKOUT_SESSION_ID}" not in final_success_url:
-            sep = "&" if "?" in final_success_url else "?"
-            final_success_url = f"{final_success_url}{sep}session_id={{CHECKOUT_SESSION_ID}}"
-
         prior_cust_id = ""
         with self._tx() as conn:
             row = conn.execute(
@@ -963,75 +818,16 @@ class BillingLedgerHook:
             if row:
                 prior_cust_id = str(row["stripe_customer_id"] or "")
 
-        # Omit payment_method_types so Stripe Dynamic Payment Methods work automatically
-        form: dict[str, str] = {
-            "mode": "subscription" if is_sub else "payment",
-            **CHECKOUT_INTEGRATION_SHAPE,
-            "success_url": final_success_url,
-            "cancel_url": cancel_url,
-            "client_reference_id": str(user_id),
-            "metadata[user_id]": str(user_id),
-            "metadata[email]": email,
-            "metadata[pack_id]": pack["id"],
-            "metadata[tokens]": str(pack["tokens"]),
-            "metadata[billing_mode]": billing_mode,
-            "line_items[0][quantity]": "1",
-        }
-        if prior_cust_id:
-            form["customer"] = prior_cust_id
-        else:
-            form["customer_email"] = email
-
-        if is_sub:
-            form["subscription_data[metadata][user_id]"] = str(user_id)
-            form["subscription_data[metadata][email]"] = email
-            form["subscription_data[metadata][pack_id]"] = pack["id"]
-            form["subscription_data[metadata][tokens]"] = str(pack["tokens"])
-
-        configured_price = self._resolve_stripe_price_id(cfg, api_key, pack)
-        if configured_price:
-            form["line_items[0][price]"] = configured_price
-        else:
-            form["line_items[0][price_data][currency]"] = "usd"
-            form["line_items[0][price_data][unit_amount]"] = str(pack["price_cents"])
-            form["line_items[0][price_data][product_data][name]"] = f"SyMoNeuRaL {pack['name']} ({pack['tokens']:,} tokens{'/mo' if is_sub else ''})"
-            form["line_items[0][price_data][product_data][description]"] = pack["description"]
-            form["line_items[0][price_data][product_data][tax_code]"] = (
-                cfg.get("STRIPE_PRODUCT_TAX_CODE") or STRIPE_DEFAULT_TAX_CODE
-            )
-            if is_sub:
-                form["line_items[0][price_data][recurring][interval]"] = str(pack.get("interval") or "month")
-                form["line_items[0][price_data][tax_behavior]"] = "exclusive"
-        if cfg.get("STRIPE_AUTOMATIC_TAX") == "1":
-            form["automatic_tax[enabled]"] = "true"
-
-        encoded = urllib.parse.urlencode(form).encode("utf-8")
-        auth_b64 = base64.b64encode(f"{api_key}:".encode("utf-8")).decode("ascii")
-        req = urllib.request.Request(
-            "https://api.stripe.com/v1/checkout/sessions",
-            data=encoded,
-            headers={
-                "Authorization": f"Basic {auth_b64}",
-                "Stripe-Version": STRIPE_API_VERSION,
-                "Content-Type": "application/x-www-form-urlencoded",
-            },
-            method="POST",
+        return create_checkout_session_remote(
+            cfg=cfg,
+            api_key=api_key,
+            user_id=user_id,
+            email=email,
+            pack=pack,
+            prior_cust_id=prior_cust_id,
+            success_url=success_url,
+            cancel_url=cancel_url,
         )
-        try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            err_body = exc.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"Stripe API error ({exc.code}): {err_body[:300]}") from exc
-
-        return {
-            "session_id": data["id"],
-            "checkout_url": data["url"],
-            "pack": pack["id"],
-            "tokens": pack["tokens"],
-            "billing_mode": billing_mode,
-            "mode": "live" if api_key.startswith(("rk_live_", "sk_live_")) else "test",
-        }
 
     def create_portal_session(self, *, user_id: int, return_url: str) -> dict[str, Any]:
         sub = self.get_active_subscription(user_id)
@@ -1042,24 +838,7 @@ class BillingLedgerHook:
         api_key = _resolve_api_key(cfg)
         if not api_key:
             raise RuntimeError("Stripe is not configured on this server.")
-        encoded = urllib.parse.urlencode({"customer": cust_id, "return_url": return_url}).encode("utf-8")
-        auth_b64 = base64.b64encode(f"{api_key}:".encode("utf-8")).decode("ascii")
-        req = urllib.request.Request(
-            "https://api.stripe.com/v1/billing_portal/sessions",
-            data=encoded,
-            headers={
-                "Authorization": f"Basic {auth_b64}",
-                "Stripe-Version": STRIPE_API_VERSION,
-                "Content-Type": "application/x-www-form-urlencoded",
-            },
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            err_body = exc.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"Stripe Billing Portal error ({exc.code}): {err_body[:300]}") from exc
+        data = create_portal_session_remote(api_key=api_key, customer_id=cust_id, return_url=return_url)
         return {"portal_url": data["url"], "subscription_id": sub["subscription_id"]}
 
     # --- Atomic Single-Transaction Stripe Checkout Fulfillment (Webhook + Redirect Reconcile) ---
@@ -1268,21 +1047,7 @@ class BillingLedgerHook:
         if not api_key:
             raise RuntimeError("Stripe is not configured on this server.")
 
-        auth_b64 = base64.b64encode(f"{api_key}:".encode("utf-8")).decode("ascii")
-        req = urllib.request.Request(
-            f"https://api.stripe.com/v1/checkout/sessions/{sid}",
-            headers={
-                "Authorization": f"Basic {auth_b64}",
-                "Stripe-Version": STRIPE_API_VERSION,
-            },
-            method="GET",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            err_body = exc.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"Stripe API error ({exc.code}): {err_body[:300]}") from exc
+        data = fetch_checkout_session_remote(api_key=api_key, session_id=sid)
 
         meta = data.get("metadata") or {}
         owner_id = int(meta.get("user_id") or data.get("client_reference_id") or 0)

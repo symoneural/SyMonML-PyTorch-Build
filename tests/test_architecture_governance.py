@@ -67,9 +67,29 @@ class ArchitectureGovernanceTests(unittest.TestCase):
             "Classes, Functions, Imports & Data Structures",
             "Frontend Components & Native Applications",
             "Testing, Packaging & Deployment",
+            "Functional Ownership Over Feature or Initiative Grouping",
+            "Root-Level Directory Responsibilities",
+            "Independent Boundaries",
         ]
         for phrase in required_phrases:
             self.assertIn(phrase, body, f"Rule missing {phrase!r}")
+
+        for root_dir in (
+            ".agents/",
+            "shared/",
+            "engine/",
+            "portal/",
+            "bridges/",
+            "training/",
+            "platform/",
+            "scripts/",
+            "tests/",
+            "docs/",
+            "systemd/",
+            "firmware/",
+            ".worktrees/",
+        ):
+            self.assertIn(root_dir, body, f"Rule root responsibility table missing {root_dir!r}")
 
     def test_02_workspace_skill_structure_and_recursive_scope(self) -> None:
         skill_path = REPO_ROOT / ".agents" / "skills" / "symoneural-architecture" / "SKILL.md"
@@ -80,6 +100,38 @@ class ArchitectureGovernanceTests(unittest.TestCase):
         self.assertIn("docs/ARCHITECTURAL-COVERAGE-REGISTER.md", body)
         self.assertIn("TEMP-SCAFFOLD", body)
         self.assertIn("not** constitute acceptance", body)
+
+        prog_skill = REPO_ROOT / ".agents" / "skills" / "symoneural-progressive-development" / "SKILL.md"
+        self.assertTrue(prog_skill.is_file(), "Missing symoneural-progressive-development/SKILL.md")
+        pfm, pbody = _parse_frontmatter(prog_skill)
+        self.assertEqual(pfm.get("name"), "symoneural-progressive-development")
+        self.assertGreater(len(pfm.get("description", "")), 40)
+        for token in (
+            "Architecture must govern implementation",
+            "cross-language-examples.md",
+            "Python",
+            "C / C++",
+            "JavaScript / TypeScript",
+            "Swift / SwiftUI",
+            "Kotlin & Java",
+            "APIs & Distributed Systems",
+            "AI / ML",
+            "Embedded & OS",
+            "Databases",
+            "Shell & Automation",
+        ):
+            self.assertIn(token, pbody, f"Progressive skill missing {token!r}")
+        self.assertTrue(
+            (prog_skill.parent / "references" / "cross-language-examples.md").is_file(),
+            "Missing cross-language-examples.md",
+        )
+
+        git_rule = REPO_ROOT / ".agents" / "rules" / "git-checkpoints.md"
+        self.assertTrue(git_rule.is_file(), "Missing .agents/rules/git-checkpoints.md")
+        self.assertLess(len(git_rule.read_bytes()), 24_000)
+        gfm, gbody = _parse_frontmatter(git_rule)
+        self.assertEqual(gfm.get("trigger"), "always_on")
+        self.assertIn("recoverable development checkpoint", gbody)
 
     def test_03_coverage_register_covers_all_first_party_trees_and_classifications(self) -> None:
         reg_path = REPO_ROOT / "docs" / "ARCHITECTURAL-COVERAGE-REGISTER.md"
@@ -103,8 +155,8 @@ class ArchitectureGovernanceTests(unittest.TestCase):
             "engine/cpp/symon_stdio.cpp",
             "engine/cpp/src/",
             "engine/storage/",
+            "shared/ipc/",
             "portal/flask_app.py",
-            "portal/stdio_bridge.py",
             "portal/web/src/pages/SymonChatPage.jsx",
             "portal/web/src/styles/apple-dark.css",
             "portal/app/apple/SymonKit/",
@@ -119,6 +171,7 @@ class ArchitectureGovernanceTests(unittest.TestCase):
             "platform/factory/",
             "scripts/",
             "systemd/",
+            "firmware/",
             "tests/",
             "docs/",
             ".agents/rules/architecture.md",
@@ -130,14 +183,19 @@ class ArchitectureGovernanceTests(unittest.TestCase):
     def test_04_reconciled_existing_rules_skills_and_docs_preserved(self) -> None:
         agents_md = REPO_ROOT / "AGENTS.md"
         gemini_md = REPO_ROOT / "GEMINI.md"
+        claude_md = REPO_ROOT / "CLAUDE.md"
         self.assertTrue(gemini_md.is_symlink())
+        self.assertTrue(claude_md.is_symlink())
         self.assertEqual(agents_md.read_text(encoding="utf-8"), gemini_md.read_text(encoding="utf-8"))
+        self.assertEqual(agents_md.read_text(encoding="utf-8"), claude_md.read_text(encoding="utf-8"))
         agents_txt = agents_md.read_text(encoding="utf-8")
         # Original Sections 1-4 preserved AND Section 5 reconciled
         self.assertIn("## 1. Executive Business Priorities", agents_txt)
         self.assertIn("## 2. SymonCloud 30 TB Global Development Storage Policy", agents_txt)
         self.assertIn("## 5. Permanent Architectural Standard", agents_txt)
+        self.assertIn("## 6. Progressive Development & Contemporaneous Git Checkpoints", agents_txt)
         self.assertIn(".agents/rules/architecture.md", agents_txt)
+        self.assertIn(".agents/rules/git-checkpoints.md", agents_txt)
 
         arch_skill = (REPO_ROOT / "platform" / "skills" / "architecture-selection" / "SKILL.md").read_text(
             encoding="utf-8"
@@ -149,7 +207,7 @@ class ArchitectureGovernanceTests(unittest.TestCase):
         self.assertEqual(len(list((REPO_ROOT / "platform" / "skills").glob("*/SKILL.md"))), 20)
         self.assertEqual(len(list((REPO_ROOT / "platform" / "agents").glob("*.md"))), 23)
 
-        # Ensure .agents/rules/architecture.md & symoneural-architecture/SKILL.md are NOT gitignored
+        # Ensure .agents/rules/*.md & first-party architecture/progressive skills are NOT gitignored
         ign = subprocess.run(
             [
                 "git",
@@ -157,12 +215,53 @@ class ArchitectureGovernanceTests(unittest.TestCase):
                 str(REPO_ROOT),
                 "check-ignore",
                 ".agents/rules/architecture.md",
+                ".agents/rules/git-checkpoints.md",
                 ".agents/skills/symoneural-architecture/SKILL.md",
+                ".agents/skills/symoneural-progressive-development/SKILL.md",
+                ".agents/skills/symoncloud-storage/SKILL.md",
             ],
             capture_output=True,
             text=True,
         )
         self.assertNotEqual(ign.returncode, 0, f"Unexpectedly ignored by git: {ign.stdout}")
+
+    def test_05_scheduled_daemons_and_worktree_inheritance(self) -> None:
+        factory_txt = (REPO_ROOT / "scripts" / "symon_app_factory.py").read_text(encoding="utf-8")
+        for token in (
+            "AGENTS.md",
+            ".agents/rules/architecture.md",
+            ".agents/rules/git-checkpoints.md",
+            ".agents/skills/symoneural-architecture/SKILL.md",
+            ".agents/skills/symoneural-progressive-development/SKILL.md",
+            ".agents/skills/symoncloud-storage/SKILL.md",
+        ):
+            self.assertIn(token, factory_txt, f"symon_app_factory.py prompt missing {token!r}")
+
+        reg_txt = (REPO_ROOT / "docs" / "ARCHITECTURAL-COVERAGE-REGISTER.md").read_text(encoding="utf-8")
+        self.assertIn("Every tracked root-level directory (`12` total)", reg_txt)
+        self.assertIn("Resolved (`R12`–`R15`):**", reg_txt)
+        self.assertIn("scripts/symon_model_ops.sh", reg_txt)
+
+        tracked = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(REPO_ROOT),
+                "ls-files",
+                "--error-unmatch",
+                "AGENTS.md",
+                "CLAUDE.md",
+                "GEMINI.md",
+                ".agents/rules/architecture.md",
+                ".agents/rules/git-checkpoints.md",
+                ".agents/skills/symoneural-architecture/SKILL.md",
+                ".agents/skills/symoneural-progressive-development/SKILL.md",
+                ".agents/skills/symoncloud-storage/SKILL.md",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(tracked.returncode, 0, f"Governance files not tracked for worktree inheritance:\n{tracked.stderr}")
 
 
 if __name__ == "__main__":

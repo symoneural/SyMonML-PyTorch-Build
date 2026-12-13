@@ -16,9 +16,9 @@
 ## Quick Commands (`.venv` Integrated)
 
 ```bash
-bash scripts/symon-read/01_preflight.sh
-bash scripts/symon-read/02_prepare_data.sh
-bash scripts/symon-read/03_train.sh smoke       # or 'run' for full CUDA BF16 training
-bash scripts/symon-read/04_export_and_verify.sh
-bash scripts/symon-read/05_commission.sh
+bash scripts/symon_model_ops.sh symon-read preflight
+bash scripts/symon_model_ops.sh symon-read prepare
+bash scripts/symon_model_ops.sh symon-read train smoke       # or 'run' for full CUDA BF16 training
+bash scripts/symon_model_ops.sh symon-read export
+bash scripts/symon_model_ops.sh symon-read commission
 ```

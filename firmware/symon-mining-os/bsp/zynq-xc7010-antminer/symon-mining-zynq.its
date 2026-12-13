@@ -1,0 +1,44 @@
+/* SPDX-License-Identifier: Proprietary */
+/* U-Boot FIT Stage Artifact (DTB + Cross-Compiled symon-minerd-ctl ARMv7 binary) */
+/dts-v1/;
+
+/ {
+	description = "Symon Mining OS Zynq XC7010 Component Bundle";
+	#address-cells = <1>;
+
+	images {
+		fdt-xc7010 {
+			description = "Symon Antminer XC7010 Device Tree";
+			data = /incbin/("zynq-symon-xc7010-antminer.dtb");
+			type = "flat_dt";
+			arch = "arm";
+			compression = "none";
+			hash-1 {
+				algo = "sha256";
+			};
+		};
+		symon-daemon-arm {
+			description = "Symon Mining Control & Watchdog Daemon (ARMv7)";
+			data = /incbin/("symon-minerd-ctl-armv7");
+			type = "firmware";
+			os = "linux";
+			arch = "arm";
+			compression = "none";
+			hash-1 {
+				algo = "sha256";
+			};
+		};
+	};
+
+	configurations {
+		default = "conf-xc7010";
+		conf-xc7010 {
+			description = "Symon Mining OS XC7010 Staged Candidate";
+			fdt = "fdt-xc7010";
+			loadables = "symon-daemon-arm";
+			hash-1 {
+				algo = "sha256";
+			};
+		};
+	};
+};

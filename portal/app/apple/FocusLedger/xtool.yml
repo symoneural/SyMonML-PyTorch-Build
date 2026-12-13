@@ -1,0 +1,6 @@
+version: 1
+bundleID: com.symonsays.focusledger
+product: FocusLedger
+iconPath: Sources/FocusLedger/Resources/focusledgericon.png
+infoPath: Info.plist
+skipLSP: true

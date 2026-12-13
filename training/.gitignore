@@ -1,34 +1,7 @@
-# Python / Virtual Environment
-.venv/
-__pycache__/
-*.py[cod]
-*.egg-info/
-
-# Model weights & binary dataset shards — synced via MinIO / S3 (see sync_artifacts.sh)
-# Run: bash sync_artifacts.sh pull   (restore all .pt/.bin/.safetensors/.gguf artifacts)
-# Run: bash sync_artifacts.sh push   (upload all local artifacts to bucket)
-# Run: bash sync_artifacts.sh verify (byte-verify all local artifacts against bucket)
-*.pt
-*.pt.tmp
-*.pt.prev
-*.bin
-*.parquet
-*.safetensors
-*.gguf
-*.env
-
-# Runtime checkpoints, logs, and held-out run outputs in per-model folders
-symon-*/checkpoints/
-symon-*/runs/
-symon-*/exports/
+# Subtree-specific training ignores (common secret/cache/weight/checkpoint patterns live in /.gitignore)
 symon-*/data/dataset_manifest.json
 engines/*/core/*.safetensors
 engines/*/core/*.pt
 watchdog*.log
 watchdog.pid
 watchdog_status.json
-
-# IDE / OS
-.idea/
-.vscode/
-.DS_Store

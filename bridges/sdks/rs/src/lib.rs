@@ -172,6 +172,29 @@ pub struct RawHttpResponse {
     pub elapsed_ms: f64,
 }
 
+pub fn resolve_python(root: &Path) -> PathBuf {
+    if let Ok(env_py) = std::env::var("SYMON_PYTHON") {
+        let trimmed = env_py.trim();
+        if !trimmed.is_empty() {
+            let candidate = PathBuf::from(trimmed);
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+    }
+    for ancestor in root.ancestors() {
+        let candidate = ancestor.join(".venv/bin/python");
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    let fallback = PathBuf::from("/home/google/SymonStack/.venv/bin/python");
+    if fallback.is_file() {
+        return fallback;
+    }
+    PathBuf::from("python3")
+}
+
 struct StdioAsgiProc {
     child: Child,
     stdin: ChildStdin,
@@ -180,12 +203,7 @@ struct StdioAsgiProc {
 
 impl StdioAsgiProc {
     fn spawn(root: &Path) -> Result<Self, String> {
-        let venv_py = root.join(".venv/bin/python");
-        let py = if venv_py.is_file() {
-            venv_py
-        } else {
-            PathBuf::from("python3")
-        };
+        let py = resolve_python(root);
         let script = root.join("engine/api/stdio_server.py");
         let mut child = Command::new(py)
             .arg("-u")
@@ -345,8 +363,7 @@ impl SymonRustClient {
     }
 
     pub fn mcp_tools_stdio(&mut self) -> Result<String, String> {
-        let venv_py = self.root.join(".venv/bin/python");
-        let py = if venv_py.is_file() { venv_py } else { PathBuf::from("python3") };
+        let py = resolve_python(&self.root);
         let script = self.root.join("bridges/mcp-outputs/symon-mcp/stdio_server.py");
         let mut child = Command::new(py)
             .arg("-u")

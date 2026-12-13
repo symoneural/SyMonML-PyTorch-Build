@@ -193,6 +193,61 @@ final class SymonKitTests: XCTestCase {
             "backend": "cpp",
             "label": "Symon 27B",
             "build_note": "Apache-2.0 CPU"
+          },
+          "drives": [
+            {
+              "label": "/MinIO",
+              "role": "minio_s3_nvme_store",
+              "total_gb": 670.0,
+              "used_gb": 0.1,
+              "free_gb": 663.0,
+              "pct_used": 0.1
+            }
+          ],
+          "storage": {
+            "minio_bucket": {
+              "ok": true,
+              "alias": "local",
+              "bucket": "symon-model-training",
+              "mountpoint": "/MinIO",
+              "object_count": 0,
+              "total_bytes": 0,
+              "total_gib": 0.0,
+              "stranded_precutover_store": {
+                "exists": true,
+                "store_id": "pre_cutover_local_backup",
+                "bucket": "symon-model-training",
+                "xl_meta_objects": 55,
+                "total_bytes": 72372118407,
+                "total_gib": 67.4,
+                "status": "awaiting_verified_migration"
+              }
+            },
+            "unsynchronized_artifacts": {
+              "training_weights": {
+                "total_count": 23,
+                "total_gib": 0.6,
+                "not_in_live_minio_count": 23,
+                "not_in_live_minio_gib": 0.6
+              }
+            },
+            "backups": {
+              "snapshot_count": 4,
+              "latest_snapshot_id": "snap_001",
+              "latest_created_utc": "2026-12-13T00:00:00Z"
+            },
+            "symoncloud": {
+              "dev_storage": {
+                "remote": "symoncloud:SymonDev/",
+                "catalog_count": 12
+              },
+              "personal_gdrive_bisync": {
+                "mountpoint": "/SymonCloud",
+                "separate_from_minio_and_dev": true,
+                "free_gb": 141.0,
+                "pct_used": 70.0
+              }
+            }
           }
         }
         """.data(using: .utf8)!
@@ -204,6 +259,13 @@ final class SymonKitTests: XCTestCase {
         XCTAssertEqual(decoded.host?.ramAvailableGb, 12.3)
         XCTAssertEqual(decoded.host?.cpuCores, 20)
         XCTAssertEqual(decoded.activeChatModel?.label, "Symon 27B")
+        XCTAssertEqual(decoded.drives?.first?.role, "minio_s3_nvme_store")
+        XCTAssertEqual(decoded.storage?.minioBucket?.objectCount, 0)
+        XCTAssertEqual(decoded.storage?.minioBucket?.strandedPrecutoverStore?.xlMetaObjects, 55)
+        XCTAssertEqual(decoded.storage?.unsynchronizedArtifacts?.trainingWeights?.notInLiveMinioCount, 23)
+        XCTAssertEqual(decoded.storage?.backups?.snapshotCount, 4)
+        XCTAssertEqual(decoded.storage?.symoncloud?.devStorage?.catalogCount, 12)
+        XCTAssertEqual(decoded.storage?.symoncloud?.personalGdriveBisync?.separateFromMinioAndDev, true)
     }
 
     func testTrainingMonitorResponseDecoding() throws {
@@ -292,10 +354,19 @@ final class SymonKitTests: XCTestCase {
 
     func testDualTransportSwitchAndLocalStdioProfile() async throws {
         #if os(macOS) || os(Linux)
+        var stackRoot = URL(fileURLWithPath: "/home/google/SymonStack")
+        var cursor = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<8 {
+            if FileManager.default.fileExists(atPath: cursor.appendingPathComponent("engine/api/stdio_server.py").path) {
+                stackRoot = cursor
+                break
+            }
+            cursor = cursor.deletingLastPathComponent()
+        }
         let client = SymonDualTransportClient(
             mode: .stdio,
             httpBaseURL: URL(string: "http://127.0.0.1:8000")!,
-            stackRoot: URL(fileURLWithPath: "/home/google/SymonStack")
+            stackRoot: stackRoot
         )
         defer { client.close() }
         XCTAssertEqual(client.mode, .stdio)
@@ -308,5 +379,74 @@ final class SymonKitTests: XCTestCase {
         let text = String(decoding: resp.body, as: UTF8.self)
         XCTAssertTrue(text.contains("SyMoNeuRaL"))
         #endif
+    }
+
+    func testRichReasoningSSEAndCustomerModelsDecoding() throws {
+        XCTAssertEqual(
+            SSEDeltaParser.parseRichLine("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Step 1\"}}]}"),
+            .reasoning("Step 1")
+        )
+        XCTAssertEqual(
+            SSEDeltaParser.parseRichLine("data: {\"choices\":[{\"delta\":{\"content\":\"Answer\"}}]}"),
+            .content("Answer")
+        )
+        let usageLine = "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":20,\"total_tokens\":30,\"tok_per_sec\":49.2,\"billed_tokens\":45,\"reasoning_multiplier\":1.5,\"remaining_tokens\":24955}}"
+        if case .usage(let u) = SSEDeltaParser.parseRichLine(usageLine) {
+            XCTAssertEqual(u.billedTokens, 45)
+            XCTAssertEqual(u.reasoningMultiplier, 1.5)
+        } else {
+            XCTFail("Expected usage event")
+        }
+
+        let feedbackJson = """
+        {
+          "ok": true,
+          "zero_tokens": true,
+          "feedback": {
+            "id": 7,
+            "ticket_ref": "SUG-0007",
+            "category": "feature_request",
+            "title": "Add dark charcoal macOS widget",
+            "description": "Quick desktop prompt entry.",
+            "status": "new",
+            "user_email": "customer@example.com",
+            "admin_note": "",
+            "source": "ios_suggest",
+            "conversation_consent": false,
+            "created_utc": "2026-12-12T12:00:00Z"
+          }
+        }
+        """.data(using: .utf8)!
+        let fb = try JSONDecoder().decode(FeedbackSubmitResponse.self, from: feedbackJson)
+        XCTAssertEqual(fb.feedback.ticketRef, "SUG-0007")
+        XCTAssertEqual(fb.zeroTokens, true)
+
+        let balJson = """
+        {
+          "ok": true,
+          "balance_tokens": 25000,
+          "lifetime_purchased": 350000,
+          "lifetime_spent": 1200,
+          "ledger": [{"id": 1, "delta_tokens": -25, "balance_after": 25000, "kind": "image_usage", "created_utc": "2026-12-12T12:00:00Z"}]
+        }
+        """.data(using: .utf8)!
+        let bal = try JSONDecoder().decode(BillingBalanceResponse.self, from: balJson)
+        XCTAssertEqual(bal.balanceTokens, 25000)
+        XCTAssertEqual(bal.ledger?.first?.deltaTokens, -25)
+
+        let req = ChatCompletionRequest(
+            model: "symon",
+            messages: [ChatCompletionMessage(role: .user, content: "hi")],
+            stream: true,
+            reasoning: true,
+            reasoningEffort: "ultra",
+            openMcpEnabled: true,
+            privacyMode: "anonymous",
+            studioMode: "sigil"
+        )
+        let reqObj = try XCTUnwrap(JSONSerialization.jsonObject(with: try JSONEncoder().encode(req)) as? [String: Any])
+        XCTAssertEqual(reqObj["reasoning_effort"] as? String, "ultra")
+        XCTAssertEqual(reqObj["privacy_mode"] as? String, "anonymous")
+        XCTAssertEqual(reqObj["studio_mode"] as? String, "sigil")
     }
 }

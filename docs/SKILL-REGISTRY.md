@@ -1,6 +1,6 @@
 # SyMoNeuRaL Engineering Lifecycle Skill Library
 
-Defined **20 reusable engineering lifecycle skills** in [`platform/skills/`](../platform/skills/), registered via `.agents/skills.json` (`json_configs.md`) and symlinked into `~/.gemini/config/skills/`. Cross-cutting recursive architecture methodology lives in [`symoneural-architecture`](../.agents/skills/symoneural-architecture/SKILL.md) paired with the always-active workspace rule [`.agents/rules/architecture.md`](../.agents/rules/architecture.md).
+Defined **20 reusable engineering lifecycle skills** in [`platform/skills/`](../platform/skills/), registered via `.agents/skills.json` (`json_configs.md`) and symlinked into `~/.gemini/config/skills/`. Cross-cutting recursive architecture and progressive checkpoint methodology live in [`symoneural-architecture`](../.agents/skills/symoneural-architecture/SKILL.md) and [`symoneural-progressive-development`](../.agents/skills/symoneural-progressive-development/SKILL.md) paired with the always-active workspace rules [`.agents/rules/architecture.md`](../.agents/rules/architecture.md) and [`.agents/rules/git-checkpoints.md`](../.agents/rules/git-checkpoints.md).
 
 | Skill | Lifecycle Stage / Trigger | Permissions Required | Verification Command |
 | :--- | :--- | :--- | :--- |

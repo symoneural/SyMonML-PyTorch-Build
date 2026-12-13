@@ -2,7 +2,7 @@
 
 Verified keyless public remote MCP servers, self-hosted `stdio` MCP servers, and CPU-offloaded public adapters integrated with **Symon 27B (`Qwen/Qwen3.8-27B IQ4_XS`)** via [open_mcp_gateway.py](file:///home/google/SymonStack/engine/api/hooks/open_mcp_gateway.py) and [open_mcp_orchestrator.py](file:///home/google/SymonStack/engine/api/hooks/open_mcp_orchestrator.py).
 
-- **Verified Probe Date:** `2026-12-12T10:26:19Z` ([mcp_e2e_benchmark.json](file:///home/google/SymonStack/training/symon-27b/mcp_e2e_benchmark.json))
+- **Verified Probe Date:** `2026-12-12T10:26:19Z` ([mcp_e2e_benchmark.json](file:///home/google/SymonStack/tests/benchmarks/mcp_e2e_benchmark.json))
 - **Operational Score:** **22 / 22** servers probed healthy via MCP `initialize` + `tools/list` + live tool execution (`0` failures)
 - **Central Control Policy:** `User Request -> Symon 27B Tool Selection (<=6 Top-K schemas) -> Parallel CPU Gateway (SSRF + Cache + Sanitize) -> Symon 27B Validation & Synthesis -> Response`
 - **Access Separation:** All unauthenticated `public` tools run strictly read-only on public URLs; private/local tools (`mcp_ref_memory`, `mcp_ref_git`, `mcp_ref_filesystem`) are isolated as `admin_only` with explicit approval gating (`requires_user_approval: true`). Private user connectors (`kalshi_mcp`, `xweather_mcp`) remain strictly separated in `connector_hook.py`.

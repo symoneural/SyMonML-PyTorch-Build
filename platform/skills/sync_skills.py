@@ -24,11 +24,11 @@ SKILLS = [
      ("architecture-selection",
      "Select the simplest proven runtime, transport, and data architecture reusing SymonStack core services.",
      "Class A/B (read-only analysis)",
-     ["docs/ARCHITECTURE.md", "docs/ARCHITECTURAL-COVERAGE-REGISTER.md", "docs/STDIO-VS-HTTP-BENCHMARK.md", "platform/factory/component-registry.json", ".agents/skills/symoneural-architecture/SKILL.md"],
+     ["docs/ARCHITECTURE.md", "docs/ARCHITECTURAL-COVERAGE-REGISTER.md", "docs/STDIO-VS-HTTP-BENCHMARK.md", "platform/factory/component-registry.json", ".agents/skills/symoneural-architecture/SKILL.md", ".agents/skills/symoneural-progressive-development/SKILL.md"],
      [
          "Prefer SymonStack's shared FastAPI/UDS core (`engine/api/app.py`) over spawning duplicate auth, billing, or inference backends.",
          "Choose transport by boundary: `stdio` or `AF_UNIX` `0600` (`symon-api.sock`) for local IPC; FastAPI HTTPS over Caddy for network clients (`bridges/sdks/README.md`).",
-         "Establish permanent layer placement, acyclic zone dependencies, and decomposition boundaries using `.agents/rules/architecture.md` and `.agents/skills/symoneural-architecture/SKILL.md`.",
+         "Establish permanent layer placement, acyclic zone dependencies, and decomposition boundaries using `.agents/rules/architecture.md`, `.agents/skills/symoneural-architecture/SKILL.md`, and `.agents/skills/symoneural-progressive-development/SKILL.md`.",
          "Confirm license compatibility via `~/.agents/skills/placement-triage/SKILL.md` (`SymonSayDistribute` proprietary default).",
      ],
      "/home/google/SymonStack/.venv/bin/python /home/google/SymonStack/tests/test_multi_sdk_and_transport.py"),
@@ -204,11 +204,11 @@ SKILLS = [
     ("docs-and-reproducibility",
      "Maintain accurate, non-duplicated documentation, runbooks, locked dependencies, and verified GitHub checkpoints.",
      "Class A (docs & repo metadata)",
-     ["AGENTS.md", ".agents/rules/architecture.md", "docs/ARCHITECTURAL-COVERAGE-REGISTER.md", "docs/EXECUTIVE-DASHBOARD.md", "RELEASE-NOTES.md", "PROJECT-MAP.md"],
+     ["AGENTS.md", ".agents/rules/architecture.md", ".agents/rules/git-checkpoints.md", ".agents/skills/symoneural-progressive-development/SKILL.md", "docs/ARCHITECTURAL-COVERAGE-REGISTER.md", "docs/EXECUTIVE-DASHBOARD.md", "RELEASE-NOTES.md", "PROJECT-MAP.md"],
      [
          "Update single authoritative specs (`EXECUTIVE-DASHBOARD.md`, `ARCHITECTURAL-COVERAGE-REGISTER.md`, `CAPABILITY-REGISTRY.json`) instead of spawning redundant summaries.",
          "Record only directly observed versions, SHA-256 hashes, timings, and test outputs; clearly mark `[Estimate]` and `[Proposal]` items.",
-         "Commit cleanly with clear messages and push fast-forward verified checkpoints to GitHub.",
+         "Commit each coherent development task locally per `.agents/rules/git-checkpoints.md` and push fast-forward verified checkpoints to GitHub only during approved release/validation.",
      ],
      "python3 /home/google/SymonStack/platform/registry/build_platform_catalog.py"),
 
@@ -244,7 +244,7 @@ def main() -> None:
     lines = [
         "# SyMoNeuRaL Engineering Lifecycle Skill Library",
         "",
-        f"Defined **{len(SKILLS)} reusable engineering lifecycle skills** in [`platform/skills/`](../platform/skills/), registered via `.agents/skills.json` (`json_configs.md`) and symlinked into `~/.gemini/config/skills/`. Cross-cutting recursive architecture methodology lives in [`symoneural-architecture`](../.agents/skills/symoneural-architecture/SKILL.md) paired with the always-active workspace rule [`.agents/rules/architecture.md`](../.agents/rules/architecture.md).",
+        f"Defined **{len(SKILLS)} reusable engineering lifecycle skills** in [`platform/skills/`](../platform/skills/), registered via `.agents/skills.json` (`json_configs.md`) and symlinked into `~/.gemini/config/skills/`. Cross-cutting recursive architecture and progressive checkpoint methodology live in [`symoneural-architecture`](../.agents/skills/symoneural-architecture/SKILL.md) and [`symoneural-progressive-development`](../.agents/skills/symoneural-progressive-development/SKILL.md) paired with the always-active workspace rules [`.agents/rules/architecture.md`](../.agents/rules/architecture.md) and [`.agents/rules/git-checkpoints.md`](../.agents/rules/git-checkpoints.md).",
         "",
         "| Skill | Lifecycle Stage / Trigger | Permissions Required | Verification Command |",
         "| :--- | :--- | :--- | :--- |",

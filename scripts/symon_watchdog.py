@@ -385,14 +385,15 @@ def build_visual_pipeline_stages(visual_steps: int = 1000, *, full_lineup: bool 
     stages: list[dict[str, Any]] = []
     for mid, sync_minio in selected:
         mdir = TRAINING_ROOT / mid
-        script_p = REPO_ROOT / "scripts" / mid / "03_train.sh"
         stages.append(
             {
                 "name": mid.replace("-", "_"),
                 "kind": "train",
                 "cmd": [
                     "bash",
-                    str(script_p),
+                    str(REPO_ROOT / "scripts" / "symon_model_ops.sh"),
+                    mid,
+                    "train",
                     "run",
                 ],
                 "env": {
@@ -533,7 +534,7 @@ def build_coder_ladder_local_stages(
       symon-coder-d (1.16B 8K Scratch w/ Host RAM AdamW) -> export
     """
     ladder_dir = TRAINING_ROOT / "symon-14b-coder"
-    script_dir = REPO_ROOT / "scripts/symon-14b-coder/ladder"
+    script_dir = REPO_ROOT / "scripts/training/symon-14b-coder-ladder"
     return [
         {
             "name": "symon_coder_b_fim_rl",

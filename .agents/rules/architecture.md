@@ -5,7 +5,7 @@ description: SyMoNeuRaL permanent architectural methodology — recursive top-do
 
 # SyMoNeuRaL Permanent Architectural Standard
 
-Apply this methodology unconditionally on every task, across every model, and recursively at every level of `/home/google/SymonStack` — **not** only APIs. For detailed procedures, checklists, and refactoring workflows, activate [`.agents/skills/symoneural-architecture/SKILL.md`](../skills/symoneural-architecture/SKILL.md) and consult [`docs/ARCHITECTURAL-COVERAGE-REGISTER.md`](../../docs/ARCHITECTURAL-COVERAGE-REGISTER.md).
+Apply this methodology unconditionally on every task, across every model, and recursively at every level of `/home/google/SymonStack` — **not** only APIs. For detailed procedures, checklists, and refactoring workflows, activate [`.agents/skills/symoneural-architecture/SKILL.md`](../skills/symoneural-architecture/SKILL.md) alongside [`.agents/skills/symoneural-progressive-development/SKILL.md`](../skills/symoneural-progressive-development/SKILL.md), follow [`.agents/rules/git-checkpoints.md`](./git-checkpoints.md), and consult [`docs/ARCHITECTURAL-COVERAGE-REGISTER.md`](../../docs/ARCHITECTURAL-COVERAGE-REGISTER.md).
 
 ## 1. Recursive Scope (All 8 Repository Layers)
 
@@ -34,3 +34,25 @@ Every architectural principle below applies recursively from top-level topology 
 7. **Contract & Upstream Preservation:** Preserve all working functionality and external HTTP/SSE/IPC/CLI contracts. Never arbitrarily restructure upstream or third-party source trees (`engine/cpp/src/llama.cpp`, `node_modules`, `.venv`, vendored dependencies) — wrap them at the boundary.
 8. **Architectural Acceptance Gate:** Passing functional unit/browser tests alone does **not** establish acceptance. A change is accepted only when both functional behavior AND architectural placement, ownership, dependency direction, scaffolding cleanup, and register status pass review.
 9. **Reconcile — Never Clobber:** Do not overwrite existing skills, rules, or working contracts; reconcile additions additively and maintain existing registries (`platform/skills/`, `platform/agents/`, `.agents/`, `docs/`).
+10. **Functional Ownership Over Feature or Initiative Grouping:** Functional ownership always takes precedence over feature, initiative, or prompt grouping across every domain (`training`, `inference`, `image generation`, `coding`, `RavenCalc`, `storage`, `MCP`, `hardware integration`, `learning`, etc.).
+    - Extend SymonStack's established authoritative functional root layers (for example `engine/app/<domain>/` or `engine/<domain>/`, `engine/api/routes/`, `shared/`, `portal/`, `bridges/`, `training/`, `platform/`, `scripts/`, `tests/`, `docs/<domain>/`) rather than creating a parallel feature hierarchy with duplicated sub-layers (such as `<feature>/{engine,api,services,tests,docs}/`).
+    - Apply this rule recursively: keep tests in `tests/` (or canonical package test suites where packaging requires), operational scripts in `scripts/`, CSS/UI primitives grouped by UI layer rather than historical rollout waves, and cross-zone utilities in `shared/`.
+    - **Independent Boundaries:** Preserve genuinely independent applications, packages, firmware targets, and upstream trees (`engine/cpp/src/llama.cpp/`, `portal/app/apple/*`, `portal/app/android/SymonTV/`, `bridges/sdks/*`, `bridges/mcp-inputs/symon-{trade,weather}/`, `firmware/symon-mining-os/`, and standalone-packaged `engine/app/remix/`), keeping their build/packaging/license boundaries intact rather than forcing artificial assimilation.
+
+## 3. Root-Level Directory Responsibilities
+
+| Root Directory | Authoritative Functional Responsibility | Boundary Classification |
+| :--- | :--- | :--- |
+| `.agents/` | Always-on workspace rules, methodology skills, references, and git checkpoint policy. | Repository governance |
+| `shared/` | Zone-neutral constants, data models, policies, and pure helpers safe for import across zones. | Shared core contracts |
+| `engine/` | Backend execution runtime: `engine/api/` (FastAPI/SSE/UDS/billing/auth), `engine/app/` (integrated capabilities + standalone-packaged `remix/`), `engine/cpp/` (CUDA/stdio inference + wrapped `src/llama.cpp`), `engine/storage/` (MinIO/storage service). | Integrated runtime (+ exempt upstream `src/llama.cpp`) |
+| `portal/` | Customer/admin web gateway (`flask_app.py`), `portal/web/` (React/Vite UI), `portal/design/` (design tokens), and independent native apps (`portal/app/apple/*`, `portal/app/android/SymonTV/`). | Web gateway + independent native apps |
+| `bridges/` | External protocol bridges: `bridges/mcp-outputs/` (MCP gateway/servers), independent `bridges/mcp-inputs/`, and standalone client SDK packages (`bridges/sdks/`). | Protocol adapters & independent packages |
+| `training/` | Model datasets, domain adaptation recipes, PyTorch/PEFT/GGUF trainers (`training/engines/`), and model evaluation; cross-stack server/transport/SDK benchmarks and non-training operational docs belong in `tests/`, `scripts/`, and `docs/`. | ML training domain |
+| `platform/` | App Factory templates/registries (`platform/factory/`), domain skills (`platform/skills/`), agent definitions (`platform/agents/`), and platform capability tooling. | Engineering platform catalog |
+| `scripts/` | Operational CLI entrypoints for builds, deployment, backups, storage sync, preflight, and host hardening; delegates domain logic cleanly to library modules. | Operational CLI layer |
+| `tests/` | Centralized verification suites (unit, integration, API, UI/browser, governance, and benchmark verification) organized by subsystem/domain. | Verification suite |
+| `docs/` | Canonical architectural coverage ledger, executive dashboards, security audits, storage specs, and domain documentation (`docs/<domain>/`). | Documentation layer |
+| `systemd/` | Systemd unit definitions, service wrappers, and drop-in hardening templates. | Host service configuration |
+| `firmware/` | Cross-compiled embedded targets & dual-license BSP isolation (`firmware/symon-mining-os/`: C `symon-minerd-ctl`, Yocto `.bb`, DTS, U-Boot FIT, QEMU VM harness). | Independent embedded target |
+| `.worktrees/` | Ephemeral git worktree checkouts for isolated concurrent development (gitignored; never treated as source ownership). | Ephemeral dev isolation |

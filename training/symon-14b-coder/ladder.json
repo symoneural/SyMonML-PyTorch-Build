@@ -41,7 +41,7 @@
         "est_vram_gb": "6.2-7.5 GB",
         "est_runtime": "~2.5 hrs remaining (live now)"
       },
-      "script": "scripts/symon-14b-coder/ladder/run_coder_a.sh"
+      "script": "scripts/training/symon-14b-coder-ladder/run_coder_a.sh"
     },
     {
       "id": "symon-coder-b",
@@ -76,7 +76,7 @@
         "est_vram_gb": "7.5-10.5 GB",
         "est_runtime": "~2-4 hrs on 5070 Ti"
       },
-      "script": "scripts/symon-14b-coder/ladder/run_coder_b.sh"
+      "script": "scripts/training/symon-14b-coder-ladder/run_coder_b.sh"
     },
     {
       "id": "symon-coder-c",
@@ -111,7 +111,7 @@
         "est_vram_gb": "10.5-13.8 GB (native GPU AdamW w/ grad_ckpt)",
         "est_runtime": "~3-5 days continuous on 1x 5070 Ti"
       },
-      "script": "scripts/symon-14b-coder/ladder/run_coder_c.sh"
+      "script": "scripts/training/symon-14b-coder-ladder/run_coder_c.sh"
     },
     {
       "id": "symon-coder-d",
@@ -146,7 +146,7 @@
         "est_vram_gb": "9.5-13.5 GB VRAM + ~18 GB host RAM",
         "est_runtime": "~2-3 weeks continuous on 1x 5070 Ti"
       },
-      "script": "scripts/symon-14b-coder/ladder/run_coder_d.sh"
+      "script": "scripts/training/symon-14b-coder-ladder/run_coder_d.sh"
     },
     {
       "id": "symon-coder-e",
@@ -181,7 +181,7 @@
         "est_vram_gb": "~32 GB / GPU FSDP (serves 1.52 GiB Q4 on 5070 Ti)",
         "est_runtime": "~3-7 days on 4-8x H100"
       },
-      "script": "scripts/symon-14b-coder/ladder/run_coder_e.sh"
+      "script": "scripts/training/symon-14b-coder-ladder/run_coder_e.sh"
     },
     {
       "id": "symon-coder-f",
@@ -216,7 +216,7 @@
         "est_vram_gb": "~48 GB / GPU FSDP (serves 3.55 GiB Q4 on 5070 Ti)",
         "est_runtime": "~1-2 weeks on 8-32x H100"
       },
-      "script": "scripts/symon-14b-coder/ladder/run_coder_f.sh"
+      "script": "scripts/training/symon-14b-coder-ladder/run_coder_f.sh"
     },
     {
       "id": "symon-14b-coder",
@@ -251,7 +251,7 @@
         "est_vram_gb": "Multi-node FSDP cluster (serves ~7.2-8.5 GiB Q4_K_M on 5070 Ti)",
         "est_runtime": "~2-4 weeks on 512x H100 cluster"
       },
-      "script": "scripts/symon-14b-coder/ladder/run_symon_14b_coder.sh"
+      "script": "scripts/training/symon-14b-coder-ladder/run_symon_14b_coder.sh"
     }
   ]
 }

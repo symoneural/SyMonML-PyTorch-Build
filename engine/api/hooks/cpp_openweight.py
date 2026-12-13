@@ -24,6 +24,7 @@ from hooks.chat_guard import (
     strip_at_stop,
 )
 from hooks.context_json import concise_system_context
+# TEMP-SCAFFOLD(owner=inference-api, exit=remove legacy /v1/completions fallback when 322M/mock tests move to /v1/chat/completions) [TS-01]
 from hooks.cpp_hook import (
     cpp_chat_completion as legacy_cpp_chat_completion,
     cpp_chat_completion_stream as legacy_cpp_chat_completion_stream,
@@ -403,6 +404,7 @@ def cpp_chat_completion(payload: dict[str, Any]) -> dict[str, Any]:
     """Dispatch a non-streaming completion via :9200 open-weight chat API or legacy 322M path."""
     if should_use_openweight_chat(requested_model=payload.get("model")):
         return _openweight_chat_completion(payload)
+    # TEMP-SCAFFOLD(owner=inference-api, exit=remove TS-01 completions fallback)
     return legacy_cpp_chat_completion(payload)
 
 
@@ -410,4 +412,5 @@ def cpp_chat_completion_stream(payload: dict[str, Any]) -> Iterator[bytes]:
     """Stream SSE chat chunks via :9200 open-weight chat API or legacy 322M path."""
     if should_use_openweight_chat(requested_model=payload.get("model")):
         return _openweight_chat_completion_stream(payload)
+    # TEMP-SCAFFOLD(owner=inference-api, exit=remove TS-01 completions fallback)
     return legacy_cpp_chat_completion_stream(payload)

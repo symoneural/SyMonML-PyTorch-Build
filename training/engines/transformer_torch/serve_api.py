@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
-deploy/serve_api.py — Native Local OpenAI-Compatible HTTP Server for *.pt Checkpoints
-=====================================================================================
-Zero extra web frameworks required (uses Python's stdlib `http.server` + PyTorch).
-Serves any SymonModelTraining 322M `best.pt` directly in BF16 (~0.65 GB VRAM) at:
+training/engines/transformer_torch/serve_api.py — Standalone Local OpenAI HTTP Proof Server
+==========================================================================================
+Zero extra web frameworks required (uses Python stdlib `http.server` + PyTorch).
+Serves any Symon 322M `best.pt` checkpoint in BF16 (~0.65 GB VRAM) for isolated verification:
   - GET  http://127.0.0.1:8000/health
   - GET  http://127.0.0.1:8000/v1/models
   - POST http://127.0.0.1:8000/v1/chat/completions
 
 Usage:
-  .venv/bin/python deploy/serve_api.py --checkpoint learn_by_bin/fineweb_322m/checkpoints/best.pt --port 8000
+  .venv/bin/python training/engines/transformer_torch/serve_api.py --checkpoint training/symon-322m-instruct/pretrain/checkpoints/best.pt --port 8000
 """
 
 from __future__ import annotations
