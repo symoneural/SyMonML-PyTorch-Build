@@ -19,11 +19,11 @@ import sys
 import time
 import unittest
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
 import sympy  # noqa: E402
 
-import ravencalc  # noqa: E402
+from engine.app.ravencalc import ravencalc  # noqa: E402
 
 
 def request(**fields) -> dict:

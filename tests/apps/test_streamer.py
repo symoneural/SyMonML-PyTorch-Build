@@ -33,9 +33,10 @@ import unittest
 import unittest.mock
 import urllib.parse
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
-from engine.app.streamer import m3u, routes, safefetch, sessions, xtream  # noqa: E402
+from engine.api.routes import streamer as routes  # noqa: E402
+from engine.app.streamer import m3u, safefetch, sessions, xtream  # noqa: E402
 from engine.app.streamer.safefetch import BlockedURL, Policy, Scrubber     # noqa: E402
 
 SENTINEL_USER = "zz-streamer-test-user-zz"

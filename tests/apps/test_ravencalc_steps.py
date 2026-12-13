@@ -13,12 +13,11 @@ import pathlib
 import sys
 import unittest
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
-import ravencalc  # noqa: E402
-import steps  # noqa: E402
-import symbolic  # noqa: E402
-from ravencalc import parse, make_symbols  # noqa: E402
+from engine.app import ravencalc  # noqa: E402
+from engine.app.ravencalc import steps, symbolic  # noqa: E402
+from engine.app.ravencalc.ravencalc import make_symbols, parse  # noqa: E402
 
 
 def variable_of(expression, name: str):

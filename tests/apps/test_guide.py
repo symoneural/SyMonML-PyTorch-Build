@@ -21,7 +21,7 @@ import pathlib
 import sys
 import unittest
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from engine.app.streamer import guide  # noqa: E402
 
 

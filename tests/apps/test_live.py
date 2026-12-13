@@ -22,9 +22,10 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from engine.app.live import hls, obs, routes
+from engine.api.routes import live as routes
+from engine.app.live import hls, obs
 
-REPO = Path(__file__).resolve().parents[4]
+REPO = Path(__file__).resolve().parents[2]
 
 
 def playlist(seconds: tuple[float, ...] = (2.0, 2.0), *, ended: bool) -> str:

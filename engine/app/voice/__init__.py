@@ -76,9 +76,8 @@ import hmac
 import os
 
 from . import asr, tts
-from .routes import router
 
-__all__ = ["router", "status", "enabled", "token_ok", "installed", "asr", "tts"]
+__all__ = ["status", "enabled", "token_ok", "installed", "asr", "tts"]
 
 
 def enabled() -> bool:

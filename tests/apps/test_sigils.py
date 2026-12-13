@@ -29,9 +29,10 @@ import sys
 import unittest
 import zlib
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
-from engine.app.sigils import matte, png, render, routes  # noqa: E402
+from engine.api.routes import sigils as routes  # noqa: E402
+from engine.app.sigils import matte, png, render  # noqa: E402
 
 #: The exact regex `backend/api.py:1788` matches an attacker-controlled path segment
 #: against before serving a render. Copied here rather than imported, because importing
@@ -432,20 +433,23 @@ class TestSurface(unittest.TestCase):
 
 
 class TestMountedAndMetered(unittest.TestCase):
-    """`engine/app/__init__.py` and `engine/api/app.py` are inspected as source."""
+    """`engine/api/routes/apps.py`, `engine/app/__init__.py`, and `engine/api/app.py` source checks."""
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.app_hub_py = pathlib.Path(__file__).resolve().parents[1] / "__init__.py"
-        cls.api_py = pathlib.Path(__file__).resolve().parents[2] / "api" / "app.py"
+        repo = pathlib.Path(__file__).resolve().parents[2]
+        cls.app_hub_py = repo / "engine" / "app" / "__init__.py"
+        cls.apps_routes_py = repo / "engine" / "api" / "routes" / "apps.py"
+        cls.api_py = repo / "engine" / "api" / "app.py"
         cls.tree = ast.parse(cls.app_hub_py.read_text())
 
     def test_the_surface_is_mounted(self):
         hub_src = self.app_hub_py.read_text()
+        apps_routes_src = self.apps_routes_py.read_text()
         api_src = self.api_py.read_text()
         self.assertIn("sigils", hub_src, "engine/app/__init__.py does not mention sigils")
-        self.assertIn("include_router", hub_src, "engine/app/__init__.py never mounts app routers")
-        self.assertIn("register_app_routers", api_src, "engine/api/app.py does not mount engine.app")
+        self.assertIn("sigils.router", apps_routes_src, "engine/api/routes/apps.py does not mount sigils router")
+        self.assertIn("apps.build_router", api_src, "engine/api/app.py does not mount centralized apps router")
 
 
 if __name__ == "__main__":

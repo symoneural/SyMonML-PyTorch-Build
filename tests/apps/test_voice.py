@@ -35,11 +35,13 @@ import unittest
 import wave
 from unittest import mock
 
-HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+HERE = REPO_ROOT / "engine" / "app" / "voice"
+sys.path.insert(0, str(REPO_ROOT))
 
-import voice  # noqa: E402
-from voice import asr, routes, tts  # noqa: E402
+from engine.api.routes import voice as routes  # noqa: E402
+from engine.app import voice  # noqa: E402
+from engine.app.voice import asr, tts  # noqa: E402
 
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -67,7 +69,7 @@ def client() -> TestClient:
     is contended, and the scope of these tests is the router and the engine, not the mount
     order of the real service."""
     app = FastAPI()
-    app.include_router(voice.router, prefix="/api/voice")
+    app.include_router(routes.router, prefix="/api/voice")
     return TestClient(app)
 
 

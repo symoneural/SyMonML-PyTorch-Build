@@ -32,7 +32,7 @@ def execute_unified_media_action(
 ) -> dict[str, Any]:
     """Execute unified image generation, PNG sticker matte, or CPU cutout cleanly inside chat."""
     from engine.app.sigils import render as sigils_render
-    from engine.app.sigils import routes as sigils_routes
+    from . import sigils as sigils_routes
 
     tool_name = str(media_call.get("tool_name") or "").strip()
     args = media_call.get("arguments") or {}

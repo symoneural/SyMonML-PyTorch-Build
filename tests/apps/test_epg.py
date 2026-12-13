@@ -13,14 +13,18 @@ from __future__ import annotations
 
 import base64
 import json
+import pathlib
+import sys
 import threading
 import unittest
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import epg
-from .safefetch import Policy
-from .xtream import XtreamCreds
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+
+from engine.app.streamer import epg  # noqa: E402
+from engine.app.streamer.safefetch import Policy  # noqa: E402
+from engine.app.streamer.xtream import XtreamCreds  # noqa: E402
 
 B64 = lambda s: base64.b64encode(s.encode()).decode()          # noqa: E731 - readability here
 

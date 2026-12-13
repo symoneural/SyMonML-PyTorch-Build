@@ -35,8 +35,7 @@ for _p in (_STACK_ROOT, _API_DIR):
 from fastapi import Cookie, FastAPI, Request
 
 import dependencies
-from engine.app import apps_status, register_app_routers
-from engine.app import ravencalc as _ravencalc_app
+from engine.app import apps_status
 from hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME
 from hooks.billing_hook import BillingLedgerHook
 from hooks.connector_hook import ConnectorRegistry
@@ -60,6 +59,7 @@ from hooks.backup_hook import get_backup_manager
 from inputs.registry import ApiInputRegistry
 from outputs.registry import ApiOutputRegistry
 from routes import (
+    apps,
     auth_and_access,
     billing_and_feedback,
     chat_and_media,
@@ -234,8 +234,6 @@ ALLOWED_CORS_ORIGINS: list[str] = [
 ]
 
 dependencies.register_security_middleware(app, _RUNTIME, ALLOWED_CORS_ORIGINS)
-register_app_routers(app)
-_ravencalc_app.set_request_guard(dependencies.make_ravencalc_guard(_RUNTIME))
 
 
 def _resolve_chat_or_admin_caller(
@@ -279,6 +277,7 @@ def _dot_infer(messages: list[dict[str, str]], max_tokens: int) -> dict[str, Any
     return dot_and_ide.dot_infer(_RUNTIME, messages, max_tokens)
 
 
+app.include_router(apps.build_router(_RUNTIME))
 app.include_router(auth_and_access.build_router(_RUNTIME))
 app.include_router(billing_and_feedback.build_router(_RUNTIME))
 app.include_router(dot_and_ide.build_router(_RUNTIME))

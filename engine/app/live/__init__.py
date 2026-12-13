@@ -27,16 +27,71 @@ working. `README.md` has the exact settings and the reason for each one.
 """
 from __future__ import annotations
 
+import os
+
 from . import hls          # noqa: F401  -- the video path; imported so a syntax error in it
 from . import obs          # fails the boot loudly rather than at the first request
 from .obs import Bridge
-from .routes import enabled, router, status  # noqa: F401
 
-# The one bridge. Constructed at import so `routes.py` can read it without a global lookup
-# dance, but it opens no socket until `start()` is awaited from `api.py`'s lifespan --
-# constructing it is free and connecting is not. It must never be started from a route: a
-# connection per request would re-run the SHA256 handshake on every page load, and OBS rate
-# limits nothing, so that failure is invisible except as latency.
+LABEL = "SyMoNeuRaL Live"
+SPEC = "OBS Recording · HLS on disk · no media server"
+
+
+def enabled() -> bool:
+    """The surface switch, defaulting ON. `SYMONEURAL_LIVE_ENABLED=0` turns it off."""
+    return os.environ.get("SYMONEURAL_LIVE_ENABLED", "1").strip() not in ("0", "false", "no")
+
+
+def public_scene() -> bool:
+    return os.environ.get("SYMONEURAL_LIVE_PUBLIC_SCENE", "").strip() in ("1", "true", "yes")
+
+
+def status() -> dict:
+    """The rack unit, read from disk."""
+    if not enabled():
+        return {
+            "id": "live",
+            "label": LABEL,
+            "slot": "1U",
+            "state": "offline",
+            "bus": "net",
+            "href": "/livestack/live",
+            "spec": SPEC,
+            "detail": "switched off by SYMONEURAL_LIVE_ENABLED — unset it to switch back on",
+        }
+
+    sessions = hls.scan()
+    current = next((s for s in sessions if s.state == "live" and s.servable), None)
+    watchable = sum(1 for s in sessions if s.state in ("finished", "abandoned") and s.servable)
+    unservable = sum(1 for s in sessions if not s.servable)
+
+    if current is not None:
+        state_ = "busy"
+        detail = f"live now · {current.seconds:.0f} s in {current.segments} segments · {watchable} recorded"
+    elif sessions:
+        state_ = "ready"
+        gb = sum(s.bytes for s in sessions) / 1_000_000_000
+        detail = f"{watchable} recording{'' if watchable == 1 else 's'} · {gb:.2f} GB on disk"
+    else:
+        state_ = "ready"
+        detail = f"nothing recorded yet — point OBS's Recording output at {hls.OUTPUT_DIR}"
+
+    if unservable:
+        detail = f"{unservable} unservable name · " + detail
+
+    return {
+        "id": "live",
+        "label": LABEL,
+        "slot": "1U",
+        "state": state_,
+        "bus": "net",
+        "href": "/livestack/live",
+        "spec": SPEC,
+        "detail": detail,
+    }
+
+
+# Constructed cleanly at import; opens no socket until start() is awaited.
 bridge = Bridge()
 
-__all__ = ["Bridge", "bridge", "enabled", "hls", "obs", "router", "status"]
+__all__ = ["Bridge", "LABEL", "SPEC", "bridge", "enabled", "hls", "obs", "public_scene", "status"]
