@@ -60,6 +60,8 @@ class AppFactoryDaemonAndQueueTests(unittest.TestCase):
                  patch.object(saf, "ARCHIVES_DIR", tdp / "archives"), \
                  patch.object(saf, "CONTROL_FILE", tdp / "state" / "control.json"), \
                  patch.object(saf, "RUNTIME_STATUS_FILE", tdp / "state" / "runtime-status.json"), \
+                 patch.object(saf, "DASHBOARD_PATH", tdp / "APP-FACTORY-DASHBOARD.md"), \
+                 patch.object(saf, "INSTALL_QUEUE_PATH", tdp / "ios-install-queue.json"), \
                  patch.object(saf, "STATE_DB", tdp / "state" / "factory.sqlite3"), \
                  patch.object(saf, "LOCK_FILE", tdp / "factory.lock"):
                 saf.save_control("paused", "unit test pause")

@@ -85,18 +85,42 @@ def http_json(
 
 def build_vite_bundle(repo_root: Path, out_dir: Path, timeout: float = 60.0) -> tuple[bool, Path, str]:
     """Build portal/web into a disposable directory when local vite binary exists."""
-    vite_bin = repo_root / "portal" / "web" / "node_modules" / ".bin" / "vite"
+    local_nm = repo_root / "portal" / "web" / "node_modules"
+    temp_symlink_created = False
+    if not (local_nm / ".bin" / "vite").is_file() and not local_nm.exists():
+        for cand_root in (repo_root.parent.parent if repo_root.parent.name == ".worktrees" else repo_root, Path("/home/google/SymonStack")):
+            cand_nm = cand_root / "portal" / "web" / "node_modules"
+            if (cand_nm / ".bin" / "vite").is_file():
+                os.symlink(cand_nm, local_nm)
+                temp_symlink_created = True
+                break
+    vite_bin = local_nm / ".bin" / "vite"
     if not vite_bin.is_file():
         return False, repo_root / "portal" / "web" / "dist", "Vite binary missing"
-    build = subprocess.run(
-        [str(vite_bin), "build", str(repo_root / "portal" / "web"), "--outDir", str(out_dir), "--emptyOutDir"],
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
-    if build.returncode != 0:
-        raise RuntimeError(f"Vite build failed:\n{build.stdout}\n{build.stderr}")
-    return True, out_dir, ""
+    try:
+        build = subprocess.run(
+            [str(vite_bin), "build", str(repo_root / "portal" / "web"), "--outDir", str(out_dir), "--emptyOutDir"],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+        if build.returncode != 0:
+            raise RuntimeError(f"Vite build failed:\n{build.stdout}\n{build.stderr}")
+        return True, out_dir, ""
+    finally:
+        if temp_symlink_created and local_nm.is_symlink():
+            local_nm.unlink()
+
+
+def ensure_test_web_dist(repo_root: Path, fallback_out_dir: Path, timeout: float = 60.0) -> Path:
+    """Return an existing dist bundle or build into `fallback_out_dir` without touching live dist."""
+    live_dist = repo_root / "portal" / "web" / "dist"
+    if (live_dist / "index.html").is_file():
+        return live_dist
+    built, dist_path, msg = build_vite_bundle(repo_root, fallback_out_dir, timeout=timeout)
+    if not built:
+        raise RuntimeError(f"{msg}; cannot verify web portal without compiled dist")
+    return dist_path
 
 
 def launch_headless_chromium(chromium_bin: str, cdp_port: int, user_data_dir: Path | str) -> subprocess.Popen:

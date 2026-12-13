@@ -645,6 +645,14 @@ class AtomicBillingAndMeteringTests(unittest.TestCase):
         self.addCleanup(setattr, api_module, "auth_hook", orig_auth)
         self.addCleanup(setattr, api_module, "billing_hook", orig_bill)
 
+        from tests._browser_harness import ensure_test_web_dist
+
+        orig_dist = portal_module.WEB_DIST_DIR
+        tmp_dist = tempfile.TemporaryDirectory(prefix="symon-bill-dist-")
+        self.addCleanup(tmp_dist.cleanup)
+        portal_module.WEB_DIST_DIR = ensure_test_web_dist(REPO_ROOT, Path(tmp_dist.name) / "dist")
+        self.addCleanup(setattr, portal_module, "WEB_DIST_DIR", orig_dist)
+
         _, u = self.auth.register_customer("rl-check@example.com", "StrongPass!123")
         with TestClient(api_module.app) as client:
             me = client.get("/api/auth/me")

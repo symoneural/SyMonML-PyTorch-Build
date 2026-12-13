@@ -323,6 +323,16 @@ def _start_dot_scheduler_if_enabled() -> None:
 
 _start_dot_scheduler_if_enabled()
 
+# Keep `app` and `engine.api.app` bound to a single module instance across mixed test imports.
+if __name__ == "app":
+    import importlib
+
+    _engine_api_pkg = importlib.import_module("engine.api")
+    setattr(_engine_api_pkg, "app", sys.modules[__name__])
+    sys.modules.setdefault("engine.api.app", sys.modules[__name__])
+elif __name__ == "engine.api.app":
+    sys.modules.setdefault("app", sys.modules[__name__])
+
 
 if __name__ == "__main__":
     import uvicorn

@@ -41,6 +41,7 @@ if str(API_DIR) not in sys.path:
 from tests._browser_harness import (  # noqa: E402
     NoRedirectHandler as _NoRedirect,
     cleanup_dirs,
+    ensure_test_web_dist,
     find_chromium as _find_chromium,
     free_port as _free_port,
     http_raw as _http,
@@ -130,9 +131,13 @@ class TestCommercialApiSecurityAndRouting(unittest.TestCase):
         }
         cls.api_app = api_app
         cls.flask_app = flask_app
+        cls._prev_web_dist = flask_app.WEB_DIST_DIR
+        cls.dist_dir = ensure_test_web_dist(REPO_ROOT, pathlib.Path(cls.tmp_dir) / "dist")
+        flask_app.WEB_DIST_DIR = cls.dist_dir
 
     @classmethod
     def tearDownClass(cls) -> None:
+        cls.flask_app.WEB_DIST_DIR = cls._prev_web_dist
         cls.api_app.cpp_health = cls.orig_cpp_health
         cls.api_app.CHAT_DEFAULT_BACKEND = cls._prev_backend
         cls.api_app.CHAT_MODEL_LABEL = cls._prev_label
@@ -283,9 +288,7 @@ class TestMultiViewportCommercialUx(unittest.TestCase):
         cls.cdp_port = _free_port()
         cls.api_base = f"http://127.0.0.1:{cls.api_port}"
         cls.portal_base = f"http://127.0.0.1:{cls.portal_port}"
-        cls.dist_dir = REPO_ROOT / "portal" / "web" / "dist"
-        if not (cls.dist_dir / "index.html").is_file():
-            raise RuntimeError("portal/web/dist/index.html missing; run vite build first")
+        cls.dist_dir = ensure_test_web_dist(REPO_ROOT, pathlib.Path(cls.tmp_dir) / "dist")
 
         cls.auth_db = pathlib.Path(cls.tmp_dir) / "auth.sqlite3"
         cls.billing_db = pathlib.Path(cls.tmp_dir) / "billing.sqlite3"

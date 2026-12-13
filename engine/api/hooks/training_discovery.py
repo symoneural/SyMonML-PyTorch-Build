@@ -287,6 +287,19 @@ def discover_models() -> list[dict[str, Any]]:
             except Exception:
                 export_manifest = None
         export_count = len(list((mdir / "exports").glob("*.safetensors"))) if (mdir / "exports").is_dir() else 0
+        model_script_dir = STACK_ROOT / "scripts" / mid
+        legacy_scripts = sorted(p.name for p in model_script_dir.glob("*.sh")) if model_script_dir.is_dir() else []
+        ops_wrapper = STACK_ROOT / "scripts" / "symon_model_ops.sh"
+        if legacy_scripts:
+            scripts_dir_rel = f"scripts/{mid}"
+            scripts_list = legacy_scripts
+        elif ops_wrapper.is_file():
+            scripts_dir_rel = "scripts"
+            scripts_list = [f"symon_model_ops.sh {mid} {op}" for op in ("setup", "prep", "train", "eval", "export")]
+        else:
+            scripts_dir_rel = f"scripts/{mid}"
+            scripts_list = []
+
         out.append(
             {
                 "lineup": entry.get("lineup") or "llm",
@@ -296,10 +309,8 @@ def discover_models() -> list[dict[str, Any]]:
                 "exists_on_disk": mdir.is_dir(),
                 "has_readme": (mdir / "README.md").is_file(),
                 "has_recipe": (mdir / "recipe.json").is_file(),
-                "scripts_dir": f"scripts/{mid}",
-                "scripts": sorted(
-                    p.name for p in (STACK_ROOT / "scripts" / mid).glob("*.sh")
-                ) if (STACK_ROOT / "scripts" / mid).is_dir() else [],
+                "scripts_dir": scripts_dir_rel,
+                "scripts": scripts_list,
                 "doc_path": f"docs/{mid}.md",
                 "has_doc": (STACK_ROOT / "docs" / f"{mid}.md").is_file(),
                 "subdirs": subdirs,
