@@ -48,6 +48,7 @@ export default function ChatComposer({
   onPickFile,
   onClearFile,
   mcpPrivacyMode = "standard",
+  onFocusInput = null,
 }) {
   const imageInputRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -229,6 +230,7 @@ export default function ChatComposer({
               setSlashDismissed(false);
               onChange?.(e.target.value);
             }}
+            onFocus={() => onFocusInput?.()}
             onKeyDown={handleKeyDown}
             disabled={disabled}
             aria-disabled={disabled ? "true" : "false"}

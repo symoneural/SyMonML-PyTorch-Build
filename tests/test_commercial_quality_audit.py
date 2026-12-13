@@ -520,7 +520,7 @@ class TestMultiViewportCommercialUx(unittest.TestCase):
                 await cdp.wait_for("!document.querySelector('#btn-sc-send').classList.contains('stop')")
 
                 # Check Retry button on assistant turn
-                await cdp.eval("[...document.querySelectorAll('.asst-meta .meta-copy')].find(b => b.textContent === 'Retry').click()")
+                await cdp.eval("document.querySelector('.asst-meta .meta-copy[data-action=\"retry\"]').click()")
                 await asyncio.sleep(0.25)
                 await cdp.wait_for("document.querySelector('#sc-log .asst-body').textContent.includes('Stubbed stream reply.') && !document.querySelector('#btn-sc-send').classList.contains('stop')")
 

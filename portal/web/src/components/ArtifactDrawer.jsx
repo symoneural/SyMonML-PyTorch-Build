@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { IconClose } from "./Icons.jsx";
+import { IconCheckSimple, IconClose, IconCode, IconCopy, IconDownload, IconEye } from "./Icons.jsx";
 import { sanitizeSvgMarkup } from "../utils/svgSigil.js";
 
 function createSafeSvgUrl(svgText) {
@@ -134,39 +134,58 @@ export default function ArtifactDrawer({ artifact, onClose }) {
               <button
                 type="button"
                 className={`composer-pill-btn ${viewTab === "preview" ? "active" : ""}`}
+                title="Preview"
+                aria-label="Preview"
                 onClick={() => setViewTab("preview")}
               >
-                Preview
+                <IconEye />
               </button>
               <button
                 type="button"
                 className={`composer-pill-btn ${viewTab === "code" ? "active" : ""}`}
+                title="Source code"
+                aria-label="Source code"
                 onClick={() => setViewTab("code")}
               >
-                Code
+                <IconCode />
               </button>
             </div>
           )}
           {!isPng && (
             <button
               type="button"
-              className="btn btn-sm"
+              className="bar-icon-btn"
+              title={copied ? "Copied" : "Copy source"}
+              aria-label={copied ? "Copied" : "Copy source"}
               onClick={() => {
                 navigator.clipboard?.writeText(content);
                 setCopied(true);
                 setTimeout(() => setCopied(false), 1200);
               }}
             >
-              {copied ? "Copied" : "Copy"}
+              {copied ? <IconCheckSimple /> : <IconCopy />}
             </button>
           )}
           {isSvg && (
-            <button type="button" className="btn btn-sm" onClick={() => downloadSvgAsPng(content, "symon-sticker.png")}>
-              PNG Sticker
+            <button
+              type="button"
+              className="btn btn-sm"
+              title="Export Sticker PNG"
+              aria-label="Export Sticker PNG"
+              onClick={() => downloadSvgAsPng(content, "symon-sticker.png")}
+            >
+              <IconDownload />
+              <span>PNG</span>
             </button>
           )}
-          <button type="button" className="btn btn-sm" onClick={handleDownload}>
-            Save
+          <button
+            type="button"
+            className="bar-icon-btn"
+            title="Download file"
+            aria-label="Download file"
+            onClick={handleDownload}
+          >
+            <IconDownload />
           </button>
         </div>
       </div>

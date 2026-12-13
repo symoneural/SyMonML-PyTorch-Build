@@ -513,9 +513,10 @@ class TestSuggestBrowserFlow(unittest.TestCase):
                 })()""")
                 await cdp.eval("document.getElementById('btn-sc-send').click()")
                 await cdp.wait_for("!!document.querySelector('[data-suggest-mode=\"confirm\"]')")
+                self.assertEqual(await cdp.eval("document.querySelectorAll('.suggest-card').length"), 0)
                 self.assertFalse(await cdp.eval("document.getElementById('modal-packs').classList.contains('open')"))
 
-                # Test sidebar Feedback trigger on a second message too or verify confirm card -> submit SUG-0001
+                # Test conversational confirmation -> submit SUG-0001 (0 tokens)
                 if os.environ.get("SYMON_SAVE_SUGGEST_SCREENSHOTS") == "1":
                     import base64
                     sd = Path("/home/google/.gemini/antigravity/brain/4b561466-5121-45db-a21b-470307ccc870/scratch")
@@ -523,9 +524,15 @@ class TestSuggestBrowserFlow(unittest.TestCase):
                     snap_c = await cdp.call("Page.captureScreenshot", {"format": "png"})
                     (sd / "08_suggest_confirm_desktop.png").write_bytes(base64.b64decode(snap_c["data"]))
 
-                # 4. Confirm & submit -> ticket SUG-0001 receipt rendered & balance still 0 tok
-                await cdp.eval("document.querySelector('.suggest-submit-btn').click()")
+                # 4. Confirm conversationally -> ticket SUG-0001 receipt rendered & balance still 0 tok
+                await cdp.eval("""(() => {
+                  const ta = document.getElementById('sc-input');
+                  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'confirm');
+                  ta.dispatchEvent(new Event('input', { bubbles: true }));
+                })()""")
+                await cdp.eval("document.getElementById('btn-sc-send').click()")
                 await cdp.wait_for("!!document.querySelector('[data-suggest-ticket=\"SUG-0001\"]')")
+                self.assertEqual(await cdp.eval("document.querySelectorAll('.suggest-card').length"), 0)
                 self.assertEqual(await cdp.eval("document.getElementById('sc-balance-pill')?.textContent?.trim()"), "0 tok")
                 self.assertEqual(self.billing.get_balance(self.customer["id"], self.customer["email"]), 0)
 

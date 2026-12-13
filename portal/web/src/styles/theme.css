@@ -5,21 +5,43 @@
  */
 :root {
   color-scheme: dark;
-  --bg: #0a0a0c;
-  --surface: #141417;
-  --surface-2: #1c1c20;
-  --surface-3: #242429;
-  --hairline: rgba(255, 255, 255, 0.08);
-  --hairline-strong: rgba(255, 255, 255, 0.15);
-  --fg: #f5f5f7;
-  --fg-secondary: #9a9aa3;
-  --fg-tertiary: #6e6e77;
-  --action: #f5f5f7;
-  --action-hover: #e1e1e6;
-  --ink: #0a0a0c;
+  --bg: #171715;
+  --surface: #1e1e1c;
+  --surface-2: #272724;
+  --surface-3: #31312d;
+  --surface-elevated: #22221f;
+  --surface-composer: #232320;
+  --surface-composer-focus: #272724;
+  --surface-code: #121210;
+  --surface-code-head: #191916;
+  --surface-tool: #1b1b18;
+  --surface-artifact: #171b18;
+  --surface-attachment: #262622;
+  --bubble-user-bg: #1b2e22;
+  --bubble-user-border: rgba(45, 190, 96, 0.34);
+  --bubble-user-fg: #f3f8f5;
+  --shadow-bubble: 0 2px 10px rgba(0, 0, 0, 0.24);
+  --shadow-composer: 0 10px 30px rgba(0, 0, 0, 0.42);
+  --hairline: rgba(236, 234, 228, 0.09);
+  --hairline-strong: rgba(236, 234, 228, 0.17);
+  --fg: #eceae4;
+  --fg-strong: #f5f3ed;
+  --fg-secondary: #a8a69e;
+  --fg-tertiary: #76746c;
+  --action: #eceae4;
+  --action-hover: #f7f6f1;
+  --ink: #171715;
   --accent: #2dbe60;
+  --symon-green-fg: #7dd396;
+  --symon-green-soft: rgba(45, 190, 96, 0.14);
   --amber: #e5a03c;
-  --red: #e55353;
+  --red: #e06060;
+  --link-fg: #6db6ff;
+  --link-hover: #9cd0ff;
+  --link-underline: rgba(109, 182, 255, 0.42);
+  --citation-fg: #93c5fd;
+  --citation-bg: rgba(109, 182, 255, 0.11);
+  --citation-border: rgba(109, 182, 255, 0.28);
 
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
@@ -29,11 +51,20 @@
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 20px;
+  --space-6: 24px;
+  --space-thread: 22px;
 
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
+  --radius-card: 16px;
+  --radius-pill: 999px;
+  --radius-bubble: 18px;
+  --radius-bubble-tail: 5px;
+  --radius-composer: 22px;
   --tap-min: 44px;
+  --icon-action: 15px;
+  --icon-control: 18px;
 }
 
 *, *::before, *::after {

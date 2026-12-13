@@ -726,7 +726,7 @@ class GraphiteBrowserChecks(unittest.TestCase):
                 self.assertIn("0 left", tab1_state["meta"])
                 self.assertEqual(tab1_state["balancePill"], "0 tok")
                 self.assertNotEqual(tab1_state["zeroBannerDisplay"], "none")
-                self.assertIn("0 tokens remaining", tab1_state["zeroBannerText"])
+                self.assertIn("0 tokens", tab1_state["zeroBannerText"])
                 self.assertEqual(_network_statuses(cdp1.events, "/v1/chat/completions"), [200])
 
                 # Server ledger check: exactly 1 debit (-20), balance == 0
@@ -881,11 +881,13 @@ class GraphiteBrowserChecks(unittest.TestCase):
 
                 # Clicking Code toggle reveals source; clicking Open in Canvas opens drawer cleanly
                 await cdp.eval("""(() => {
-                  [...document.querySelectorAll('.sigil-card .code-card-btn')].find(b => b.textContent.trim() === 'Code')?.click();
+                  const codeToggle = document.querySelector('.sigil-card .code-card-btn[aria-label="View SVG source"]');
+                  codeToggle?.click();
                 })()""")
                 await cdp.wait_for("!!document.querySelector('.sigil-card pre.code-pre')")
                 await cdp.eval("""(() => {
-                  [...document.querySelectorAll('.sigil-card .code-card-btn')].find(b => b.textContent.includes('Canvas'))?.click();
+                  const canvasBtn = document.querySelector('.sigil-card .code-card-btn[aria-label="Open in Canvas"]');
+                  canvasBtn?.click();
                 })()""")
                 await cdp.wait_for("!!document.getElementById('sc-artifact-pane')")
                 self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0)

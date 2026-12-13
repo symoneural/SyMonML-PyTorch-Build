@@ -5,7 +5,6 @@ import { Toolbar } from "../components/TopBar.jsx";
 import ChatComposer from "../components/ChatComposer.jsx";
 import ArtifactDrawer from "../components/ArtifactDrawer.jsx";
 import RichMarkdown, { StickerAttachmentCard, ThinkingTrace } from "../components/RichMessageRenderer.jsx";
-import SuggestCard from "../components/SuggestCard.jsx";
 import WaitingLoungeCard from "../components/WaitingLoungeCard.jsx";
 import CreditsDialog from "../components/CreditsDialog.jsx";
 import HistoryDialog from "../components/HistoryDialog.jsx";
@@ -15,11 +14,17 @@ import PluginPickerDialog from "../components/PluginPickerDialog.jsx";
 import {
   IconBrandGlyph,
   IconChat,
+  IconCheckSimple,
   IconClock,
+  IconClose,
+  IconCopy,
+  IconDownload,
   IconNewChat,
+  IconPencil,
   IconRefresh,
   IconShield,
   IconSliders,
+  IconThumbUp,
   IconUsers,
 } from "../components/Icons.jsx";
 import { handleLinkClick, isAdminOnlyPath, isAdminUser, NAV_EVENT, navigateTo, sanitizeNextPath } from "../nav/destinations.js";
@@ -276,13 +281,19 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
 
   // Sync visualViewport height/offset so composer stays pinned above iPhone Safari keyboard
   useEffect(() => {
+    let prevVvh = window.visualViewport?.height || window.innerHeight;
     const syncViewport = () => {
       const vv = window.visualViewport;
       const root = viewportRef.current;
       if (!root) return;
       if (vv) {
-        root.style.setProperty("--vvh", `${Math.round(vv.height)}px`);
+        const nextH = Math.round(vv.height);
+        root.style.setProperty("--vvh", `${nextH}px`);
         root.style.setProperty("--vvt", `${Math.round(vv.offsetTop)}px`);
+        if (nextH < prevVvh - 80 && document.activeElement?.id === "sc-input") {
+          requestAnimationFrame(() => scrollToBottom(true));
+        }
+        prevVvh = nextH;
       } else {
         root.style.removeProperty("--vvh");
         root.style.removeProperty("--vvt");
@@ -754,7 +765,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     });
   }
 
-  async function submitOrganizedSuggestion(convId, msgIndex, payload, idemKey) {
+  async function submitOrganizedSuggestion(convId, msgIndex, payload, idemKey, userConfirmText = "") {
     const targetConv = convs.find((c) => c.id === convId) || null;
     const refMessages = (targetConv?.messages || []).filter((m) => m && !m.suggestState);
     const res = await reqJson("/api/feedback", {
@@ -774,13 +785,28 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     const ticket = res?.feedback;
     if (ticket) {
       setMyFeedback((prev) => [ticket, ...prev.filter((x) => x.id !== ticket.id)]);
-      updateSuggestTurnState(
-        convId,
-        msgIndex,
-        { mode: "submitted", ticket },
-        `Thanks — I submitted **${ticket.ticket_ref}** (${ticket.category_label}) to Ben & Garrett's inbox.`,
-        "0 tokens · feedback submitted"
-      );
+      const submittedMsg = {
+        role: "assistant",
+        content: `Submitted **${ticket.ticket_ref}** (${ticket.category_label}) to Garrett & Ben’s feedback inbox (**0 tokens**).`,
+        reasoningEffort: "off",
+        meta: "0 tokens · feedback submitted",
+        streaming: false,
+        suggestState: { mode: "submitted", ticket },
+        suggestTicketRef: ticket.ticket_ref,
+      };
+      setConvs((prev) => {
+        const next = prev.map((c) => {
+          if (c.id !== convId) return c;
+          const msgs = c.messages.map((m, idx) =>
+            idx === msgIndex && m?.suggestState ? { ...m, suggestState: undefined } : m
+          );
+          if (userConfirmText) msgs.push({ role: "user", content: userConfirmText });
+          msgs.push(submittedMsg);
+          return { ...c, messages: msgs };
+        });
+        if (user) saveConvs(user.email, next);
+        return next;
+      });
     }
     return res;
   }
@@ -801,7 +827,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
       : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const promptTurn = {
       role: "assistant",
-      content: "What would you like to suggest or report? I'll organize it for your confirmation before sending it to Garrett & Ben.",
+      content: "What would you like to suggest or report? Describe your idea, bug, or improvement here — I'll organize it for your confirmation before sending (**0 tokens**).",
       reasoningEffort: "off",
       meta: "0 tokens · /suggest",
       streaming: false,
@@ -828,41 +854,62 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     }, 30);
   }
 
-  async function runSuggestOrganizeTurn(rawText, categoryHint = "") {
+  async function runSuggestOrganizeTurn(rawText, categoryHint = "", mergeDraft = null) {
     const existing = convs.find((c) => c.id === activeConvId) || null;
     const convId = existing
       ? existing.id
       : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const nonSuggestCount = (existing?.messages || []).filter((m) => m && !m.suggestState).length;
     const draftIdem = `sug_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const organizeInput = mergeDraft
+      ? `${mergeDraft.rawText || mergeDraft.description || ""}\n\nRevision requested: ${rawText}`
+      : rawText;
 
     const orgRes = await reqJson("/api/feedback/organize", {
       method: "POST",
       body: JSON.stringify({
-        text: rawText,
-        category_hint: categoryHint,
+        text: organizeInput,
+        category_hint: categoryHint || mergeDraft?.category || "",
         conversation_title: existing?.title || "",
       }),
     });
     const draft = orgRes?.draft || {};
 
-    if (draft.needs_details) {
+    if (draft.needs_details && !mergeDraft) {
       startSuggestFlow(categoryHint);
       return;
+    }
+
+    const categoryLabel = draft.category_label || draft.category || "Improvement";
+    const summaryLines = [
+      `I organized this under **${categoryLabel}** (**0 tokens**):`,
+      "",
+      `- **Title:** ${draft.title || rawText.slice(0, 120)}`,
+      `- **Details:** ${draft.description || rawText}`,
+    ];
+    if (nonSuggestCount > 0) {
+      summaryLines.push("");
+      summaryLines.push(
+        "Reply **confirm** to submit privately, **confirm with chat** to include a reference to this conversation, describe any edits, or say **cancel**."
+      );
+    } else {
+      summaryLines.push("");
+      summaryLines.push("Reply **confirm** to submit, describe any edits, or say **cancel**.");
     }
 
     const userMsg = { role: "user", content: rawText };
     const asstMsg = {
       role: "assistant",
-      content: `I've organized this as **${draft.category_label}**. Review or adjust any field below, choose whether to share a reference to this conversation, and confirm to send (0 tokens).`,
+      content: summaryLines.join("\n"),
       reasoningEffort: "off",
       meta: "0 tokens · awaiting confirmation",
       streaming: false,
       suggestState: {
         mode: "confirm",
-        category: draft.category || "feature_request",
-        title: draft.title || "",
-        description: draft.description || "",
+        category: draft.category || mergeDraft?.category || "feature_request",
+        title: draft.title || mergeDraft?.title || rawText.slice(0, 120),
+        description: draft.description || mergeDraft?.description || rawText,
+        rawText: organizeInput,
         conversationConsent: false,
         convTitle: existing?.title || "",
         convMessageCount: nonSuggestCount,
@@ -875,12 +922,12 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
       if (idx === -1) {
         list.unshift({
           id: convId,
-          title: `Suggest: ${(draft.title || rawText).slice(0, 34)}`,
+          title: `Suggest: ${(asstMsg.suggestState.title || rawText).slice(0, 34)}`,
           messages: [userMsg, asstMsg],
         });
       } else {
         const cleanedMsgs = list[idx].messages.map((m) =>
-          m?.suggestState?.mode === "prompt"
+          m?.suggestState?.mode === "prompt" || m?.suggestState?.mode === "confirm"
             ? { ...m, suggestState: undefined }
             : m
         );
@@ -921,32 +968,61 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
       await runSuggestOrganizeTurn(text, activeSuggest.categoryHint || "");
       return;
     }
-    if (
-      activeSuggest?.mode === "confirm" &&
-      /^(?:confirm|yes|submit|send\s+it|looks\s+good)[.!]?$/i.test(text)
-    ) {
-      setInputText("");
-      try {
-        await submitOrganizedSuggestion(
-          activeConv.id,
-          activeConv.messages.length - 1,
-          {
-            category: activeSuggest.category,
-            title: activeSuggest.title,
-            description: activeSuggest.description,
-            conversationConsent: Boolean(activeSuggest.conversationConsent),
-          },
-          activeSuggest.idempotencyKey || ""
-        );
-      } catch (err) {
-        updateSuggestTurnState(
-          activeConv.id,
-          activeConv.messages.length - 1,
-          activeSuggest,
-          `Could not submit suggestion: ${err?.message || "request failed"}`,
-          "0 tokens · feedback error"
-        );
+    if (activeSuggest?.mode === "confirm" && !imgUpload && fileUploads.length === 0) {
+      if (/^(?:confirm(?:\s+with\s+chat)?|yes(?:\s*,?\s*(?:include|with)\s+chat)?|submit|send(?:\s+it)?|looks\s+good)[.!]?$/i.test(text)) {
+        const includeChat = /(?:with|include)\s+chat/i.test(text);
+        setInputText("");
+        try {
+          await submitOrganizedSuggestion(
+            activeConv.id,
+            activeConv.messages.length - 1,
+            {
+              category: activeSuggest.category,
+              title: activeSuggest.title,
+              description: activeSuggest.description,
+              conversationConsent: includeChat || Boolean(activeSuggest.conversationConsent),
+            },
+            activeSuggest.idempotencyKey || "",
+            text
+          );
+        } catch (err) {
+          updateSuggestTurnState(
+            activeConv.id,
+            activeConv.messages.length - 1,
+            activeSuggest,
+            `Could not submit suggestion: ${err?.message || "request failed"}. Reply **confirm** to retry or **cancel** to discard.`,
+            "0 tokens · feedback error"
+          );
+        }
+        return;
       }
+      if (/^(?:cancel|discard|never\s*mind|abort|no)[.!]?$/i.test(text)) {
+        setInputText("");
+        setConvs((prev) => {
+          const next = prev.map((c) => {
+            if (c.id !== activeConv.id) return c;
+            const msgs = c.messages.map((m, idx) =>
+              idx === activeConv.messages.length - 1 ? { ...m, suggestState: undefined } : m
+            );
+            msgs.push({ role: "user", content: text });
+            msgs.push({
+              role: "assistant",
+              content: "Suggestion cancelled — feel free to keep chatting.",
+              reasoningEffort: "off",
+              meta: "0 tokens · cancelled",
+              streaming: false,
+              suggestState: { mode: "cancelled" },
+            });
+            return { ...c, messages: msgs };
+          });
+          if (user) saveConvs(user.email, next);
+          return next;
+        });
+        setTimeout(() => scrollToBottom(true), 25);
+        return;
+      }
+      setInputText("");
+      await runSuggestOrganizeTurn(text, activeSuggest.category || "", activeSuggest);
       return;
     }
 
@@ -1377,6 +1453,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
             <ChatComposer
               value={inputText}
               onChange={setInputText}
+              onFocusInput={() => setTimeout(() => textareaRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 140)}
               onSend={() => submitGuestPrompt()}
               onOpenPlugins={() => setPluginsOpen(true)}
               onStartSuggest={() => {
@@ -2073,10 +2150,10 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
               style={{ display: !wallet.unlimited && balanceNum <= 0 ? "block" : "none" }}
             >
               <span className="toolbar-msg">
-                <strong>0 tokens remaining.</strong> Top up to continue.
+                <strong>0 tokens</strong> · Top up to continue.
               </span>
               <button id="btn-zero-buy" type="button" className="btn btn-zero-buy btn-sm" onClick={openPacksModal}>
-                Add Credits
+                Buy Credits
               </button>
             </Toolbar>
             {chatUi.bannerTitle && (
@@ -2098,6 +2175,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
           <ChatComposer
             value={inputText}
             onChange={setInputText}
+            onFocusInput={() => setTimeout(() => scrollToBottom(true), 140)}
             onSend={() => sendMessage()}
             onOpenPlugins={() => setPluginsOpen(true)}
             onStartSuggest={() => startSuggestFlow("")}
@@ -2146,7 +2224,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                         {Array.isArray(m.attachedFileNames) && m.attachedFileNames.length > 0 && (
                           <div className="user-attach-pills">
                             {m.attachedFileNames.map((fn, fi) => (
-                              <span key={`${fn}-${fi}`} className="badge mono">{fn}</span>
+                              <span key={`${fn}-${fi}`} className="user-attach-pill mono">{fn}</span>
                             ))}
                           </div>
                         )}
@@ -2191,13 +2269,16 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                         <div className="user-turn-actions">
                           <button
                             type="button"
-                            className="meta-copy"
+                            className="meta-copy icon-action-btn"
+                            data-action="edit"
+                            aria-label="Edit message"
+                            title="Edit message"
                             onClick={() => {
                               setEditingMsgIdx(i);
                               setEditDraftText(m.content || "");
                             }}
                           >
-                            Edit
+                            <IconPencil />
                           </button>
                         </div>
                       )}
@@ -2260,9 +2341,8 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                                   <strong>{rec.connector_label || rec.connector_id}</strong>
                                   <span className="mono">{rec.tool_name}</span>
                                   <span className="badge">{String(rec.connector_state || rec.status).replace(/_/g, " ")}</span>
-                                  <span className="mono tool-attr-meta">
-                                    {rec.read_only ? "read-only" : ""} · {rec.execution_id}
-                                    {rec.latency_ms !== undefined ? ` · ${rec.latency_ms}ms` : ""}
+                                  <span className="mono tool-attr-meta" title={rec.execution_id || undefined}>
+                                    {[rec.read_only ? "read-only" : "", rec.latency_ms !== undefined ? `${rec.latency_ms}ms` : ""].filter(Boolean).join(" · ")}
                                   </span>
                                 </div>
                               ))}
@@ -2271,6 +2351,8 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                         )}
                         <div
                           className={`asst-body ${m.streaming ? "cursor-blink" : ""}`}
+                          data-suggest-mode={m.suggestState?.mode || undefined}
+                          data-suggest-ticket={m.suggestTicketRef || m.suggestState?.ticket?.ticket_ref || undefined}
                           style={
                             m.tone === "warn"
                               ? { color: "var(--amber)" }
@@ -2298,45 +2380,18 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                             </div>
                           )}
                           <RichMarkdown content={m.content} streaming={Boolean(m.streaming)} onOpenArtifact={setActiveArtifact} />
-                          {m.suggestState && (
-                            <SuggestCard
-                              suggestState={m.suggestState}
-                              recentSubmissions={myFeedback}
-                              onPickPromptCategory={(catId) => {
-                                updateSuggestTurnState(activeConv.id, i, {
-                                  ...m.suggestState,
-                                  categoryHint: catId,
-                                });
-                                textareaRef.current?.focus();
-                              }}
-                              onSubmitDraft={(payload) =>
-                                submitOrganizedSuggestion(
-                                  activeConv.id,
-                                  i,
-                                  payload,
-                                  m.suggestState.idempotencyKey || `sug_${Date.now()}`
-                                )
-                              }
-                              onCancelDraft={() =>
-                                updateSuggestTurnState(
-                                  activeConv.id,
-                                  i,
-                                  { mode: "cancelled" },
-                                  "Suggestion cancelled — feel free to keep chatting.",
-                                  "0 tokens · cancelled"
-                                )
-                              }
-                            />
-                          )}
                         </div>
                         <div className="asst-meta">
                           <span>{m.meta || ""}</span>
                           {!m.streaming && (m.content || m.tone === "err" || m.tone === "warn") && (
-                            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <div className="asst-meta-actions">
                               {i > 0 && activeConv.messages[i - 1]?.role === "user" && !activeConv.messages[i - 1]?.uploadPreview && (
                                 <button
                                   type="button"
-                                  className="meta-copy"
+                                  className="meta-copy icon-action-btn"
+                                  data-action="retry"
+                                  aria-label="Retry response"
+                                  title="Retry response"
                                   onClick={() => {
                                     const prevPrompt = m.retryPrompt || activeConv.messages[i - 1]?.content || "";
                                     if (!prevPrompt) return;
@@ -2346,28 +2401,34 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                                     });
                                   }}
                                 >
-                                  Retry
+                                  <IconRefresh width={15} height={15} />
                                 </button>
                               )}
                               {m.content && (
                                 <>
                                   <button
                                     type="button"
-                                    className="meta-copy"
+                                    className={`meta-copy icon-action-btn${feedbackMap[i] === "up" ? " active" : ""}`}
+                                    data-action="good"
+                                    aria-label={feedbackMap[i] === "up" ? "Marked helpful" : "Mark response helpful"}
+                                    title={feedbackMap[i] === "up" ? "Helpful" : "Helpful"}
                                     onClick={() => setFeedbackMap((prev) => ({ ...prev, [i]: prev[i] === "up" ? "" : "up" }))}
                                   >
-                                    {feedbackMap[i] === "up" ? "Helpful ✓" : "Good"}
+                                    <IconThumbUp filled={feedbackMap[i] === "up"} />
                                   </button>
                                   <button
                                     type="button"
-                                    className="meta-copy"
+                                    className={`meta-copy icon-action-btn${copiedIdx === i ? " active" : ""}`}
+                                    data-action="copy"
+                                    aria-label={copiedIdx === i ? "Copied response" : "Copy response"}
+                                    title={copiedIdx === i ? "Copied" : "Copy response"}
                                     onClick={() => {
                                       navigator.clipboard?.writeText(m.content);
                                       setCopiedIdx(i);
                                       setTimeout(() => setCopiedIdx(-1), 1200);
                                     }}
                                   >
-                                    {copiedIdx === i ? "Copied" : "Copy"}
+                                    {copiedIdx === i ? <IconCheckSimple /> : <IconCopy />}
                                   </button>
                                 </>
                               )}

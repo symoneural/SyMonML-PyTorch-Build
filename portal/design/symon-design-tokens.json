@@ -1,0 +1,73 @@
+{
+  "$schema": "https://symoneural.com/schemas/design-tokens.v1.json",
+  "name": "SyMoNeuRaL Apple-HIG Conversational Design System",
+  "version": "1.0.0",
+  "principles": [
+    "Quiet obsidian canvas foregrounds conversation content over chrome",
+    "Right-aligned iMessage-inspired user bubbles paired with flush left-aligned assistant prose",
+    "Distinct elevated composer dock anchored cleanly above iPhone safe-area and keyboard",
+    "Semantic visual differentiation for links, citations, attachments, tools, code, images, and artifacts",
+    "Compact icon-only message/card controls with 44pt minimum mobile touch targets"
+  ],
+  "color": {
+    "canvas": "#171715",
+    "surfacePrimary": "#1E1E1C",
+    "surfaceElevated": "#22221F",
+    "surfaceComposer": "#232320",
+    "surfaceComposerFocus": "#272724",
+    "surfaceCode": "#121210",
+    "surfaceCodeHead": "#191916",
+    "surfaceTool": "#1B1B18",
+    "surfaceArtifact": "#171B18",
+    "surfaceAttachment": "#262622",
+    "bubbleUserBg": "#1B2E22",
+    "bubbleUserBorder": "rgba(45, 190, 96, 0.34)",
+    "bubbleUserText": "#F3F8F5",
+    "textPrimary": "#ECEAE4",
+    "textSecondary": "#A8A69E",
+    "textTertiary": "#76746C",
+    "borderSubtle": "rgba(236, 234, 228, 0.09)",
+    "borderStrong": "rgba(236, 234, 228, 0.17)",
+    "accentEmerald": "#2DBE60",
+    "accentAmber": "#E5A03C",
+    "accentRed": "#E06060",
+    "link": "#6DB6FF",
+    "citationFg": "#93C5FD",
+    "citationBg": "rgba(109, 182, 255, 0.11)",
+    "citationBorder": "rgba(109, 182, 255, 0.28)"
+  },
+  "spacing": {
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 20,
+    "xxl": 24,
+    "threadColumnMaxWidth": 720,
+    "bubbleMaxWidth": 560,
+    "touchTargetMin": 44
+  },
+  "radius": {
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "bubble": 18,
+    "bubbleTail": 5,
+    "composer": 22,
+    "pill": 999
+  },
+  "typography": {
+    "bodySize": 15.5,
+    "bodyLineHeight": 1.66,
+    "userBubbleSize": 15,
+    "userBubbleLineHeight": 1.52,
+    "codeSize": 13,
+    "metaSize": 11.5
+  },
+  "icon": {
+    "inlineAction": 15,
+    "toolbarControl": 18,
+    "composerTrigger": 18,
+    "strokeWidth": 1.75
+  }
+}

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { SvgPreviewImage, downloadSvgAsPng } from "./ArtifactDrawer.jsx";
+import { IconCheckSimple, IconCode, IconCopy, IconDownload, IconExternalLink, IconEye } from "./Icons.jsx";
 import { downloadSvgFile, extractSvgTitle, sanitizeSvgMarkup } from "../utils/svgSigil.js";
 
 export function StickerAttachmentCard({ sticker, onOpenArtifact }) {
@@ -17,16 +18,20 @@ export function StickerAttachmentCard({ sticker, onOpenArtifact }) {
         </div>
         <div className="code-card-actions">
           <a
-            className="code-card-btn accent"
+            className="code-card-btn icon-only accent"
             href={sticker.url}
             download={isImage ? "symon-image.png" : "symon-sticker.png"}
+            title="Download PNG"
+            aria-label="Download PNG"
           >
-            Download PNG
+            <IconDownload />
           </a>
           {onOpenArtifact && (
             <button
               type="button"
-              className="code-card-btn"
+              className="code-card-btn icon-only"
+              title="Open in Canvas"
+              aria-label="Open in Canvas"
               onClick={() =>
                 onOpenArtifact({
                   lang: "png",
@@ -35,7 +40,7 @@ export function StickerAttachmentCard({ sticker, onOpenArtifact }) {
                 })
               }
             >
-              Canvas
+              <IconEye />
             </button>
           )}
         </div>
@@ -176,7 +181,7 @@ function MathSpan({ tex, display = false }) {
  * Inline Markdown & Math Parser (safe React nodes, code/math precedence)
  * -------------------------------------------------------------------------- */
 const INLINE_TOKEN_PATTERN =
-  "(`[^`\\n]+`|\\\\\\[[\\s\\S]+?\\\\\\]|\\\\\\([\\s\\S]+?\\\\\\)|\\$\\$[\\s\\S]+?\\$\\$|\\$(?!\\s)(?:\\\\.|[^$\\n])+?(?<!\\s)\\$|\\[[^\\]]+\\]\\(https?:\\/\\/[^)\\s]+\\)|\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__|~~[^~\\n]+~~|\\*[^*\\n]+\\*|(?:^|[^\\w])_([^_\\n]+)_(?=[^\\w]|$))";
+  "(`[^`\\n]+`|\\\\\\[[\\s\\S]+?\\\\\\]|\\\\\\([\\s\\S]+?\\\\\\)|\\$\\$[\\s\\S]+?\\$\\$|\\$(?!\\s)(?:\\\\.|[^$\\n])+?(?<!\\s)\\$|\\[\\[(?:\\d+|[^\\]]+)\\]\\]\\(https?:\\/\\/[^)\\s]+\\)|\\[[^\\]]+\\]\\(https?:\\/\\/[^)\\s]+\\)|\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__|~~[^~\\n]+~~|\\*[^*\\n]+\\*|(?:^|[^\\w])_([^_\\n]+)_(?=[^\\w]|$))";
 
 function renderInlineTokens(text, keyPrefix = "in", depth = 0) {
   const src = String(text || "");
@@ -284,17 +289,23 @@ function renderInlineTokens(text, keyPrefix = "in", depth = 0) {
         </em>
       );
     } else {
-      const linkMatch = /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/.exec(restored);
+      const doubleCit = /^\[\[([^\]]+)\]\]\((https?:\/\/[^)\s]+)\)$/.exec(restored);
+      const linkMatch = doubleCit || /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/.exec(restored);
       if (linkMatch) {
+        const label = linkMatch[1].trim();
+        const url = linkMatch[2];
+        const isCitation = Boolean(doubleCit) || /^\d{1,3}$/.test(label);
         out.push(
           <a
             key={`${keyPrefix}-a-${out.length}`}
-            href={linkMatch[2]}
+            href={url}
             target="_blank"
             rel="noopener noreferrer"
-            className="md-link"
+            className={isCitation ? "md-citation-pill" : "md-link"}
+            title={url}
           >
-            {linkMatch[1]}
+            <span>{label}</span>
+            {!isCitation && <IconExternalLink className="md-link-icon" width={11} height={11} />}
           </a>
         );
       } else {
@@ -447,7 +458,9 @@ function RichCodeBlock({ lang, code, onOpenArtifact, streamingBlock = false, mes
               <>
                 <button
                   type="button"
-                  className="code-card-btn accent"
+                  className="code-card-btn icon-only accent"
+                  title="Download Sticker PNG"
+                  aria-label="Download Sticker PNG"
                   onClick={() => {
                     if (downloadSvgAsPng(svgInfo.svg, "symon-sticker.png")) {
                       setPngSaved(true);
@@ -455,11 +468,13 @@ function RichCodeBlock({ lang, code, onOpenArtifact, streamingBlock = false, mes
                     }
                   }}
                 >
-                  {pngSaved ? "Saved PNG" : "Sticker PNG"}
+                  {pngSaved ? <IconCheckSimple /> : <IconDownload />}
                 </button>
                 <button
                   type="button"
                   className="code-card-btn"
+                  title="Download SVG vector"
+                  aria-label="Download SVG vector"
                   onClick={() => downloadSvgFile(svgInfo.svg, "symon-sigil.svg")}
                 >
                   SVG
@@ -469,7 +484,9 @@ function RichCodeBlock({ lang, code, onOpenArtifact, streamingBlock = false, mes
             {previewable && onOpenArtifact && (
               <button
                 type="button"
-                className="code-card-btn"
+                className="code-card-btn icon-only"
+                title="Open in Canvas"
+                aria-label="Open in Canvas"
                 onClick={() =>
                   onOpenArtifact({
                     lang: "svg",
@@ -478,29 +495,33 @@ function RichCodeBlock({ lang, code, onOpenArtifact, streamingBlock = false, mes
                   })
                 }
               >
-                Open in Canvas
+                <IconEye />
               </button>
             )}
             {!activelyStreaming && (
               <button
                 type="button"
-                className="code-card-btn"
+                className="code-card-btn icon-only"
+                title={copied ? "Copied SVG" : "Copy SVG"}
+                aria-label={copied ? "Copied SVG" : "Copy SVG"}
                 onClick={() => {
                   navigator.clipboard?.writeText(copyPayload);
                   setCopied(true);
                   setTimeout(() => setCopied(false), 1400);
                 }}
               >
-                {copied ? "Copied" : "Copy"}
+                {copied ? <IconCheckSimple /> : <IconCopy />}
               </button>
             )}
             <button
               type="button"
-              className="code-card-btn"
+              className="code-card-btn icon-only"
+              title={showSource ? "Hide source" : "View source"}
+              aria-label={showSource ? "Hide SVG source" : "View SVG source"}
               aria-expanded={String(showSource)}
               onClick={() => setShowSource((v) => !v)}
             >
-              {showSource ? "Hide Code" : "Code"}
+              <IconCode />
             </button>
           </div>
         </div>
@@ -542,14 +563,16 @@ function RichCodeBlock({ lang, code, onOpenArtifact, streamingBlock = false, mes
   }
 
   return (
-    <div className="code-card">
+    <div className={`code-card ${previewable ? "is-artifact" : ""}`}>
       <div className="code-card-head">
         <span>{cleanLang}</span>
         <div className="code-card-actions">
           {previewable && onOpenArtifact && (
             <button
               type="button"
-              className="code-card-btn accent"
+              className="code-card-btn icon-only accent"
+              title={isHtml ? "Live Preview" : "Open Artifact"}
+              aria-label={isHtml ? "Live Preview" : "Open Artifact"}
               onClick={() =>
                 onOpenArtifact({
                   lang: cleanLang,
@@ -558,19 +581,21 @@ function RichCodeBlock({ lang, code, onOpenArtifact, streamingBlock = false, mes
                 })
               }
             >
-              {isHtml ? "Live Preview" : "Open Artifact"}
+              <IconEye />
             </button>
           )}
           <button
             type="button"
-            className="code-card-btn"
+            className="code-card-btn icon-only"
+            title={copied ? "Copied code" : "Copy code"}
+            aria-label={copied ? "Copied code" : "Copy code"}
             onClick={() => {
               navigator.clipboard?.writeText(code);
               setCopied(true);
               setTimeout(() => setCopied(false), 1400);
             }}
           >
-            {copied ? "Copied" : "Copy"}
+            {copied ? <IconCheckSimple /> : <IconCopy />}
           </button>
         </div>
       </div>
