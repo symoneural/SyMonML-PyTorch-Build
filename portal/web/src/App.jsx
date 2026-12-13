@@ -1,7 +1,9 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
-import SymonChatPage from "./pages/SymonChatPage.jsx";
+
 import { NAV_EVENT, parseRoute } from "./nav/destinations.js";
 
+const SymonChatPage = lazy(() => import("./pages/SymonChatPage.jsx"));
+const AppPortalPage = lazy(() => import("./pages/AppPortalPage.jsx"));
 const AdministrationPage = lazy(() => import("./pages/AdministrationPage.jsx"));
 const GalleryPage = lazy(() => import("./pages/GalleryPage.jsx"));
 const LandingPage = lazy(() => import("./pages/LandingPage.jsx"));
@@ -53,9 +55,10 @@ export default function App() {
     } else if (route.page === "gallery") {
       document.title = "Gallery — SyMoNeuRaL";
       document.body.className = "public-page";
-    } else if (route.page === "ravencalc") {
-    viewNode = <RavenCalcPage />;
-  } else if (route.page === "not-found") {
+    } else if (route.page === "apps") {
+      document.title = "Symon Portal — SyMoNeuRaL";
+      document.body.className = "chat-page";
+    } else if (route.page === "not-found") {
       document.title = "404 Not Found — SyMoNeuRaL";
       document.body.className = "public-page";
     } else if (route.view === "stack") {
@@ -79,18 +82,16 @@ export default function App() {
     }
   }, [route.page, route.tab, route.view, route.isTrainingEntry]);
 
-  if (route.page === "symonchat") {
-    return <SymonChatPage />;
-  }
-  if (route.page === "landing" && route.view === "home") {
-    return <SymonChatPage homeMode />;
-  }
-  if (route.page === "suggest") {
-    return <SymonChatPage homeMode initialSuggest />;
-  }
-
   let viewNode = null;
-  if (route.page === "administration") {
+  if (route.page === "symonchat") {
+    viewNode = <SymonChatPage />;
+  } else if (route.page === "landing" && route.view === "home") {
+    viewNode = <SymonChatPage homeMode />;
+  } else if (route.page === "suggest") {
+    viewNode = <SymonChatPage homeMode initialSuggest />;
+  } else if (route.page === "apps") {
+    viewNode = <AppPortalPage />;
+  } else if (route.page === "administration") {
     viewNode = <AdministrationPage activeTab={route.tab} search={loc.search} />;
   } else if (route.page === "portal") {
     viewNode = (
