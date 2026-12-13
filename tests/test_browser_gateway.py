@@ -58,6 +58,28 @@ class GatewayTests(unittest.TestCase):
             def do_GET(self):
                 data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 hits.append((self.path, self.headers, data))
+                if self.path.startswith("/run/notes/stream"):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Cache-Control", "no-cache")
+                    self.end_headers()
+                    last_id = self.headers.get("Last-Event-ID", "0")
+                    self.wfile.write(f"id: 1\ndata: acct={self.headers.get('X-Symon-Account')};last={last_id}\n\n".encode())
+                    self.wfile.flush()
+                    return
+                if self.path.startswith("/run/notes/redirect"):
+                    self.send_response(302)
+                    self.send_header("Location", "https://evil.example.test/phish")
+                    self.send_header("Set-Cookie", "evil=1")
+                    self.end_headers()
+                    return
+                if self.path.startswith("/run/notes/assets/"):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/javascript")
+                    self.send_header("Service-Worker-Allowed", "/")
+                    self.end_headers()
+                    self.wfile.write(b"console.log('asset-ok');")
+                    return
                 self.send_response(200)
                 self.send_header("Set-Cookie", "test=blocked")
                 self.end_headers()
@@ -104,32 +126,88 @@ class GatewayTests(unittest.TestCase):
         headers = {"Cookie": f"{SESSION_COOKIE_NAME}={token}", "X-Symon-Account": "999999",
                    "Authorization": "Bearer fixture", "Host": "portal.example.test"}
 
-        def send(h, path="/run/notes/records?q=42", body=None):
+        def send_full(h, path="/run/notes/records?q=42", body=None):
             conn = http.client.HTTPConnection("127.0.0.1", gateway, timeout=4)
             try:
                 conn.request("GET" if body is None else "POST", path, body, h)
                 response = conn.getresponse()
-                response.read()
+                payload = response.read()
                 self.assertIsNone(response.getheader("Set-Cookie"))
-                return response.status
+                self.assertIsNone(response.getheader("Service-Worker-Allowed"))
+                return response.status, dict(response.getheaders()), payload
             finally:
                 conn.close()
+
+        def send(h, path="/run/notes/records?q=42", body=None):
+            return send_full(h, path, body)[0]
 
         self.assertEqual(send({}), 401)
         self.assertEqual(send(headers), 404)
         self.assertEqual(send(headers, "/run/unknown/"), 404)
         self.assertFalse(hits)
         auth.set_user_route_access(user["id"], grant["id"], True)
-        self.assertEqual(send(headers), 200)
+        # Prefix + repeated/encoded query strings + credential stripping
+        st, resp_h, body_bytes = send_full(headers, "/run/notes/records?tag=a&tag=b&q=hello%20world")
+        self.assertEqual(st, 200)
+        self.assertEqual(body_bytes, b"App response")
+        self.assertEqual(resp_h.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(resp_h.get("Referrer-Policy"), "no-referrer")
+        self.assertIn("no-store", resp_h.get("Cache-Control", ""))
         url, forwarded, _ = hits[0]
-        self.assertEqual(url, "/run/notes/records?q=42")
+        self.assertEqual(url, "/run/notes/records?tag=a&tag=b&q=hello%20world")
         self.assertEqual(forwarded.get_all("X-Symon-Account"), [str(user["id"])])
         self.assertNotIn("Cookie", forwarded)
         self.assertNotIn("Authorization", forwarded)
+
+        # Static asset delivery & Service-Worker-Allowed stripped
+        st_a, _, body_a = send_full(headers, "/run/notes/assets/app.js")
+        self.assertEqual(st_a, 200)
+        self.assertEqual(body_a, b"console.log('asset-ok');")
+
+        # Upstream Location redirect header stripped (cannot redirect client off-origin)
+        st_r, resp_r, _ = send_full(headers, "/run/notes/redirect")
+        self.assertEqual(st_r, 302)
+        self.assertNotIn("Location", resp_r)
+
+        # SSE stream + reconnect with Last-Event-ID
+        st_s1, _, body_s1 = send_full(headers, "/run/notes/stream")
+        self.assertEqual(st_s1, 200)
+        self.assertIn(f"acct={user['id']};last=0".encode(), body_s1)
+        st_s2, _, body_s2 = send_full(dict(headers, **{"Last-Event-ID": "1"}), "/run/notes/stream")
+        self.assertEqual(st_s2, 200)
+        self.assertIn(f"acct={user['id']};last=1".encode(), body_s2)
+
+        # POST origin verification
         self.assertEqual(send(dict(headers, Origin="https://portal.example.test"), body=b"data"), 200)
         self.assertEqual(hits[-1][-1], b"data")
         self.assertEqual(send(dict(headers, Origin="https://foreign.example.test"), body=b"x"), 403)
         self.assertEqual(send(headers, body=b"x"), 403)
+
+        # Account switch: User B denied until granted, then receives User B's exact X-Symon-Account
+        token_b, user_b = auth.register_customer("userb@example.test", "fixture-only-password")
+        headers_b = {"Cookie": f"{SESSION_COOKIE_NAME}={token_b}", "Host": "portal.example.test"}
+        self.assertEqual(send(headers_b), 404)
+        auth.set_user_route_access(user_b["id"], grant["id"], True)
+        st_b, _, _ = send_full(headers_b, "/run/notes/stream")
+        self.assertEqual(st_b, 200)
+        self.assertEqual(hits[-1][1].get_all("X-Symon-Account"), [str(user_b["id"])])
+
+        # Revocation while open blocks reconnect immediately
+        hits_before_revoke = len(hits)
         auth.set_user_route_access(user["id"], grant["id"], False)
-        self.assertEqual(send(headers), 404)
-        self.assertEqual(len(hits), 2)
+        self.assertEqual(send(headers, "/run/notes/stream"), 404)
+        self.assertEqual(len(hits), hits_before_revoke)
+
+        # Stale pool mapping removal fails closed without restarting Caddy/FastAPI
+        pool.write_text("[]", encoding="utf-8")
+        self.assertEqual(send(headers_b, "/run/notes/records"), 404)
+        self.assertEqual(len(hits), hits_before_revoke)
+
+        # Restore pool, then simulate authorization upstream outage -> MUST fail closed (502/503, 0 upstream hits)
+        pool.write_text(json.dumps([dict(ROW, upstream=f"http://127.0.0.1:{app.server_port}")]), encoding="utf-8")
+        self.assertEqual(send(headers_b, "/run/notes/records"), 200)
+        hits_before_outage = len(hits)
+        terminate_procs(flask)
+        st_out = send(headers_b, "/run/notes/records")
+        self.assertIn(st_out, (502, 503))
+        self.assertEqual(len(hits), hits_before_outage)
