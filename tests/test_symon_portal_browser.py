@@ -15,6 +15,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.request
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,7 +30,7 @@ for p in (ROOT, ROOT / "engine" / "api"):
         sys.path.insert(0, str(p))
 
 import dependencies
-from hooks.auth_hook import AuthAccessHook
+from hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME
 from routes import app_gateway, app_portal, auth_and_access
 from tests._browser_harness import (
     build_vite_bundle, close_cdp_page, find_chromium, free_port,
@@ -59,6 +60,9 @@ def portal_api(auth: AuthAccessHook) -> FastAPI:
     api.include_router(auth_and_access.build_router(rt))
     api.include_router(app_portal.build_router(rt))
     api.include_router(app_gateway.build_router(rt))
+    # The admin boot Promise.all requires a billing summary. Only this unrelated
+    # summary and chat availability are fixtures. All permission APIs are real.
+    api.get("/api/admin/billing/summary")(lambda: {"wallets": []})
     api.get("/api/chat/status")(rt._customer_chat_status_payload)
     return api
 
@@ -77,11 +81,11 @@ class SymonPortalBrowser(unittest.TestCase):
         pool = root / "browser-pool.json"
         pool.write_text(json.dumps([
             {"id": key, "name": name, "description": text, "upstream": "http://127.0.0.1:1"}
-            for key, name, text in HOSTED
+            for key, name, text in (*HOSTED, ("studio", "Studio", "Create designs."))
         ]), encoding="utf-8")
         self.enterContext(patch.dict(os.environ, SYMON_BROWSER_POOL=str(pool)))
         self.auth = AuthAccessHook(root / "test.sqlite")
-        _, user = self.auth.register_customer("alex@example.test", "fixture-only-password")
+        self.customer_token, user = self.auth.register_customer("alex@example.test", "fixture-only-password")
         self.uid = user["id"]
         self.auth.create_route(slug="/ravencalc", name="RavenCalc")
         for key, name, _ in HOSTED:
@@ -192,6 +196,54 @@ class SymonPortalBrowser(unittest.TestCase):
             self.assertNotIn("alex@example.test", await cdp.eval("document.body.innerText"))
         finally:
             await close_cdp_page(self.devtools, ws, cdp, tid)
+
+    def customer_ids(self):
+        request = urllib.request.Request(self.url + "/api/apps/catalog", headers={
+            "Cookie": f"{SESSION_COOKIE_NAME}={self.customer_token}",
+        })
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return [app["id"] for app in json.load(response)["apps"]]
+
+    async def exercise_admin(self):
+        self.auth.create_user("admin@example.test", role="admin", password="admin-fixture-only")
+        ws, cdp, tid = await open_cdp_page(self.devtools, self.url + "/administration/routes/")
+        try:
+            await cdp.wait_for("!!document.querySelector('form input[name=email]')")
+            for key, value in (("email", "admin@example.test"), ("password", "admin-fixture-only")):
+                await cdp.eval(f"document.querySelector('form input[name={key}]').focus()")
+                await cdp.call("Input.insertText", {"text": value})
+            await cdp.eval("document.querySelector('input[name=email]').form.requestSubmit()")
+            await cdp.wait_for("location.pathname === '/administration/routes/' && !!document.querySelector('[name=appId]')")
+            for key, value in (("appId", "studio"), ("appName", "Studio")):
+                await cdp.eval(f"document.querySelector('[name={key}]').focus()")
+                await cdp.call("Input.insertText", {"text": value})
+            await cdp.eval("document.querySelector('[name=appId]').form.querySelector('button[type=submit]').click()")
+            await cdp.wait_for("document.body.innerText.includes('/apps/studio')")
+            route = next(r for r in self.auth.list_routes() if r["slug"] == "/apps/studio")
+            self.assertFalse(route["is_public"])
+            self.assertFalse(route["target_url"])
+            self.assertNotIn("studio", self.customer_ids())
+
+            await cdp.eval("document.querySelector('[data-admin-tab=users]').click()")
+            await cdp.wait_for("location.pathname === '/administration/users/' && document.body.innerText.includes('alex@example.test')")
+            editor = f"#apps-for-{self.uid}"
+            checkbox = f"document.querySelector('{editor} input[aria-label=Studio]')"
+            for grant in (True, False):
+                await cdp.eval("""Array.from(document.querySelectorAll('.admin-row-title'))
+                    .find(e => e.textContent === 'alex@example.test')
+                    .closest('.admin-row').querySelector('button[aria-expanded]').click()""")
+                await cdp.wait_for(f"!!{checkbox}")
+                self.assertEqual(await cdp.eval(f"{checkbox}.checked"), not grant)
+                await cdp.eval(f"{checkbox}.click()")
+                await cdp.eval(f"document.querySelector('{editor} button[type=submit]').click()")
+                await cdp.wait_for(f"!document.querySelector('{editor}')")
+                # The customer's existing session must see both changes immediately.
+                self.assertEqual("studio" in self.customer_ids(), grant)
+        finally:
+            await close_cdp_page(self.devtools, ws, cdp, tid)
+
+    def test_admin_register_grant_and_revoke(self):
+        asyncio.run(self.exercise_admin())
 
     def test_portal_sign_in_launch_and_revocation(self):
         asyncio.run(self.exercise())
