@@ -19,7 +19,7 @@ skills:
 Evaluate transformer, MoE, Mamba-2, Vision CNN, and Qwen4-35B candidate architectures within RTX 5070 Ti 16 GB VRAM constraints.
 
 ## Required Operating Standards
-- Follow `/home/google/SymonStack/AGENTS.md`, `.agents/rules/architecture.md`, `.agents/skills/symoneural-architecture/SKILL.md`, `docs/ARCHITECTURAL-COVERAGE-REGISTER.md`, `docs/SECURITY-AND-PERMISSIONS.md`, and `docs/EXECUTIVE-DASHBOARD.md`.
+- Follow `/home/google/SymonStack/AGENTS.md`, `.agents/rules/architecture.md`, `.agents/rules/git-checkpoints.md`, `.agents/skills/symoneural-architecture/SKILL.md`, `.agents/skills/symoneural-progressive-development/SKILL.md`, `docs/ARCHITECTURAL-COVERAGE-REGISTER.md`, `docs/SECURITY-AND-PERMISSIONS.md`, and `docs/EXECUTIVE-DASHBOARD.md`.
 - Enforce SymonCloud storage checks (`bash /home/google/SymonStack/scripts/symoncloud_storage.sh guard`) before heavy builds.
 - Report only verified file paths, symbols, commands, and observed test outputs.
 

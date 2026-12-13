@@ -5,7 +5,7 @@ description: SyMoNeuRaL permanent architectural methodology — recursive top-do
 
 # SyMoNeuRaL Permanent Architectural Standard
 
-Apply this methodology unconditionally on every task, across every model, and recursively at every level of `/home/google/SymonStack` — **not** only APIs. For detailed procedures, checklists, and refactoring workflows, activate [`.agents/skills/symoneural-architecture/SKILL.md`](../skills/symoneural-architecture/SKILL.md) and consult [`docs/ARCHITECTURAL-COVERAGE-REGISTER.md`](../../docs/ARCHITECTURAL-COVERAGE-REGISTER.md).
+Apply this methodology unconditionally on every task, across every model, and recursively at every level of `/home/google/SymonStack` — **not** only APIs. For detailed procedures, checklists, and refactoring workflows, activate [`.agents/skills/symoneural-architecture/SKILL.md`](../skills/symoneural-architecture/SKILL.md) alongside [`.agents/skills/symoneural-progressive-development/SKILL.md`](../skills/symoneural-progressive-development/SKILL.md), follow [`.agents/rules/git-checkpoints.md`](./git-checkpoints.md), and consult [`docs/ARCHITECTURAL-COVERAGE-REGISTER.md`](../../docs/ARCHITECTURAL-COVERAGE-REGISTER.md).
 
 ## 1. Recursive Scope (All 8 Repository Layers)
 
