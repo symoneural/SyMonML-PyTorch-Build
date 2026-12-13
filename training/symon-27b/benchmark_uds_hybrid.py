@@ -28,10 +28,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path("/home/google/SymonStack")
+REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "engine" / "api"))
-sys.path.insert(0, str(REPO_ROOT / "portal"))
 
 PY = str(REPO_ROOT / ".venv" / "bin" / "python")
 OUT_JSON = REPO_ROOT / "training" / "symon-27b" / "uds_hybrid_benchmark.json"
@@ -123,7 +122,7 @@ def _bench_http(host: str, port: int, path: str, seq_n: int = 60, conc_workers: 
 
 
 def _bench_direct_uds(sock_path: Path, path: str, seq_n: int = 60, conc_workers: int = 16, conc_total: int = 160) -> dict[str, Any]:
-    from portal.stdio_bridge import _UnixHttpConnection
+    from shared.ipc import _UnixHttpConnection
 
     def _one_get() -> bytes:
         conn = _UnixHttpConnection(sock_path, timeout=15.0)
@@ -304,7 +303,7 @@ def main() -> None:
             _stop_proc(p_api_http)
 
         # 5. End-to-End Hybrid UDS -> stdio Native C++/CUDA `Symon 27B` Live Smoke
-        from portal.stdio_bridge import UdsAsgiProxyClient, _UnixHttpConnection
+        from shared.ipc import UdsAsgiProxyClient, _UnixHttpConnection
         from engine.api.hooks.auth_hook import AuthAccessHook
         from engine.api.hooks.billing_hook import BillingLedgerHook
 
