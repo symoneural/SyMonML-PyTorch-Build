@@ -67,9 +67,28 @@ class ArchitectureGovernanceTests(unittest.TestCase):
             "Classes, Functions, Imports & Data Structures",
             "Frontend Components & Native Applications",
             "Testing, Packaging & Deployment",
+            "Functional Ownership Over Feature or Initiative Grouping",
+            "Root-Level Directory Responsibilities",
+            "Independent Boundaries",
         ]
         for phrase in required_phrases:
             self.assertIn(phrase, body, f"Rule missing {phrase!r}")
+
+        for root_dir in (
+            ".agents/",
+            "shared/",
+            "engine/",
+            "portal/",
+            "bridges/",
+            "training/",
+            "platform/",
+            "scripts/",
+            "tests/",
+            "docs/",
+            "systemd/",
+            ".worktrees/",
+        ):
+            self.assertIn(root_dir, body, f"Rule root responsibility table missing {root_dir!r}")
 
     def test_02_workspace_skill_structure_and_recursive_scope(self) -> None:
         skill_path = REPO_ROOT / ".agents" / "skills" / "symoneural-architecture" / "SKILL.md"

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-training/symon-27b/benchmark_uds_hybrid.py
+tests/benchmarks/benchmark_uds_hybrid.py
 Empirical IPC & Proxy-Layer Benchmark:
   1. Direct UDS ASGI (`AF_UNIX` -> `uvicorn app:app --uds`, zero Waitress/Flask hop)
   2. Portal Waitress -> UDS (`portal/flask_app.py` -> `UdsAsgiProxyClient` -> `uvicorn`)
@@ -33,7 +33,7 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "engine" / "api"))
 
 PY = str(REPO_ROOT / ".venv" / "bin" / "python")
-OUT_JSON = REPO_ROOT / "training" / "symon-27b" / "uds_hybrid_benchmark.json"
+OUT_JSON = REPO_ROOT / "tests" / "benchmarks" / "uds_hybrid_benchmark.json"
 
 
 def _free_port() -> int:

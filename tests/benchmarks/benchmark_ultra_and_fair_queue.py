@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-training/symon-27b/benchmark_ultra_and_fair_queue.py
+tests/benchmarks/benchmark_ultra_and_fair_queue.py
 Empirical validation of:
   1. Optimized Ultra reasoning budget (floor=2048 default, 1.5x billing multiplier):
      Verifies reasoning quality (non-truncated answers + exact analytical verification)
@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-for _p in (str(REPO_ROOT), str(REPO_ROOT / "engine" / "api")):
+for _p in (str(Path(__file__).resolve().parent), str(REPO_ROOT), str(REPO_ROOT / "engine" / "api")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -32,7 +32,7 @@ from bench_client import UdsAsgiProxyClient, stream_uds_chat  # noqa: E402
 from engine.api.hooks.auth_hook import AuthAccessHook  # noqa: E402
 from engine.api.hooks.billing_hook import BillingLedgerHook  # noqa: E402
 
-OUT_JSON = REPO_ROOT / "training" / "symon-27b" / "ultra_optimization_report.json"
+OUT_JSON = REPO_ROOT / "tests" / "benchmarks" / "ultra_optimization_report.json"
 
 
 def _call_chat(

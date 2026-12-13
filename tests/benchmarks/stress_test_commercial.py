@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-training/symon-27b/stress_test_commercial.py
+tests/benchmarks/stress_test_commercial.py
 Realistic Simultaneous-User Commercial Stress Test across Chat, Code (+Open MCP),
 Ultra Reasoning, and Raster Image Generation (SSD-1B) over live Hybrid UDS -> stdio!
 
 Outputs:
-  - `training/symon-27b/commercial_stress_report.json`
+  - `tests/benchmarks/commercial_stress_report.json`
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-for _p in (str(REPO_ROOT), str(REPO_ROOT / "engine" / "api")):
+for _p in (str(Path(__file__).resolve().parent), str(REPO_ROOT), str(REPO_ROOT / "engine" / "api")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -38,7 +38,7 @@ from bench_client import (  # noqa: E402
 from engine.api.hooks.auth_hook import AuthAccessHook  # noqa: E402
 from engine.api.hooks.billing_hook import BillingLedgerHook  # noqa: E402
 
-OUT_JSON = REPO_ROOT / "training" / "symon-27b" / "commercial_stress_report.json"
+OUT_JSON = REPO_ROOT / "tests" / "benchmarks" / "commercial_stress_report.json"
 
 
 def _call_chat_sse(

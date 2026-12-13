@@ -1,4 +1,4 @@
-"""Shared UDS/STDIO IPC, SSE chat parser, and GPU telemetry helpers for training/symon-27b benchmarks."""
+"""Shared UDS/STDIO IPC, SSE chat parser, and GPU telemetry helpers for cross-stack benchmarks."""
 
 from __future__ import annotations
 
