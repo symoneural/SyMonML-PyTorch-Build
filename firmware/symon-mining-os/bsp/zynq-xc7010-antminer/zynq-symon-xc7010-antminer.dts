@@ -1,0 +1,123 @@
+/* SPDX-License-Identifier: GPL-2.0-only OR X11 */
+/*
+ * Symon Mining OS — Xilinx Zynq XC7010 / XC7007 Antminer Control Board Device Tree
+ * Derived cleanly from verified MIO/Bank34/35 pinouts in symonML-miner/hardware/symonML_v101.xdc
+ */
+/dts-v1/;
+
+/ {
+	model = "SyMoNeuRaL Antminer XC7010 Control Board";
+	compatible = "symonsays,antminer-xc7010", "xlnx,zynq-7000";
+	#address-cells = <1>;
+	#size-cells = <1>;
+	interrupt-parent = <&intc>;
+
+	chosen {
+		bootargs = "console=ttyPS0,115200 root=/dev/mmcblk0p2 ro rootwait panic=10";
+		stdout-path = "serial0:115200n8";
+	};
+
+	aliases {
+		serial0 = &uart1;
+		ethernet0 = &gem0;
+		mmc0 = &sdhci0;
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x0 0x20000000>; /* 512 MiB DDR3 MT41K256M16 */
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		cpu0: cpu@0 {
+			compatible = "arm,cortex-a9";
+			device_type = "cpu";
+			reg = <0>;
+			clock-frequency = <666666687>;
+		};
+		cpu1: cpu@1 {
+			compatible = "arm,cortex-a9";
+			device_type = "cpu";
+			reg = <1>;
+			clock-frequency = <666666687>;
+		};
+	};
+
+	amba: axi {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		intc: interrupt-controller@f8f01000 {
+			compatible = "arm,cortex-a9-gic";
+			#interrupt-cells = <3>;
+			interrupt-controller;
+			reg = <0xf8f01000 0x1000>;
+		};
+
+		uart1: serial@e0001000 {
+			/* MIO 48..49 per symonML-miner build_antminer.tcl */
+			compatible = "xlnx,xuartps", "cdns,uart-r1p8";
+			reg = <0xe0001000 0x1000>;
+			interrupts = <0 50 4>;
+			status = "okay";
+		};
+
+		gem0: ethernet@e000b000 {
+			/* MIO 16..27 + MDIO 52..53 */
+			compatible = "cdns,zynq-gem", "cdns,gem";
+			reg = <0xe000b000 0x1000>;
+			interrupts = <0 22 4>;
+			phy-mode = "mii";
+			status = "okay";
+		};
+
+		sdhci0: mmc@e0100000 {
+			compatible = "arasan,sdhci-8.9a";
+			reg = <0xe0100000 0x1000>;
+			interrupts = <0 24 4>;
+			status = "okay";
+		};
+
+		nand0: nand@e1000000 {
+			compatible = "arm,pl353-smc-r2p1";
+			reg = <0xe1000000 0x1000>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			status = "okay";
+
+			partition@0 {
+				label = "boot-spl-uboot";
+				reg = <0x0000000 0x0800000>;
+			};
+			partition@800000 {
+				label = "uboot-env";
+				reg = <0x0800000 0x0200000>;
+			};
+			partition@a00000 {
+				label = "symon-slot-a";
+				reg = <0x0a00000 0x4000000>;
+			};
+			partition@4a00000 {
+				label = "symon-slot-b";
+				reg = <0x4a00000 0x4000000>;
+			};
+			partition@8a00000 {
+				label = "symon-data-cfg";
+				reg = <0x8a00000 0x7600000>;
+			};
+		};
+	};
+
+	symon-cooling-psu {
+		compatible = "symonsays,miner-safety-io";
+		/* Bank 35 constraints: PSU_PGOOD=B20, PSU_EN=C20, FAN_PWM=L14 */
+		max-safe-chip-temp-mc = <85000>;
+		emergency-cutoff-temp-mc = <95000>;
+		hashboard-channels = <3>;
+		notes = "Bank 34 J1..J3 UARTs + Bank 35 Fan/PSU guardrails";
+	};
+};
