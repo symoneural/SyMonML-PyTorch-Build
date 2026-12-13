@@ -45,7 +45,7 @@ SECRET_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "pem_private_key",
         re.compile(
-            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?:[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----|(?:\r?\n|\\n|[\"\\ ])+[A-Za-z0-9+/=]{16,}[\s\S]{0,4096}?(?=\n\n|\Z))"
+            r'-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?:[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----|(?:(?:\\n|\r?\n)[ \t"\\]*[A-Za-z0-9+/=]{16,}[ \t"\\]*)+)'
         ),
     ),
     ("stripe_secret_key", re.compile(r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9_-]{10,}")),
