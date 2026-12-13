@@ -36,6 +36,7 @@ Apply these rules across all SyMoNeuRaL agents, subagents, skills, worktrees, an
 
 ## 5. Permanent Architectural Standard
 - **Always-active workspace rule:** [`.agents/rules/architecture.md`](.agents/rules/architecture.md) applies recursively across every layer of SymonStack (`root/init`, `config/deps`, `APIs/contracts`, `engines/runtimes`, `apps/libs`, `classes/functions/imports/data`, `frontend/native UIs`, and `tests/packaging/deploy`) regardless of active model or harness.
+- **Functional ownership over feature grouping:** Place capabilities into the authoritative root functional layers (`shared/`, `engine/`, `portal/`, `bridges/`, `training/`, `platform/`, `scripts/`, `tests/`, `docs/`, `systemd/`, `.agents/`) rather than creating parallel initiative hierarchies, while preserving genuinely independent packages, native apps, and upstream trees.
 - **Methodology skill & coverage ledger:** Consult [`.agents/skills/symoneural-architecture/SKILL.md`](.agents/skills/symoneural-architecture/SKILL.md) and [`docs/ARCHITECTURAL-COVERAGE-REGISTER.md`](docs/ARCHITECTURAL-COVERAGE-REGISTER.md) before placing new code, decomposing monoliths, tagging/reconciling `TEMP-SCAFFOLD` items, or signing off changes beyond functional tests.
 - **Non-clobber reconciliation:** Preserve working contracts, upstream/third-party trees, and existing domain skills (`platform/skills/`).
 

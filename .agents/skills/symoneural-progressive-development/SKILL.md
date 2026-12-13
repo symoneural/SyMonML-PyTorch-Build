@@ -10,6 +10,7 @@ license: SymonSaysLLC Proprietary License 1.0
 Pairs dynamically with [`.agents/skills/symoneural-architecture/SKILL.md`](../symoneural-architecture/SKILL.md), the always-active architectural rule [`.agents/rules/architecture.md`](../../rules/architecture.md), and the checkpoint rule [`.agents/rules/git-checkpoints.md`](../../rules/git-checkpoints.md).
 
 > **Core Premise:** Never assume the location where code was initially prototyped is its correct permanent home. **Architecture must govern implementation, not the reverse.** Do not invent extra architectural tiers merely to excuse misplaced code.
+> **Functional Ownership Rule:** Functional ownership takes precedence over feature or initiative grouping across every subsystem (`training`, `inference`, `image generation`, `coding`, `RavenCalc`, `storage`, `MCP`, `hardware integration`, etc.). Extend established root layers (`engine/`, `portal/`, `shared/`, `bridges/`, `training/`, `platform/`, `scripts/`, `tests/`, `docs/`, `systemd/`, `.agents/`) rather than spawning parallel feature hierarchies—while preserving genuinely independent packages, native apps, and upstream trees.
 
 ---
 

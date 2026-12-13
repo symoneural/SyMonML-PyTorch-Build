@@ -128,3 +128,17 @@ PYTHONPATH=/home/google/SymonStack /home/google/SymonStack/.venv/bin/python -m u
 agy -p --model claude-sonnet-5-5-low "Confirm active workspace architectural rule and skill"
 agy -p --model gemini-4-hydrogen-low "Confirm active workspace architectural rule and skill"
 ```
+
+---
+
+## Functional Ownership Precedence & Root Boundaries
+
+- **Functional Ownership > Initiative Grouping:** Never create a parallel top-level or nested feature stack (e.g., `<initiative>/{engine,api,services,tests,docs}/`) simply because work arrived as a separate project, initiative, or prompt.
+- **Map Capabilities onto SymonStack's Authoritative Layers:**
+  - Domain engines/capabilities -> `engine/app/<domain>/` or `engine/<domain>/` (e.g., `engine/learning/` or `engine/app/learning/`)
+  - HTTP/SSE/UDS routes & contracts -> `engine/api/routes/` (or dedicated service endpoint modules under `engine/api/`)
+  - Zone-neutral pure logic/helpers -> `shared/`
+  - Web UI views & styles -> `portal/web/src/` organized by UI concern (not rollout wave)
+  - Verification -> `tests/` (unless an independent package owns its isolated test target)
+  - Documentation -> `docs/<domain>/`
+- **Preserve Justified Independent Boundaries:** Keep genuinely standalone packages, upstream mirrors, and native app targets intact when separate build toolchains, distribution artifacts, or third-party licenses require boundary isolation (`engine/cpp/src/llama.cpp/`, `portal/app/apple/*`, `portal/app/android/SymonTV/`, `bridges/sdks/*`, `bridges/mcp-inputs/symon-{trade,weather}/`, and standalone-packaged `engine/app/remix/`).
