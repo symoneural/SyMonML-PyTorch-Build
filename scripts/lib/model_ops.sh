@@ -68,18 +68,18 @@ symon_model_preflight() {
     echo " SYMON PREFLIGHT — ${name} (${model_id})"
     echo "=========================================================================="
     echo "  Status      : ${status}"
-    echo "  Engine      : training/engines/${engine}"
+    echo "  Engine      : engine/training/${engine}"
     echo "  Reference   : ${ref}"
     echo "  5070 Ti Fit : ${fit}"
     echo "  Model Dir   : training/${model_id}"
     echo "  Docs Guide  : docs/${model_id}.md"
     echo "--------------------------------------------------------------------------"
 
-    if [[ ! -d "${root}/training/engines/${engine}" ]]; then
-        echo "[FAIL] Engine directory missing: training/engines/${engine}" >&2
+    if [[ ! -d "${root}/engine/training/${engine}" ]]; then
+        echo "[FAIL] Engine directory missing: engine/training/${engine}" >&2
         return 1
     fi
-    echo "[OK] Engine present: training/engines/${engine}"
+    echo "[OK] Engine present: engine/training/${engine}"
 
     local py
     py="$(symon_python "${root}")"
@@ -183,7 +183,7 @@ symon_model_train() {
     if [[ "${model_id}" == "symon-322m-instruct" ]]; then
         case "${mode}" in
             check)
-                "${py}" -u "${root}/training/engines/transformer_torch/test_sanity.py"
+                "${py}" -u "${root}/engine/training/transformer_torch/test_sanity.py"
                 ;;
             pretrain-10k)
                 exec bash "${root}/training/symon-322m-instruct/pretrain/run_10k.sh"
@@ -243,42 +243,42 @@ symon_model_train() {
 
     case "${model_id}" in
         symon-2b-bit)
-            _run_logged "${py}" -u "${root}/training/engines/bitnet_158/bitnet_model.py" \
+            _run_logged "${py}" -u "${root}/engine/training/bitnet_158/bitnet_model.py" \
                 --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@"
             ;;
         symon-8b-flow)
-            _run_logged "${py}" -u "${root}/training/engines/hybrid_mamba/hybrid_mamba_model.py" \
+            _run_logged "${py}" -u "${root}/engine/training/hybrid_mamba/hybrid_mamba_model.py" \
                 --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@"
             ;;
         symon-12b-vision)
-            _run_logged "${py}" -u "${root}/training/engines/multimodal_omni/omni_model.py" \
+            _run_logged "${py}" -u "${root}/engine/training/multimodal_omni/omni_model.py" \
                 --mode "${runner_mode}" --no-audio --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@"
             ;;
         symon-7b-omni)
-            _run_logged "${py}" -u "${root}/training/engines/multimodal_omni/omni_model.py" \
+            _run_logged "${py}" -u "${root}/engine/training/multimodal_omni/omni_model.py" \
                 --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@"
             ;;
         symon-0.5b-nano)
-            _run_logged "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
+            _run_logged "${py}" -u "${root}/engine/training/transformer_torch/train_model_track.py" \
                 --track distill --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@"
             ;;
         symon-14b-core|symon-14b-coder)
-            _run_logged "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
+            _run_logged "${py}" -u "${root}/engine/training/transformer_torch/train_model_track.py" \
                 --track lora --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@"
             ;;
         symon-14b-think)
-            _run_logged "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
+            _run_logged "${py}" -u "${root}/engine/training/transformer_torch/train_model_track.py" \
                 --track grpo --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@"
             ;;
         symon-21b-a3.6b-pro)
-            _run_logged "${py}" -u "${root}/training/engines/transformer_torch/train_model_track.py" \
+            _run_logged "${py}" -u "${root}/engine/training/transformer_torch/train_model_track.py" \
                 --track sparse_moe --mode "${runner_mode}" --model-dir "${model_dir}" --steps "${SYMON_STEPS:-12}" "$@"
             ;;
         symon-restore|symon-upscale|symon-sticker|symon-read|symon-inspect|symon-compare)
             local task_name="${model_id#symon-}"
             local steps_default=24
             [[ "${runner_mode}" == "train" ]] && steps_default=200
-            _run_logged "${py}" -u "${root}/training/engines/vision_cnn/vision_cnn_model.py" \
+            _run_logged "${py}" -u "${root}/engine/training/vision_cnn/vision_cnn_model.py" \
                 --task "${task_name}" --mode "${runner_mode}" --model-dir "${model_dir}" \
                 --steps "${SYMON_STEPS:-${steps_default}}" --width "${SYMON_WIDTH:-32}" \
                 --batch-size "${SYMON_BATCH_SIZE:-4}" --device "${dev_flag}" "${core_args[@]}" "$@"
@@ -287,7 +287,7 @@ symon_model_train() {
             local task_name="${model_id#symon-}"
             local steps_default=20
             [[ "${runner_mode}" == "train" ]] && steps_default=200
-            _run_logged "${py}" -u "${root}/training/engines/latent_diffusion/diffusion_model.py" \
+            _run_logged "${py}" -u "${root}/engine/training/latent_diffusion/diffusion_model.py" \
                 --task "${task_name}" --mode "${runner_mode}" --model-dir "${model_dir}" \
                 --steps "${SYMON_STEPS:-${steps_default}}" --batch-size "${SYMON_BATCH_SIZE:-4}" \
                 --device "${dev_flag}" "${core_args[@]}" "$@"
@@ -295,7 +295,7 @@ symon_model_train() {
         symon-describe)
             local steps_default=20
             [[ "${runner_mode}" == "train" ]] && steps_default=200
-            _run_logged "${py}" -u "${root}/training/engines/multimodal_omni/vlm_describe.py" \
+            _run_logged "${py}" -u "${root}/engine/training/multimodal_omni/vlm_describe.py" \
                 --mode "${runner_mode}" --model-dir "${model_dir}" \
                 --steps "${SYMON_STEPS:-${steps_default}}" --device "${dev_flag}" "$@"
             ;;
@@ -316,7 +316,7 @@ symon_model_export_verify() {
     if [[ "${model_id}" == "symon-322m-instruct" ]]; then
         "${py}" -u "${root}/scripts/verify_fresh_holdout_no_overlap.py"
         if [[ -f "${root}/training/symon-322m-instruct/pretrain/checkpoints/best.pt" ]]; then
-            echo "[OK] Verified 36k checkpoint ready for HF/GGUF export via training/engines/transformer_torch/export_hf_and_gguf.py"
+            echo "[OK] Verified 36k checkpoint ready for HF/GGUF export via engine/training/transformer_torch/export_hf_and_gguf.py"
         fi
     else
         local fit

@@ -30,7 +30,7 @@ import torch
 import torch.nn as nn
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-TRAIN_DIR = REPO_ROOT / "training" / "engines" / "transformer_torch"
+TRAIN_DIR = REPO_ROOT / "engine" / "training" / "transformer_torch"
 if str(TRAIN_DIR) not in sys.path:
     sys.path.insert(0, str(TRAIN_DIR))
 
@@ -64,7 +64,7 @@ class _StubTrainConfig:
 class CheckpointRecoveryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        # Isolate training/engines/transformer_torch config_322m/transformer_322m
+        # Isolate engine/training/transformer_torch config_322m/transformer_322m
         # when running alongside engine/api tests in the same unittest process.
         saved_path = list(sys.path)
         saved_mods = {

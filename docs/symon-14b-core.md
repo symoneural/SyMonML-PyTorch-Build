@@ -1,7 +1,7 @@
 # Symon-14B-Core (`symon-14b-core`) — Build, Training & Commissioning Guide
 
 > **Model Status:** `engine_ready`  
-> **Engine:** `training/engines/transformer_torch/`  
+> **Engine:** `engine/training/transformer_torch/`  
 > **Live WebUI Monitor:** `/portal/models/symon-14b-core/`  
 > **Admin Activation Tab:** `/administration/models/`
 
@@ -14,7 +14,7 @@
 | **Model ID** | `symon-14b-core` |
 | **Core Architecture** | Dense generalist flagship |
 | **Closest Reference** | Symon First-Party Dense Flagship Transformer (14B YaRN) |
-| **Shared Engine** | `training/engines/transformer_torch/` |
+| **Shared Engine** | `engine/training/transformer_torch/` |
 | **Context Stage** | 32k-128k YaRN |
 | **Post-Training RL / Alignment** | DPO + rubric RL |
 | **RTX 5070 Ti Serve Fit** | ~9-11 GB VRAM (Q4_K_M) |
@@ -52,7 +52,7 @@ SymonStack/
 ## 3. Step-by-Step Build & Setup
 
 ### Step 1 — GPU, Engine & Environment Preflight
-Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `training/engines/transformer_torch/`:
+Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `engine/training/transformer_torch/`:
 
 ```bash
 bash scripts/symon_model_ops.sh symon-14b-core preflight

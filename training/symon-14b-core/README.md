@@ -1,7 +1,7 @@
 # Symon-14B-Core (`symon-14b-core`)
 
 - **Status:** `engine_ready`
-- **Engine Family:** `training/engines/transformer_torch/`
+- **Engine Family:** `engine/training/transformer_torch/`
 - **Core Type:** Dense generalist flagship
 - **Closest Reference Tier:** Symon First-Party Dense Flagship Transformer (14B YaRN)
 - **Training Sources:** Web crawl + STEM textbooks + multilingual + synthetic SFT/DPO

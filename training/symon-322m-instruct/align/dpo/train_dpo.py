@@ -27,7 +27,7 @@ from pathlib import Path
 os.environ.setdefault("TRITON_DEFAULT_FP_FUSION", "1")
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
-_ENGINE_DIR = str(Path(__file__).resolve().parents[3] / "engines" / "transformer_torch")
+_ENGINE_DIR = str(Path(__file__).resolve().parents[4] / "engine" / "training" / "transformer_torch")
 if _ENGINE_DIR not in sys.path:
     sys.path.insert(0, _ENGINE_DIR)
 

@@ -2,8 +2,8 @@
 
 > **Model Status:** `engine_ready`  
 > **Lineup:** Visual Systems · `MASKED -> IMAGE` · Wave `C / LATER` (ASAP Priority #9)  
-> **Engine:** `training/engines/latent_diffusion/`  
-> **Shared Core Checkpoint:** `training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors`  
+> **Engine:** `engine/training/latent_diffusion/`  
+> **Shared Core Checkpoint:** `training/cores/latent_diffusion/symon_{vae,unet}_core.safetensors`  
 > **Live WebUI Monitor:** `/portal/models/symon-repair/`  
 > **Admin Activation Tab:** `/administration/models/`
 
@@ -18,8 +18,8 @@
 | **Input -> Output** | `MASKED -> IMAGE` |
 | **Architecture Target** | 100-300M total: mask-conditioned latent diffusion; copy unmasked pixels back |
 | **Closest Reference** | Symon First-Party Mask-Guided Latent Inpainting Diffusion |
-| **Shared Engine** | `training/engines/latent_diffusion/` |
-| **Shared Core Weights** | `training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors` |
+| **Shared Engine** | `engine/training/latent_diffusion/` |
+| **Shared Core Weights** | `training/cores/latent_diffusion/symon_{vae,unet}_core.safetensors` |
 | **Build Wave & Priority** | `C / LATER` · Priority #9 |
 | **RTX 5070 Ti Serve Budget** | 5-10 GiB VRAM (probe budget, not measured) |
 | **Weights on Disk (FP16/BF16)** | 200-600 MB FP16 / BF16 only |

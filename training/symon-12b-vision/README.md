@@ -1,7 +1,7 @@
 # Symon-12B-Vision (`symon-12b-vision`)
 
 - **Status:** `engine_ready`
-- **Engine Family:** `training/engines/multimodal_omni/`
+- **Engine Family:** `engine/training/multimodal_omni/`
 - **Core Type:** Dense Vision-Language multimodal (text + image)
 - **Closest Reference Tier:** Symon First-Party Dense Vision-Language Transformer (12B)
 - **Training Sources:** Web text + paired image-text, OCR docs, charts, UI screenshots

@@ -2,7 +2,7 @@
 # Short 5-minute Chat SFT smoke test (100 steps, 2,000 dialogues, live samples every 25 steps)
 set -euo pipefail
 SFT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ENGINE_DIR="$(cd "${SFT_DIR}/../../engines/transformer_torch" && pwd)"
+ENGINE_DIR="$(cd "${SFT_DIR}/../../../engine/training/transformer_torch" && pwd)"
 source "${ENGINE_DIR}/env.sh"
 ensure_env prepare
 

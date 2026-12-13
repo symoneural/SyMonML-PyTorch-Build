@@ -1,7 +1,7 @@
 # Symon-8B-Flow (`symon-8b-flow`)
 
 - **Status:** `engine_ready`
-- **Engine Family:** `training/engines/hybrid_mamba/`
+- **Engine Family:** `engine/training/hybrid_mamba/`
 - **Core Type:** Mamba-2 SSM + attention hybrid
 - **Closest Reference Tier:** Symon First-Party Mamba-2 SSM + Attention Hybrid (8B)
 - **Training Sources:** Web/book/code long-document streams (128k+) + tool/instruction sets

@@ -25,12 +25,11 @@ from hooks.chat_guard import (
 )
 
 STACK_ROOT = Path(__file__).resolve().parents[3]
-_ENGINE_TORCH_DIR = str(STACK_ROOT / "training" / "engines" / "transformer_torch")
-if _ENGINE_TORCH_DIR not in sys.path:
-    sys.path.insert(0, _ENGINE_TORCH_DIR)
+if str(STACK_ROOT) not in sys.path:
+    sys.path.insert(0, str(STACK_ROOT))
 
-from config_322m import ModelConfig  # noqa: E402
-from transformer_322m import ModernTransformerLM  # noqa: E402
+from engine.training.transformer_torch.config_322m import ModelConfig  # noqa: E402
+from engine.training.transformer_torch.transformer_322m import ModernTransformerLM  # noqa: E402
 
 
 DEFAULT_TRAINING_ROOT = Path(os.environ.get("SYMON_TRAINING_ROOT", str(STACK_ROOT / "training")))

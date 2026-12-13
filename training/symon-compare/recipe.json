@@ -22,7 +22,7 @@
   "trainability_5070ti": "Warm-starts from symon_vision_core.safetensors",
   "est_train_time_commercial": "Wave B (~24-48h prototype via shared symon_vision_core.safetensors)",
   "est_disk_size": "40-200 MB FP16 / BF16 only",
-  "shared_core": "training/engines/vision_cnn/core/symon_vision_core.safetensors",
+  "shared_core": "training/cores/vision_cnn/symon_vision_core.safetensors",
   "commercial_guard": "Owned before/after inspection views only",
   "reference_weights_included": false
 }

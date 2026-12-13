@@ -1,7 +1,7 @@
 # Symon-12B-Vision (`symon-12b-vision`) — Build, Training & Commissioning Guide
 
 > **Model Status:** `engine_ready`  
-> **Engine:** `training/engines/multimodal_omni/`  
+> **Engine:** `engine/training/multimodal_omni/`  
 > **Live WebUI Monitor:** `/portal/models/symon-12b-vision/`  
 > **Admin Activation Tab:** `/administration/models/`
 
@@ -14,7 +14,7 @@
 | **Model ID** | `symon-12b-vision` |
 | **Core Architecture** | Dense Vision-Language multimodal (text + image) |
 | **Closest Reference** | Symon First-Party Dense Vision-Language Transformer (12B) |
-| **Shared Engine** | `training/engines/multimodal_omni/` |
+| **Shared Engine** | `engine/training/multimodal_omni/` |
 | **Context Stage** | 128k interleaved sliding-window attention |
 | **Post-Training RL / Alignment** | Multimodal RLHF |
 | **RTX 5070 Ti Serve Fit** | ~8-10 GB VRAM (Q4_K_M + vision) |
@@ -52,7 +52,7 @@ SymonStack/
 ## 3. Step-by-Step Build & Setup
 
 ### Step 1 — GPU, Engine & Environment Preflight
-Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `training/engines/multimodal_omni/`:
+Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `engine/training/multimodal_omni/`:
 
 ```bash
 bash scripts/symon_model_ops.sh symon-12b-vision preflight

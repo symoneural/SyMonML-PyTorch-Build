@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real-entry-point SIGINT test for training/engines/transformer_torch/train_bin.py.
+"""Real-entry-point SIGINT test for engine/training/transformer_torch/train_bin.py.
 
 Spawns train_bin.py as a subprocess against a disposable tmpdir — isolated
 train.bin/val.bin, isolated checkpoint dir with pre-seeded latest.pt +
@@ -36,7 +36,7 @@ import numpy as np
 import torch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-TRAIN_DIR = REPO_ROOT / "training" / "engines" / "transformer_torch"
+TRAIN_DIR = REPO_ROOT / "engine" / "training" / "transformer_torch"
 TRAIN_SCRIPT = TRAIN_DIR / "train_bin.py"
 
 if str(TRAIN_DIR) not in sys.path:

@@ -20,9 +20,10 @@ from pathlib import Path
 
 STACK_ROOT = Path(__file__).resolve().parent.parent
 TRAINING_ROOT = STACK_ROOT / "training"
-VISION_CNN_DIR = TRAINING_ROOT / "engines" / "vision_cnn"
-DIFFUSION_DIR = TRAINING_ROOT / "engines" / "latent_diffusion"
-OMNI_DIR = TRAINING_ROOT / "engines" / "multimodal_omni"
+ENGINE_TRAINING_ROOT = STACK_ROOT / "engine" / "training"
+VISION_CNN_DIR = ENGINE_TRAINING_ROOT / "vision_cnn"
+DIFFUSION_DIR = ENGINE_TRAINING_ROOT / "latent_diffusion"
+OMNI_DIR = ENGINE_TRAINING_ROOT / "multimodal_omni"
 
 sys.path.insert(0, str(VISION_CNN_DIR))
 sys.path.insert(0, str(DIFFUSION_DIR))

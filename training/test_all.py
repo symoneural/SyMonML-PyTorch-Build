@@ -6,17 +6,17 @@ Runs cleanly with:
   .venv/bin/python training/test_all.py
 
 Verifies 11 guarantees across training/:
-  1. Model-first layout (10 symon-* model folders at root + 4 engines/ + evals/ + docs/; zero learn_by_*/shared/)
-  2. Zero forbidden legacy cross-module imports inside engines/ and model folders
+  1. Model-first layout (symon-* tracks under training/, shared architectures under engine/training/, live learning under engine/learning/)
+  2. Zero forbidden legacy cross-module imports inside engine/training/, engine/learning/, and model folders
   3. Valid Bash syntax (`bash -n`) & zero legacy shared/ or learn_by_*/ refs in .sh launchers
   4. Raw 64.0 MB BF16 CUDA matmul proof (when CUDA GPU is present)
-  5. engines/transformer_torch/test_sanity.py 6-test CUDA regression suite
+  5. engine/training/transformer_torch/test_sanity.py 6-test CUDA regression suite
   6. symon-322m-instruct/labs/tiny_shakespeare standalone forward/backward/generate isolation
-  7. engines/transformer_torch/live_teach.py + engines/multimodal_omni/modalities/ end-to-end
-  8. engines/transformer_torch/export_hf_and_gguf.py SymonForCausalLM weight mapping
-  9. engines/transformer_torch/serve_api.py live OpenAI HTTP API server
+  7. engine/learning/live_teach.py + modalities/ end-to-end
+  8. engine/training/transformer_torch/export_hf_and_gguf.py SymonForCausalLM weight mapping
+  9. engine/training/transformer_torch/serve_api.py live OpenAI HTTP API server
  10. docs/ markdown & both illustrated %PDF- guides intact
- 11. registry.json + all 10 symon-* model recipes, engines/, evals/, and active local paths verified
+ 11. registry.json + all symon-* model recipes, engine/training/, evals/, and active local paths verified
 """
 
 from __future__ import annotations
@@ -34,9 +34,12 @@ import urllib.request
 from pathlib import Path
 
 TRAINING_ROOT = Path(__file__).resolve().parent
+STACK_ROOT = TRAINING_ROOT.parent
 PYTHON = sys.executable
-ENGINE_TORCH = TRAINING_ROOT / "engines" / "transformer_torch"
-ENGINE_OMNI = TRAINING_ROOT / "engines" / "multimodal_omni"
+ENGINE_TRAINING_ROOT = STACK_ROOT / "engine" / "training"
+ENGINE_LEARNING_ROOT = STACK_ROOT / "engine" / "learning"
+ENGINE_TORCH = ENGINE_TRAINING_ROOT / "transformer_torch"
+ENGINE_OMNI = ENGINE_TRAINING_ROOT / "multimodal_omni"
 MODEL_322M = TRAINING_ROOT / "symon-322m-instruct"
 
 
@@ -62,17 +65,19 @@ def test_01_model_first_layout() -> None:
         "learn_by_code",
         "learn_by_interaction",
         "deploy",
+        "engines",
     ):
         assert not (TRAINING_ROOT / forbidden).exists(), f"Legacy folder still exists: {forbidden}/"
 
     for req in ("config_322m.py", "transformer_322m.py", "env.sh", "requirements.txt", "README.md"):
-        assert (ENGINE_TORCH / req).is_file(), f"Missing required engine file: engines/transformer_torch/{req}"
+        assert (ENGINE_TORCH / req).is_file(), f"Missing required engine file: engine/training/transformer_torch/{req}"
 
     for sub in ("pretrain", "sft", "align", "deploy"):
         assert (MODEL_322M / sub).is_dir(), f"Missing symon-322m-instruct/{sub}/"
 
     assert (TRAINING_ROOT / "docs").is_dir(), "Missing docs/ folder"
-    assert (TRAINING_ROOT / "engines").is_dir(), "Missing engines/ folder"
+    assert ENGINE_TRAINING_ROOT.is_dir(), "Missing engine/training/ folder"
+    assert ENGINE_LEARNING_ROOT.is_dir(), "Missing engine/learning/ folder"
     assert (TRAINING_ROOT / "evals").is_dir(), "Missing evals/ folder"
     assert (TRAINING_ROOT / "registry.json").is_file(), "Missing registry.json"
 
@@ -83,9 +88,10 @@ def test_02_zero_legacy_imports() -> None:
         re.compile(r"^\s*(from|import)\s+shared\b", re.MULTILINE),
         re.compile(r"^\s*(from|import)\s+architectures\b", re.MULTILINE),
         re.compile(r"^\s*(from|import)\s+learn_by_(docs|bin|code|interaction)\b", re.MULTILINE),
+        re.compile(r"^\s*(from|import)\s+(portal|bridges)\b", re.MULTILINE),
     ]
     violations = []
-    for base in (TRAINING_ROOT / "engines", MODEL_322M):
+    for base in (ENGINE_TRAINING_ROOT, ENGINE_LEARNING_ROOT, MODEL_322M):
         for py in base.rglob("*.py"):
             if ".venv" in py.parts or "runs" in py.parts:
                 continue
@@ -139,7 +145,7 @@ def test_05_transformer_torch_sanity_suite() -> None:
 
 
 def test_07_live_teach_and_modalities() -> None:
-    """Verify live_teach + multimodal_omni modalities (telemetry, vision, voice, masked teach_step, sysadmin monitor)."""
+    """Verify engine/learning/live_teach + modalities (telemetry, vision, voice, masked teach_step, sysadmin monitor)."""
     code = f"""
 import json, sys, tempfile
 from pathlib import Path
@@ -147,13 +153,12 @@ import numpy as np
 import torch
 import tiktoken
 
-sys.path.insert(0, {str(ENGINE_TORCH)!r})
-sys.path.insert(0, {str(ENGINE_OMNI)!r})
-from config_322m import ModelConfig
-from transformer_322m import ModernTransformerLM
-from live_teach import teach_step
-from capacity_monitor import SysadminCapacityMonitor
-from modalities import VisionAdapter, VoiceAdapter, collect_device_telemetry, format_telemetry_context
+sys.path.insert(0, {str(STACK_ROOT)!r})
+from engine.training.transformer_torch.config_322m import ModelConfig
+from engine.training.transformer_torch.transformer_322m import ModernTransformerLM
+from engine.learning.live_teach import teach_step
+from engine.learning.capacity_monitor import SysadminCapacityMonitor
+from engine.learning.modalities import VisionAdapter, VoiceAdapter, collect_device_telemetry, format_telemetry_context
 
 snap = collect_device_telemetry()
 ctx = format_telemetry_context(snap)
@@ -190,7 +195,7 @@ parsed = json.loads(adv_file.read_text(encoding="utf-8").strip())
 assert parsed["total_updates"] == 1
 print("OK")
 """
-    res = subprocess.run([PYTHON, "-c", code], cwd=str(ENGINE_TORCH), capture_output=True, text=True)
+    res = subprocess.run([PYTHON, "-c", code], cwd=str(STACK_ROOT), capture_output=True, text=True)
     assert res.returncode == 0 and "OK" in res.stdout, f"live_teach + modalities failed:\n{res.stdout}\n{res.stderr}"
 
 
@@ -230,7 +235,7 @@ assert expected_keys.issubset(hf_sd.keys()), f"Missing keys: {{expected_keys - s
 assert all(t.dtype == torch.bfloat16 for t in hf_sd.values())
 print("OK")
 """
-    res = subprocess.run([PYTHON, "-c", code], cwd=str(ENGINE_TORCH), capture_output=True, text=True)
+    res = subprocess.run([PYTHON, "-c", code], cwd=str(STACK_ROOT), capture_output=True, text=True)
     assert res.returncode == 0 and "OK" in res.stdout, f"Symon export mapping failed:\n{res.stdout}\n{res.stderr}"
 
 
@@ -333,14 +338,14 @@ def test_11_root_models_engines_and_evals() -> None:
         "latent_diffusion",
     }
     registry_allowed_engines = expected_engines | {"qwen35_qlora_gguf"}
-    engines_dir = TRAINING_ROOT / "engines"
+    engines_dir = ENGINE_TRAINING_ROOT
     evals_dir = TRAINING_ROOT / "evals"
 
     assert (evals_dir / "README.md").is_file(), "Missing evals/README.md"
     for eng in expected_engines:
         edir = engines_dir / eng
-        assert (edir / "README.md").is_file(), f"Missing engines/{eng}/README.md"
-        assert (edir / "engine.json").is_file(), f"Missing engines/{eng}/engine.json"
+        assert (edir / "README.md").is_file(), f"Missing engine/training/{eng}/README.md"
+        assert (edir / "engine.json").is_file(), f"Missing engine/training/{eng}/engine.json"
 
     reg = json.loads((TRAINING_ROOT / "registry.json").read_text(encoding="utf-8"))
     entries = reg.get("models") or []
@@ -371,18 +376,18 @@ def test_12_all_four_engines_and_nine_tracks() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         td = Path(tmp)
         checks = [
-            [PYTHON, str(TRAINING_ROOT / "engines/bitnet_158/bitnet_model.py"), "--mode", "check", "--model-dir", str(td / "bit")],
-            [PYTHON, str(TRAINING_ROOT / "engines/hybrid_mamba/hybrid_mamba_model.py"), "--mode", "check", "--model-dir", str(td / "mamba")],
-            [PYTHON, str(TRAINING_ROOT / "engines/multimodal_omni/omni_model.py"), "--mode", "check", "--no-audio", "--model-dir", str(td / "vision")],
-            [PYTHON, str(TRAINING_ROOT / "engines/multimodal_omni/omni_model.py"), "--mode", "check", "--model-dir", str(td / "omni")],
+            [PYTHON, str(ENGINE_TRAINING_ROOT / "bitnet_158/bitnet_model.py"), "--mode", "check", "--model-dir", str(td / "bit")],
+            [PYTHON, str(ENGINE_TRAINING_ROOT / "hybrid_mamba/hybrid_mamba_model.py"), "--mode", "check", "--model-dir", str(td / "mamba")],
+            [PYTHON, str(ENGINE_TRAINING_ROOT / "multimodal_omni/omni_model.py"), "--mode", "check", "--no-audio", "--model-dir", str(td / "vision")],
+            [PYTHON, str(ENGINE_TRAINING_ROOT / "multimodal_omni/omni_model.py"), "--mode", "check", "--model-dir", str(td / "omni")],
             [PYTHON, str(ENGINE_TORCH / "train_model_track.py"), "--track", "distill", "--mode", "check", "--model-dir", str(td / "nano")],
             [PYTHON, str(ENGINE_TORCH / "train_model_track.py"), "--track", "lora", "--mode", "check", "--model-dir", str(td / "lora")],
             [PYTHON, str(ENGINE_TORCH / "train_model_track.py"), "--track", "grpo", "--mode", "check", "--model-dir", str(td / "grpo")],
             [PYTHON, str(ENGINE_TORCH / "train_model_track.py"), "--track", "sparse_moe", "--mode", "check", "--model-dir", str(td / "moe")],
-            [PYTHON, str(TRAINING_ROOT / "engines/vision_cnn/vision_cnn_model.py"), "--task", "sticker", "--mode", "check", "--model-dir", str(td / "sticker"), "--device", "cpu"],
-            [PYTHON, str(TRAINING_ROOT / "engines/vision_cnn/vision_cnn_model.py"), "--task", "upscale", "--mode", "check", "--model-dir", str(td / "upscale"), "--device", "cpu"],
-            [PYTHON, str(TRAINING_ROOT / "engines/latent_diffusion/diffusion_model.py"), "--task", "generate", "--mode", "check", "--model-dir", str(td / "generate"), "--device", "cpu"],
-            [PYTHON, str(TRAINING_ROOT / "engines/latent_diffusion/diffusion_model.py"), "--task", "repair", "--mode", "check", "--model-dir", str(td / "repair"), "--device", "cpu"],
+            [PYTHON, str(ENGINE_TRAINING_ROOT / "vision_cnn/vision_cnn_model.py"), "--task", "sticker", "--mode", "check", "--model-dir", str(td / "sticker"), "--device", "cpu"],
+            [PYTHON, str(ENGINE_TRAINING_ROOT / "vision_cnn/vision_cnn_model.py"), "--task", "upscale", "--mode", "check", "--model-dir", str(td / "upscale"), "--device", "cpu"],
+            [PYTHON, str(ENGINE_TRAINING_ROOT / "latent_diffusion/diffusion_model.py"), "--task", "generate", "--mode", "check", "--model-dir", str(td / "generate"), "--device", "cpu"],
+            [PYTHON, str(ENGINE_TRAINING_ROOT / "latent_diffusion/diffusion_model.py"), "--task", "repair", "--mode", "check", "--model-dir", str(td / "repair"), "--device", "cpu"],
             [PYTHON, str(ENGINE_OMNI / "vlm_describe.py"), "--mode", "check", "--model-dir", str(td / "describe"), "--device", "cpu"],
         ]
         for cmd in checks:

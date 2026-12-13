@@ -57,7 +57,7 @@ import torch.nn.functional as F
 RUNG_DIR = Path(__file__).resolve().parent
 TRAINING_ROOT = RUNG_DIR.parent
 REPO_ROOT = TRAINING_ROOT.parent
-ENGINE_TORCH = TRAINING_ROOT / "engines" / "transformer_torch"
+ENGINE_TORCH = REPO_ROOT / "engine" / "training" / "transformer_torch"
 LADDER_PATH = RUNG_DIR / "ladder.json"
 
 for p in (str(RUNG_DIR), str(ENGINE_TORCH), str(TRAINING_ROOT / "symon-322m-instruct" / "sft")):

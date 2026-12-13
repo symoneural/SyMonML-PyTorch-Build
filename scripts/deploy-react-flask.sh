@@ -140,7 +140,7 @@ for rel in \
     engine/api/webhook_edge.py; do
     [[ -f "${WT}/${rel}" || -f "${LIVE}/${rel}" ]] && UPDATED_FILES+=("${rel}")
 done
-for tree in shared engine/api/routes engine/api/hooks; do
+for tree in shared engine/api/routes engine/api/hooks engine/training/transformer_torch; do
     for root_dir in "${WT}" "${LIVE}"; do
         if [[ -d "${root_dir}/${tree}" ]]; then
             while IFS= read -r -d '' pyf; do

@@ -2,8 +2,8 @@
 
 > **Model Status:** `engine_ready`  
 > **Lineup:** Visual Systems · `IMAGE -> 2x IMAGE` · Wave `B / NEXT · ASAP #2` (ASAP Priority #2)  
-> **Engine:** `training/engines/vision_cnn/`  
-> **Shared Core Checkpoint:** `training/engines/vision_cnn/core/symon_vision_core.safetensors`  
+> **Engine:** `engine/training/vision_cnn/`  
+> **Shared Core Checkpoint:** `training/cores/vision_cnn/symon_vision_core.safetensors`  
 > **Live WebUI Monitor:** `/portal/models/symon-upscale/`  
 > **Admin Activation Tab:** `/administration/models/`
 
@@ -18,8 +18,8 @@
 | **Input -> Output** | `IMAGE -> 2x IMAGE` |
 | **Architecture Target** | 20-80M residual super-resolution CNN; deterministic first pass |
 | **Closest Reference** | Symon First-Party 2x PixelShuffle Super-Resolution CNN |
-| **Shared Engine** | `training/engines/vision_cnn/` |
-| **Shared Core Weights** | `training/engines/vision_cnn/core/symon_vision_core.safetensors` |
+| **Shared Engine** | `engine/training/vision_cnn/` |
+| **Shared Core Weights** | `training/cores/vision_cnn/symon_vision_core.safetensors` |
 | **Build Wave & Priority** | `B / NEXT · ASAP #2` · Priority #2 |
 | **RTX 5070 Ti Serve Budget** | 2-5 GiB VRAM (probe budget, not measured) |
 | **Weights on Disk (FP16/BF16)** | 40-160 MB FP16 / BF16 only |

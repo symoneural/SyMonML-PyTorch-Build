@@ -166,7 +166,8 @@ class ArchitectureGovernanceTests(unittest.TestCase):
             "bridges/mcp-inputs/",
             "bridges/mcp-outputs/symon-mcp/",
             "bridges/sdks/",
-            "training/engines/",
+            "engine/training/",
+            "engine/learning/",
             "training/symon-27b/",
             "platform/skills/",
             "platform/agents/",
@@ -198,6 +199,10 @@ class ArchitectureGovernanceTests(unittest.TestCase):
             and "engine/cpp/src" not in p.as_posix()
         ]
         self.assertEqual(nested_claude, [], f"Found disallowed project CLAUDE.md files: {nested_claude}")
+        self.assertFalse(
+            (REPO_ROOT / "training" / "engines").exists(),
+            "Legacy training/engines/ must remain consolidated into engine/training/ and engine/learning/",
+        )
         agents_txt = agents_md.read_text(encoding="utf-8")
         # Original Sections 1-4 preserved AND Section 5 reconciled
         self.assertIn("## 1. Executive Business Priorities", agents_txt)

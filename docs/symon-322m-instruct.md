@@ -1,7 +1,7 @@
 # Symon-322M-Instruct (`symon-322m-instruct`) — Build, Training & Commissioning Guide
 
 > **Model Status:** `active_local`  
-> **Engine:** `training/engines/transformer_torch/`  
+> **Engine:** `engine/training/transformer_torch/`  
 > **Live WebUI Monitor:** `/portal/models/symon-322m-instruct/`  
 > **Admin Activation Tab:** `/administration/models/`
 
@@ -14,7 +14,7 @@
 | **Model ID** | `symon-322m-instruct` |
 | **Core Architecture** | Compact dense causal LM (RoPE + GQA + SwiGLU + QK-Norm) |
 | **Closest Reference** | Symon First-Party 322M Compact Causal LM (RoPE + GQA + QK-Norm) |
-| **Shared Engine** | `training/engines/transformer_torch/` |
+| **Shared Engine** | `engine/training/transformer_torch/` |
 | **Context Stage** | 1k (4k planned in symon-322m-instruct/labs/long_context) |
 | **Post-Training RL / Alignment** | Planned (symon-322m-instruct/align/dpo) |
 | **RTX 5070 Ti Serve Fit** | 258 MiB VRAM / CPU (llama-server Q8_0/Q4_K_M) |
@@ -52,7 +52,7 @@ SymonStack/
 ## 3. Step-by-Step Build & Setup
 
 ### Step 1 — GPU, Engine & Environment Preflight
-Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `training/engines/transformer_torch/`:
+Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `engine/training/transformer_torch/`:
 
 ```bash
 bash scripts/symon_model_ops.sh symon-322m-instruct preflight

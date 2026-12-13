@@ -1,7 +1,7 @@
 # Symon-322M-Instruct (`symon-322m-instruct`)
 
 - **Status:** `active_local`
-- **Engine Family:** `training/engines/transformer_torch/`
+- **Engine Family:** `engine/training/transformer_torch/`
 - **Core Type:** Compact dense causal LM (RoPE + GQA + SwiGLU + QK-Norm)
 - **Closest Reference Tier:** Symon First-Party 322M Compact Causal LM (RoPE + GQA + QK-Norm)
 - **Training Sources:** FineWeb-Edu (4.70B tok, 36k base) + oasst2 & aya Apache-2.0 split (24,384 train / 1,277 val)
@@ -16,4 +16,4 @@
 - **base_checkpoint**: `training/symon-322m-instruct/pretrain/checkpoints/best.pt`
 - **sft_manifest**: `training/symon-322m-instruct/sft/data/commercial-7h/frozen/MANIFEST.json`
 - **latest_sft_run**: `training/symon-322m-instruct/sft/runs/commercial-7h/continue-3040-20261209-232515`
-- **exporter**: `training/engines/transformer_torch/export_hf_and_gguf.py`
+- **exporter**: `engine/training/transformer_torch/export_hf_and_gguf.py`

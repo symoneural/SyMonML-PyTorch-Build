@@ -1,7 +1,7 @@
 # Symon-8B-Flow (`symon-8b-flow`) — Build, Training & Commissioning Guide
 
 > **Model Status:** `engine_ready`  
-> **Engine:** `training/engines/hybrid_mamba/`  
+> **Engine:** `engine/training/hybrid_mamba/`  
 > **Live WebUI Monitor:** `/portal/models/symon-8b-flow/`  
 > **Admin Activation Tab:** `/administration/models/`
 
@@ -14,7 +14,7 @@
 | **Model ID** | `symon-8b-flow` |
 | **Core Architecture** | Mamba-2 SSM + attention hybrid |
 | **Closest Reference** | Symon First-Party Mamba-2 SSM + Attention Hybrid (8B) |
-| **Shared Engine** | `training/engines/hybrid_mamba/` |
+| **Shared Engine** | `engine/training/hybrid_mamba/` |
 | **Context Stage** | 128k+ (near-flat KV memory) |
 | **Post-Training RL / Alignment** | ProRL / preference tuning |
 | **RTX 5070 Ti Serve Fit** | ~5-8 GB VRAM (Q4/FP8) |
@@ -52,7 +52,7 @@ SymonStack/
 ## 3. Step-by-Step Build & Setup
 
 ### Step 1 — GPU, Engine & Environment Preflight
-Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `training/engines/hybrid_mamba/`:
+Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `engine/training/hybrid_mamba/`:
 
 ```bash
 bash scripts/symon_model_ops.sh symon-8b-flow preflight

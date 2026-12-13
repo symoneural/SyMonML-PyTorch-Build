@@ -1,7 +1,7 @@
 # Symon-21B-A3.6B-Pro (`symon-21b-a3.6b-pro`)
 
 - **Status:** `engine_ready`
-- **Engine Family:** `training/engines/transformer_torch/`
+- **Engine Family:** `engine/training/transformer_torch/`
 - **Core Type:** Sparse MoE + RLVR (32 experts, top-4 active, ~3.6B active)
 - **Closest Reference Tier:** Symon First-Party Sparse MoE Transformer (32 Experts, Top-4)
 - **Training Sources:** Filtered STEM/web docs + multi-channel analysis/final traces + tool/sandbox traces

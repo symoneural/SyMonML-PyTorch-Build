@@ -6,7 +6,7 @@ Transforms the 322M FineWeb-Edu base Transformer into a coherent conversational
 assistant that answers concisely and stops cleanly on <|endoftext|>.
 
 Key features:
-  - Uses shared `training/engines/transformer_torch/` (`config_322m` & `transformer_322m`)
+  - Uses shared `engine/training/transformer_torch/` (`config_322m` & `transformer_322m`)
   - Initializes weights from any *.pt checkpoint (--init-from) with a fresh AdamW optimizer
   - Streams high-quality chat datasets (HuggingFaceTB/smoltalk, HuggingFaceH4/ultrachat_200k)
     plus any local human-taught interactions in training/symon-322m-instruct/align/sessions/interactions.jsonl
@@ -31,7 +31,7 @@ from pathlib import Path
 os.environ.setdefault("TRITON_DEFAULT_FP_FUSION", "1")
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
-_ENGINE_DIR = str(Path(__file__).resolve().parents[2] / "engines" / "transformer_torch")
+_ENGINE_DIR = str(Path(__file__).resolve().parents[3] / "engine" / "training" / "transformer_torch")
 if _ENGINE_DIR not in sys.path:
     sys.path.insert(0, _ENGINE_DIR)
 

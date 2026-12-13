@@ -2,8 +2,8 @@
 
 - **Lineup / Group:** `vision` (`IMAGE -> MAP` · Wave `B / NEXT` · Priority #7)
 - **Status:** `engine_ready`
-- **Engine Family:** `training/engines/vision_cnn/`
-- **Shared Symon Core:** `training/engines/vision_cnn/core/symon_vision_core.safetensors`
+- **Engine Family:** `engine/training/vision_cnn/`
+- **Shared Symon Core:** `training/cores/vision_cnn/symon_vision_core.safetensors`
 - **Job:** Flag unusual regions (machine image -> defect heatmap or unverified result)
 - **Architecture Target:** 10-80M CNN anomaly/detection encoder; begin with one part type
 - **Closest Reference Tier:** Symon First-Party Patch Anomaly CNN (MVTec Excluded)
