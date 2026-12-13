@@ -362,6 +362,27 @@ class MemoryRagAndMcpControlledFixtureTests(unittest.TestCase):
             else:
                 self.assertIn("timeout", str(res_fb.get("error", "")).lower())
 
+    def test_07_benchmark_client_omitted_reasoning_dynamic_model_and_strict_validation(self) -> None:
+        from tests.benchmarks.bench_client import build_uds_chat_payload
+
+        # Refuses missing model without silent fallback when SYMON_BENCH_MODEL is unset
+        with _EnvGuard({"SYMON_BENCH_MODEL": None}):
+            with self.assertRaises(ValueError):
+                build_uds_chat_payload(prompt="Hello")
+
+        # Supports dynamic non-hardcoded model and genuinely omitted reasoning (adaptive)
+        with _EnvGuard({"SYMON_ADAPTIVE_REASONING": "1", "SYMON_CPP_REASONING_EFFORT": None}):
+            payload, meta = build_uds_chat_payload(prompt="What is 2+2?", model="qwen4-35b-a3b")
+            self.assertEqual(payload["model"], "qwen4-35b-a3b")
+            self.assertNotIn("reasoning_enabled", payload)
+            self.assertNotIn("reasoning_effort", payload)
+            self.assertFalse(meta["reasoning"]["explicit"])
+            self.assertEqual(meta["reasoning"]["reasoning_budget_tokens"], 0)
+
+            # Rejects invalid explicit reasoning_effort fail-closed
+            with self.assertRaises(ValueError):
+                build_uds_chat_payload(prompt="Hi", model="symon-27b", reasoning_effort="unsupported_tier")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
