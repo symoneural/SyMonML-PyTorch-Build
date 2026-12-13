@@ -189,11 +189,11 @@ class PortalTests(unittest.TestCase):
 
     def test_staged_local_grant_enforcement_for_ravencalc_api(self):
         from hooks.billing_hook import BillingLedgerHook
-        from engine.app import ravencalc as rc_mod
+        from engine.app import ravencalc as rc_mod, register_app_routers
 
         with tempfile.TemporaryDirectory() as td:
             billing = BillingLedgerHook(Path(td) / "billing.sqlite")
-            billing.credit_tokens(self.user["id"], self.user["email"], 50, kind="manual_credit", note="test")
+            billing.credit_tokens(user_id=self.user["id"], email=self.user["email"], tokens=50, kind="manual_credit", note="test")
             rt = SimpleNamespace(
                 auth_hook=self.auth,
                 billing_hook=billing,
@@ -204,13 +204,13 @@ class PortalTests(unittest.TestCase):
             rt._extract_session_user = partial(dependencies.extract_session_user, rt)
             vars(rt).update(dependencies.make_auth_dependencies(rt))
             rc_app = FastAPI()
+            register_app_routers(rc_app)
             rc_mod.set_request_guard(dependencies.make_ravencalc_guard(rt))
-            rc_app.include_router(rc_mod.build_router())
             client = TestClient(rc_app)
             self.addCleanup(client.close)
             self.addCleanup(rc_mod.set_request_guard, None)
             client.cookies.set(SESSION_COOKIE_NAME, self.token)
-            body = {"operation": "evaluate", "expression": "2 + 3"}
+            body = {"operation": "differentiate", "expression": "x**3", "variable": "x"}
 
             # Default OFF preserves existing contract (succeeds without explicit /ravencalc grant)
             with patch.dict(os.environ, SYMON_PORTAL_ENFORCE_LOCAL_GRANTS="0"):
