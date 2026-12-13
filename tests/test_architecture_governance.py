@@ -254,7 +254,7 @@ class ArchitectureGovernanceTests(unittest.TestCase):
 
         reg_txt = (REPO_ROOT / "docs" / "ARCHITECTURAL-COVERAGE-REGISTER.md").read_text(encoding="utf-8")
         self.assertIn("Every tracked root-level directory (`12` total)", reg_txt)
-        self.assertIn("Resolved (`R12`–`R15`):**", reg_txt)
+        self.assertIn("Resolved (`R12`–`R21`):**", reg_txt)
         self.assertIn("scripts/symon_model_ops.sh", reg_txt)
 
         tracked = subprocess.run(
@@ -307,13 +307,35 @@ class ArchitectureGovernanceTests(unittest.TestCase):
             self.assertNotIn("APIRouter", txt, f"Domain module {py} defines APIRouter")
 
         # 3. Canonical engine.api.app entrypoint has no sys.modules['app'] aliasing
-        app_src = (REPO_ROOT / "engine" / "api" / "app.py").read_text(encoding="utf-8")
+        #    and uses explicit engine.api.* imports across engine/api/.
+        import re
+
+        api_root = REPO_ROOT / "engine" / "api"
+        app_src = (api_root / "app.py").read_text(encoding="utf-8")
         self.assertNotIn('sys.modules.setdefault("app"', app_src)
+        bare_import_re = re.compile(
+            r"^\s*(?:from\s+(?:hooks|schemas|dependencies|inputs|outputs|routes|app)(?:\.|\s+import\b)|import\s+(?:hooks|schemas|dependencies)\b)",
+            re.MULTILINE,
+        )
+        for py in api_root.rglob("*.py"):
+            if "/data/" in py.as_posix():
+                continue
+            txt = py.read_text(encoding="utf-8")
+            self.assertIsNone(
+                bare_import_re.search(txt),
+                f"Bare non-canonical engine/api import found in {py.relative_to(REPO_ROOT)}",
+            )
+
         with patch.dict(os.environ, {"SYMON_AUTOLOAD": "0"}, clear=False):
             from engine.api import app as api_module
 
             self.assertEqual(api_module.__name__, "engine.api.app")
             self.assertNotIn("app", sys.modules, "sys.modules['app'] alias must not be populated")
+
+        # 4. Canonical /calculate route registered alongside /ravencalc 301 redirect
+        flask_src = (REPO_ROOT / "portal" / "flask_app.py").read_text(encoding="utf-8")
+        self.assertIn('"/calculate"', flask_src)
+        self.assertIn('"/ravencalc/": "/calculate/"', flask_src)
 
 
 if __name__ == "__main__":
