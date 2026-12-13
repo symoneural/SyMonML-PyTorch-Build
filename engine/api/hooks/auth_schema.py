@@ -1,0 +1,228 @@
+"""SQLite schema initialization, policy constants, and seeding for AuthAccessHook."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime, timezone
+
+SESSION_COOKIE_NAME = "symon_session"
+SESSION_TTL_SECONDS = 7 * 24 * 3600
+INVITE_TTL_SECONDS = 30 * 60
+
+SETTING_CUSTOMER_CHAT_ENABLED = "customer_chat_enabled"
+SETTING_DEFAULTS: dict[str, str] = {
+    SETTING_CUSTOMER_CHAT_ENABLED: "1",
+}
+KNOWN_SETTING_KEYS = frozenset(SETTING_DEFAULTS.keys())
+
+INITIAL_USERS = (
+    ("gmcdonald@symoneural.com", "owner"),
+    ("symonsayadmin@symoneural.com", "admin"),
+)
+
+INITIAL_ROUTES = (
+    (
+        "/administration",
+        "Administration & Access",
+        "http://127.0.0.1:8000/administration/",
+        0,
+        "Manage user credentials, Bearer tokens, customer billing, and per-route permissions.",
+    ),
+    (
+        "/symontraining",
+        "SymonTraining Web Control",
+        "http://127.0.0.1:8000/symontraining/",
+        0,
+        "Owner/Admin only: curated tests, exports, MinIO syncs, and RTX 5070 Ti training presets.",
+    ),
+    (
+        "/symonchat",
+        "SymonChat",
+        "http://127.0.0.1:8000/symonchat/",
+        0,
+        "Commercial chat with Symon (token-metered for customers, unlimited testing for owners/admins).",
+    ),
+    (
+        "/portal",
+        "SyMoNeuRaL Portal",
+        "http://127.0.0.1:8000/portal/",
+        0,
+        "Owner/Admin full lab portal: Chat playground, Live Teaching, MCP Bridge, and sysadmin telemetry.",
+    ),
+)
+
+ADMIN_ONLY_SLUGS = ("/administration", "/symontraining", "/portal", "/learn", "/minio", "/s3")
+
+
+def is_admin_only_route(slug: str) -> bool:
+    return any(slug == root or slug.startswith(root + "/") for root in ADMIN_ONLY_SLUGS)
+
+
+class AccessChangedError(ValueError):
+    """A reviewed change no longer matches the saved state."""
+
+
+_AUTH_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE,
+    role TEXT NOT NULL DEFAULT 'member',
+    active INTEGER NOT NULL DEFAULT 1,
+    password_hash TEXT,
+    created_utc TEXT NOT NULL,
+    password_updated_utc TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash TEXT NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_utc TEXT NOT NULL,
+    expires_at REAL NOT NULL,
+    user_agent TEXT DEFAULT '',
+    ip_addr TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS invite_tokens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash TEXT NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_utc TEXT NOT NULL,
+    expires_at REAL NOT NULL,
+    used_utc TEXT
+);
+
+CREATE TABLE IF NOT EXISTS routes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    target_url TEXT NOT NULL DEFAULT '',
+    is_public INTEGER NOT NULL DEFAULT 0,
+    description TEXT NOT NULL DEFAULT '',
+    created_utc TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_route_access (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    route_id INTEGER NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, route_id)
+);
+
+CREATE TABLE IF NOT EXISTS api_tokens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    label TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'symontraining',
+    token_prefix TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_utc TEXT NOT NULL,
+    last_used_utc TEXT,
+    revoked_utc TEXT
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_utc TEXT NOT NULL,
+    updated_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_by_email TEXT
+);
+
+CREATE TABLE IF NOT EXISTS settings_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT NOT NULL,
+    old_value TEXT,
+    new_value TEXT NOT NULL,
+    changed_utc TEXT NOT NULL,
+    changed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    changed_by_email TEXT,
+    note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_settings_audit_key_time
+    ON settings_audit(key, changed_utc DESC);
+
+CREATE TABLE IF NOT EXISTS model_activations (
+    model_id TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL DEFAULT 0,
+    updated_utc TEXT NOT NULL,
+    updated_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_by_email TEXT,
+    note TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS model_activation_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    model_id TEXT NOT NULL,
+    old_enabled INTEGER,
+    new_enabled INTEGER NOT NULL,
+    changed_utc TEXT NOT NULL,
+    changed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    changed_by_email TEXT,
+    note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_model_activation_audit_id_time
+    ON model_activation_audit(model_id, changed_utc DESC);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_user_id
+    ON sessions(user_id);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_expires_at
+    ON sessions(expires_at);
+"""
+
+
+def init_auth_db(conn: sqlite3.Connection, *, seed_now: str | None = None) -> None:
+    """Create auth schema tables/indexes and seed missing initial defaults idempotently."""
+    now = seed_now or datetime.now(timezone.utc).isoformat()
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.executescript(_AUTH_SCHEMA_SQL)
+
+    # Seed only the active flagship model as enabled on a fresh DB;
+    # never overwrite an operator's existing toggle across restarts.
+    conn.execute(
+        "INSERT OR IGNORE INTO model_activations (model_id, enabled, updated_utc, updated_by_user_id, updated_by_email, note) "
+        "VALUES ('symon-27b', 1, ?, NULL, 'seed:default', 'Active Symon 27B flagship seeded enabled')",
+        (now,),
+    )
+
+    # Seed defaults ONLY for missing keys: never overwrite an operator's
+    # existing production value just because the module was re-loaded.
+    for skey, sdefault in SETTING_DEFAULTS.items():
+        conn.execute(
+            "INSERT OR IGNORE INTO settings (key, value, updated_utc, updated_by_user_id, updated_by_email) "
+            "VALUES (?, ?, ?, NULL, 'seed:default')",
+            (skey, sdefault, now),
+        )
+
+    # Seed initial allowlisted owner/admin accounts (NO default passwords!)
+    for email, role in INITIAL_USERS:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO users (email, role, active, password_hash, created_utc)
+            VALUES (?, ?, 1, NULL, ?)
+            """,
+            (email, role, now),
+        )
+
+    # Seed initial core stack routes
+    for slug, name, target_url, is_public, desc in INITIAL_ROUTES:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO routes (slug, name, target_url, is_public, description, created_utc)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (slug, name, target_url, is_public, desc, now),
+        )
+
+    # Grant initial seeded owner/admin accounts access to all seeded routes
+    for email, _ in INITIAL_USERS:
+        u = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+        if not u:
+            continue
+        for r in conn.execute("SELECT id FROM routes").fetchall():
+            conn.execute(
+                "INSERT OR IGNORE INTO user_route_access (user_id, route_id) VALUES (?, ?)",
+                (u["id"], r["id"]),
+            )
+
+    conn.commit()
