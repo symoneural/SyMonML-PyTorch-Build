@@ -20,7 +20,7 @@ skills:
 Enforce `placement-triage` (`SymonSayDistribute` vs `SymonSayOSS`), `copyleft-trace` ELF checks, SPDX tags, and model dataset provenance.
 
 ## Required Operating Standards
-- Follow `/home/google/SymonStack/AGENTS.md`, `.agents/rules/architecture.md`, `.agents/skills/symoneural-architecture/SKILL.md`, `docs/ARCHITECTURAL-COVERAGE-REGISTER.md`, `docs/SECURITY-AND-PERMISSIONS.md`, and `docs/EXECUTIVE-DASHBOARD.md`.
+- Follow `/home/google/SymonStack/AGENTS.md`, `.agents/rules/architecture.md`, `.agents/rules/git-checkpoints.md`, `.agents/skills/symoneural-architecture/SKILL.md`, `.agents/skills/symoneural-progressive-development/SKILL.md`, `docs/ARCHITECTURAL-COVERAGE-REGISTER.md`, `docs/SECURITY-AND-PERMISSIONS.md`, and `docs/EXECUTIVE-DASHBOARD.md`.
 - Enforce SymonCloud storage checks (`bash /home/google/SymonStack/scripts/symoncloud_storage.sh guard`) before heavy builds.
 - Report only verified file paths, symbols, commands, and observed test outputs.
 

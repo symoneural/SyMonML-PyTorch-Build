@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-training/symon-27b/benchmark_transports_and_sdks.py
+tests/benchmarks/benchmark_transports_and_sdks.py
 Comprehensive Dual-Transport (HTTP vs STDIO) & 7-Runtime SDK Quality/Performance Benchmark.
 
 Measures identically controlled pairs across EVERY layer of SyMoNeuRaL:
@@ -15,7 +15,7 @@ Measures identically controlled pairs across EVERY layer of SyMoNeuRaL:
        WebAssembly WASI (`symon_core.wasm` + `host_bridge.mjs`), TypeScript (`Node v24`), Python (`SymonPythonClient`)
 
 Writes:
-  - `training/symon-27b/transport_benchmark.json`
+  - `tests/benchmarks/transport_benchmark.json`
   - `docs/STDIO-VS-HTTP-BENCHMARK.md`
 """
 
@@ -41,7 +41,7 @@ from bridges.sdks.python.symon_sdk import SymonPythonClient  # noqa: E402
 from engine.api.hooks.context_json import concise_system_context  # noqa: E402
 from engine.api.hooks.cpp_stdio_client import StdioEngineClient  # noqa: E402
 from engine.api.hooks.mcp_stdio_client import StdioMcpClient  # noqa: E402
-from portal.stdio_bridge import StdioAsgiProxyClient  # noqa: E402
+from shared.ipc import StdioAsgiProxyClient  # noqa: E402
 
 LLAMA_BIN = "/home/google/SymonStack/engine/cpp/build/bin/llama-server"
 LLAMA_LIB = "/home/google/SymonStack/engine/cpp/build/bin"
@@ -49,7 +49,7 @@ MODEL_PATH = "/home/google/.cache/symon-preview-models/Symon-27B-IQ4_XS.gguf"
 MMPROJ_PATH = "/home/google/.cache/symon-preview-models/mmproj-BF16.gguf"
 VISION_PNG = REPO_ROOT / "portal" / "web" / "src" / "assets" / "symon-mark.png"
 
-OUT_JSON = REPO_ROOT / "training" / "symon-27b" / "transport_benchmark.json"
+OUT_JSON = REPO_ROOT / "tests" / "benchmarks" / "transport_benchmark.json"
 OUT_MD = REPO_ROOT / "docs" / "STDIO-VS-HTTP-BENCHMARK.md"
 
 

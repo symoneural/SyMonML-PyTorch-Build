@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-training/symon-27b/benchmark_open_mcp.py
+tests/benchmarks/benchmark_open_mcp.py
 ========================================
 Live End-to-End Validation & Benchmark for Symon 27B (Qwen3.8-27B IQ4_XS over pure stdio)
 connected to the unified Open MCP & Internet Intelligence Gateway.
@@ -12,7 +12,7 @@ Tests:
   3. Compares **MCP Disabled (`use_open_mcp=False`)** vs **MCP Enabled (`use_open_mcp=True`)**
      including cold vs warm SQLite cache hit speedup, LLM tokens consumed, accuracy/freshness,
      and CPU offload time.
-  4. Saves verified results to `training/symon-27b/mcp_e2e_benchmark.json`.
+  4. Saves verified results to `tests/benchmarks/mcp_e2e_benchmark.json`.
 """
 
 from __future__ import annotations
@@ -266,7 +266,7 @@ def main() -> None:
         "gateway_stats_after": gw.list_registry(include_admin=True)["stats"],
     }
 
-    out_path = REPO_ROOT / "training" / "symon-27b" / "mcp_e2e_benchmark.json"
+    out_path = REPO_ROOT / "tests" / "benchmarks" / "mcp_e2e_benchmark.json"
     out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"\nSaved E2E report -> {out_path}", flush=True)
 

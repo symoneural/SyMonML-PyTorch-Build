@@ -175,6 +175,27 @@ def cpp_chat_completion(payload: dict) -> dict:
     }
 
 
+def _sse_chunk(
+    req_id: str,
+    created: int,
+    model_id: str,
+    *,
+    delta: dict[str, Any],
+    finish_reason: str | None = None,
+    usage: dict[str, Any] | None = None,
+) -> bytes:
+    chunk_out: dict[str, Any] = {
+        "id": req_id,
+        "object": "chat.completion.chunk",
+        "created": created,
+        "model": model_id,
+        "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
+    }
+    if usage:
+        chunk_out["usage"] = usage
+    return f"data: {json.dumps(chunk_out)}\n\n".encode("utf-8")
+
+
 def cpp_chat_completion_stream(payload: dict):
     """Stream OpenAI chat.completion.chunk SSE lines via local stdio or HTTP `/v1/completions`
     filtered through `StreamingStopGuard` so raw control tags or stop sequences split
@@ -225,14 +246,7 @@ def cpp_chat_completion_stream(payload: dict):
                 if payload_str == "[DONE]":
                     tail = guard.flush()
                     if tail:
-                        chunk_out = {
-                            "id": req_id,
-                            "object": "chat.completion.chunk",
-                            "created": created,
-                            "model": model_id,
-                            "choices": [{"index": 0, "delta": {"content": tail}, "finish_reason": None}],
-                        }
-                        yield f"data: {json.dumps(chunk_out)}\n\n".encode("utf-8")
+                        yield _sse_chunk(req_id, created, model_id, delta={"content": tail})
                     yield b"data: [DONE]\n\n"
                     done_emitted = True
                     break
@@ -276,48 +290,16 @@ def cpp_chat_completion_stream(payload: dict):
                             if emitted_text
                             else UNVERIFIED_TOOL_CLAIM_NOTICE
                         )
-                        chunk_out = {
-                            "id": req_id,
-                            "object": "chat.completion.chunk",
-                            "created": created,
-                            "model": model_id,
-                            "choices": [{"index": 0, "delta": {"content": notice_txt}, "finish_reason": None}],
-                        }
-                        yield f"data: {json.dumps(chunk_out)}\n\n".encode("utf-8")
-                        stop_chunk: dict[str, Any] = {
-                            "id": req_id,
-                            "object": "chat.completion.chunk",
-                            "created": created,
-                            "model": model_id,
-                            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-                        }
-                        if usage:
-                            stop_chunk["usage"] = usage
-                        yield f"data: {json.dumps(stop_chunk)}\n\n".encode("utf-8")
+                        yield _sse_chunk(req_id, created, model_id, delta={"content": notice_txt})
+                        yield _sse_chunk(req_id, created, model_id, delta={}, finish_reason="stop", usage=usage)
                         yield b"data: [DONE]\n\n"
                         done_emitted = True
                         break
                     emitted_text += safe_text
-                    chunk_out = {
-                        "id": req_id,
-                        "object": "chat.completion.chunk",
-                        "created": created,
-                        "model": model_id,
-                        "choices": [{"index": 0, "delta": {"content": safe_text}, "finish_reason": None}],
-                    }
-                    yield f"data: {json.dumps(chunk_out)}\n\n".encode("utf-8")
+                    yield _sse_chunk(req_id, created, model_id, delta={"content": safe_text})
 
                 if guard.stopped:
-                    stop_chunk: dict[str, Any] = {
-                        "id": req_id,
-                        "object": "chat.completion.chunk",
-                        "created": created,
-                        "model": model_id,
-                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-                    }
-                    if usage:
-                        stop_chunk["usage"] = usage
-                    yield f"data: {json.dumps(stop_chunk)}\n\n".encode("utf-8")
+                    yield _sse_chunk(req_id, created, model_id, delta={}, finish_reason="stop", usage=usage)
                     yield b"data: [DONE]\n\n"
                     done_emitted = True
                     break
@@ -326,36 +308,13 @@ def cpp_chat_completion_stream(payload: dict):
                     if fr:
                         tail = guard.flush()
                         if tail:
-                            tail_chunk = {
-                                "id": req_id,
-                                "object": "chat.completion.chunk",
-                                "created": created,
-                                "model": model_id,
-                                "choices": [{"index": 0, "delta": {"content": tail}, "finish_reason": None}],
-                            }
-                            yield f"data: {json.dumps(tail_chunk)}\n\n".encode("utf-8")
-                    meta_chunk: dict[str, Any] = {
-                        "id": req_id,
-                        "object": "chat.completion.chunk",
-                        "created": created,
-                        "model": model_id,
-                        "choices": [{"index": 0, "delta": {}, "finish_reason": fr or last_finish_reason}],
-                    }
-                    if usage:
-                        meta_chunk["usage"] = usage
-                    yield f"data: {json.dumps(meta_chunk)}\n\n".encode("utf-8")
+                            yield _sse_chunk(req_id, created, model_id, delta={"content": tail})
+                    yield _sse_chunk(req_id, created, model_id, delta={}, finish_reason=fr or last_finish_reason, usage=usage)
 
             if not done_emitted:
                 tail = guard.flush()
                 if tail:
-                    tail_chunk = {
-                        "id": req_id,
-                        "object": "chat.completion.chunk",
-                        "created": created,
-                        "model": model_id,
-                        "choices": [{"index": 0, "delta": {"content": tail}, "finish_reason": None}],
-                    }
-                    yield f"data: {json.dumps(tail_chunk)}\n\n".encode("utf-8")
+                    yield _sse_chunk(req_id, created, model_id, delta={"content": tail})
                 yield b"data: [DONE]\n\n"
         finally:
             if resp is not None:

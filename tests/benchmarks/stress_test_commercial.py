@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-training/symon-27b/stress_test_commercial.py
+tests/benchmarks/stress_test_commercial.py
 Realistic Simultaneous-User Commercial Stress Test across Chat, Code (+Open MCP),
 Ultra Reasoning, and Raster Image Generation (SSD-1B) over live Hybrid UDS -> stdio!
 
 Outputs:
-  - `training/symon-27b/commercial_stress_report.json`
+  - `tests/benchmarks/commercial_stress_report.json`
 """
 from __future__ import annotations
 
@@ -22,93 +22,23 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path("/home/google/SymonStack")
-sys.path.insert(0, str(REPO_ROOT))
-sys.path.insert(0, str(REPO_ROOT / "engine" / "api"))
-sys.path.insert(0, str(REPO_ROOT / "portal"))
+REPO_ROOT = Path(__file__).resolve().parents[2]
+for _p in (str(Path(__file__).resolve().parent), str(REPO_ROOT), str(REPO_ROOT / "engine" / "api")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
+from bench_client import (  # noqa: E402
+    GpuVramSampler,
+    UdsAsgiProxyClient,
+    _UnixHttpConnection,
+    percentile as _percentile,
+    stream_uds_chat,
+    summarize_records as _summarize_records,
+)
 from engine.api.hooks.auth_hook import AuthAccessHook  # noqa: E402
 from engine.api.hooks.billing_hook import BillingLedgerHook  # noqa: E402
-from portal.stdio_bridge import UdsAsgiProxyClient, _UnixHttpConnection  # noqa: E402
 
-OUT_JSON = REPO_ROOT / "training" / "symon-27b" / "commercial_stress_report.json"
-
-
-class GpuVramSampler:
-    def __init__(self, interval_sec: float = 0.25) -> None:
-        self.interval_sec = interval_sec
-        self._stop = threading.Event()
-        self._samples_vram: list[int] = []
-        self._samples_util: list[int] = []
-        self._thread: threading.Thread | None = None
-
-    def start(self) -> None:
-        def _loop() -> None:
-            while not self._stop.is_set():
-                try:
-                    out = subprocess.check_output(
-                        ["nvidia-smi", "--query-gpu=memory.used,utilization.gpu", "--format=csv,noheader,nounits"],
-                        text=True,
-                        timeout=2.0,
-                    ).strip()
-                    if out:
-                        parts = [p.strip() for p in out.splitlines()[0].split(",")]
-                        self._samples_vram.append(int(float(parts[0])))
-                        self._samples_util.append(int(float(parts[1])))
-                except Exception:
-                    pass
-                self._stop.wait(self.interval_sec)
-
-        self._thread = threading.Thread(target=_loop, daemon=True)
-        self._thread.start()
-
-    def stop(self) -> dict[str, Any]:
-        self._stop.set()
-        if self._thread:
-            self._thread.join(timeout=2.0)
-        return {
-            "samples": len(self._samples_vram),
-            "peak_vram_mib": max(self._samples_vram) if self._samples_vram else 0,
-            "mean_vram_mib": round(statistics.mean(self._samples_vram), 1) if self._samples_vram else 0,
-            "peak_gpu_util_pct": max(self._samples_util) if self._samples_util else 0,
-            "mean_gpu_util_pct": round(statistics.mean(self._samples_util), 1) if self._samples_util else 0,
-        }
-
-
-def _percentile(vals: list[float], p: float) -> float:
-    if not vals:
-        return 0.0
-    s = sorted(vals)
-    idx = min(len(s) - 1, int(round((len(s) - 1) * p)))
-    return round(s[idx], 3)
-
-
-def _summarize_records(recs: list[dict[str, Any]], wall_sec: float) -> dict[str, Any]:
-    ok_recs = [r for r in recs if r.get("status") == 200]
-    err_4xx = [r for r in recs if 400 <= int(r.get("status") or 0) < 500]
-    err_5xx = [r for r in recs if int(r.get("status") or 0) >= 500 or int(r.get("status") or 0) == 0]
-    lats = [float(r["total_sec"]) for r in ok_recs]
-    ttfts = [float(r["ttft_ms"]) for r in ok_recs if r.get("ttft_ms") is not None]
-    gen_toks = sum(int(r.get("completion_tokens") or 0) for r in ok_recs)
-    billed_toks = sum(int(r.get("billed_tokens") or 0) for r in ok_recs)
-    return {
-        "requests_total": len(recs),
-        "ok_200": len(ok_recs),
-        "client_4xx": len(err_4xx),
-        "server_5xx_or_fail": len(err_5xx),
-        "statuses": [r.get("status") for r in recs],
-        "wall_sec": round(wall_sec, 3),
-        "throughput_rps": round(len(ok_recs) / wall_sec, 3) if wall_sec > 0 else 0.0,
-        "agg_decode_tok_s": round(gen_toks / wall_sec, 2) if wall_sec > 0 else 0.0,
-        "latency_p50_sec": _percentile(lats, 0.50),
-        "latency_p95_sec": _percentile(lats, 0.95),
-        "latency_max_sec": round(max(lats), 3) if lats else 0.0,
-        "ttft_p50_ms": _percentile(ttfts, 0.50),
-        "ttft_p95_ms": _percentile(ttfts, 0.95),
-        "total_completion_tokens": gen_toks,
-        "total_billed_tokens": billed_toks,
-        "mean_billed_tokens_per_ok": round(billed_toks / len(ok_recs), 1) if ok_recs else 0.0,
-    }
+OUT_JSON = REPO_ROOT / "tests" / "benchmarks" / "commercial_stress_report.json"
 
 
 def _call_chat_sse(
@@ -123,96 +53,43 @@ def _call_chat_sse(
     use_open_mcp: bool = False,
     timeout: float = 240.0,
 ) -> dict[str, Any]:
-    body = json.dumps({
-        "model": "symon-27b",
-        "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": max_tokens,
-        "temperature": 0.3,
-        "studio_mode": studio_mode,
-        "reasoning_enabled": reasoning_enabled,
-        "reasoning_effort": reasoning_effort,
-        "use_open_mcp": use_open_mcp,
-        "mcp_privacy_mode": "standard",
-        "idempotency_key": f"stress-{uuid.uuid4().hex[:14]}",
-        "stream": True,
-    }).encode("utf-8")
-    t0 = time.perf_counter()
-    conn = _UnixHttpConnection(sock_path, timeout=timeout)
+    kind_suffix = "ultra" if reasoning_effort == "ultra" else ("mcp" if use_open_mcp else "std")
     try:
-        conn.request(
-            "POST",
-            "/v1/chat/completions",
-            body=body,
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "text/event-stream",
-                "Cookie": f"symon_session={cookie_tok}",
-                "Origin": "https://symoneural.com",
-            },
+        res = stream_uds_chat(
+            sock_path,
+            cookie_tok,
+            prompt=prompt,
+            studio_mode=studio_mode,
+            reasoning_enabled=reasoning_enabled,
+            reasoning_effort=reasoning_effort,
+            max_tokens=max_tokens,
+            temperature=0.3,
+            use_open_mcp=use_open_mcp,
+            mcp_privacy_mode="standard",
+            idempotency_prefix="stress",
+            timeout=timeout,
         )
-        resp = conn.getresponse()
-        if resp.status != 200:
-            detail = resp.read().decode("utf-8", "replace")[:300]
+        if res["status"] != 200:
             return {
                 "kind": f"{studio_mode}:{'ultra' if reasoning_effort == 'ultra' else 'std'}",
-                "status": int(resp.status),
-                "total_sec": round(time.perf_counter() - t0, 3),
-                "error": detail,
+                "status": res["status"],
+                "total_sec": res["total_sec"],
+                "error": res.get("error", ""),
             }
-
-        ttft_ms = None
-        comp_toks = 0
-        prompt_toks = 0
-        total_toks = 0
-        queue_wait_sec = 0.0
-        tool_count = 0
-        text_chars = 0
-        while True:
-            ln = resp.readline()
-            if not ln:
-                break
-            s = ln.decode("utf-8", "replace").strip()
-            if not s.startswith("data:"):
-                continue
-            pl = s[5:].strip()
-            if pl == "[DONE]":
-                break
-            try:
-                ev = json.loads(pl)
-            except json.JSONDecodeError:
-                continue
-            if ev.get("queue"):
-                queue_wait_sec = float(ev["queue"].get("est_wait_sec") or queue_wait_sec)
-            if ev.get("tool_executions"):
-                tool_count = len(ev["tool_executions"])
-            delta = ((ev.get("choices") or [{}])[0].get("delta") or {})
-            content = str(delta.get("content") or delta.get("reasoning_content") or "")
-            if content:
-                if ttft_ms is None:
-                    ttft_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-                text_chars += len(content)
-            if ev.get("usage"):
-                u = ev["usage"]
-                comp_toks = int(u.get("completion_tokens") or comp_toks)
-                prompt_toks = int(u.get("prompt_tokens") or prompt_toks)
-                total_toks = int(u.get("total_tokens") or total_toks)
-
         return {
-            "kind": f"{studio_mode}:{'ultra' if reasoning_effort == 'ultra' else ('mcp' if use_open_mcp else 'std')}",
+            "kind": f"{studio_mode}:{kind_suffix}",
             "status": 200,
-            "total_sec": round(time.perf_counter() - t0, 3),
-            "ttft_ms": ttft_ms,
-            "queue_est_wait_sec": queue_wait_sec,
-            "prompt_tokens": prompt_toks,
-            "completion_tokens": comp_toks,
-            "billed_tokens": total_toks,
-            "tool_count": tool_count,
-            "text_chars": text_chars,
+            "total_sec": res["total_sec"],
+            "ttft_ms": res["ttft_ms"],
+            "queue_est_wait_sec": res["queue_est_wait_sec"],
+            "prompt_tokens": res["prompt_tokens"],
+            "completion_tokens": res["completion_tokens"],
+            "billed_tokens": res["raw_tokens"] or 0,
+            "tool_count": res["tool_count"],
+            "text_chars": res["text_chars"],
         }
     except Exception as exc:
-        return {"kind": studio_mode, "status": 0, "total_sec": round(time.perf_counter() - t0, 3), "error": str(exc)}
-    finally:
-        conn.close()
+        return {"kind": studio_mode, "status": 0, "total_sec": 0.0, "error": str(exc)}
 
 
 def _call_image(

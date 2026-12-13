@@ -38,43 +38,16 @@ if str(API_DIR) not in sys.path:
     sys.path.insert(0, str(API_DIR))
 
 
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
-
-
-def _find_chromium() -> str | None:
-    for candidate in (
-        "google-chrome",
-        "chromium",
-        "chromium-browser",
-        "/usr/bin/google-chrome",
-        "/usr/bin/chromium",
-        "/opt/chromium.org/chromium/chrome",
-    ):
-        found = shutil.which(candidate) or (candidate if pathlib.Path(candidate).is_file() else None)
-        if found:
-            return found
-    return None
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-def _http(opener, method: str, url: str, body=None, headers: dict[str, str] | None = None):
-    data = json.dumps(body).encode("utf-8") if body is not None else None
-    hdrs = dict(headers or {})
-    if body is not None and "Content-Type" not in hdrs:
-        hdrs["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
-    try:
-        with opener.open(req, timeout=15) as r:
-            return r.status, dict(r.headers), r.read().decode("utf-8", errors="replace")
-    except urllib.error.HTTPError as e:
-        return e.code, dict(e.headers), e.read().decode("utf-8", errors="replace")
+from tests._browser_harness import (  # noqa: E402
+    NoRedirectHandler as _NoRedirect,
+    cleanup_dirs,
+    find_chromium as _find_chromium,
+    free_port as _free_port,
+    http_raw as _http,
+    launch_headless_chromium,
+    terminate_procs,
+    wait_for_endpoints,
+)
 
 
 class _CDP:
@@ -367,53 +340,26 @@ class TestMultiViewportCommercialUx(unittest.TestCase):
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        chrome_env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
-        cls.chrome_proc = subprocess.Popen(
+        cls.chrome_proc = launch_headless_chromium(_find_chromium(), cls.cdp_port, cls.user_data)
+        wait_for_endpoints(
             [
-                _find_chromium(),
-                "--headless",
-                "--no-sandbox",
-                "--disable-gpu",
-                "--disable-dbus",
-                "--password-store=basic",
-                "--use-mock-keychain",
-                "--disable-dev-shm-usage",
-                "--no-first-run",
-                "--disable-extensions",
-                "--disable-background-networking",
-                f"--remote-debugging-port={cls.cdp_port}",
-                f"--user-data-dir={cls.user_data}",
-                "about:blank",
+                f"{cls.api_base}/health",
+                f"{cls.portal_base}/",
+                f"http://127.0.0.1:{cls.cdp_port}/json/version",
             ],
-            env=chrome_env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            timeout=20.0,
+            on_timeout=cls.tearDownClass,
+            error_message="Audit test services failed to start",
         )
-        deadline = time.monotonic() + 20.0
-        while time.monotonic() < deadline:
-            try:
-                urllib.request.urlopen(f"{cls.api_base}/health", timeout=1).read()
-                urllib.request.urlopen(f"{cls.portal_base}/", timeout=1).read()
-                urllib.request.urlopen(f"http://127.0.0.1:{cls.cdp_port}/json/version", timeout=1).read()
-                break
-            except Exception:
-                time.sleep(0.15)
-        else:
-            cls.tearDownClass()
-            raise RuntimeError("Audit test services failed to start")
 
     @classmethod
     def tearDownClass(cls) -> None:
-        for p in (getattr(cls, "chrome_proc", None), getattr(cls, "portal_proc", None), getattr(cls, "api_proc", None)):
-            if p is not None:
-                p.terminate()
-                try:
-                    p.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    p.kill()
-        for d in (getattr(cls, "tmp_dir", None), getattr(cls, "user_data", None)):
-            if d:
-                shutil.rmtree(d, ignore_errors=True)
+        terminate_procs(
+            getattr(cls, "chrome_proc", None),
+            getattr(cls, "portal_proc", None),
+            getattr(cls, "api_proc", None),
+        )
+        cleanup_dirs(getattr(cls, "tmp_dir", None), getattr(cls, "user_data", None))
 
     async def _open(self, url: str, width: int, height: int, mobile: bool):
         import websockets

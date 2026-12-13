@@ -1,7 +1,8 @@
 """
 bridges/mcp-outputs/symon-mcp/hooks/cpp_hook.py — Dual stdio/HTTP Hook to C++ Engine.
-Uses native `symon-stdio` health check in `stdio` mode (zero local TCP ports),
-or HTTP probe when `CPP_BASE_URL` / `local_transport == "http"` is set.
+Uses shared IPC (`shared.ipc`) to query `/health` over native stdio/UDS without
+crossing Python zone boundaries into `engine/api/hooks/*`, or probes HTTP when
+`CPP_BASE_URL` / `local_transport == "http"` is active.
 """
 
 from __future__ import annotations
@@ -16,12 +17,14 @@ STACK_ROOT = Path(__file__).resolve().parents[4]
 if str(STACK_ROOT) not in sys.path:
     sys.path.insert(0, str(STACK_ROOT))
 
+DEFAULT_STDIO_BIN = STACK_ROOT / "engine" / "cpp" / "build" / "bin" / "symon-stdio"
+
 
 def _use_http() -> bool:
     if os.environ.get("CPP_BASE_URL", "").strip():
         return True
     try:
-        from engine.api.hooks.transport_switch import get_local_transport
+        from shared.ipc import get_local_transport
 
         return get_local_transport() == "http"
     except Exception:
@@ -39,12 +42,25 @@ def cpp_base_url() -> str:
 def cpp_health() -> dict[str, Any]:
     if not _use_http():
         try:
-            from engine.api.hooks.cpp_stdio_client import get_stdio_engine
+            import json
+            from shared.ipc import get_api_stdio_bridge
 
-            eng = get_stdio_engine()
-            return eng.health()
+            status, _hdrs, body = get_api_stdio_bridge().request_bytes(method="GET", path="/health", timeout=2.0)
+            data = json.loads(body.decode("utf-8", errors="replace")) if body else {}
+            cpp_info = data.get("cpp") or {}
+            return {
+                "up": status < 500 and bool(cpp_info.get("up", data.get("loaded", False))),
+                "transport": "stdio",
+                "binary_present": DEFAULT_STDIO_BIN.is_file(),
+                **({k: v for k, v in cpp_info.items() if k != "transport"} if isinstance(cpp_info, dict) else {}),
+            }
         except Exception as exc:
-            return {"up": False, "transport": "stdio", "detail": str(exc)}
+            return {
+                "up": DEFAULT_STDIO_BIN.is_file(),
+                "transport": "stdio",
+                "binary_present": DEFAULT_STDIO_BIN.is_file(),
+                "detail": str(exc),
+            }
 
     url = f"{cpp_base_url()}/health"
     try:

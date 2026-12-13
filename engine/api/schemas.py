@@ -1,0 +1,285 @@
+"""Pydantic request and message schemas for the SyMoNeuRaL Engine API."""
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, Field, model_validator
+
+from hooks.open_mcp_gateway import normalize_privacy_mode
+
+
+class ChatMessage(BaseModel):
+    role: str
+    content: Any
+
+
+class ChatCompletionRequest(BaseModel):
+    model: str | None = None
+    messages: list[ChatMessage]
+    max_tokens: int = Field(default=1024, ge=1, le=4096)
+    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    top_p: float = Field(default=0.9, ge=0.05, le=1.0)
+    stream: bool = False
+    backend: str | None = Field(default=None, description="pytorch | cpp (defaults to SYMON_CHAT_DEFAULT_BACKEND)")
+    reasoning_enabled: bool | None = Field(default=None, description="Optional explicit thinking toggle for Symon 27B")
+    reasoning_effort: str | None = Field(default=None, description="off | moderate | high | ultra")
+    studio_mode: str | None = Field(default="chat", description="Optional legacy hint (unified routing ignores mode gating)")
+    use_open_mcp: bool | None = Field(default=None, description="Enable/disable keyless Open MCP Gateway (None=auto)")
+    mcp_privacy_mode: str | None = Field(default=None, description="standard | direct_web | zero_egress | offline")
+    open_mcp_approved: bool = Field(default=False, description="Explicit user approval for gated write/heavy operations")
+    idempotency_key: str | None = Field(default=None, max_length=120, description="Optional idempotency key to prevent duplicate charges")
+    reasoning: bool | None = Field(default=None, description="Alias for reasoning_enabled")
+    open_mcp_enabled: bool | None = Field(default=None, description="Alias for use_open_mcp")
+    privacy_mode: str | None = Field(default=None, description="Alias for mcp_privacy_mode")
+
+    @model_validator(mode="after")
+    def _normalize_client_aliases(self) -> "ChatCompletionRequest":
+        if self.reasoning_enabled is None and self.reasoning is not None:
+            self.reasoning_enabled = self.reasoning
+        if self.use_open_mcp is None and self.open_mcp_enabled is not None:
+            self.use_open_mcp = self.open_mcp_enabled
+        if self.mcp_privacy_mode and str(self.mcp_privacy_mode).strip():
+            self.mcp_privacy_mode = normalize_privacy_mode(self.mcp_privacy_mode)
+        elif self.privacy_mode and str(self.privacy_mode).strip():
+            self.mcp_privacy_mode = normalize_privacy_mode(self.privacy_mode)
+        else:
+            self.mcp_privacy_mode = None
+        return self
+
+
+class LoadModelRequest(BaseModel):
+    checkpoint: str
+
+
+class TeachRequest(BaseModel):
+    prompt: str
+    desired_response: str
+    model_reply: str = ""
+    source: str = "portal"
+    tags: str = ""
+    apply_update: bool = False
+    lr: float = Field(default=2e-5, gt=0.0, le=1e-2)
+    steps: int = Field(default=2, ge=1, le=8)
+
+
+class SyncRequest(BaseModel):
+    action: str = Field(description="push | pull | verify | list")
+
+
+class StartTrainingJobRequest(BaseModel):
+    job_id: str
+    unload_serving_model: bool = True
+    confirm_long_run: bool = False
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class SetupPasswordRequest(BaseModel):
+    token: str
+    new_password: str
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class CreateUserRequest(BaseModel):
+    email: str
+    role: str = "member"
+    password: str | None = None
+
+
+class UpdateUserRequest(BaseModel):
+    role: str | None = None
+    active: bool | None = None
+
+
+class CreateRouteRequest(BaseModel):
+    slug: str
+    name: str
+    target_url: str = ""
+    is_public: bool = False
+    description: str = ""
+
+
+class UpdateRouteRequest(BaseModel):
+    name: str | None = None
+    target_url: str | None = None
+    is_public: bool | None = None
+    description: str | None = None
+
+
+class SetAccessRequest(BaseModel):
+    user_id: int
+    route_id: int
+    allowed: bool
+
+
+class RouteAccessChange(BaseModel):
+    route_id: int
+    allowed: bool
+    expected_allowed: bool
+
+
+class ApplyRouteAccessRequest(BaseModel):
+    user_id: int
+    changes: list[RouteAccessChange] = Field(min_length=1, max_length=100)
+
+
+class RegisterRequest(BaseModel):
+    email: str
+    password: str
+
+
+class CreateApiTokenRequest(BaseModel):
+    user_id: int
+    label: str = "symontraining-control"
+    scope: str = "symontraining"
+
+
+class CheckoutRequest(BaseModel):
+    pack_id: str = Field(description="starter | pro | power | pro_monthly")
+
+
+class VerifyCheckoutRequest(BaseModel):
+    session_id: str = Field(min_length=6, max_length=200)
+
+
+class AdminGrantTokensRequest(BaseModel):
+    user_id: int
+    tokens: int = Field(gt=0, le=50_000_000)
+    note: str = "Admin complimentary grant"
+
+
+class ImageGenerateRequest(BaseModel):
+    prompt: str = Field(..., min_length=1, max_length=600)
+    size: int = Field(default=768, ge=256, le=1024, multiple_of=64)
+    steps: int = Field(default=10, ge=4, le=28)
+    seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
+    idempotency_key: str | None = Field(default=None, max_length=120)
+
+
+class CreateCustomerTokenRequest(BaseModel):
+    label: str = Field(default="Symon API Key", min_length=1, max_length=64)
+
+
+class DotUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, max_length=60)
+    color: str | None = Field(default=None, max_length=24)
+    persona: str | None = Field(default=None, max_length=500)
+    proactive_enabled: bool | None = None
+    interval_minutes: int | None = Field(default=None, ge=5, le=1440)
+
+
+class DotCreateTaskRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=120)
+    instructions: str = Field(..., min_length=1, max_length=1200)
+    target_url: str = Field(default="", max_length=300)
+    cadence_minutes: int = Field(default=60, ge=5, le=1440)
+
+
+class DotTaskPatchRequest(BaseModel):
+    status: str = Field(..., min_length=1, max_length=24)
+
+
+class DotApprovalDecisionRequest(BaseModel):
+    decision: str = Field(..., min_length=1, max_length=24)
+
+
+class DotTickRequest(BaseModel):
+    task_id: int | None = None
+    prompt: str = Field(default="", max_length=1200)
+
+
+class CommercialInquiryRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    email: str = Field(..., min_length=3, max_length=160)
+    company: str = Field(default="", max_length=120)
+    tier: str = Field(default="Private AI Appliance ($500–$2,500)", max_length=120)
+    notes: str = Field(default="", max_length=1500)
+
+
+class FeedbackOrganizeRequest(BaseModel):
+    text: str = Field(default="", max_length=4200)
+    category_hint: str = Field(default="", max_length=40)
+    conversation_title: str = Field(default="", max_length=160)
+
+
+class FeedbackSubmitRequest(BaseModel):
+    category: str = Field(..., min_length=1, max_length=40)
+    title: str = Field(..., min_length=1, max_length=160)
+    description: str = Field(..., min_length=1, max_length=4000)
+    conversation_consent: bool = Field(default=False)
+    conversation_id: str = Field(default="", max_length=80)
+    conversation_title: str = Field(default="", max_length=160)
+    conversation_excerpt: str = Field(default="", max_length=3200)
+    source: str = Field(default="chat_suggest", max_length=40)
+    idempotency_key: str = Field(default="", max_length=120)
+
+
+class AdminFeedbackUpdateRequest(BaseModel):
+    status: str | None = Field(default=None, max_length=40)
+    admin_note: str | None = Field(default=None, max_length=2000)
+
+
+class BackupRunRequest(BaseModel):
+    label: str = "manual"
+    sync_minio: bool = False
+
+
+class BackupVerifyRequest(BaseModel):
+    snapshot_id: str | None = None
+
+
+class AdminCustomerChatSwitchRequest(BaseModel):
+    enabled: bool
+    note: str = ""
+
+
+class AdminModelActivationRequest(BaseModel):
+    enabled: bool
+    note: str = ""
+
+
+class AdminTransportRequest(BaseModel):
+    mode: str = Field(description="stdio | uds | http")
+
+
+class OpenMcpServerUpdateRequest(BaseModel):
+    enabled: bool | None = None
+    categories: list[str] | None = None
+    rate_limit_rpm: int | None = Field(default=None, ge=1, le=600)
+    cache_ttl_sec: int | None = Field(default=None, ge=0, le=86400)
+    timeout_sec: int | None = Field(default=None, ge=2, le=60)
+
+
+class OpenMcpBudgetUpdateRequest(BaseModel):
+    max_calls_per_turn: int | None = Field(default=None, ge=1, le=12)
+    max_exposed_tools: int | None = Field(default=None, ge=1, le=20)
+    max_chars_per_tool_result: int | None = Field(default=None, ge=300, le=12000)
+    max_total_evidence_chars: int | None = Field(default=None, ge=600, le=24000)
+
+
+class ApiInputPromptRequest(BaseModel):
+    messages: list[ChatMessage]
+    model: str | None = None
+    max_tokens: int = Field(default=256, ge=1, le=2048)
+
+
+class IdeDispatchRequest(BaseModel):
+    prompt: str = Field(default="", max_length=4000)
+    conversation_id: str = Field(default="", max_length=128)
+    mode: str = Field(default="accept-edits", max_length=24)
+    attachment_ids: list[str] = Field(default_factory=list, max_length=6)
+
+
+class IdeAttachmentUploadRequest(BaseModel):
+    """Owner-only base64 payload for SymonControl IDE attachment uploads."""
+
+    filename: str = Field(..., min_length=1, max_length=160)
+    mime_type: str = Field(default="application/octet-stream", max_length=128)
+    data_base64: str = Field(..., min_length=1, max_length=29_000_000)

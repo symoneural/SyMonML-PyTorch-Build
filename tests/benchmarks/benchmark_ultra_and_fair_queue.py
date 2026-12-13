@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-training/symon-27b/benchmark_ultra_and_fair_queue.py
+tests/benchmarks/benchmark_ultra_and_fair_queue.py
 Empirical validation of:
   1. Optimized Ultra reasoning budget (floor=2048 default, 1.5x billing multiplier):
      Verifies reasoning quality (non-truncated answers + exact analytical verification)
@@ -23,16 +23,16 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path("/home/google/SymonStack")
-sys.path.insert(0, str(REPO_ROOT))
-sys.path.insert(0, str(REPO_ROOT / "engine" / "api"))
-sys.path.insert(0, str(REPO_ROOT / "portal"))
+REPO_ROOT = Path(__file__).resolve().parents[2]
+for _p in (str(Path(__file__).resolve().parent), str(REPO_ROOT), str(REPO_ROOT / "engine" / "api")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
+from bench_client import UdsAsgiProxyClient, stream_uds_chat  # noqa: E402
 from engine.api.hooks.auth_hook import AuthAccessHook  # noqa: E402
 from engine.api.hooks.billing_hook import BillingLedgerHook  # noqa: E402
-from portal.stdio_bridge import UdsAsgiProxyClient, _UnixHttpConnection  # noqa: E402
 
-OUT_JSON = REPO_ROOT / "training" / "symon-27b" / "ultra_optimization_report.json"
+OUT_JSON = REPO_ROOT / "tests" / "benchmarks" / "ultra_optimization_report.json"
 
 
 def _call_chat(
@@ -45,83 +45,34 @@ def _call_chat(
     max_tokens: int,
     label: str,
 ) -> dict[str, Any]:
-    body = json.dumps({
-        "model": "symon-27b",
-        "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": max_tokens,
-        "temperature": 0.2,
-        "studio_mode": "chat",
-        "reasoning_enabled": reasoning_enabled,
-        "reasoning_effort": reasoning_effort,
-        "use_open_mcp": False,
-        "mcp_privacy_mode": "offline",
-        "idempotency_key": f"ultraopt-{uuid.uuid4().hex[:14]}",
-        "stream": True,
-    }).encode("utf-8")
-    t0 = time.perf_counter()
-    conn = _UnixHttpConnection(sock_path, timeout=300.0)
-    try:
-        conn.request(
-            "POST",
-            "/v1/chat/completions",
-            body=body,
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "text/event-stream",
-                "Cookie": f"symon_session={cookie_tok}",
-                "Origin": "https://symoneural.com",
-            },
-        )
-        resp = conn.getresponse()
-        if resp.status != 200:
-            return {"label": label, "status": resp.status, "total_sec": round(time.perf_counter() - t0, 3), "error": resp.read().decode("utf-8", "replace")[:300]}
-        ttft_ms = None
-        finish_reason = None
-        content_parts: list[str] = []
-        reason_parts: list[str] = []
-        usage: dict[str, Any] = {}
-        while True:
-            ln = resp.readline()
-            if not ln:
-                break
-            s = ln.decode("utf-8", "replace").strip()
-            if not s.startswith("data:"):
-                continue
-            pl = s[5:].strip()
-            if pl == "[DONE]":
-                break
-            try:
-                ev = json.loads(pl)
-            except json.JSONDecodeError:
-                continue
-            ch = (ev.get("choices") or [{}])[0]
-            if ch.get("finish_reason"):
-                finish_reason = ch["finish_reason"]
-            d = ch.get("delta") or {}
-            rc = str(d.get("reasoning_content") or "")
-            cc = str(d.get("content") or "")
-            if rc or cc:
-                if ttft_ms is None:
-                    ttft_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-                reason_parts.append(rc)
-                content_parts.append(cc)
-            if ev.get("usage"):
-                usage = ev["usage"]
-        return {
-            "label": label,
-            "status": 200,
-            "total_sec": round(time.perf_counter() - t0, 3),
-            "ttft_ms": ttft_ms,
-            "finish_reason": finish_reason,
-            "reasoning_chars": len("".join(reason_parts)),
-            "content_text": "".join(content_parts).strip(),
-            "raw_tokens": usage.get("total_tokens"),
-            "completion_tokens": usage.get("completion_tokens"),
-            "billed_tokens": usage.get("billed_tokens"),
-            "reasoning_multiplier": usage.get("reasoning_multiplier"),
-        }
-    finally:
-        conn.close()
+    res = stream_uds_chat(
+        sock_path,
+        cookie_tok,
+        prompt=prompt,
+        reasoning_enabled=reasoning_enabled,
+        reasoning_effort=reasoning_effort,
+        max_tokens=max_tokens,
+        temperature=0.2,
+        use_open_mcp=False,
+        mcp_privacy_mode="offline",
+        idempotency_prefix="ultraopt",
+        timeout=300.0,
+    )
+    if res["status"] != 200:
+        return {"label": label, "status": res["status"], "total_sec": res["total_sec"], "error": res.get("error", "")}
+    return {
+        "label": label,
+        "status": 200,
+        "total_sec": res["total_sec"],
+        "ttft_ms": res["ttft_ms"],
+        "finish_reason": res["finish_reason"],
+        "reasoning_chars": res["reasoning_chars"],
+        "content_text": res["content_text"],
+        "raw_tokens": res["raw_tokens"],
+        "completion_tokens": res["completion_tokens"],
+        "billed_tokens": res["billed_tokens"],
+        "reasoning_multiplier": res["reasoning_multiplier"],
+    }
 
 
 def main() -> None:

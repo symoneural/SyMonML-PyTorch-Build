@@ -24,7 +24,7 @@ def _use_http() -> bool:
     if os.environ.get("SYMON_API_URL", "").strip():
         return True
     try:
-        from engine.api.hooks.transport_switch import get_local_transport
+        from shared.ipc import get_local_transport
 
         return get_local_transport() == "http"
     except Exception:
@@ -40,7 +40,7 @@ def api_base_url() -> str:
 
 
 def _stdio_req(method: str, path_and_query: str, payload: dict[str, Any] | None, timeout: float) -> dict[str, Any]:
-    from portal.stdio_bridge import get_api_stdio_bridge
+    from shared.ipc import get_api_stdio_bridge
 
     path, _, qs = path_and_query.partition("?")
     hdrs: list[tuple[str, str]] = []

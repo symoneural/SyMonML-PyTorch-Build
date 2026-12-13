@@ -16,10 +16,22 @@ APPLE_ROOT = REPO_ROOT / "portal" / "app" / "apple"
 class TestEngineAppsIntegration(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        os.environ.setdefault("SYMON_AUTOLOAD", "0")
-        from engine.api.app import app
+        cls._env_patch = patch.dict(os.environ, {"SYMON_AUTOLOAD": "0", "SYMON_REQUIRE_AUTH": "0"})
+        cls._env_patch.start()
+        from engine.api import app as api_module
 
-        cls.client = TestClient(app)
+        cls._api_module = api_module
+        cls._prev_req_auth = getattr(api_module, "REQUIRE_AUTH_ENV", False)
+        api_module.REQUIRE_AUTH_ENV = False
+        cls.client = TestClient(api_module.app)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        try:
+            cls.client.close()
+        finally:
+            cls._api_module.REQUIRE_AUTH_ENV = cls._prev_req_auth
+            cls._env_patch.stop()
 
     def test_apps_catalog_lists_all_six_surfaces(self) -> None:
         resp = self.client.get("/api/apps")

@@ -75,7 +75,34 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import safefetch
+from . import codecs, hls_crypto, safefetch
+from .codecs import (
+    AUDIO_CODECS,
+    PLAYABLE_AUDIO,
+    PLAYABLE_VIDEO,
+    RepairPlan,
+    VIDEO_CODECS,
+    VRAM_FLOOR_MIB,
+    _DUMP_DONE_RE,
+    _LEVEL_RE,
+    env_int as _env_int,
+    looks_like_error_page,
+    match_audio_codec as _match_audio_codec,
+    match_video_codec,
+    plan_repair,
+    ts_sync_offset,
+)
+from .hls_crypto import (
+    MAX_SEGMENT_BYTES,
+    OPENSSL,
+    StreamerBusy,
+    StreamerError,
+    aes_cbc_decrypt as _aes_cbc_decrypt,
+    decrypt_segment as _decrypt_segment,
+    safe_token as _safe_token,
+    segment_iv as _segment_iv,
+    strip_pkcs7 as _strip_pkcs7,
+)
 from .m3u import HlsKey, HlsPlaylist, HlsSegment, parse_hls
 from .safefetch import BlockedURL, FetchError, Policy, Scrubber
 
@@ -84,424 +111,31 @@ log = logging.getLogger("symoneural.streamer")
 __all__ = ["Session", "SessionManager", "MANAGER", "StreamerBusy", "StreamerError",
            "PLAYLIST_NAME", "SEGMENT_RE", "VIDEO_CODECS", "ts_sync_offset"]
 
-
-def _env_int(name: str, default: int, lo: int, hi: int) -> int:
-    try:
-        return max(lo, min(hi, int(os.environ[name])))
-    except (KeyError, ValueError):
-        return default
-
-
-#: Concurrent ffmpeg processes. Two, because this is one box that is also serving a 7B model and
-#: an image pipeline, and because the honest ceiling is low rather than because the number is
-#: tidy. Raise it with `SYMONEURAL_STREAMER_MAX_SESSIONS` if the box ever grows.
 MAX_SESSIONS = _env_int("SYMONEURAL_STREAMER_MAX_SESSIONS", 2, 1, 8)
-#: No segment or playlist request for this long and the session is dead, whatever the client
-#: thinks. This is the cap that survives a browser tab being closed without a goodbye.
-#:
-#: **12 s, not 45.** With `MAX_SESSIONS = 2` against an account whose own `max_connections` is
-#: also 2, a slot held by a visitor who has already walked away is the whole capacity of the
-#: surface. 45 s plus a 5 s reaper tick meant a closed tab kept a channel unavailable for the
-#: best part of a minute, which reads as "the streamer is broken", not "the streamer is busy". The
-#: page heartbeats every 5 s and every segment fetch also counts, so 12 s tolerates two missed
-#: beats before it gives up on a client. The real fix is the client saying goodbye -- see
-#: `POST /session/{sid}/stop` -- and this is what covers the cases where it cannot: a crash, a
-#: killed browser, a lost network.
 IDLE_TIMEOUT = _env_int("SYMONEURAL_STREAMER_IDLE_TIMEOUT", 12, 5, 600)
-#: Nothing streams forever on a shared demo box, however attentive the client is.
 MAX_LIFETIME = _env_int("SYMONEURAL_STREAMER_MAX_LIFETIME", 1800, 60, 21600)
-#: A pump that has read this much has had its turn. Bounds egress independently of time.
 MAX_SESSION_BYTES = _env_int("SYMONEURAL_STREAMER_MAX_BYTES", 4096, 64, 65536) * 1024 * 1024
-#: Rolling window: 6 segments x ~2 s. Per session that is ~12 s of video on disk; at a heavy
-#: 8 Mb/s that is about 12 MB, and the cap above bounds the total.
 HLS_SEGMENT_SECONDS = 2
 HLS_WINDOW = 6
 
 PLAYLIST_NAME = "live.m3u8"
-#: Anything served out of a session directory must match this. The directory holds only files
-#: ffmpeg created with names we chose, so an allow-list of that exact shape is achievable, and
-#: it means no request path is ever joined to a directory without first being proved to be a
-#: plain filename.
 SEGMENT_RE = re.compile(r"^s[0-9]{1,6}\.(ts|m4s)$")
 
 FFMPEG = shutil.which("ffmpeg")
-OPENSSL = shutil.which("openssl")
-
-#: One HLS segment is buffered whole when it has to be decrypted -- CBC cannot be streamed into
-#: ffmpeg block by block and still be unpadded correctly at the end. A 2 s segment at 8 Mb/s is
-#: about 2 MB; 32 MB is room for a long segment at an absurd bitrate and a firm refusal for
-#: anything that is not a segment at all.
-MAX_SEGMENT_BYTES = 32 * 1024 * 1024
-
-
-# ---------------------------------------------------------------- sniffing what arrived
-
-def ts_sync_offset(data: bytes, packets: int = 3) -> int:
-    """Offset of the first MPEG-TS packet in `data`, or -1 if there is no transport stream here.
-
-    Not "does 0x47 appear": 0x47 is the letter `G`, so a check that loose calls every English
-    web page a transport stream. A TS is a lockstep sequence of 188-byte packets each beginning
-    with the sync byte, so the real test is that 0x47 recurs at exactly 188-byte spacing. Three
-    packets is the conventional lock and is enough that a false positive needs a 377-byte
-    coincidence.
-    """
-    span = 188 * (packets - 1)
-    limit = min(188, len(data) - span)
-    for off in range(max(0, limit)):
-        if all(data[off + 188 * i] == 0x47 for i in range(packets)):
-            return off
-    return -1
-
-
-_MARKUP_LEADS = (b"<!doctype", b"<html", b"<head", b"<body", b"<?xml", b"<!--", b"<h1", b"<div")
-#: Content types a provider's error page arrives as. `application/json` is here because some
-#: panels answer `{"error":"maximum connections reached"}` with a 200 and no other clue.
-_TEXTY_TYPES = ("application/json", "application/xhtml+xml", "application/xml")
-
-
-def looks_like_error_page(ctype: str, head: bytes) -> bool:
-    """True when what arrived is a document about the stream rather than the stream.
-
-    The whole defect this exists for: a provider answers a dead or over-subscribed channel with
-    HTTP **200** and an HTML "stream offline" page. The old sniff only asked "is this HLS or
-    does it start with 0x47", and anything else went to ffmpeg -- which spent ten seconds
-    failing to demux a web page and reported "the transcoder could not stream-copy this source".
-    That sentence describes our transcoder. The visitor needed to be told their channel is off.
-
-    The test is deliberately **not** "the content type is texty". A very common misconfiguration
-    is nginx serving real MPEG-TS as `text/html`, and a rule that trusted the header alone would
-    turn every one of those working streams into a failure -- the exact inverse of the point.
-    So: markup in the body is conclusive on its own, and a texty content type only counts when
-    the body also fails to look like a transport stream.
-    """
-    lead = head.lstrip(b"\xef\xbb\xbf \r\n\t")[:64].lower()
-    if lead.startswith(_MARKUP_LEADS):
-        return True
-    if head[4:8] in (b"ftyp", b"styp", b"moof", b"moov", b"sidx"):
-        # An ISO-BMFF box header: a fragmented-MP4 HLS segment. It has no 0x47 sync pattern, so
-        # a mislabelled one would otherwise be judged an error page on the strength of its
-        # content type alone -- the same false positive the rule below exists to avoid.
-        return False
-    texty = ctype.startswith("text/") or ctype in _TEXTY_TYPES
-    return bool(texty) and ts_sync_offset(head) < 0
-
-
-# ---------------------------------------------------------------- codec reporting
-#
-# The HEVC failure is the nastiest one in this module because every indicator is green. ffmpeg
-# stream-copies H.265 into TS segments happily, the playlist is written, the session says
-# `live`, segments are served with 200s -- and no browser on earth decodes HEVC in MSE, so the
-# visitor gets a black rectangle. There is nothing to fix in the pipeline; the only honest
-# response is to say which codec arrived and let the page tell the visitor why it is blank.
-
-#: What may be reported. ffmpeg's stderr is written by a program we do not control and can quote
-#: its input, so the codec is not extracted as "whatever token followed `Video:`" -- it is
-#: matched against this list and anything else is reported as nothing at all. That is what makes
-#: a new field on `public()` unable to carry a credential.
-VIDEO_CODECS = frozenset({
-    "h264", "hevc", "mpeg2video", "mpeg4", "mpeg1video", "av1", "vp8", "vp9", "vc1", "wmv3",
-    "h263", "mjpeg", "theora", "dirac", "msmpeg4v3", "prores", "dvvideo", "rawvideo", "flv1",
-})
-#: `[level]` markers come from `-loglevel level+info`; see `_spawn`. They can follow a component
-#: tag (`[out#0/null @ 0x55…] [error] …`), so this is searched for, not anchored.
-_LEVEL_RE = re.compile(r"\[(fatal|error|panic|warning|info|verbose|debug|trace)\]")
-_VIDEO_RE = re.compile(r"Stream #\d+:\d+.*?:\s*Video:\s*([A-Za-z0-9_]+)")
-#: The end of ffmpeg's input inventory. Searched, not anchored: `-loglevel level+info` prefixes
-#: every line with `[info]`.
-#:
-#: A repair cannot be decided from the FIRST codec line, and the reason is a bug this avoided
-#: rather than one it fixed. ffmpeg prints one `Stream #0:N` line per stream, so an HEVC/AC-3
-#: channel announces its picture before its soundtrack. Deciding on the video line alone yields
-#: "re-encode the picture, copy the audio" -- and since a session is only ever repaired once, the
-#: AC-3 would then survive into the repaired stream and the channel would still be silent, or
-#: black, with the streamer reporting that it had fixed it. Both codecs are known by the time this
-#: marker appears, so the decision waits for it.
-_DUMP_DONE_RE = re.compile(r"Stream mapping:|Output #\d")
-
-
-def match_video_codec(line: str) -> str:
-    """The video codec named in one ffmpeg log line, or "" -- allow-list only.
-
-    Pure and separately testable on purpose: the security property here is that a fabricated
-    stderr line cannot put arbitrary text into `Session.public()`, and that property is only
-    checkable if the matcher can be handed a hostile line directly.
-    """
-    m = _VIDEO_RE.search(line or "")
-    if not m:
-        return ""
-    token = m.group(1).lower()
-    return token if token in VIDEO_CODECS else ""
-
-
-#: Same rules as `VIDEO_CODECS`, for the audio side, and published by `public()` -- see the note
-#: there. AC-3 and E-AC-3 are not merely the "video plays, no sound" complaint: an MSE build that
-#: refuses the audio codec appends nothing at all, so the picture stops too, and the reading that
-#: separates that from a broken streamer is this one.
-AUDIO_CODECS = frozenset({
-    "aac", "ac3", "eac3", "mp2", "mp3", "opus", "vorbis", "flac", "pcm_s16le", "dts", "truehd",
-})
-_AUDIO_RE = re.compile(r"Stream #\d+:\d+.*?:\s*Audio:\s*([A-Za-z0-9_]+)")
-
-
-def _match_audio_codec(line: str) -> str:
-    m = _AUDIO_RE.search(line or "")
-    if not m:
-        return ""
-    token = m.group(1).lower()
-    return token if token in AUDIO_CODECS else ""
-
-
-# ---------------------------------------------------------------- codec repair
-#
-# Making a channel the browser cannot decode play, instead of only explaining why it does not.
-#
-# WHAT PLAYS IS AN ALLOW-LIST, AND THE POLARITY IS THE POINT. The obvious shape is a deny-list
-# of known-bad codecs, and it was tried: a deny-list containing `mp2` shipped briefly on another
-# branch and was reverted, because Chrome decodes mp2 perfectly and the list would have re-encoded
-# -- and warned about -- channels that work. A deny-list is wrong in the direction that breaks
-# working channels and silently passes codecs nobody thought of; an allow-list is wrong only in
-# the direction of an unnecessary transcode, which costs CPU and nothing else.
-#
-# Both sets are MEASURED, not reasoned about, via `MediaSource.isTypeSupported()` on the Chrome in
-# this repo's test path (Chrome 151) against `video/mp2t` and fMP4 -- the box serves TS and hls.js
-# remuxes, so both containers have to be asked. Accepted: h264, aac, mp2, mp3. Refused: hevc,
-# mpeg2video, vc1, av1, vp9, ac3, eac3, dts, truehd.
-#
-# THIS COMMENT USED TO CLAIM A GUARD THAT DOES NOT EXIST. It said `tests/tuner_codecs.mjs`
-# re-asks the browser and fails if these two sets have drifted, "so this cannot rot into a
-# claim". There is no such file and there never was -- the suites in `tests/` are
-# streamer_failpaths, streamer_watch, streamer_guide and streamer_fake_provider. So the
-# claim rotted in precisely the way it promised it could not, and the sets below are a
-# 2026-08-19 reading of Chrome 151 that nothing re-measures. Treat them as dated, not
-# enforced, until that suite is actually written.
-PLAYABLE_VIDEO = frozenset({"h264"})
-#: mp2 and mp3 are HERE, in the playable set, and that is the whole lesson of the reverted commit.
-PLAYABLE_AUDIO = frozenset({"aac", "mp2", "mp3"})
-
-#: `auto` repairs what needs repairing, preferring the video engine and falling back to CPU.
-#: `cpu` never touches the GPU. `off` restores the old behaviour exactly -- stream copy or fail --
-#: and exists because a new re-encode path in the middle of a working streamer deserves a kill switch
-#: that does not require an edit to turn.
 REPAIR_MODE = (os.environ.get("SYMONEURAL_STREAMER_REPAIR") or "auto").strip().lower()
-
-#: A repaired stream needs about 515 MiB of VRAM (measured, flat across 1-4 concurrent streams).
-#: Below this much free, the video engine is declined and CPU takes it: `libx264 veryfast` was
-#: measured at 13.4x realtime on real 720p, so the fallback is comfortable rather than a
-#: degradation, and stealing the last of the card from a model that is mid-answer is not.
-VRAM_FLOOR_MIB = _env_int("SYMONEURAL_STREAMER_VRAM_FLOOR", 1024, 0, 16000)
-
-
-@dataclass(frozen=True)
-class RepairPlan:
-    """How to make one session's codecs playable. `None` anywhere means "no repair needed"."""
-    vargs: tuple[str, ...]
-    aargs: tuple[str, ...]
-    #: Short, fixed, published. Built from this module's own vocabulary, never from ffmpeg's text.
-    reason: str
-    uses_gpu: bool
-
-
-def plan_repair(vcodec: str, acodec: str, nvenc: bool = False) -> RepairPlan | None:
-    """The cheapest repair that makes `vcodec`/`acodec` playable, or None if they already are.
-
-    Pure and separately testable, like `match_video_codec`, and for a similar reason: the
-    interesting property is *which* streams get re-encoded, and that is only checkable if the
-    decision can be asked directly instead of inferred from a running ffmpeg.
-
-    An empty codec means "not detected yet" and never triggers a repair -- guessing from absence
-    would re-encode every stream whose input dump had not arrived.
-    """
-    v_bad = bool(vcodec) and vcodec not in PLAYABLE_VIDEO
-    a_bad = bool(acodec) and acodec not in PLAYABLE_AUDIO
-    if not v_bad and not a_bad:
-        return None
-    # Audio is always re-encoded to AAC when it is the problem; there is no hardware path for it
-    # and none is wanted -- measured at 34.4x realtime on real 720p for +0 MiB of VRAM.
-    aargs = ("-c:a", "aac", "-b:a", "128k") if a_bad else ("-c:a", "copy")
-    if not v_bad:
-        # THE COMMON CASE, and the reason this is two tiers rather than one. The picture is
-        # already h264; copying it through untouched costs nothing and keeps the stream-copy
-        # guarantee for every frame the visitor actually sees.
-        return RepairPlan(("-c:v", "copy"), aargs,
-                          f"soundtrack re-encoded from {acodec} to aac", False)
-    if nvenc:
-        # No `-hwaccel cuda` and no `*_cuvid`: hardware decode measured 17.0x against 17.1x for
-        # software decode at 720p, which is noise. The encoder is the bottleneck, so the flag
-        # that buys nothing is left out rather than carried for looking thorough -- and software
-        # decode accepts every codec on the input side, including the ones with no cuvid decoder.
-        vargs = ("-c:v", "h264_nvenc", "-preset", "p4", "-b:v", "6M")
-        gpu = True
-    else:
-        vargs = ("-c:v", "libx264", "-preset", "veryfast", "-b:v", "6M")
-        gpu = False
-    reason = f"picture re-encoded from {vcodec} to h264"
-    if a_bad:
-        reason += f", soundtrack from {acodec} to aac"
-    return RepairPlan(vargs, aargs, reason, gpu)
-
-
-_NVENC: bool | None = None
 
 
 def _nvenc_available() -> bool:
-    """Whether this ffmpeg has `h264_nvenc`. Asked once, lazily, and never at import.
-
-    Not at import because this module is imported by the API at startup and a subprocess there is
-    latency on every boot for a fact that is only needed the first time a channel needs repairing.
-    """
-    global _NVENC
-    if _NVENC is None:
-        if not FFMPEG:
-            _NVENC = False
-        else:
-            try:
-                out = subprocess.run([FFMPEG, "-hide_banner", "-encoders"],
-                                     capture_output=True, timeout=10).stdout
-                _NVENC = b"h264_nvenc" in out
-            except Exception:
-                _NVENC = False
-    return _NVENC
+    return codecs.nvenc_available(FFMPEG)
 
 
 def _vram_free_mib() -> int | None:
-    """Free VRAM, or None if that cannot be determined -- which is not the same as zero.
-
-    None means "no card, or nvidia-smi did not answer", and the caller treats it as "do not use
-    the GPU" rather than "the GPU is empty".
-    """
-    smi = shutil.which("nvidia-smi")
-    if not smi:
-        return None
-    try:
-        out = subprocess.run([smi, "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
-                             capture_output=True, timeout=5, text=True).stdout
-        return int(out.strip().splitlines()[0].strip())
-    except Exception:
-        return None
+    return codecs.vram_free_mib()
 
 
 def _may_use_video_engine() -> bool:
-    """Whether the video engine is available *and* affordable right now.
-
-    **This deliberately does not take a `gpu-governor.sh` lease, and that is a considered
-    exception to "everything touching the GPU goes through the governor" rather than an
-    oversight.** Two measurements decide it. First, NVENC and NVDEC are dedicated ASIC blocks:
-    sampled while the `image` surface held the lock with compute at 67%, the encoder and decoder
-    both read 0%, and sampled during a transcode, compute read 2% while the encoder read 50%.
-    A transcode does not contend for what the governor arbitrates. Second, and this is the part
-    that makes a lease actively harmful, a streamer session lives for as long as somebody watches --
-    so a lease here would be held for a process lifetime, which is the one thing the governor's
-    own rules forbid, and it would lock the CLI and every model out until the acquire timeout.
-
-    What a transcode does contend for is VRAM, so that is what is checked, and the streamer yields
-    rather than competing: below `VRAM_FLOOR_MIB` free it takes the CPU path.
-    """
-    if REPAIR_MODE == "cpu" or not _nvenc_available():
-        return False
-    free = _vram_free_mib()
-    return free is not None and free >= VRAM_FLOOR_MIB
-
-
-# ---------------------------------------------------------------- AES-128 HLS
-#
-# Encrypted HLS used to be refused outright, and the refusal was honest but it was also wrong
-# about the facts: `cryptography` is present on this box as a Debian package, AES-128-CBC
-# segment decryption is thirty lines, and a large share of ordinary IPTV -- not DRM, just a
-# panel using the standard `#EXT-X-KEY:METHOD=AES-128` -- was being turned away by it. What is
-# genuinely out of reach is SAMPLE-AES and anything with a KEYFORMAT, and those are still
-# refused by name (see `SessionManager._reject_unsupported_encryption`).
-#
-# Imported lazily and tolerantly: if the package ever goes missing this module must still
-# import and every unencrypted stream must still play. An encrypted one then gets the old
-# honest refusal back, rather than an ImportError at request time.
-
-def _aes_cbc_decrypt(key: bytes, iv: bytes, data: bytes) -> bytes:
-    try:
-        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-    except Exception:                                     # pragma: no cover - packaging
-        if not OPENSSL:
-            raise StreamerError("this stream is AES-128 encrypted and the AES library is not "
-                                "installed on this machine") from None
-        import subprocess
-        proc = subprocess.run(
-            [OPENSSL, "enc", "-d", "-aes-128-cbc", "-nopad", "-K", key.hex(), "-iv", iv.hex()],
-            input=data,
-            capture_output=True,
-            check=False,
-        )
-        if proc.returncode != 0:
-            raise StreamerError("AES-128 decryption failed")
-        return proc.stdout
-    dec = Cipher(algorithms.AES(key), modes.CBC(iv)).decryptor()
-    return dec.update(data) + dec.finalize()
-
-
-def _strip_pkcs7(plain: bytes) -> bytes:
-    """Remove PKCS#7 padding if it is there, and leave the data alone if it is not.
-
-    Lenient on purpose. The padding is only meaningful on the final block of a *complete*
-    segment, and a live segment that was truncated in transit has no valid padding -- refusing
-    it would drop a segment ffmpeg could otherwise have used most of. This is safe here only
-    because the caller separately proves the decrypted bytes are a transport stream; on its own,
-    lenient unpadding of a wrong-key decryption strips a random number of random bytes and
-    reports success.
-    """
-    if not plain:
-        return plain
-    pad = plain[-1]
-    if 1 <= pad <= 16 and len(plain) >= pad and plain[-pad:] == bytes([pad]) * pad:
-        return plain[:-pad]
-    return plain
-
-
-def _decrypt_segment(blob: bytes, key: bytes, iv: bytes) -> bytes:
-    if len(blob) % 16:
-        # Not a judgement call: AES-CBC ciphertext is a whole number of blocks. A segment that
-        # is not says the transfer was truncated or the segment was never encrypted.
-        raise StreamerError("an encrypted HLS segment was not a whole number of AES blocks")
-    return _strip_pkcs7(_aes_cbc_decrypt(key, iv, blob))
-
-
-def _segment_iv(seg: HlsSegment) -> bytes:
-    """The initialisation vector for one segment.
-
-    RFC 8216 §5.2: if `#EXT-X-KEY` carries an `IV` attribute, use it; otherwise the media
-    sequence number of the segment, as a 128-bit big-endian integer. Getting the fallback wrong
-    is invisible -- it decrypts to noise exactly like a wrong key would.
-    """
-    raw = (seg.key.iv or "").strip().strip('"')
-    if not raw:
-        return seg.sequence.to_bytes(16, "big")
-    if raw[:2].lower() == "0x":
-        raw = raw[2:]
-    try:
-        iv = bytes.fromhex(raw)
-    except ValueError:
-        raise StreamerError("the HLS key IV is not hexadecimal") from None
-    if len(iv) != 16:
-        raise StreamerError(f"the HLS key IV is {len(iv)} bytes; AES-128-CBC needs 16")
-    return iv
-
-
-_TOKEN_OK = re.compile(r"[^A-Za-z0-9 ._:+/-]")
-
-
-def _safe_token(text: str) -> str:
-    """A third-party token made safe to put in a message shown to a visitor.
-
-    METHOD and KEYFORMAT come out of a playlist written by somebody else. They are named in
-    refusals because "encrypted with SAMPLE-AES" is a far more useful sentence than
-    "encrypted", but they are not passed through as text.
-    """
-    return _TOKEN_OK.sub("", (text or ""))[:40] or "(unnamed)"
-
-
-class StreamerError(Exception):
-    """A session could not start or has failed. Messages are scrubbed before they get here."""
-
-
-class StreamerBusy(StreamerError):
-    """Every slot is taken. Distinct from StreamerError so the router can answer 503, not 400."""
+    """Whether NVENC is permitted, available, and above `VRAM_FLOOR_MIB` without governor lock."""
+    return codecs.may_use_video_engine(REPAIR_MODE, FFMPEG)
 
 
 @dataclass

@@ -1,6 +1,6 @@
 # SyMoNeuRaL First-Party Multi-Runtime SDKs (`bridges/sdks/`)
 
-Consolidated from empirical transport benchmarks (`docs/STDIO-VS-HTTP-BENCHMARK.md`, `training/symon-27b/uds_hybrid_benchmark.json`): core production support focuses on **Rust**, **Python**, **TypeScript**, and native platform apps (**Swift 6.4 / Apple** & **Kotlin / Android TV**), eliminating duplicate C++, Go, and WASI SDK maintenance while preserving them intact under [`bridges/sdks/experimental/`](experimental/) for future R&D.
+Consolidated from empirical transport benchmarks (`docs/STDIO-VS-HTTP-BENCHMARK.md`, `tests/benchmarks/uds_hybrid_benchmark.json`): core production support focuses on **Rust**, **Python**, **TypeScript**, and native platform apps (**Swift 6.4 / Apple** & **Kotlin / Android TV**), eliminating duplicate C++, Go, and WASI SDK maintenance while preserving them intact under [`bridges/sdks/experimental/`](experimental/) for future R&D.
 
 ## Core Supported SDKs
 

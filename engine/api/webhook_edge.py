@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from portal.stdio_bridge import (  # noqa: E402
+from shared.ipc import (  # noqa: E402
     StdioAsgiProxyClient,
     UdsAsgiProxyClient,
     get_local_transport,

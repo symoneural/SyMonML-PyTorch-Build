@@ -30,102 +30,27 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 API_DIR = REPO_ROOT / "engine" / "api"
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 if str(API_DIR) not in sys.path:
     sys.path.insert(0, str(API_DIR))
 
 from hooks.auth_hook import AuthAccessHook  # noqa: E402
 from hooks.billing_hook import BillingLedgerHook  # noqa: E402
-
-
-def _find_chromium() -> str | None:
-    for name in ("chromium", "chromium-browser", "google-chrome"):
-        found = shutil.which(name)
-        if found:
-            return found
-    return None
-
-
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-def _http_req(opener, method: str, url: str, payload: dict | None = None) -> tuple[int, dict]:
-    data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    headers = {"Content-Type": "application/json"} if payload is not None else {}
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with opener.open(req, timeout=8) as resp:
-            raw = resp.read().decode("utf-8", "ignore")
-            try:
-                return resp.status, json.loads(raw) if raw else {}
-            except json.JSONDecodeError:
-                return resp.status, {"raw": raw[:300]}
-    except urllib.error.HTTPError as exc:
-        raw = exc.read().decode("utf-8", "ignore")
-        try:
-            return exc.code, json.loads(raw) if raw else {}
-        except json.JSONDecodeError:
-            return exc.code, {"raw": raw[:300]}
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-class _CDPClient:
-    def __init__(self, ws) -> None:
-        self.ws = ws
-        self.seq = 0
-        self.pending: dict[int, asyncio.Future] = {}
-        self.events: list[dict] = []
-        self._reader_task = asyncio.create_task(self._reader())
-
-    async def _reader(self) -> None:
-        try:
-            async for raw in self.ws:
-                msg = json.loads(raw)
-                if "id" in msg:
-                    fut = self.pending.pop(msg["id"], None)
-                    if fut and not fut.done():
-                        fut.set_result(msg)
-                else:
-                    self.events.append(msg)
-        except Exception:
-            pass
-
-    async def call(self, method: str, params: dict | None = None) -> dict:
-        self.seq += 1
-        cid = self.seq
-        fut = asyncio.get_running_loop().create_future()
-        self.pending[cid] = fut
-        await self.ws.send(json.dumps({"id": cid, "method": method, "params": params or {}}))
-        res = await asyncio.wait_for(fut, timeout=15)
-        if "error" in res:
-            raise RuntimeError(f"CDP {method} error: {res['error']}")
-        return res.get("result", {})
-
-    async def eval(self, expr: str):
-        res = await self.call(
-            "Runtime.evaluate",
-            {"expression": expr, "returnByValue": True, "awaitPromise": True},
-        )
-        if "exceptionDetails" in res:
-            raise RuntimeError(f"JS exception: {res['exceptionDetails']}")
-        return res.get("result", {}).get("value")
-
-    async def wait_for(self, js_cond: str, timeout: float = 8.0) -> None:
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if await self.eval(js_cond):
-                return
-            await asyncio.sleep(0.1)
-        raise AssertionError(f"Timed out waiting for JS condition: {js_cond}")
-
-    async def close(self) -> None:
-        self._reader_task.cancel()
+from tests._browser_harness import (  # noqa: E402
+    AsyncCDPClient as _CDPClient,
+    NoRedirectHandler as _NoRedirect,
+    build_vite_bundle,
+    cleanup_dirs,
+    close_cdp_page,
+    find_chromium as _find_chromium,
+    free_port as _free_port,
+    http_json as _http_req,
+    launch_headless_chromium,
+    open_cdp_page,
+    terminate_procs,
+    wait_for_endpoints,
+)
 
 
 def _write_requests(events: list[dict]) -> list[tuple[str, str]]:
@@ -164,19 +89,11 @@ class GraphiteBrowserChecks(unittest.TestCase):
         cls.tmp_dir = Path(tempfile.mkdtemp(prefix="symon-graphite-test-"))
         cls.user_data = Path(tempfile.mkdtemp(prefix="symon-chromium-"))
         cls.dist_dir = cls.tmp_dir / "dist"
-        vite_bin = REPO_ROOT / "portal" / "web" / "node_modules" / ".bin" / "vite"
-        if vite_bin.is_file():
-            build = subprocess.run(
-                [str(vite_bin), "build", str(REPO_ROOT / "portal" / "web"), "--outDir", str(cls.dist_dir), "--emptyOutDir"],
-                capture_output=True,
-                text=True,
-                timeout=60,
-            )
-            if build.returncode != 0:
-                cls.tearDownClass()
-                raise RuntimeError(f"Vite build failed:\n{build.stdout}\n{build.stderr}")
-        else:
-            cls.dist_dir = REPO_ROOT / "portal" / "web" / "dist"
+        try:
+            _, cls.dist_dir, _ = build_vite_bundle(REPO_ROOT, cls.dist_dir, timeout=60)
+        except Exception:
+            cls.tearDownClass()
+            raise
         cls.auth_db = cls.tmp_dir / "auth.sqlite3"
         cls.billing_db = cls.tmp_dir / "billing.sqlite3"
 
@@ -266,92 +183,34 @@ class GraphiteBrowserChecks(unittest.TestCase):
             stderr=subprocess.DEVNULL,
         )
 
-        chrome_env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
-        cls.chrome_proc = subprocess.Popen(
+        cls.chrome_proc = launch_headless_chromium(cls.chromium_bin, cls.cdp_port, cls.user_data)
+        wait_for_endpoints(
             [
-                cls.chromium_bin,
-                "--headless",
-                "--no-sandbox",
-                "--disable-gpu",
-                "--disable-dbus",
-                "--password-store=basic",
-                "--use-mock-keychain",
-                "--disable-dev-shm-usage",
-                "--no-first-run",
-                "--disable-extensions",
-                "--disable-background-networking",
-                f"--remote-debugging-port={cls.cdp_port}",
-                f"--user-data-dir={cls.user_data}",
-                "about:blank",
+                f"{cls.api_base}/health",
+                f"{cls.portal_base}/",
+                f"{cls.portal_offline_base}/",
+                f"http://127.0.0.1:{cls.cdp_port}/json/version",
             ],
-            env=chrome_env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            timeout=15.0,
+            on_timeout=cls.tearDownClass,
+            error_message="Disposable API, portal, or Chromium CDP failed to start.",
         )
-
-        deadline = time.time() + 15
-        while time.time() < deadline:
-            try:
-                urllib.request.urlopen(f"{cls.api_base}/health", timeout=1).read()
-                urllib.request.urlopen(f"{cls.portal_base}/", timeout=1).read()
-                urllib.request.urlopen(f"{cls.portal_offline_base}/", timeout=1).read()
-                urllib.request.urlopen(f"http://127.0.0.1:{cls.cdp_port}/json/version", timeout=1).read()
-                return
-            except Exception:
-                time.sleep(0.15)
-        cls.tearDownClass()
-        raise RuntimeError("Disposable API, portal, or Chromium CDP failed to start.")
 
     @classmethod
     def tearDownClass(cls) -> None:
-        for proc in (
+        terminate_procs(
             getattr(cls, "chrome_proc", None),
             getattr(cls, "portal_proc", None),
             getattr(cls, "portal_offline_proc", None),
             getattr(cls, "api_proc", None),
-        ):
-            if proc is None:
-                continue
-            proc.terminate()
-            try:
-                proc.wait(timeout=3)
-            except Exception:
-                proc.kill()
-        if hasattr(cls, "tmp_dir"):
-            shutil.rmtree(cls.tmp_dir, ignore_errors=True)
-        if hasattr(cls, "user_data"):
-            shutil.rmtree(cls.user_data, ignore_errors=True)
+        )
+        cleanup_dirs(getattr(cls, "tmp_dir", None), getattr(cls, "user_data", None))
 
     async def _open_page(self, url: str, width: int = 1280, height: int = 900, mobile: bool = False):
-        import websockets
-
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{self.cdp_port}/json/new?{urllib.parse.quote(url, safe=':/?=&')}",
-            method="PUT",
-        )
-        info = json.loads(urllib.request.urlopen(req, timeout=5).read())
-        ws = await websockets.connect(info["webSocketDebuggerUrl"], max_size=10_000_000)
-        cdp = _CDPClient(ws)
-        await cdp.call("Runtime.enable")
-        await cdp.call("Network.enable")
-        await cdp.call(
-            "Emulation.setDeviceMetricsOverride",
-            {"width": width, "height": height, "deviceScaleFactor": 2 if mobile else 1, "mobile": mobile},
-        )
-        for _ in range(50):
-            if await cdp.eval("document.readyState === 'complete'"):
-                break
-            await asyncio.sleep(0.1)
-        await asyncio.sleep(0.35)
-        return ws, cdp, info["id"]
+        return await open_cdp_page(self.cdp_port, url, width=width, height=height, mobile=mobile, call_timeout=15.0)
 
     async def _close_page(self, ws, cdp: _CDPClient, tid: str) -> None:
-        await cdp.close()
-        await ws.close()
-        try:
-            urllib.request.urlopen(f"http://127.0.0.1:{self.cdp_port}/json/close/{tid}", timeout=2).read()
-        except Exception:
-            pass
+        await close_cdp_page(self.cdp_port, ws, cdp, tid)
 
     def test_01_graphite_responsive_layout_and_controls(self) -> None:
         async def run() -> None:

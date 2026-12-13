@@ -13,10 +13,7 @@ Security guarantees:
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import os
-import re
 import secrets
 import sqlite3
 import time
@@ -25,131 +22,31 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from hooks.auth_crypto import (
+    MIN_PASSWORD_LEN,
+    hash_password,
+    normalize_email,
+    normalize_route_slug,
+    sha256_hex as _sha256_hex,
+    verify_password,
+)
+from hooks.auth_schema import (
+    ADMIN_ONLY_SLUGS,
+    INITIAL_ROUTES,
+    INITIAL_USERS,
+    INVITE_TTL_SECONDS,
+    KNOWN_SETTING_KEYS,
+    SESSION_COOKIE_NAME,
+    SESSION_TTL_SECONDS,
+    SETTING_CUSTOMER_CHAT_ENABLED,
+    SETTING_DEFAULTS,
+    AccessChangedError,
+    init_auth_db,
+    is_admin_only_route,
+)
+
 API_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 AUTH_DB_PATH = Path(os.environ.get("SYMON_AUTH_DB", str(API_DATA_DIR / "symon_auth.sqlite3")))
-
-SESSION_COOKIE_NAME = "symon_session"
-SESSION_TTL_SECONDS = 7 * 24 * 3600
-INVITE_TTL_SECONDS = 30 * 60
-MIN_PASSWORD_LEN = 8
-
-# -----------------------------------------------------------------------------
-# Site-wide settings (persisted in the `settings` table with audit trail).
-# -----------------------------------------------------------------------------
-# Toggling SETTING_CUSTOMER_CHAT_ENABLED to "0" rejects all new customer-facing
-# chat generation server-side (before inference, tool dispatch, or token debit)
-# while leaving sign-in, history, administration, and training unaffected.
-# The default is intentionally "1" (ON): changing this constant does NOT change
-# any live installation's current value because set_setting(...) writes the
-# chosen value and _init_db only seeds a missing row.
-SETTING_CUSTOMER_CHAT_ENABLED = "customer_chat_enabled"
-SETTING_DEFAULTS: dict[str, str] = {
-    SETTING_CUSTOMER_CHAT_ENABLED: "1",
-}
-KNOWN_SETTING_KEYS = frozenset(SETTING_DEFAULTS.keys())
-
-INITIAL_USERS = (
-    ("gmcdonald@symoneural.com", "owner"),
-    ("symonsayadmin@symoneural.com", "admin"),
-)
-
-INITIAL_ROUTES = (
-    (
-        "/administration",
-        "Administration & Access",
-        "http://127.0.0.1:8000/administration/",
-        0,
-        "Manage user credentials, Bearer tokens, customer billing, and per-route permissions.",
-    ),
-    (
-        "/symontraining",
-        "SymonTraining Web Control",
-        "http://127.0.0.1:8000/symontraining/",
-        0,
-        "Owner/Admin only: curated tests, exports, MinIO syncs, and RTX 5070 Ti training presets.",
-    ),
-    (
-        "/symonchat",
-        "SymonChat",
-        "http://127.0.0.1:8000/symonchat/",
-        0,
-        "Commercial chat with Symon (token-metered for customers, unlimited testing for owners/admins).",
-    ),
-    (
-        "/portal",
-        "SyMoNeuRaL Portal",
-        "http://127.0.0.1:8000/portal/",
-        0,
-        "Owner/Admin full lab portal: Chat playground, Live Teaching, MCP Bridge, and sysadmin telemetry.",
-    ),
-)
-
-ADMIN_ONLY_SLUGS = ("/administration", "/symontraining", "/portal", "/learn", "/minio", "/s3")
-
-
-def is_admin_only_route(slug: str) -> bool:
-    return any(slug == root or slug.startswith(root + "/") for root in ADMIN_ONLY_SLUGS)
-
-
-class AccessChangedError(ValueError):
-    """A reviewed change no longer matches the saved state."""
-
-
-_EMAIL_RE = re.compile(
-    r"^(?=.{3,254}$)(?=.{1,64}@)[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@"
-    r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$"
-)
-_SLUG_RE = re.compile(r"^/[a-z0-9][a-z0-9/_-]{0,63}$")
-
-
-def _sha256_hex(raw: str) -> str:
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
-
-
-def hash_password(password: str) -> str:
-    if len(password) < MIN_PASSWORD_LEN:
-        raise ValueError(f"Password must be at least {MIN_PASSWORD_LEN} characters long.")
-    salt = secrets.token_bytes(16)
-    dk = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32)
-    return f"scrypt${salt.hex()}${dk.hex()}"
-
-
-def verify_password(password: str, stored_hash: str | None) -> bool:
-    if not stored_hash or not stored_hash.startswith("scrypt$"):
-        return False
-    parts = stored_hash.split("$")
-    if len(parts) != 3:
-        return False
-    try:
-        salt = bytes.fromhex(parts[1])
-        expected = bytes.fromhex(parts[2])
-    except ValueError:
-        return False
-    actual = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=len(expected))
-    return hmac.compare_digest(actual, expected)
-
-
-def normalize_email(email: str) -> str:
-    cleaned = email.strip().lower()
-    if not _EMAIL_RE.match(cleaned):
-        raise ValueError(f"Invalid email address: {email}")
-    local, domain = cleaned.split("@", 1)
-    if local.startswith(".") or local.endswith(".") or ".." in local or ".." in domain:
-        raise ValueError(f"Invalid email address: {email}")
-    tld = domain.rsplit(".", 1)[-1]
-    if len(tld) < 2 or not tld.isalpha():
-        raise ValueError(f"Invalid email address: {email}")
-    return cleaned
-
-
-def normalize_route_slug(slug: str) -> str:
-    cleaned = slug.strip().lower()
-    if not cleaned.startswith("/"):
-        cleaned = "/" + cleaned
-    cleaned = cleaned.rstrip("/") or "/"
-    if cleaned != "/" and not _SLUG_RE.match(cleaned):
-        raise ValueError(f"Invalid route path '{slug}' (use lowercase letters, digits, -, _, /).")
-    return cleaned
 
 
 class AuthAccessHook:
@@ -176,168 +73,8 @@ class AuthAccessHook:
             conn.close()
 
     def _init_db(self) -> None:
-        now = datetime.now(timezone.utc).isoformat()
         with self._tx() as conn:
-            conn.execute("PRAGMA journal_mode = WAL")
-            conn.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS users (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    email TEXT NOT NULL UNIQUE,
-                    role TEXT NOT NULL DEFAULT 'member',
-                    active INTEGER NOT NULL DEFAULT 1,
-                    password_hash TEXT,
-                    created_utc TEXT NOT NULL,
-                    password_updated_utc TEXT
-                );
-
-                CREATE TABLE IF NOT EXISTS sessions (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    token_hash TEXT NOT NULL UNIQUE,
-                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                    created_utc TEXT NOT NULL,
-                    expires_at REAL NOT NULL,
-                    user_agent TEXT DEFAULT '',
-                    ip_addr TEXT DEFAULT ''
-                );
-
-                CREATE TABLE IF NOT EXISTS invite_tokens (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    token_hash TEXT NOT NULL UNIQUE,
-                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                    created_utc TEXT NOT NULL,
-                    expires_at REAL NOT NULL,
-                    used_utc TEXT
-                );
-
-                CREATE TABLE IF NOT EXISTS routes (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    slug TEXT NOT NULL UNIQUE,
-                    name TEXT NOT NULL,
-                    target_url TEXT NOT NULL DEFAULT '',
-                    is_public INTEGER NOT NULL DEFAULT 0,
-                    description TEXT NOT NULL DEFAULT '',
-                    created_utc TEXT NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS user_route_access (
-                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                    route_id INTEGER NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
-                    PRIMARY KEY (user_id, route_id)
-                );
-
-                CREATE TABLE IF NOT EXISTS api_tokens (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                    label TEXT NOT NULL,
-                    scope TEXT NOT NULL DEFAULT 'symontraining',
-                    token_prefix TEXT NOT NULL,
-                    token_hash TEXT NOT NULL UNIQUE,
-                    created_utc TEXT NOT NULL,
-                    last_used_utc TEXT,
-                    revoked_utc TEXT
-                );
-
-                CREATE TABLE IF NOT EXISTS settings (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL,
-                    updated_utc TEXT NOT NULL,
-                    updated_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                    updated_by_email TEXT
-                );
-
-                CREATE TABLE IF NOT EXISTS settings_audit (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    key TEXT NOT NULL,
-                    old_value TEXT,
-                    new_value TEXT NOT NULL,
-                    changed_utc TEXT NOT NULL,
-                    changed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                    changed_by_email TEXT,
-                    note TEXT NOT NULL DEFAULT ''
-                );
-                CREATE INDEX IF NOT EXISTS idx_settings_audit_key_time
-                    ON settings_audit(key, changed_utc DESC);
-
-                CREATE TABLE IF NOT EXISTS model_activations (
-                    model_id TEXT PRIMARY KEY,
-                    enabled INTEGER NOT NULL DEFAULT 0,
-                    updated_utc TEXT NOT NULL,
-                    updated_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                    updated_by_email TEXT,
-                    note TEXT NOT NULL DEFAULT ''
-                );
-
-                CREATE TABLE IF NOT EXISTS model_activation_audit (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    model_id TEXT NOT NULL,
-                    old_enabled INTEGER,
-                    new_enabled INTEGER NOT NULL,
-                    changed_utc TEXT NOT NULL,
-                    changed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                    changed_by_email TEXT,
-                    note TEXT NOT NULL DEFAULT ''
-                );
-                CREATE INDEX IF NOT EXISTS idx_model_activation_audit_id_time
-                    ON model_activation_audit(model_id, changed_utc DESC);
-
-                CREATE INDEX IF NOT EXISTS idx_sessions_user_id
-                    ON sessions(user_id);
-
-                CREATE INDEX IF NOT EXISTS idx_sessions_expires_at
-                    ON sessions(expires_at);
-                """
-            )
-
-            # Seed only the active flagship model as enabled on a fresh DB;
-            # never overwrite an operator's existing toggle across restarts.
-            conn.execute(
-                "INSERT OR IGNORE INTO model_activations (model_id, enabled, updated_utc, updated_by_user_id, updated_by_email, note) "
-                "VALUES ('symon-27b', 1, ?, NULL, 'seed:default', 'Active Symon 27B flagship seeded enabled')",
-                (now,),
-            )
-
-            # Seed defaults ONLY for missing keys: never overwrite an operator's
-            # existing production value just because the module was re-loaded.
-            for skey, sdefault in SETTING_DEFAULTS.items():
-                conn.execute(
-                    "INSERT OR IGNORE INTO settings (key, value, updated_utc, updated_by_user_id, updated_by_email) "
-                    "VALUES (?, ?, ?, NULL, 'seed:default')",
-                    (skey, sdefault, now),
-                )
-
-            # Seed initial allowlisted owner/admin accounts (NO default passwords!)
-            for email, role in INITIAL_USERS:
-                conn.execute(
-                    """
-                    INSERT OR IGNORE INTO users (email, role, active, password_hash, created_utc)
-                    VALUES (?, ?, 1, NULL, ?)
-                    """,
-                    (email, role, now),
-                )
-
-            # Seed initial core stack routes
-            for slug, name, target_url, is_public, desc in INITIAL_ROUTES:
-                conn.execute(
-                    """
-                    INSERT OR IGNORE INTO routes (slug, name, target_url, is_public, description, created_utc)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (slug, name, target_url, is_public, desc, now),
-                )
-
-            # Grant initial seeded owner/admin accounts access to all seeded routes
-            for email, _ in INITIAL_USERS:
-                u = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
-                if not u:
-                    continue
-                for r in conn.execute("SELECT id FROM routes").fetchall():
-                    conn.execute(
-                        "INSERT OR IGNORE INTO user_route_access (user_id, route_id) VALUES (?, ?)",
-                        (u["id"], r["id"]),
-                    )
-
-            conn.commit()
+            init_auth_db(conn)
 
     # --- Password & Invite Management ---
     def set_password_for_email(self, email: str, password: str) -> dict[str, Any]:
@@ -665,7 +402,7 @@ class AuthAccessHook:
             if int(active_count) >= 10:
                 raise ValueError("Maximum of 10 active API keys reached; revoke an unused key first.")
             raw = "symon_live_" + secrets.token_urlsafe(24)
-            tok_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+            tok_hash = _sha256_hex(raw)
             prefix = raw[:18]
             cur = conn.execute(
                 """
@@ -719,7 +456,7 @@ class AuthAccessHook:
         """Verify a customer Bearer API key (`scope='chat'`). Never valid for admin/symontraining."""
         if not raw_token:
             return None
-        tok_hash = hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+        tok_hash = _sha256_hex(raw_token.strip())
         now = datetime.now(timezone.utc).isoformat()
         with self._tx() as conn:
             row = conn.execute(

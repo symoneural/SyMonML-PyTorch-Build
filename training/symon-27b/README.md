@@ -9,11 +9,11 @@ Commercial flagship language model for **SymonStack**, derived from `Apache-2.0`
 | [finetune_symon27b.py](finetune_symon27b.py) | NF4 QLoRA SFT -> BF16 merge -> GGUF + IMatrix `IQ4_XS` export | Yes |
 | [data/symon_27b_sft.jsonl](data/symon_27b_sft.jsonl) | Sanitized SyMoNeuRaL identity, Sigils, skills & tool-honesty SFT corpus | Yes |
 | [benchmark_symon27b.py](benchmark_symon27b.py) | Commercial 12-task commissioning + identity/reasoning gate | Yes |
-| [benchmark_open_mcp.py](benchmark_open_mcp.py) | Open MCP end-to-end tool execution benchmark | Yes |
-| [benchmark_transports_and_sdks.py](benchmark_transports_and_sdks.py) | Hybrid `uds` + `stdio` vs HTTP & SDK runtime benchmarks | Yes |
-| [benchmark_uds_hybrid.py](benchmark_uds_hybrid.py) | Unix Domain Socket latency & throughput suite | Yes |
-| [benchmark_ultra_and_fair_queue.py](benchmark_ultra_and_fair_queue.py) | Ultra reasoning lane (`1.5x`) & queue fairness benchmarks | Yes |
-| [stress_test_commercial.py](stress_test_commercial.py) | Multi-user commercial stress benchmark | Yes |
+| `../../tests/benchmarks/benchmark_open_mcp.py` | Open MCP end-to-end tool execution benchmark | Yes |
+| `../../tests/benchmarks/benchmark_transports_and_sdks.py` | Hybrid `uds` + `stdio` vs HTTP & SDK runtime benchmarks | Yes |
+| `../../tests/benchmarks/benchmark_uds_hybrid.py` | Unix Domain Socket latency & throughput suite | Yes |
+| `../../tests/benchmarks/benchmark_ultra_and_fair_queue.py` | Ultra reasoning lane (`1.5x`) & queue fairness benchmarks | Yes |
+| `../../tests/benchmarks/stress_test_commercial.py` | Multi-user commercial stress benchmark | Yes |
 | `checkpoints/`, `exports/`, `runs/` | Local adapters, IMatrix `.imatrix`, GGUFs (`Symon-27B-IQ4_XS.gguf`) | No (`.gitignore` + MinIO) |
 
 ## Reproduction
