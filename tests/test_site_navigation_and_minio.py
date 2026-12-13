@@ -497,9 +497,29 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                         await cdp.eval("window.history.forward()")
                         await cdp.wait_for("window.location.pathname === '/pricing/'")
 
-                        # Reload Pricing directly
+                        # Reload Pricing directly and verify all 4 purchase options fit simultaneously on mobile without scroll
                         await cdp.call("Page.reload")
-                        await cdp.wait_for("document.readyState === 'complete' && window.location.pathname === '/pricing/' && document.body.textContent.includes('Prepaid Token Packs')")
+                        await cdp.wait_for("document.readyState === 'complete' && window.location.pathname === '/pricing/' && document.body.textContent.includes('One-Time Token Packs')")
+                        pricing_fit = await cdp.eval("""(() => {
+                          const rows = [...document.querySelectorAll('#pricing [data-pack-id]')];
+                          const vh = window.innerHeight;
+                          const bodyTxt = document.body.textContent || '';
+                          return {
+                            ids: rows.map(r => r.dataset.packId),
+                            modes: rows.map(r => r.dataset.billingMode),
+                            allVisibleNoScroll: rows.every(r => {
+                              const b = r.getBoundingClientRect();
+                              return b.top >= 0 && b.bottom <= vh;
+                            }),
+                            hasFeeDrag: /fee drag/i.test(bodyTxt),
+                            hasTermsLink: !!document.querySelector('#pricing a[href=\"/terms/\"]'),
+                          };
+                        })()""")
+                        self.assertEqual(pricing_fit["ids"], ["starter", "pro", "power", "pro_monthly"])
+                        self.assertEqual(pricing_fit["modes"], ["one_time", "one_time", "one_time", "subscription"])
+                        self.assertTrue(pricing_fit["allVisibleNoScroll"], f"Pricing options overflow iPhone viewport: {pricing_fit}")
+                        self.assertFalse(pricing_fit["hasFeeDrag"], "Internal terminology 'fee drag' leaked to UI")
+                        self.assertTrue(pricing_fit["hasTermsLink"])
 
                         # Return to Overview via bottom tab bar, submit from home chatbox -> response feed prompts top-right Sign in/up/Tokens
                         await cdp.eval("document.querySelector('.bottom-tabbar a[href=\"/\"]').click()")

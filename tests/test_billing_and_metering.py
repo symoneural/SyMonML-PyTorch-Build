@@ -701,6 +701,195 @@ class AtomicBillingAndMeteringTests(unittest.TestCase):
             self.assertGreaterEqual(r_bad.status_code, 400)
             self.assertEqual(self.billing.get_balance(u["id"]), 600)
 
+    def test_10_pro_monthly_subscription_checkout_webhooks_and_portal(self) -> None:
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        import app as api_module
+
+        orig_auth, orig_bill = api_module.auth_hook, api_module.billing_hook
+        api_module.auth_hook = self.auth
+        api_module.billing_hook = self.billing
+        self.addCleanup(setattr, api_module, "auth_hook", orig_auth)
+        self.addCleanup(setattr, api_module, "billing_hook", orig_bill)
+
+        # 1. All 4 packs returned cleanly with billing_mode & zero "fee drag" copy
+        packs = {p["id"]: p for p in self.billing.list_packs()}
+        self.assertEqual(list(packs.keys()), ["starter", "pro", "power", "pro_monthly"])
+        self.assertEqual(packs["pro_monthly"]["price_cents"], 1900)
+        self.assertEqual(packs["pro_monthly"]["tokens"], 900_000)
+        self.assertEqual(packs["pro_monthly"]["billing_mode"], "subscription")
+        for p in packs.values():
+            self.assertNotIn("fee drag", (p.get("description") or "").lower())
+
+        tok, u = self.auth.register_customer("pro-sub@example.test", "StrongPass!123")
+        captured_forms: list[tuple[str, dict]] = []
+
+        class _FakeResp:
+            def __init__(self, obj: dict) -> None:
+                self._raw = json.dumps(obj).encode("utf-8")
+
+            def read(self) -> bytes:
+                return self._raw
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def _fake_urlopen(req, timeout=20):
+            url = req.full_url
+            if "checkout/sessions" in url:
+                form = dict(urllib.parse.parse_qsl(req.data.decode("utf-8")))
+                captured_forms.append((url, form))
+                return _FakeResp({"id": "cs_sub_001", "url": "https://checkout.stripe.test/c/sub_001"})
+            if "billing_portal/sessions" in url:
+                form = dict(urllib.parse.parse_qsl(req.data.decode("utf-8")))
+                captured_forms.append((url, form))
+                return _FakeResp({"id": "bps_001", "url": "https://billing.stripe.test/p/bps_001"})
+            return _FakeResp({"data": []})
+
+        secret = "whsec_sub_lifecycle"
+        old_env = {k: os.environ.get(k) for k in ("STRIPE_API_KEY", "STRIPE_WEBHOOK_SECRET")}
+        os.environ["STRIPE_API_KEY"] = "rk_live_dummy_sub_test"
+        os.environ["STRIPE_WEBHOOK_SECRET"] = secret
+
+        def _restore_env() -> None:
+            for k, v in old_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+        self.addCleanup(_restore_env)
+
+        import urllib.parse
+        import urllib.request
+
+        with TestClient(api_module.app) as client, patch.object(urllib.request, "urlopen", side_effect=_fake_urlopen):
+            client.cookies.set("symon_session", tok)
+
+            # 2. Checkout creates subscription session (no payment_method_types!)
+            r_ck = client.post(
+                "/api/billing/checkout",
+                json={"pack_id": "pro_monthly"},
+                headers={"Origin": "https://symoneural.com"},
+            )
+            self.assertEqual(r_ck.status_code, 200, r_ck.text)
+            ck_form = captured_forms[0][1]
+            self.assertEqual(ck_form["mode"], "subscription")
+            self.assertNotIn("payment_method_types[0]", ck_form)
+            self.assertEqual(ck_form["subscription_data[metadata][pack_id]"], "pro_monthly")
+            self.assertEqual(ck_form["subscription_data[metadata][user_id]"], str(u["id"]))
+
+            # 3. Initial checkout.session.completed + initial invoice.paid must credit 900,000 ONCE (zero double-credit!)
+            def _signed_ev(ev: dict) -> tuple[bytes, str]:
+                raw = json.dumps(ev).encode("utf-8")
+                ts = str(int(time.time()))
+                sig = hmac.new(secret.encode("utf-8"), f"{ts}.".encode("utf-8") + raw, hashlib.sha256).hexdigest()
+                return raw, f"t={ts},v1={sig}"
+
+            ev_cs = {
+                "id": "evt_sub_cs_1",
+                "type": "checkout.session.completed",
+                "livemode": True,
+                "data": {
+                    "object": {
+                        "id": "cs_sub_001",
+                        "mode": "subscription",
+                        "payment_status": "paid",
+                        "amount_total": 1900,
+                        "customer": "cus_sub_001",
+                        "subscription": "sub_001",
+                        "invoice": "in_sub_001",
+                        "metadata": {
+                            "user_id": str(u["id"]),
+                            "email": u["email"],
+                            "pack_id": "pro_monthly",
+                            "tokens": "900000",
+                        },
+                    }
+                },
+            }
+            p1, s1 = _signed_ev(ev_cs)
+            r1 = client.post("/api/billing/webhook", content=p1, headers={"Stripe-Signature": s1})
+            self.assertEqual(r1.status_code, 200)
+            self.assertEqual(self.billing.get_balance(u["id"]), 900_000)
+
+            # Same initial invoice via invoice.paid must be deduplicated cleanly!
+            ev_in1 = {
+                "id": "evt_sub_in_1",
+                "type": "invoice.paid",
+                "livemode": True,
+                "data": {
+                    "object": {
+                        "id": "in_sub_001",
+                        "paid": True,
+                        "status": "paid",
+                        "billing_reason": "subscription_create",
+                        "amount_paid": 1900,
+                        "customer": "cus_sub_001",
+                        "subscription": "sub_001",
+                        "payment_intent": "pi_sub_001",
+                    }
+                },
+            }
+            p2, s2 = _signed_ev(ev_in1)
+            r2 = client.post("/api/billing/webhook", content=p2, headers={"Stripe-Signature": s2})
+            self.assertEqual(r2.status_code, 200)
+            self.assertTrue(r2.json()["duplicate"])
+            self.assertEqual(self.billing.get_balance(u["id"]), 900_000)
+
+            # Active subscription blocks duplicate checkout and enables Stripe Customer Portal
+            r_dup_sub = client.post(
+                "/api/billing/checkout",
+                json={"pack_id": "pro_monthly"},
+                headers={"Origin": "https://symoneural.com"},
+            )
+            self.assertEqual(r_dup_sub.status_code, 400)
+
+            bal = client.get("/api/billing/balance").json()
+            self.assertTrue(bal["subscription"]["active"])
+            self.assertEqual(bal["subscription"]["subscription_id"], "sub_001")
+
+            r_portal = client.post("/api/billing/portal", headers={"Origin": "https://symoneural.com"})
+            self.assertEqual(r_portal.status_code, 200)
+            self.assertEqual(r_portal.json()["portal_url"], "https://billing.stripe.test/p/bps_001")
+
+            # 4. Month-2 renewal invoice.paid credits +900,000 via object-graph customer/sub lookup
+            ev_in2 = {
+                "id": "evt_sub_in_2",
+                "type": "invoice.paid",
+                "livemode": True,
+                "data": {
+                    "object": {
+                        "id": "in_sub_002",
+                        "paid": True,
+                        "status": "paid",
+                        "billing_reason": "subscription_cycle",
+                        "amount_paid": 1900,
+                        "customer": "cus_sub_001",
+                        "subscription": "sub_001",
+                        "payment_intent": "pi_sub_002",
+                    }
+                },
+            }
+            p3, s3 = _signed_ev(ev_in2)
+            r3 = client.post("/api/billing/webhook", content=p3, headers={"Stripe-Signature": s3})
+            self.assertEqual(r3.status_code, 200)
+            self.assertEqual(self.billing.get_balance(u["id"]), 1_800_000)
+
+            # 5. Subscription cancellation marks status canceled cleanly
+            ev_del = {
+                "id": "evt_sub_del_1",
+                "type": "customer.subscription.deleted",
+                "livemode": True,
+                "data": {"object": {"id": "sub_001", "customer": "cus_sub_001", "status": "canceled"}},
+            }
+            p4, s4 = _signed_ev(ev_del)
+            self.assertEqual(client.post("/api/billing/webhook", content=p4, headers={"Stripe-Signature": s4}).status_code, 200)
+            self.assertFalse(self.billing.get_active_subscription(u["id"])["active"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

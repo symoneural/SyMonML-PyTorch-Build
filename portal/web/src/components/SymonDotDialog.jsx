@@ -151,12 +151,12 @@ export default function SymonDotDialog({ open, onClose, onBalanceChange }) {
         if (e.target === e.currentTarget) onClose?.();
       }}
     >
-      <div className="modal-card" style={{ maxWidth: 740 }} role="dialog" aria-modal="true" aria-labelledby="dot-title">
+      <div className="modal-card" style={{ maxWidth: 640 }} role="dialog" aria-modal="true" aria-labelledby="dot-title">
         <div className="modal-head">
           <div>
-            <h2 id="dot-title">Meet Your Dot · Symon Dot</h2>
+            <h2 id="dot-title">Symon Dot</h2>
             <span className="modal-sub">
-              Always-on read-only companion · queues external actions for your approval · balance {data?.balance_tokens ?? 0} tok
+              Read-only companion · balance {(data?.balance_tokens ?? 0).toLocaleString()} tok
             </span>
           </div>
           <button type="button" className="bar-icon-btn" onClick={onClose} aria-label="Close Symon Dot">
@@ -167,7 +167,7 @@ export default function SymonDotDialog({ open, onClose, onBalanceChange }) {
         {error && <div className="notice err" style={{ marginBottom: 12 }} role="alert">{error}</div>}
         {statusMsg && <div className="notice ok" style={{ marginBottom: 12 }}>{statusMsg}</div>}
 
-        <div className="compact-card" style={{ marginBottom: 12, padding: "12px 14px" }}>
+        <div className="compact-card" style={{ marginBottom: 10, padding: "10px 12px" }}>
           <form onSubmit={handleSaveProfile} style={{ display: "grid", gap: 8 }}>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               <input
@@ -194,7 +194,7 @@ export default function SymonDotDialog({ open, onClose, onBalanceChange }) {
           </form>
         </div>
 
-        <div className="compact-card" style={{ marginBottom: 12, padding: "12px 14px" }}>
+        <div className="compact-card" style={{ marginBottom: 10, padding: "10px 12px" }}>
           <div className="kicker" style={{ marginBottom: 6 }}>Run Immediate Dot Check</div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <input
@@ -238,7 +238,7 @@ export default function SymonDotDialog({ open, onClose, onBalanceChange }) {
           </div>
         )}
 
-        <div className="compact-card" style={{ marginBottom: 12, padding: "12px 14px" }}>
+        <div className="compact-card" style={{ marginBottom: 10, padding: "10px 12px" }}>
           <div className="kicker" style={{ marginBottom: 6 }}>Schedule Background Read-Only Task</div>
           <form onSubmit={handleAddTask} style={{ display: "grid", gap: 8 }}>
             <input type="text" className="select-field" placeholder="Task title (e.g. Monitor status page)" value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} />

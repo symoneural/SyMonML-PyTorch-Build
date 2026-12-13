@@ -633,7 +633,7 @@ class CreateApiTokenRequest(BaseModel):
 
 
 class CheckoutRequest(BaseModel):
-    pack_id: str = Field(description="starter | pro | power")
+    pack_id: str = Field(description="starter | pro | power | pro_monthly")
 
 
 class VerifyCheckoutRequest(BaseModel):
@@ -1634,7 +1634,12 @@ def admin_revoke_token(
 # --- Commercial Stripe Billing & Token Wallet Endpoints ---
 @app.get("/api/billing/packs")
 def billing_packs() -> dict[str, Any]:
-    return {"ok": True, "stripe": billing_hook.stripe_status(), "packs": billing_hook.list_packs()}
+    st = billing_hook.stripe_status()
+    return {
+        "ok": True,
+        "stripe": {k: v for k, v in st.items() if k != "env_file"},
+        "packs": billing_hook.list_packs(),
+    }
 
 
 @app.get("/api/billing/balance")
@@ -1649,6 +1654,7 @@ def billing_balance(user: dict[str, Any] = Depends(require_logged_in_user)) -> d
         "balance_tokens": wallet["balance_tokens"],
         "lifetime_purchased": wallet["lifetime_purchased"],
         "lifetime_spent": wallet["lifetime_spent"],
+        "subscription": billing_hook.get_active_subscription(user["id"]),
         "ledger": billing_hook.get_ledger(user_id=user["id"], limit=30),
         **_active_chat_meta(),
     }
@@ -1708,6 +1714,35 @@ def billing_checkout(
             cancel_url=f"{origin}/?checkout=cancelled",
         )
         return {"ok": True, **session}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/api/billing/portal")
+def billing_portal(
+    request: Request,
+    user: dict[str, Any] = Depends(require_logged_in_user),
+) -> dict[str, Any]:
+    _allow = [
+        o.strip().rstrip("/")
+        for o in os.environ.get(
+            "SYMON_PUBLIC_ORIGINS",
+            "https://symoneural.com,https://www.symoneural.com,http://127.0.0.1:8000",
+        ).split(",")
+        if o.strip()
+    ]
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0].strip()
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "127.0.0.1:8000").split(",")[0].strip()
+    candidate = f"{proto}://{host}".rstrip("/")
+    if candidate not in _allow:
+        origin = next((o for o in _allow if o.startswith("https://")), _allow[0] if _allow else "https://symoneural.com")
+    else:
+        origin = candidate
+    try:
+        portal = billing_hook.create_portal_session(user_id=user["id"], return_url=f"{origin}/pricing/")
+        return {"ok": True, **portal}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:

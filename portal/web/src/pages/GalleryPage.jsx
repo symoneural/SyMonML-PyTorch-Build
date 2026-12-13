@@ -175,32 +175,10 @@ export default function GalleryPage() {
       ? APPROVED_MEDIA
       : APPROVED_MEDIA.filter((item) => item.category === filterId);
 
-  const liveContextTok = Number(chatStatus?.context_window || 8192);
-  const systemSnapshots = [
-    {
-      id: "speed",
-      tag: "Speed",
-      title: "~50 tok/s",
-      summary: "<0.3s first token · Single GPU workstation.",
-    },
-    {
-      id: "model",
-      tag: "Model",
-      title: chatStatus?.active_model_label || "Symon 27B",
-      summary: `${liveContextTok.toLocaleString()} live context · 12/12 coding.`,
-    },
-    {
-      id: "modes",
-      tag: "Studios",
-      title: "Chat · Code · Sigils · Image",
-      summary: "Open MCP tools, SVG, & RGBA sticker cutouts.",
-    },
-  ];
-
   return (
     <AppShell
       title="Gallery"
-      subtitle="Verified Symon 27B & Sigil outputs"
+      subtitle=""
       drawerOpen={drawerOpen}
       onToggleDrawer={() => setDrawerOpen((v) => !v)}
       onCloseDrawer={() => setDrawerOpen(false)}
@@ -210,11 +188,11 @@ export default function GalleryPage() {
       bottomBar={<PublicBottomBar activeId="gallery" onSelect={() => setDrawerOpen(false)} />}
     >
       <div className="screen-pane screen-pane-top" data-page-state="gallery">
-        <div className="section-head section-head-stack">
-          <h2>Symon Output Gallery</h2>
-          <p style={{ marginBottom: 0 }}>
-            Genuine visuals, transparent Sigil stickers, vector SVGs, and code generated on SyMoNeuRaL hardware.
-          </p>
+        <div className="section-head">
+          <h2>Gallery</h2>
+          <span style={{ color: "var(--fg-tertiary)", fontSize: 12 }}>
+            Verified outputs from Symon 27B &amp; Sigils
+          </span>
         </div>
 
         <div className="gallery-filter-row" role="tablist" aria-label="Filter gallery examples">
@@ -281,20 +259,6 @@ export default function GalleryPage() {
                 </div>
               </figcaption>
             </figure>
-          ))}
-        </div>
-
-        <div className="section-head section-head-stack" style={{ marginTop: 28 }}>
-          <h3 style={{ margin: "0 0 4px", fontSize: 16 }}>Live System Specification</h3>
-        </div>
-
-        <div className="compact-grid-4" style={{ marginTop: 12 }}>
-          {systemSnapshots.map((s) => (
-            <article key={s.id} className="compact-card">
-              <div className="kicker">{s.tag}</div>
-              <h3>{s.title}</h3>
-              <p style={{ marginBottom: 0 }}>{s.summary}</p>
-            </article>
           ))}
         </div>
       </div>

@@ -67,14 +67,37 @@ create_pack() {
     echo "${price_id}"
 }
 
+create_subscription_pack() {
+    local name="$1"
+    local desc="$2"
+    local cents="$3"
+    local prod_json price_json prod_id price_id
+
+    prod_json="$(stripe products create "${LIVE_FLAG[@]}" \
+        --name "${name}" \
+        --description "${desc}" \
+        --tax-code "txcd_10105001")"
+    prod_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "${prod_json}")"
+
+    price_json="$(stripe prices create "${LIVE_FLAG[@]}" \
+        --product "${prod_id}" \
+        --unit-amount "${cents}" \
+        --currency usd \
+        --recurring.interval month)"
+    price_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "${price_json}")"
+    echo "${price_id}"
+}
+
 echo "Creating Stripe Products & Prices..."
 PRICE_STARTER="$(create_pack "SyMoNeuRaL Starter Pack (350k Tokens)" "350,000 SymonChat tokens" 900)"
 PRICE_PRO="$(create_pack "SyMoNeuRaL Pro Pack (1.2M Tokens)" "1,200,000 SymonChat tokens" 2400)"
 PRICE_POWER="$(create_pack "SyMoNeuRaL Studio Pack (3.5M Tokens)" "3,500,000 SymonChat tokens" 5900)"
+PRICE_PRO_MONTHLY="$(create_subscription_pack "SyMoNeuRaL Pro Monthly (900k Tokens/mo)" "900,000 SymonChat tokens renewed monthly" 1900)"
 
-echo "  STRIPE_PRICE_STARTER = ${PRICE_STARTER}"
-echo "  STRIPE_PRICE_PRO     = ${PRICE_PRO}"
-echo "  STRIPE_PRICE_POWER   = ${PRICE_POWER}"
+echo "  STRIPE_PRICE_STARTER     = ${PRICE_STARTER}"
+echo "  STRIPE_PRICE_PRO         = ${PRICE_PRO}"
+echo "  STRIPE_PRICE_POWER       = ${PRICE_POWER}"
+echo "  STRIPE_PRICE_PRO_MONTHLY = ${PRICE_PRO_MONTHLY}"
 
 EXISTING_KEY=""
 EXISTING_WH=""
@@ -99,6 +122,7 @@ STRIPE_PRICE_SCHEMA=v2
 STRIPE_PRICE_STARTER=${PRICE_STARTER}
 STRIPE_PRICE_PRO=${PRICE_PRO}
 STRIPE_PRICE_POWER=${PRICE_POWER}
+STRIPE_PRICE_PRO_MONTHLY=${PRICE_PRO_MONTHLY}
 EOF
 chmod 600 "${ENV_FILE}"
 

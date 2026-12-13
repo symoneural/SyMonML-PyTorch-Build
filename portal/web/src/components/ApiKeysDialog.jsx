@@ -96,14 +96,14 @@ export default function ApiKeysDialog({ open, onClose }) {
         <div className="modal-head">
           <div>
             <h2 id="apikeys-title">Developer API Keys</h2>
-            <span className="modal-sub">OpenAI-compatible `/v1/chat/completions` &amp; Symon Dot · metered from your token wallet</span>
+            <span className="modal-sub">Scoped to `/v1/chat/completions` &amp; Symon Dot</span>
           </div>
           <button type="button" className="bar-icon-btn" onClick={onClose} aria-label="Close API Keys dialog">
             <IconClose />
           </button>
         </div>
 
-        <form onSubmit={handleCreate} style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
+        <form onSubmit={handleCreate} style={{ display: "flex", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
           <input
             type="text"
             className="select-field"
@@ -136,7 +136,7 @@ export default function ApiKeysDialog({ open, onClose }) {
           </div>
         )}
 
-        <div className="compact-card" style={{ marginBottom: 14, padding: "12px 14px" }}>
+        <div className="compact-card" style={{ marginBottom: 10, padding: "10px 12px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
             <span className="kicker">Quick cURL Test</span>
             <button type="button" className="btn btn-sm" onClick={() => copyText("curl", sampleCurl)}>

@@ -213,6 +213,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
   const [packsOpen, setPacksOpen] = useState(false);
   const [packsMsg, setPacksMsg] = useState({ text: "", kind: "" });
   const [buyingPack, setBuyingPack] = useState("");
+  const [manageSubBusy, setManageSubBusy] = useState(false);
   const [ledgerOpen, setLedgerOpen] = useState(false);
   const [apiKeysOpen, setApiKeysOpen] = useState(() => {
     try {
@@ -676,6 +677,18 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     } catch (err) {
       setPacksMsg({ text: err.message, kind: "err" });
       setBuyingPack("");
+    }
+  }
+
+  async function handleManageSubscription() {
+    setPacksMsg({ text: "", kind: "" });
+    setManageSubBusy(true);
+    try {
+      const res = await reqJson("/api/billing/portal", { method: "POST" });
+      window.location.href = res.portal_url;
+    } catch (err) {
+      setPacksMsg({ text: err.message, kind: "err" });
+      setManageSubBusy(false);
     }
   }
 
@@ -2523,8 +2536,11 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         packs={packsData.packs || []}
         stripeMode={stripeMode}
         buyingPackId={buyingPack}
+        manageBusy={manageSubBusy}
+        subscription={wallet.subscription || null}
         message={packsMsg}
         onSelectPack={handleBuyPack}
+        onManageSubscription={handleManageSubscription}
       />
 
       <HistoryDialog open={ledgerOpen} onClose={() => setLedgerOpen(false)} ledger={wallet.ledger || []} />

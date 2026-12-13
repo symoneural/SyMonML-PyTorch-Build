@@ -65,35 +65,57 @@ STRIPE_DEFAULT_TAX_CODE = os.environ.get("STRIPE_PRODUCT_TAX_CODE", "txcd_101050
 TOKEN_PACKS: dict[str, dict[str, Any]] = {
     "starter": {
         "id": "starter",
-        "name": "Starter Pack",
+        "name": "Starter",
         "price_cents": 900,
         "price_display": "$9",
         "tokens": 350_000,
+        "billing_mode": "one_time",
+        "interval": "",
         "rate_display": "$25.71 / 1M",
         "price_env": "STRIPE_PRICE_STARTER",
-        "description": "350,000 SymonChat tokens (~$25.71 / 1M · low payment fee drag).",
+        "description": "350,000 SymonChat tokens (one-time purchase).",
     },
     "pro": {
         "id": "pro",
-        "name": "Pro Pack",
+        "name": "Pro",
         "price_cents": 2400,
         "price_display": "$24",
         "tokens": 1_200_000,
+        "billing_mode": "one_time",
+        "interval": "",
         "rate_display": "$20.00 / 1M",
         "price_env": "STRIPE_PRICE_PRO",
-        "description": "1,200,000 SymonChat tokens ($20.00 / 1M) — best everyday value.",
+        "description": "1,200,000 SymonChat tokens (one-time purchase).",
     },
     "power": {
         "id": "power",
-        "name": "Studio Pack",
+        "name": "Studio",
         "price_cents": 5900,
         "price_display": "$59",
         "tokens": 3_500_000,
+        "billing_mode": "one_time",
+        "interval": "",
         "rate_display": "$16.86 / 1M",
         "price_env": "STRIPE_PRICE_POWER",
-        "description": "3,500,000 SymonChat tokens ($16.86 / 1M) for heavy commercial & team workloads.",
+        "description": "3,500,000 SymonChat tokens (one-time purchase).",
+    },
+    "pro_monthly": {
+        "id": "pro_monthly",
+        "name": "Pro Monthly",
+        "price_cents": 1900,
+        "price_display": "$19/mo",
+        "tokens": 900_000,
+        "billing_mode": "subscription",
+        "interval": "month",
+        "rate_display": "$21.11 / 1M",
+        "price_env": "STRIPE_PRICE_PRO_MONTHLY",
+        "lookup_key": "symon_pro_monthly_v2",
+        "live_price_id": "price_1Um385DFRnzx8wxjMlEtuFPe",
+        "description": "900,000 SymonChat tokens/mo recurring subscription.",
     },
 }
+
+_STRIPE_PRICE_LOOKUP_CACHE: dict[str, str] = {}
 
 
 def image_token_cost(size: int = 768, steps: int = 10) -> int:
@@ -132,6 +154,7 @@ def _load_stripe_env() -> dict[str, str]:
         "STRIPE_PRICE_STARTER",
         "STRIPE_PRICE_PRO",
         "STRIPE_PRICE_POWER",
+        "STRIPE_PRICE_PRO_MONTHLY",
         "STRIPE_PRICE_SCHEMA",
         "STRIPE_AUTOMATIC_TAX",
     ):
@@ -274,6 +297,24 @@ class BillingLedgerHook:
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_reservations_user_idem
                     ON token_reservations(user_id, idempotency_key)
                     WHERE idempotency_key != '';
+
+                CREATE TABLE IF NOT EXISTS user_subscriptions (
+                    subscription_id TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL,
+                    email TEXT NOT NULL DEFAULT '',
+                    stripe_customer_id TEXT NOT NULL DEFAULT '',
+                    pack_id TEXT NOT NULL DEFAULT 'pro_monthly',
+                    status TEXT NOT NULL DEFAULT 'active',
+                    cancel_at_period_end INTEGER NOT NULL DEFAULT 0,
+                    current_period_end TEXT NOT NULL DEFAULT '',
+                    created_utc TEXT NOT NULL,
+                    updated_utc TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_subs_user
+                    ON user_subscriptions(user_id, updated_utc DESC);
+                CREATE INDEX IF NOT EXISTS idx_subs_cust
+                    ON user_subscriptions(stripe_customer_id);
                 """
             )
             cols = {r[1] for r in conn.execute("PRAGMA table_info(token_ledger)").fetchall()}
@@ -359,9 +400,14 @@ class BillingLedgerHook:
 
     def list_packs(self) -> list[dict[str, Any]]:
         cfg = _load_stripe_env()
+        st = self.stripe_status()
         use_v2_ids = cfg.get("STRIPE_PRICE_SCHEMA") == "v2"
         out = []
         for p in TOKEN_PACKS.values():
+            has_price = bool(
+                (use_v2_ids and cfg.get(p["price_env"]))
+                or (st["mode"] == "live" and p.get("live_price_id"))
+            )
             out.append(
                 {
                     "id": p["id"],
@@ -369,12 +415,66 @@ class BillingLedgerHook:
                     "price_cents": p["price_cents"],
                     "price_display": p["price_display"],
                     "tokens": p["tokens"],
+                    "billing_mode": p.get("billing_mode", "one_time"),
+                    "interval": p.get("interval", ""),
                     "rate_display": p.get("rate_display", ""),
                     "description": p["description"],
-                    "stripe_price_configured": bool(use_v2_ids and cfg.get(p["price_env"])),
+                    "stripe_price_configured": has_price,
                 }
             )
         return out
+
+    def get_active_subscription(self, user_id: int) -> dict[str, Any] | None:
+        with self._tx() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM user_subscriptions
+                WHERE user_id = ?
+                ORDER BY
+                    CASE WHEN status IN ('active', 'trialing', 'past_due') THEN 0 ELSE 1 END,
+                    updated_utc DESC
+                LIMIT 1
+                """,
+                (int(user_id),),
+            ).fetchone()
+            if not row:
+                return None
+            rec = dict(row)
+            rec["cancel_at_period_end"] = bool(rec.get("cancel_at_period_end"))
+            rec["active"] = str(rec.get("status") or "").lower() in ("active", "trialing")
+            return rec
+
+    def _resolve_stripe_price_id(self, cfg: dict[str, str], api_key: str, pack: dict[str, Any]) -> str:
+        use_v2 = cfg.get("STRIPE_PRICE_SCHEMA") == "v2" or pack.get("billing_mode") == "subscription"
+        configured = cfg.get(pack["price_env"], "").strip() if use_v2 else ""
+        if configured:
+            return configured
+        lookup_key = str(pack.get("lookup_key") or "").strip()
+        mode_tag = "live" if api_key.startswith(("rk_live_", "sk_live_")) else "test"
+        if lookup_key:
+            cache_key = f"{mode_tag}:{lookup_key}"
+            if cache_key in _STRIPE_PRICE_LOOKUP_CACHE:
+                return _STRIPE_PRICE_LOOKUP_CACHE[cache_key]
+            try:
+                auth_b64 = base64.b64encode(f"{api_key}:".encode("utf-8")).decode("ascii")
+                q = urllib.parse.urlencode([("lookup_keys[]", lookup_key), ("active", "true"), ("limit", "1")])
+                req = urllib.request.Request(
+                    f"https://api.stripe.com/v1/prices?{q}",
+                    headers={"Authorization": f"Basic {auth_b64}", "Stripe-Version": STRIPE_API_VERSION},
+                    method="GET",
+                )
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    pdata = json.loads(resp.read().decode("utf-8"))
+                    items = pdata.get("data") or []
+                    if items and items[0].get("id"):
+                        pid = str(items[0]["id"])
+                        _STRIPE_PRICE_LOOKUP_CACHE[cache_key] = pid
+                        return pid
+            except Exception:
+                pass
+        if mode_tag == "live" and pack.get("live_price_id"):
+            return str(pack["live_price_id"])
+        return ""
 
     def get_wallet(self, user_id: int, email: str = "") -> dict[str, Any]:
         now = datetime.now(timezone.utc).isoformat()
@@ -833,6 +933,14 @@ class BillingLedgerHook:
         if pack_id not in TOKEN_PACKS:
             raise ValueError(f"Unknown token pack: {pack_id}")
         pack = TOKEN_PACKS[pack_id]
+        billing_mode = str(pack.get("billing_mode") or "one_time")
+        is_sub = billing_mode == "subscription"
+        if is_sub:
+            existing_sub = self.get_active_subscription(user_id)
+            if existing_sub and existing_sub.get("active"):
+                raise ValueError(
+                    "Pro Monthly is already active on this account. Use Manage Subscription to cancel or update billing."
+                )
         cfg = _load_stripe_env()
         api_key = _resolve_api_key(cfg)
         if not api_key:
@@ -846,31 +954,54 @@ class BillingLedgerHook:
             sep = "&" if "?" in final_success_url else "?"
             final_success_url = f"{final_success_url}{sep}session_id={{CHECKOUT_SESSION_ID}}"
 
+        prior_cust_id = ""
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT stripe_customer_id FROM user_subscriptions WHERE user_id = ? AND stripe_customer_id != '' ORDER BY updated_utc DESC LIMIT 1",
+                (int(user_id),),
+            ).fetchone()
+            if row:
+                prior_cust_id = str(row["stripe_customer_id"] or "")
+
         # Omit payment_method_types so Stripe Dynamic Payment Methods work automatically
         form: dict[str, str] = {
-            "mode": "payment",
+            "mode": "subscription" if is_sub else "payment",
             **CHECKOUT_INTEGRATION_SHAPE,
             "success_url": final_success_url,
             "cancel_url": cancel_url,
-            "customer_email": email,
             "client_reference_id": str(user_id),
             "metadata[user_id]": str(user_id),
             "metadata[email]": email,
             "metadata[pack_id]": pack["id"],
             "metadata[tokens]": str(pack["tokens"]),
+            "metadata[billing_mode]": billing_mode,
             "line_items[0][quantity]": "1",
         }
-        configured_price = cfg.get(pack["price_env"], "") if cfg.get("STRIPE_PRICE_SCHEMA") == "v2" else ""
+        if prior_cust_id:
+            form["customer"] = prior_cust_id
+        else:
+            form["customer_email"] = email
+
+        if is_sub:
+            form["subscription_data[metadata][user_id]"] = str(user_id)
+            form["subscription_data[metadata][email]"] = email
+            form["subscription_data[metadata][pack_id]"] = pack["id"]
+            form["subscription_data[metadata][tokens]"] = str(pack["tokens"])
+
+        configured_price = self._resolve_stripe_price_id(cfg, api_key, pack)
         if configured_price:
             form["line_items[0][price]"] = configured_price
         else:
             form["line_items[0][price_data][currency]"] = "usd"
             form["line_items[0][price_data][unit_amount]"] = str(pack["price_cents"])
-            form["line_items[0][price_data][product_data][name]"] = f"SyMoNeuRaL {pack['name']} ({pack['tokens']:,} tokens)"
+            form["line_items[0][price_data][product_data][name]"] = f"SyMoNeuRaL {pack['name']} ({pack['tokens']:,} tokens{'/mo' if is_sub else ''})"
             form["line_items[0][price_data][product_data][description]"] = pack["description"]
             form["line_items[0][price_data][product_data][tax_code]"] = (
                 cfg.get("STRIPE_PRODUCT_TAX_CODE") or STRIPE_DEFAULT_TAX_CODE
             )
+            if is_sub:
+                form["line_items[0][price_data][recurring][interval]"] = str(pack.get("interval") or "month")
+                form["line_items[0][price_data][tax_behavior]"] = "exclusive"
         if cfg.get("STRIPE_AUTOMATIC_TAX") == "1":
             form["automatic_tax[enabled]"] = "true"
 
@@ -898,10 +1029,95 @@ class BillingLedgerHook:
             "checkout_url": data["url"],
             "pack": pack["id"],
             "tokens": pack["tokens"],
+            "billing_mode": billing_mode,
             "mode": "live" if api_key.startswith(("rk_live_", "sk_live_")) else "test",
         }
 
+    def create_portal_session(self, *, user_id: int, return_url: str) -> dict[str, Any]:
+        sub = self.get_active_subscription(user_id)
+        cust_id = str((sub or {}).get("stripe_customer_id") or "").strip()
+        if not cust_id:
+            raise ValueError("No active Stripe subscription customer found for this account.")
+        cfg = _load_stripe_env()
+        api_key = _resolve_api_key(cfg)
+        if not api_key:
+            raise RuntimeError("Stripe is not configured on this server.")
+        encoded = urllib.parse.urlencode({"customer": cust_id, "return_url": return_url}).encode("utf-8")
+        auth_b64 = base64.b64encode(f"{api_key}:".encode("utf-8")).decode("ascii")
+        req = urllib.request.Request(
+            "https://api.stripe.com/v1/billing_portal/sessions",
+            data=encoded,
+            headers={
+                "Authorization": f"Basic {auth_b64}",
+                "Stripe-Version": STRIPE_API_VERSION,
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Stripe Billing Portal error ({exc.code}): {err_body[:300]}") from exc
+        return {"portal_url": data["url"], "subscription_id": sub["subscription_id"]}
+
     # --- Atomic Single-Transaction Stripe Checkout Fulfillment (Webhook + Redirect Reconcile) ---
+    @staticmethod
+    def _epoch_iso(ts: Any) -> str:
+        try:
+            n = int(ts or 0)
+            if n > 0:
+                return datetime.fromtimestamp(n, tz=timezone.utc).isoformat()
+        except Exception:
+            pass
+        return ""
+
+    def _upsert_subscription_tx(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        subscription_id: str,
+        user_id: int,
+        email: str = "",
+        stripe_customer_id: str = "",
+        pack_id: str = "pro_monthly",
+        status: str = "active",
+        cancel_at_period_end: bool = False,
+        current_period_end: str = "",
+        now: str,
+    ) -> None:
+        if not subscription_id or user_id <= 0:
+            return
+        conn.execute(
+            """
+            INSERT INTO user_subscriptions
+                (subscription_id, user_id, email, stripe_customer_id, pack_id, status, cancel_at_period_end, current_period_end, created_utc, updated_utc)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(subscription_id) DO UPDATE SET
+                user_id = COALESCE(NULLIF(excluded.user_id, 0), user_subscriptions.user_id),
+                email = COALESCE(NULLIF(excluded.email, ''), user_subscriptions.email),
+                stripe_customer_id = COALESCE(NULLIF(excluded.stripe_customer_id, ''), user_subscriptions.stripe_customer_id),
+                pack_id = COALESCE(NULLIF(excluded.pack_id, ''), user_subscriptions.pack_id),
+                status = excluded.status,
+                cancel_at_period_end = excluded.cancel_at_period_end,
+                current_period_end = COALESCE(NULLIF(excluded.current_period_end, ''), user_subscriptions.current_period_end),
+                updated_utc = excluded.updated_utc
+            """,
+            (
+                subscription_id,
+                int(user_id),
+                email,
+                stripe_customer_id,
+                pack_id or "pro_monthly",
+                status,
+                1 if cancel_at_period_end else 0,
+                current_period_end,
+                now,
+                now,
+            ),
+        )
+
     def fulfill_checkout_session_object(
         self,
         obj: dict[str, Any],
@@ -910,8 +1126,13 @@ class BillingLedgerHook:
         event_type: str = "checkout.session.completed",
     ) -> dict[str, Any]:
         session_id = str(obj.get("id") or "").strip()
+        invoice_id = str(obj.get("invoice") or "").strip()
+        sub_id = str(obj.get("subscription") or "").strip()
+        cust_id = str(obj.get("customer") or "").strip()
         pi_id = str(obj.get("payment_intent") or "").strip()
-        stripe_ref = session_id or event_id
+        # Use invoice_id as the canonical purchase reference whenever a subscription Checkout generates an invoice,
+        # preventing double-credit when checkout.session.completed, verify-session, and initial invoice.paid all fire.
+        stripe_ref = (invoice_id if (sub_id and invoice_id) else session_id) or event_id
         now = datetime.now(timezone.utc).isoformat()
         payment_status = str(obj.get("payment_status") or "").strip().lower()
         is_paid_event = event_type in (
@@ -928,12 +1149,26 @@ class BillingLedgerHook:
                     conn.commit()
                     return {"ok": True, "duplicate": True, "event_id": event_id, "session_id": session_id, "credited": None}
 
-            if stripe_ref and is_paid_event:
+            dedup_refs = [r for r in dict.fromkeys([stripe_ref, session_id, invoice_id]) if r]
+            if dedup_refs and is_paid_event:
+                placeholders = ",".join("?" for _ in dedup_refs)
                 fulfilled = conn.execute(
-                    "SELECT 1 FROM token_ledger WHERE kind = 'purchase' AND stripe_ref = ?",
-                    (stripe_ref,),
+                    f"SELECT 1 FROM token_ledger WHERE kind = 'purchase' AND stripe_ref IN ({placeholders})",
+                    dedup_refs,
                 ).fetchone()
                 if fulfilled:
+                    if sub_id:
+                        meta = obj.get("metadata") or {}
+                        self._upsert_subscription_tx(
+                            conn,
+                            subscription_id=sub_id,
+                            user_id=int(meta.get("user_id") or obj.get("client_reference_id") or 0),
+                            email=str(meta.get("email") or obj.get("customer_email") or ""),
+                            stripe_customer_id=cust_id,
+                            pack_id=str(meta.get("pack_id") or "pro_monthly"),
+                            status="active",
+                            now=now,
+                        )
                     if event_id:
                         conn.execute(
                             "INSERT OR IGNORE INTO stripe_events (event_id, session_id, event_type, processed_utc, payment_intent) VALUES (?, ?, ?, ?, ?)",
@@ -947,9 +1182,20 @@ class BillingLedgerHook:
                 meta = obj.get("metadata") or {}
                 user_id = int(meta.get("user_id") or obj.get("client_reference_id") or 0)
                 email = str(meta.get("email") or obj.get("customer_email") or "")
-                pack_id = str(meta.get("pack_id") or "")
+                pack_id = str(meta.get("pack_id") or ("pro_monthly" if sub_id else ""))
                 tokens = int(meta.get("tokens") or (TOKEN_PACKS.get(pack_id, {}).get("tokens", 0)))
                 amount_cents = int(obj.get("amount_total") or TOKEN_PACKS.get(pack_id, {}).get("price_cents", 0))
+                if sub_id and user_id > 0:
+                    self._upsert_subscription_tx(
+                        conn,
+                        subscription_id=sub_id,
+                        user_id=user_id,
+                        email=email,
+                        stripe_customer_id=cust_id,
+                        pack_id=pack_id or "pro_monthly",
+                        status="active",
+                        now=now,
+                    )
                 if user_id > 0 and tokens > 0:
                     conn.execute(
                         """
@@ -987,7 +1233,7 @@ class BillingLedgerHook:
                             amount_cents,
                             stripe_ref,
                             pi_id,
-                            f"Stripe Checkout {pack_id or 'pack'} ({session_id or event_id})",
+                            f"Stripe Checkout {pack_id or 'pack'} ({session_id or invoice_id or event_id})",
                             now,
                         ),
                     )
@@ -1056,6 +1302,180 @@ class BillingLedgerHook:
             "wallet": wallet,
         }
 
+    def _fulfill_invoice_paid(self, obj: dict[str, Any], *, event_id: str) -> dict[str, Any]:
+        """Credit monthly subscription tokens on `invoice.paid` cleanly without duplicating Checkout credits."""
+        invoice_id = str(obj.get("id") or "").strip()
+        pi_id = str(obj.get("payment_intent") or "").strip()
+        cust_id = str(obj.get("customer") or "").strip()
+        parent_sub = ((obj.get("parent") or {}).get("subscription_details") or {})
+        sub_details = obj.get("subscription_details") or {}
+        sub_id = str(obj.get("subscription") or parent_sub.get("subscription") or "").strip()
+        lines = ((obj.get("lines") or {}).get("data") or [])
+        line0_meta = (lines[0].get("metadata") if lines and isinstance(lines[0], dict) else {}) or {}
+        meta = {**(obj.get("metadata") or {}), **line0_meta, **(sub_details.get("metadata") or {}), **(parent_sub.get("metadata") or {})}
+        now = datetime.now(timezone.utc).isoformat()
+        period_end = ""
+        if lines and isinstance(lines[0], dict):
+            period_end = self._epoch_iso(((lines[0].get("period") or {}).get("end")))
+
+        paid_flag = obj.get("paid") is True or str(obj.get("status") or "").lower() == "paid"
+        stripe_ref = invoice_id or event_id
+
+        with self._tx() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if event_id:
+                seen = conn.execute("SELECT event_id FROM stripe_events WHERE event_id = ?", (event_id,)).fetchone()
+                if seen:
+                    conn.commit()
+                    return {"ok": True, "duplicate": True, "event_id": event_id, "invoice_id": invoice_id, "credited": None}
+
+            # Resolve customer & subscription ownership from DB object-graph first, then metadata fallback.
+            sub_row = None
+            if sub_id:
+                sub_row = conn.execute("SELECT * FROM user_subscriptions WHERE subscription_id = ?", (sub_id,)).fetchone()
+            if sub_row is None and cust_id:
+                sub_row = conn.execute("SELECT * FROM user_subscriptions WHERE stripe_customer_id = ? ORDER BY updated_utc DESC LIMIT 1", (cust_id,)).fetchone()
+
+            user_id = int((sub_row["user_id"] if sub_row else 0) or meta.get("user_id") or 0)
+            email = str((sub_row["email"] if sub_row else "") or meta.get("email") or obj.get("customer_email") or "")
+            pack_id = str((sub_row["pack_id"] if sub_row else "") or meta.get("pack_id") or "pro_monthly")
+            pack_def = TOKEN_PACKS.get(pack_id) or TOKEN_PACKS["pro_monthly"]
+            tokens = int(meta.get("tokens") or pack_def.get("tokens", 900_000))
+            amount_cents = int(obj.get("amount_paid") or obj.get("amount_due") or pack_def.get("price_cents", 1900))
+
+            if stripe_ref:
+                dup = conn.execute(
+                    "SELECT 1 FROM token_ledger WHERE kind = 'purchase' AND stripe_ref = ?",
+                    (stripe_ref,),
+                ).fetchone()
+                if dup:
+                    if sub_id and user_id > 0:
+                        self._upsert_subscription_tx(
+                            conn,
+                            subscription_id=sub_id,
+                            user_id=user_id,
+                            email=email,
+                            stripe_customer_id=cust_id,
+                            pack_id=pack_id,
+                            status="active",
+                            current_period_end=period_end,
+                            now=now,
+                        )
+                    if event_id:
+                        conn.execute(
+                            "INSERT OR IGNORE INTO stripe_events (event_id, session_id, event_type, processed_utc, payment_intent) VALUES (?, ?, ?, ?, ?)",
+                            (event_id, invoice_id, "invoice.paid", now, pi_id),
+                        )
+                    conn.commit()
+                    return {"ok": True, "duplicate": True, "event_id": event_id, "invoice_id": invoice_id, "credited": None}
+
+            credited: dict[str, Any] | None = None
+            if paid_flag and user_id > 0 and tokens > 0:
+                if sub_id:
+                    self._upsert_subscription_tx(
+                        conn,
+                        subscription_id=sub_id,
+                        user_id=user_id,
+                        email=email,
+                        stripe_customer_id=cust_id,
+                        pack_id=pack_id,
+                        status="active",
+                        current_period_end=period_end,
+                        now=now,
+                    )
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO token_wallets
+                        (user_id, email, balance_tokens, lifetime_purchased, lifetime_spent, updated_utc)
+                    VALUES (?, ?, 0, 0, 0, ?)
+                    """,
+                    (user_id, email, now),
+                )
+                conn.execute(
+                    """
+                    UPDATE token_wallets
+                    SET email = COALESCE(NULLIF(?, ''), email),
+                        balance_tokens = balance_tokens + ?,
+                        lifetime_purchased = lifetime_purchased + ?,
+                        updated_utc = ?
+                    WHERE user_id = ?
+                    """,
+                    (email, tokens, tokens, now, user_id),
+                )
+                row = conn.execute("SELECT * FROM token_wallets WHERE user_id = ?", (user_id,)).fetchone()
+                new_bal = int(row["balance_tokens"])
+                reason = str(obj.get("billing_reason") or "subscription")
+                conn.execute(
+                    """
+                    INSERT INTO token_ledger
+                        (user_id, email, delta_tokens, balance_after, kind, pack_id, amount_cents, stripe_ref, payment_intent, note, created_utc)
+                    VALUES (?, ?, ?, ?, 'purchase', ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        user_id,
+                        row["email"],
+                        tokens,
+                        new_bal,
+                        pack_id,
+                        amount_cents,
+                        stripe_ref,
+                        pi_id,
+                        f"Stripe {pack_id} ({reason}: {invoice_id or event_id})",
+                        now,
+                    ),
+                )
+                credited = dict(row)
+
+            if event_id:
+                conn.execute(
+                    "INSERT OR IGNORE INTO stripe_events (event_id, session_id, event_type, processed_utc, payment_intent) VALUES (?, ?, ?, ?, ?)",
+                    (event_id, invoice_id, "invoice.paid", now, pi_id),
+                )
+            conn.commit()
+            return {"ok": True, "duplicate": False, "event_id": event_id, "event_type": "invoice.paid", "invoice_id": invoice_id, "credited": credited}
+
+    def _sync_subscription_event(self, obj: dict[str, Any], *, event_id: str, event_type: str) -> dict[str, Any]:
+        now = datetime.now(timezone.utc).isoformat()
+        is_invoice_fail = event_type == "invoice.payment_failed"
+        parent_sub = ((obj.get("parent") or {}).get("subscription_details") or {})
+        sub_id = str(obj.get("subscription") or parent_sub.get("subscription") or obj.get("id") or "").strip()
+        cust_id = str(obj.get("customer") or "").strip()
+        meta = {**(obj.get("metadata") or {}), **(parent_sub.get("metadata") or {})}
+        status = "past_due" if is_invoice_fail else str(obj.get("status") or ("canceled" if event_type == "customer.subscription.deleted" else "active")).lower()
+        cancel_end = bool(obj.get("cancel_at_period_end"))
+        period_end = self._epoch_iso(obj.get("current_period_end"))
+        with self._tx() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if event_id:
+                seen = conn.execute("SELECT event_id FROM stripe_events WHERE event_id = ?", (event_id,)).fetchone()
+                if seen:
+                    conn.commit()
+                    return {"ok": True, "duplicate": True, "event_id": event_id, "event_type": event_type}
+            row = conn.execute("SELECT * FROM user_subscriptions WHERE subscription_id = ?", (sub_id,)).fetchone() if sub_id else None
+            if row is None and cust_id:
+                row = conn.execute("SELECT * FROM user_subscriptions WHERE stripe_customer_id = ? ORDER BY updated_utc DESC LIMIT 1", (cust_id,)).fetchone()
+            uid = int((row["user_id"] if row else 0) or meta.get("user_id") or 0)
+            if sub_id and uid > 0:
+                self._upsert_subscription_tx(
+                    conn,
+                    subscription_id=sub_id,
+                    user_id=uid,
+                    email=str((row["email"] if row else "") or meta.get("email") or ""),
+                    stripe_customer_id=cust_id,
+                    pack_id=str((row["pack_id"] if row else "") or meta.get("pack_id") or "pro_monthly"),
+                    status=status,
+                    cancel_at_period_end=cancel_end,
+                    current_period_end=period_end,
+                    now=now,
+                )
+            if event_id:
+                conn.execute(
+                    "INSERT OR IGNORE INTO stripe_events (event_id, session_id, event_type, processed_utc, payment_intent) VALUES (?, ?, ?, ?, ?)",
+                    (event_id, sub_id or cust_id, event_type, now, ""),
+                )
+            conn.commit()
+        return {"ok": True, "duplicate": False, "event_id": event_id, "event_type": event_type, "subscription_id": sub_id, "status": status}
+
     def _process_refund_or_dispute(
         self,
         obj: dict[str, Any],
@@ -1065,6 +1485,7 @@ class BillingLedgerHook:
     ) -> dict[str, Any]:
         """Idempotently claw back unused tokens on charge.refunded or charge.dispute.created."""
         pi_id = str(obj.get("payment_intent") or "").strip()
+        invoice_id = str(obj.get("invoice") or "").strip()
         charge_id = str(obj.get("charge") or obj.get("id") or "").strip()
         now = datetime.now(timezone.utc).isoformat()
         with self._tx() as conn:
@@ -1079,6 +1500,11 @@ class BillingLedgerHook:
                 orig = conn.execute(
                     "SELECT * FROM token_ledger WHERE kind = 'purchase' AND payment_intent = ? ORDER BY id DESC LIMIT 1",
                     (pi_id,),
+                ).fetchone()
+            if orig is None and invoice_id:
+                orig = conn.execute(
+                    "SELECT * FROM token_ledger WHERE kind = 'purchase' AND stripe_ref = ? ORDER BY id DESC LIMIT 1",
+                    (invoice_id,),
                 ).fetchone()
             clawed = 0
             if orig is not None:
@@ -1149,4 +1575,21 @@ class BillingLedgerHook:
         obj = (event.get("data") or {}).get("object") or {}
         if event_type in ("charge.refunded", "charge.dispute.created"):
             return self._process_refund_or_dispute(obj, event_id=event_id, event_type=event_type)
+        if event_type == "invoice.paid":
+            return self._fulfill_invoice_paid(obj, event_id=event_id)
+        if event_type in (
+            "invoice.payment_failed",
+            "customer.subscription.created",
+            "customer.subscription.updated",
+            "customer.subscription.deleted",
+        ):
+            return self._sync_subscription_event(obj, event_id=event_id, event_type=event_type)
+        if event_type == "radar.early_fraud_warning.created":
+            now = datetime.now(timezone.utc).isoformat()
+            with self._tx() as conn:
+                conn.execute(
+                    "INSERT OR IGNORE INTO stripe_events (event_id, session_id, event_type, processed_utc, payment_intent) VALUES (?, ?, ?, ?, ?)",
+                    (event_id, str(obj.get("charge") or obj.get("id") or ""), event_type, now, str(obj.get("payment_intent") or "")),
+                )
+            return {"ok": True, "duplicate": False, "event_id": event_id, "event_type": event_type, "recorded": True}
         return self.fulfill_checkout_session_object(obj, event_id=event_id, event_type=event_type)

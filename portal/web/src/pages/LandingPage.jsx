@@ -2,22 +2,23 @@ import React, { useEffect, useState } from "react";
 import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
 import SiteDrawerNav, { PublicBottomBar, PublicTopRight } from "../components/SiteDrawerNav.jsx";
 import ChatComposer from "../components/ChatComposer.jsx";
+import CreditsDialog, { DEFAULT_PURCHASE_OPTIONS } from "../components/CreditsDialog.jsx";
 import PluginPickerDialog from "../components/PluginPickerDialog.jsx";
 import { IconBrandGlyph } from "../components/Icons.jsx";
 import { handleLinkClick, navigateTo } from "../nav/destinations.js";
 import { reqJson } from "../utils/api.js";
 import { deriveChatUiState } from "../utils/chatStatus.js";
 
-const TIERS = [
-  { id: "starter", name: "Starter", price: "$9", tokensLabel: "350K tokens", rate: "$25.71 / 1M", featured: false },
-  { id: "pro", name: "Pro", price: "$24", tokensLabel: "1.2M tokens", rate: "$20.00 / 1M", featured: true },
-  { id: "power", name: "Studio", price: "$59", tokensLabel: "3.5M tokens", rate: "$16.86 / 1M", featured: false },
-];
-
 export default function LandingPage({ view = "overview" }) {
   const [user, setUser] = useState(null);
   const [chatStatus, setChatStatus] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const [packsData, setPacksData] = useState({ stripe: null, packs: DEFAULT_PURCHASE_OPTIONS });
+  const [subscription, setSubscription] = useState(null);
+  const [buyingPackId, setBuyingPackId] = useState("");
+  const [manageBusy, setManageBusy] = useState(false);
+  const [billingMsg, setBillingMsg] = useState({ text: "", kind: "" });
 
   const [inputText, setInputText] = useState("");
   const [selectedModel, setSelectedModel] = useState("");
@@ -31,7 +32,19 @@ export default function LandingPage({ view = "overview" }) {
     let alive = true;
     reqJson("/api/auth/me")
       .then((res) => {
-        if (alive && res.authenticated && res.user) setUser(res.user);
+        if (alive && res.authenticated && res.user) {
+          setUser(res.user);
+          reqJson("/api/billing/balance")
+            .then((bal) => {
+              if (alive && bal?.subscription) setSubscription(bal.subscription);
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
+    reqJson("/api/billing/packs")
+      .then((res) => {
+        if (alive && Array.isArray(res?.packs)) setPacksData(res);
       })
       .catch(() => {});
     reqJson("/api/chat/status")
@@ -54,6 +67,38 @@ export default function LandingPage({ view = "overview" }) {
   function handleLogout() {
     reqJson("/api/auth/logout", { method: "POST" }).catch(() => {});
     setUser(null);
+    setSubscription(null);
+  }
+
+  async function handleSelectPricingPack(pack) {
+    if (!user) {
+      navigateTo("/symonchat/?auth=signup&next=/pricing/", { spa: true });
+      return;
+    }
+    setBillingMsg({ text: "", kind: "" });
+    setBuyingPackId(pack.id);
+    try {
+      const res = await reqJson("/api/billing/checkout", {
+        method: "POST",
+        body: JSON.stringify({ pack_id: pack.id }),
+      });
+      window.location.href = res.checkout_url;
+    } catch (err) {
+      setBillingMsg({ text: err?.message || "Could not start Checkout.", kind: "err" });
+      setBuyingPackId("");
+    }
+  }
+
+  async function handleManageSubscription() {
+    setBillingMsg({ text: "", kind: "" });
+    setManageBusy(true);
+    try {
+      const res = await reqJson("/api/billing/portal", { method: "POST" });
+      window.location.href = res.portal_url;
+    } catch (err) {
+      setBillingMsg({ text: err?.message || "Could not open billing portal.", kind: "err" });
+      setManageBusy(false);
+    }
   }
 
   function handlePickImage(file) {
@@ -132,50 +177,36 @@ export default function LandingPage({ view = "overview" }) {
   }
 
   const pricingSection = (
-    <section id="pricing" style={{ marginTop: 8 }}>
-      <h2 style={{ fontSize: 22, margin: "0 0 14px", letterSpacing: "-0.02em" }}>Prepaid Token Packs</h2>
-      <div className="pricing-grid">
-        {TIERS.map((t) => (
-          <div className={`tier-card ${t.featured ? "featured" : ""}`} key={t.id}>
-            <h3>{t.name}</h3>
-            <div className="tier-price">{t.price}</div>
-            <div className="tier-sub" style={{ color: "var(--fg)", fontWeight: 600 }}>{t.tokensLabel}</div>
-            <div className="mono" style={{ fontSize: 12, color: "var(--fg-tertiary)", margin: "4px 0 14px" }}>{t.rate}</div>
-            <a
-              className={`btn ${t.featured ? "btn-primary" : ""}`}
-              style={{ width: "100%", minHeight: 44 }}
-              href={user ? "/?packs=1" : "/symonchat/?auth=signup&next=/"}
-              onClick={(e) => handleLinkClick(e, user ? "/?packs=1" : "/symonchat/?auth=signup&next=/", true)}
-            >
-              {user ? "Buy Credits" : "Get Started"}
-            </a>
-          </div>
-        ))}
-      </div>
-      <div style={{ marginTop: 14, display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12.5, color: "var(--fg-tertiary)" }}>
-        <span>Raster diffusion images: 500 tok (HD/1024px: 750 tok) · Ultra reasoning: 1.5× token weight</span>
-        <a href="/terms/" onClick={(e) => handleLinkClick(e, "/terms/", true)} style={{ color: "var(--fg-secondary)" }}>
-          Terms &amp; Refunds
-        </a>
-        <a href="/privacy/" onClick={(e) => handleLinkClick(e, "/privacy/", true)} style={{ color: "var(--fg-secondary)" }}>
-          Privacy &amp; Data Egress
-        </a>
-      </div>
+    <section id="pricing" style={{ marginTop: 4 }}>
+      <CreditsDialog
+        inlinePreview={true}
+        title="Tokens"
+        packs={packsData.packs || DEFAULT_PURCHASE_OPTIONS}
+        stripeMode={packsData.stripe?.mode || "unconfigured"}
+        buyingPackId={buyingPackId}
+        manageBusy={manageBusy}
+        subscription={subscription}
+        message={billingMsg}
+        actionMode={user ? "buy" : "auth"}
+        onSelectPack={handleSelectPricingPack}
+        onManageSubscription={handleManageSubscription}
+      />
     </section>
   );
 
   const termsSection = (
-    <section className="compact-card" style={{ maxWidth: 760 }}>
+    <section className="compact-card" style={{ maxWidth: 680 }}>
       <div className="kicker">Commercial Billing Policy</div>
-      <h2 style={{ margin: "4px 0 12px" }}>SyMoNeuRaL Terms of Service &amp; Refund Policy</h2>
-      <p style={{ fontSize: 14, lineHeight: 1.6, color: "var(--fg-secondary)" }}>
-        Prepaid SymonChat token packs grant non-expiring usage credits for Chat, Code, SVG Sigils, and CUDA Raster
-        Diffusion inference on SyMoNeuRaL hardware (`$9` Starter / `350K`, `$24` Pro / `1.2M`, `$59` Studio / `3.5M`).
+      <h2 style={{ margin: "4px 0 10px" }}>SyMoNeuRaL Terms &amp; Refund Policy</h2>
+      <p style={{ fontSize: 13.5, lineHeight: 1.55, color: "var(--fg-secondary)" }}>
+        One-time token packs grant non-expiring usage credits (`$9` Starter / `350,000`, `$24` Pro / `1,200,000`,
+        `$59` Studio / `3,500,000`). Pro Monthly (`$19/mo`) grants `900,000` tokens on each billing cycle and
+        can be cancelled anytime from the Stripe Billing Portal.
       </p>
-      <ul style={{ fontSize: 13.5, lineHeight: 1.65, color: "var(--fg-secondary)", paddingLeft: 18 }}>
-        <li><strong>Billing Metering:</strong> Standard chat &amp; code bill raw prompt + completion tokens (including Open MCP selection). Ultra reasoning applies a 1.5× GPU-occupancy multiplier; raster images (`SSD-1B`) cost 500 tokens (750 tokens for 1024px or &gt;12 steps).</li>
-        <li><strong>Failed Jobs Never Charged:</strong> Pre-execution token holds release automatically if inference fails or the GPU is busy before output is delivered.</li>
-        <li><strong>Refunds &amp; Disputes:</strong> Unused token packs are eligible for a full refund within 7 days of purchase via support request (`gmcdonald@symoneural.com`). Tokens already consumed on GPU inference are non-refundable unless caused by verified platform malfunction.</li>
+      <ul style={{ fontSize: 13, lineHeight: 1.6, color: "var(--fg-secondary)", paddingLeft: 18, margin: "8px 0 0" }}>
+        <li><strong>Usage Metering:</strong> Chat and Code bill prompt + completion tokens; raster images cost 500 tokens (750 tokens HD); photo sticker cutouts cost 25 tokens.</li>
+        <li><strong>Failed Jobs Never Charged:</strong> Pre-execution token holds release automatically if inference fails before output is delivered.</li>
+        <li><strong>Refunds:</strong> Unused token packs are eligible for a full refund within 7 days (`gmcdonald@symoneural.com`). Consumed tokens are non-refundable unless caused by verified malfunction.</li>
       </ul>
     </section>
   );
