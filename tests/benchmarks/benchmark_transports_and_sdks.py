@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tests/benchmarks/benchmark_transports_and_sdks.py
-Comprehensive Dual-Transport (HTTP vs STDIO) & 7-Runtime SDK Quality/Performance Benchmark.
+Comprehensive Dual-Transport (HTTP vs STDIO) & Consolidated Core SDK Benchmark.
 
 Measures identically controlled pairs across EVERY layer of SyMoNeuRaL:
   1. C++ Native Inference: `symon-stdio` (NDJSON pipes) vs `llama-server` (HTTP :9288)
@@ -10,9 +10,8 @@ Measures identically controlled pairs across EVERY layer of SyMoNeuRaL:
      - /health, /api/context/profile, /openapi.json, /v1/models (p50/p95 latency, req/s, open TCP sockets)
   3. Symon MCP Bridge: `bridges/mcp-outputs/symon-mcp/stdio_server.py` (JSON-RPC 2.0) vs `http_server.py` (:9395)
      - tools/list, tools/call (generate_sigil, check_python_ast, validate_json) p50/p95 latency
-  4. 7-Runtime Cross-Language SDK Benchmark (STDIO vs HTTP on identical endpoints):
-     - C++20 (`symon-cpp-client`), Rust (`symon-rs`), Go (`symon-go`), Swift 6.4 (`symon-swift`),
-       WebAssembly WASI (`symon_core.wasm` + `host_bridge.mjs`), TypeScript (`Node v24`), Python (`SymonPythonClient`)
+  4. Consolidated 4-Runtime Cross-Language SDK Benchmark (STDIO vs HTTP on identical endpoints):
+     - Rust (`symon-rs`), Swift 6.4 (`symon-swift`), TypeScript (`Node v24`), Python (`SymonPythonClient`)
 
 Writes:
   - `tests/benchmarks/transport_benchmark.json`
@@ -33,7 +32,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path("/home/google/SymonStack")
+REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "engine" / "api"))
 
@@ -354,19 +353,16 @@ def bench_all_sdks_and_layers() -> dict[str, Any]:
 
         env_run = dict(os.environ)
         env_run["PATH"] = "/home/google/.local/share/swiftly/bin:/home/google/.cargo/bin:/usr/local/bin:/usr/bin:/bin"
+        env_run["SYMON_STACK_ROOT"] = str(REPO_ROOT)
+        env_run["SYMON_PYTHON"] = sys.executable
         cli_cmds = {
-            "cpp": [str(REPO_ROOT / "bridges/sdks/experimental/cpp/build/symon-cpp-client"), "--path", target_path, "--bench", str(iters)],
             "rust": [str(REPO_ROOT / "bridges/sdks/rs/target/release/symon-rs"), "--host", "127.0.0.1:9195", "--path", target_path, "--bench", str(iters)],
-            "go": [str(REPO_ROOT / "bridges/sdks/experimental/go/bin/symon-go"), "--host", "http://127.0.0.1:9195", "--path", target_path, "--bench", str(iters)],
             "swift": [str(REPO_ROOT / "bridges/sdks/swift/bin/symon-swift"), "--host", "http://127.0.0.1:9195", "--path", target_path, "--bench", str(iters)],
             "typescript": ["node", "--experimental-strip-types", str(REPO_ROOT / "bridges/sdks/ts/src/cli.ts"), "--host", "http://127.0.0.1:9195", "--path", target_path, "--bench", str(iters)],
-            "wasm": ["node", "--no-warnings", str(REPO_ROOT / "bridges/sdks/experimental/wasm/host_bridge.mjs"), "--host", "http://127.0.0.1:9195", "--path", target_path, "--bench", str(iters)],
         }
         for name, base_cmd in cli_cmds.items():
             for mode in ("stdio", "http"):
                 cmd = list(base_cmd) + ["--transport", mode]
-                if name == "cpp" and mode == "http":
-                    cmd += ["--port", "9195"]
                 out = subprocess.check_output(cmd, env=env_run, text=True, timeout=60.0).strip()
                 doc = json.loads(out.splitlines()[-1])
                 doc["rps"] = round(1000.0 / doc["mean_ms"], 1) if doc.get("mean_ms", 0) > 0 else 0.0
@@ -408,20 +404,6 @@ def bench_all_sdks_and_layers() -> dict[str, Any]:
                 **_stats(all_lats),
             }
 
-        # 4. In-Process WebAssembly WASI Codec Throughput (symon_core.wasm)
-        wasm_codec_script = (
-            "import { SymonWasmClient } from './bridges/sdks/experimental/wasm/host_bridge.mjs';"
-            "const c = new SymonWasmClient();"
-            "await c.wasmCodec({op:'sha256_bench', text:'warmup'});"
-            "const n=500; const t0=performance.now();"
-            "for(let i=0;i<n;i++) await c.wasmCodec({op:'parse_sse_delta', raw_line:'data: {\"choices\":[{\"delta\":{\"content\":\"tok\"}}]}'});"
-            "const dt=performance.now()-t0;"
-            "console.log(JSON.stringify({iters:n, total_ms:Number(dt.toFixed(2)), ops_per_sec:Number(((n*1000)/dt).toFixed(1)), us_per_op:Number(((dt*1000)/n).toFixed(2))}));"
-            "c.close();"
-        )
-        wasm_codec_out = subprocess.check_output(["node", "--no-warnings", "-e", wasm_codec_script], cwd=str(REPO_ROOT), text=True).strip()
-        wasm_codec_stats = json.loads(wasm_codec_out.splitlines()[-1])
-
         return {
             "mcp_bridge_tools_call": {
                 "stdio": {"iters": 40, **_stats(mcp_stdio_lat)},
@@ -429,7 +411,6 @@ def bench_all_sdks_and_layers() -> dict[str, Any]:
             },
             "sdks": sdk_results,
             "concurrency_8w_80reqs": conc_results,
-            "wasm_inprocess_codec": wasm_codec_stats,
         }
     finally:
         api_http.terminate()
@@ -470,11 +451,11 @@ def write_markdown_spec(report: dict[str, Any]) -> None:
         f"| `stdio` (`JSON-RPC 2.0 pipe`) | `{mcp['stdio']['mean_ms']}` | `{mcp['stdio']['p50_ms']}` | `{mcp['stdio']['p95_ms']}` | `{mcp['stdio']['rps']}` |",
         f"| `http` (`ThreadingHTTPServer :9395`) | `{mcp['http']['mean_ms']}` | `{mcp['http']['p50_ms']}` | `{mcp['http']['p95_ms']}` | `{mcp['http']['rps']}` |",
         "",
-        "## 4. 7-Runtime SDK Matrix (`GET /api/context/profile` x 40 warmed requests)",
+        "## 4. Core 4-Runtime SDK Matrix (`GET /api/context/profile` x 40 warmed requests)",
         "| Runtime / SDK | Transport | Mean (ms) | p50 (ms) | p95 (ms) | Throughput (req/s) | HTTP Status |",
         "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
     ]
-    for rt in ("cpp", "rust", "go", "swift", "wasm", "typescript", "python"):
+    for rt in ("rust", "swift", "typescript", "python"):
         for mode in ("stdio", "http"):
             row = sdks[rt][mode]
             lines.append(
@@ -482,7 +463,6 @@ def write_markdown_spec(report: dict[str, Any]) -> None:
             )
 
     conc = report["layers"].get("concurrency_8w_80reqs") or {}
-    wasm_c = report["layers"].get("wasm_inprocess_codec") or {}
     if conc:
         lines.extend([
             "",
@@ -492,12 +472,6 @@ def write_markdown_spec(report: dict[str, Any]) -> None:
             f"| `stdio` (`8 dedicated pipes`) | `{conc['stdio']['wall_s']}` | `{conc['stdio']['agg_rps']}` | `{conc['stdio']['mean_ms']}` | `{conc['stdio']['p50_ms']}` | `{conc['stdio']['p95_ms']}` |",
             f"| `http` (`uvicorn :9195 pool`) | `{conc['http']['wall_s']}` | `{conc['http']['agg_rps']}` | `{conc['http']['mean_ms']}` | `{conc['http']['p50_ms']}` | `{conc['http']['p95_ms']}` |",
         ])
-    if wasm_c:
-        lines.extend([
-            "",
-            "## 6. In-Process WebAssembly WASI Reactor (`symon_core.wasm` Shared Linear Memory)",
-            f"- **Iterations:** `{wasm_c['iters']}` SSE delta frames decoded inside WASM linear memory -> **`{wasm_c['ops_per_sec']}` ops/sec** (`{wasm_c['us_per_op']} µs/op`).",
-        ])
     lines.append("")
     OUT_MD.parent.mkdir(parents=True, exist_ok=True)
     OUT_MD.write_text("\n".join(lines), encoding="utf-8")
@@ -506,7 +480,7 @@ def write_markdown_spec(report: dict[str, Any]) -> None:
 def main() -> None:
     print("== 1/2 Benchmarking C++ 27B Inference (stdio vs http) ==", flush=True)
     cpp_llm = bench_cpp_llm_stdio_vs_http()
-    print("== 2/2 Benchmarking Engine API, MCP & All 7 SDKs (stdio vs http) ==", flush=True)
+    print("== 2/2 Benchmarking Engine API, MCP & Core 4 SDKs (stdio vs http) ==", flush=True)
     layers = bench_all_sdks_and_layers()
     report = {
         "schema": "symon/transport-benchmark/v1",

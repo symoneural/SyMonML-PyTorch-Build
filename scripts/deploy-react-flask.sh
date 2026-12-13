@@ -133,7 +133,7 @@ UPDATED_FILES=(
     .gitignore
 )
 for rel in \
-    portal/stdio_bridge.py \
+    portal/design/symon-design-tokens.json \
     engine/api/dependencies.py \
     engine/api/schemas.py \
     engine/api/stdio_server.py \

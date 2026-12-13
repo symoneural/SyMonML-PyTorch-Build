@@ -292,10 +292,19 @@ final class SymonKitTests: XCTestCase {
 
     func testDualTransportSwitchAndLocalStdioProfile() async throws {
         #if os(macOS) || os(Linux)
+        var stackRoot = URL(fileURLWithPath: "/home/google/SymonStack")
+        var cursor = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<8 {
+            if FileManager.default.fileExists(atPath: cursor.appendingPathComponent("engine/api/stdio_server.py").path) {
+                stackRoot = cursor
+                break
+            }
+            cursor = cursor.deletingLastPathComponent()
+        }
         let client = SymonDualTransportClient(
             mode: .stdio,
             httpBaseURL: URL(string: "http://127.0.0.1:8000")!,
-            stackRoot: URL(fileURLWithPath: "/home/google/SymonStack")
+            stackRoot: stackRoot
         )
         defer { client.close() }
         XCTAssertEqual(client.mode, .stdio)

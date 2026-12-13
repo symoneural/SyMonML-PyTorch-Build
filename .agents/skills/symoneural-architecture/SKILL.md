@@ -51,7 +51,7 @@ External & Upstream       (engine/cpp/src/llama.cpp, SQLite WAL, MinIO S3, Strip
 ```
 
 ### Strict Zone Boundaries
-1. **`engine/` NEVER imports `portal/` or `bridges/`.** *(Current violation flagged in coverage register: `engine/api/webhook_edge.py` importing `portal.stdio_bridge` — move shared transport IPC below both zones rather than propagating the leak.)*
+1. **`engine/` NEVER imports `portal/` or `bridges/`.** *(Keep cross-zone transport IPC in [`shared/ipc/`](../../../shared/ipc/) below both zones rather than introducing backward imports like legacy `webhook_edge.py -> portal.stdio_bridge`.)*
 2. **`portal/` NEVER imports `engine/` Python internals.** Local engine calls cross `symon-api.sock` (`0600`), `stdio`, or HTTPS cleanly.
 3. **`bridges/` communicate over documented SDK/IPC/HTTP contracts.** MCP servers (`bridges/mcp-inputs/`, `bridges/mcp-outputs/`) wrap external/local capabilities without pulling internal business logic out of `engine/` (keep internal engineering MCPs in `platform/mcp/` strictly separated from customer Open MCP).
 4. **Canonical Source of Truth:** Never duplicate config or model definitions across zones (e.g., eliminate copies like `engine/api/{config_322m,transformer_322m}.py` vs `training/engines/transformer_torch/` rather than letting two versions drift).

@@ -43,7 +43,7 @@ TRACKED_FILES=(
     portal/flask_app.py
     portal/requirements-flask.txt
     portal/run_portal.sh
-    portal/stdio_bridge.py
+    portal/design/symon-design-tokens.json
     .gitignore
 )
 for tree in shared engine/api/routes engine/api/hooks; do

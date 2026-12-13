@@ -6,10 +6,10 @@ Concrete idiomatic patterns aligned with [SKILL.md](../SKILL.md) across SymonSta
 
 ## 1. Python (FastAPI / Domain Engines / Persistence)
 - **Correct:** Composition root wires routers (`app.include_router(chat_router)`); domain module owns pure logic (`ravencalc.py`); adapter module owns third-party library details (`symbolic.py` wrapping `sympy`); repository class manages SQLite WAL transactions (`auth_repo.py`).
-- **Avoid:** Importing sibling zones via runtime `sys.path.insert` inside reusable modules (`webhook_edge.py` importing `portal.stdio_bridge`) or burying 3,000 lines of Pydantic models, HTTP handlers, and subprocess launches in one file.
+- **Avoid:** Importing sibling zones via runtime `sys.path.insert` inside reusable modules or burying 3,000 lines of Pydantic models, HTTP handlers, and subprocess launches in one file.
 - **Migration pattern:** Extract subpackage -> re-export legacy public names in facade during transition -> tag transitional shims `# TEMP-SCAFFOLD(owner=..., exit=...)` -> update all callers -> remove shim.
 
-## 2. C / C++ (`engine/cpp/` & `bridges/sdks/experimental/cpp/`)
+## 2. C / C++ (`engine/cpp/`)
 - **Correct:** Headers expose minimal POD/struct + opaque handle contracts; implementation `.cpp` owns CUDA context/memory RAII (`std::unique_ptr`, `llama_free` destructors); adapters (`symon_stdio.cpp`) marshal JSON at boundary without modifying upstream `engine/cpp/src/llama.cpp`.
 - **Avoid:** Leaking internal ggml/llama structs into transport headers or putting HTTP routing inside inference loops.
 

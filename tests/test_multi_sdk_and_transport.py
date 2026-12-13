@@ -111,17 +111,56 @@ class MultiSdkAndTransportTests(unittest.TestCase):
         self.assertEqual(handled["handled_kind"], "external_account_unavailable")
 
     def test_03_all_compiled_sdks_execute_stdio_profile_cleanly(self) -> None:
-        # Primary consolidated first-party runtimes + preserved experimental runtimes
+        sdk_env = {
+            **os.environ,
+            "SYMON_STACK_ROOT": str(REPO_ROOT),
+            "SYMON_PYTHON": sys.executable,
+        }
+        rs_bin = REPO_ROOT / "bridges/sdks/rs/target/release/symon-rs"
+        if not rs_bin.is_file():
+            subprocess.run(
+                [
+                    "cargo",
+                    "build",
+                    "--release",
+                    "--offline",
+                    "--manifest-path",
+                    str(REPO_ROOT / "bridges/sdks/rs/Cargo.toml"),
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+
+        swift_bin = REPO_ROOT / "bridges/sdks/swift/bin/symon-swift"
+        swift_tmp: tempfile.TemporaryDirectory[str] | None = None
+        if not swift_bin.is_file():
+            swift_tmp = tempfile.TemporaryDirectory(prefix="symon-swift-sdk-")
+            self.addCleanup(swift_tmp.cleanup)
+            swift_pkg = str(REPO_ROOT / "bridges/sdks/swift")
+            subprocess.run(
+                ["swift", "build", "-c", "release", "--package-path", swift_pkg, "--scratch-path", swift_tmp.name],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
+            bin_dir = subprocess.check_output(
+                ["swift", "build", "-c", "release", "--package-path", swift_pkg, "--scratch-path", swift_tmp.name, "--show-bin-path"],
+                text=True,
+                timeout=30,
+            ).strip()
+            swift_bin = Path(bin_dir) / "symon-swift"
+
+        # Primary consolidated first-party runtimes
         cmds = {
-            "rust": [str(REPO_ROOT / "bridges/sdks/rs/target/release/symon-rs"), "--transport", "stdio", "--path", "/api/context/profile"],
-            "swift": [str(REPO_ROOT / "bridges/sdks/swift/bin/symon-swift"), "--transport", "stdio", "--path", "/api/context/profile"],
+            "rust": [str(rs_bin), "--transport", "stdio", "--path", "/api/context/profile"],
+            "swift": [str(swift_bin), "--transport", "stdio", "--path", "/api/context/profile"],
             "typescript": ["node", "--experimental-strip-types", str(REPO_ROOT / "bridges/sdks/ts/src/cli.ts"), "--transport", "stdio", "--path", "/api/context/profile"],
-            "cpp": [str(REPO_ROOT / "bridges/sdks/experimental/cpp/build/symon-cpp-client"), "--transport", "stdio", "--path", "/api/context/profile"],
-            "go": [str(REPO_ROOT / "bridges/sdks/experimental/go/bin/symon-go"), "--transport", "stdio", "--path", "/api/context/profile"],
-            "wasm": ["node", "--no-warnings", str(REPO_ROOT / "bridges/sdks/experimental/wasm/host_bridge.mjs"), "--transport", "stdio", "--path", "/api/context/profile"],
         }
         for name, cmd in cmds.items():
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
+            proc = subprocess.run(cmd, env=sdk_env, capture_output=True, text=True, timeout=25)
             self.assertEqual(proc.returncode, 0, f"{name} failed: {proc.stderr}")
             doc = json.loads(proc.stdout.strip().splitlines()[-1])
             self.assertEqual(doc["runtime"], name)
