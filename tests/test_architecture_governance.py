@@ -108,6 +108,8 @@ class ArchitectureGovernanceTests(unittest.TestCase):
         self.assertGreater(len(pfm.get("description", "")), 40)
         for token in (
             "Architecture must govern implementation",
+            "9-Step Progressive Development",
+            "Mariya's",
             "cross-language-examples.md",
             "Python",
             "C / C++",
@@ -185,9 +187,17 @@ class ArchitectureGovernanceTests(unittest.TestCase):
         gemini_md = REPO_ROOT / "GEMINI.md"
         claude_md = REPO_ROOT / "CLAUDE.md"
         self.assertTrue(gemini_md.is_symlink())
-        self.assertTrue(claude_md.is_symlink())
+        self.assertFalse(claude_md.exists() or claude_md.is_symlink(), "Project-owned CLAUDE.md must not exist")
         self.assertEqual(agents_md.read_text(encoding="utf-8"), gemini_md.read_text(encoding="utf-8"))
-        self.assertEqual(agents_md.read_text(encoding="utf-8"), claude_md.read_text(encoding="utf-8"))
+        # Zero nested CLAUDE.md files anywhere outside vendored upstream/build trees
+        nested_claude = [
+            p
+            for p in REPO_ROOT.rglob("CLAUDE.md")
+            if ".git" not in p.parts
+            and "node_modules" not in p.parts
+            and "engine/cpp/src" not in p.as_posix()
+        ]
+        self.assertEqual(nested_claude, [], f"Found disallowed project CLAUDE.md files: {nested_claude}")
         agents_txt = agents_md.read_text(encoding="utf-8")
         # Original Sections 1-4 preserved AND Section 5 reconciled
         self.assertIn("## 1. Executive Business Priorities", agents_txt)
@@ -250,7 +260,6 @@ class ArchitectureGovernanceTests(unittest.TestCase):
                 "ls-files",
                 "--error-unmatch",
                 "AGENTS.md",
-                "CLAUDE.md",
                 "GEMINI.md",
                 ".agents/rules/architecture.md",
                 ".agents/rules/git-checkpoints.md",
