@@ -1,0 +1,6 @@
+version: 1
+bundleID: com.symonsays.specbench
+product: SpecBench
+iconPath: Sources/SpecBench/Resources/specbenchicon.png
+infoPath: Info.plist
+skipLSP: true

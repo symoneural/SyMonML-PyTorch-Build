@@ -63,4 +63,10 @@ public enum SymonEndpoints {
         }
         return url
     }
+
+    public static func normalizedPathURL(host: String, path: String) -> URL? {
+        guard let base = try? normalizedBaseURL(from: host) else { return nil }
+        let cleaned = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        return base.appendingPathComponent(cleaned)
+    }
 }

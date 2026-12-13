@@ -159,4 +159,47 @@ extension SymonAPIClient {
         let req = makeURLRequest(path: "api/training/models/\(encoded)/monitor?tail=\(tail)")
         return try await performRaw(req, as: TrainingMonitorResponse.self)
     }
+
+    public func fetchAdminFeedback(status: String = "", limit: Int = 100) async throws -> AdminFeedbackInboxResponse {
+        var qs = "limit=\(limit)"
+        if !status.isEmpty { qs += "&status=\(status)" }
+        let req = makeURLRequest(path: "api/admin/feedback?\(qs)")
+        return try await performRaw(req, as: AdminFeedbackInboxResponse.self)
+    }
+
+    public func updateAdminFeedback(feedbackId: Int, status: String? = nil, adminNote: String? = nil) async throws -> FeedbackSubmitResponse {
+        var obj: [String: Any] = [:]
+        if let status { obj["status"] = status }
+        if let adminNote { obj["admin_note"] = adminNote }
+        let body = try JSONSerialization.data(withJSONObject: obj)
+        let req = makeURLRequest(path: "api/admin/feedback/\(feedbackId)", method: "PATCH", body: body)
+        return try await performRaw(req, as: FeedbackSubmitResponse.self)
+    }
+
+    public func fetchAdminUsers() async throws -> AdminUserListResponse {
+        let req = makeURLRequest(path: "api/admin/users")
+        return try await performRaw(req, as: AdminUserListResponse.self)
+    }
+
+    public func fetchAdminModels() async throws -> AdminModelsResponse {
+        let req = makeURLRequest(path: "api/admin/models")
+        return try await performRaw(req, as: AdminModelsResponse.self)
+    }
+
+    public func setAdminModelActivation(modelId: String, enabled: Bool, note: String = "") async throws -> SimpleOkResponse {
+        let encoded = modelId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? modelId
+        let body = try JSONSerialization.data(withJSONObject: ["enabled": enabled, "note": note])
+        let req = makeURLRequest(path: "api/admin/models/\(encoded)", method: "PUT", body: body)
+        return try await performRaw(req, as: SimpleOkResponse.self)
+    }
+
+    public func grantCustomerTokens(userId: Int, tokens: Int, note: String = "SymonControl Admin Grant") async throws -> AdminBillingGrantResponse {
+        let body = try JSONSerialization.data(withJSONObject: [
+            "user_id": userId,
+            "tokens": tokens,
+            "note": note,
+        ])
+        let req = makeURLRequest(path: "api/admin/billing/grant", method: "POST", body: body)
+        return try await performRaw(req, as: AdminBillingGrantResponse.self)
+    }
 }

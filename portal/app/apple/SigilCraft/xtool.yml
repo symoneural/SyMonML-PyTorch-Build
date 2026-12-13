@@ -1,0 +1,5 @@
+version: 1
+bundleID: com.symonsays.sigilcraft
+product: SigilCraft
+iconPath: Sources/SigilCraft/Resources/sigilcrafticon.png
+infoPath: Info.plist

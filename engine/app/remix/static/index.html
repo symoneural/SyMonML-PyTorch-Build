@@ -19,29 +19,45 @@
   from the internet is a shell that is blank on a network the box cannot reach.
 -->
 <style>
-  :root { color-scheme: dark; }
-  body { margin: 0; background: #0b0e13; color: #e6e9ef; font: 15px/1.55 ui-sans-serif,
-         system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 40rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
-  h1 { font-size: 1.35rem; letter-spacing: .02em; margin: 0 0 .35rem; }
-  .sub { color: #8b95a7; margin: 0 0 2rem; font-size: .9rem; }
-  label { display: block; margin: 1.1rem 0 .35rem; font-size: .82rem; color: #9aa4b6;
-          text-transform: uppercase; letter-spacing: .06em; }
-  input, textarea, select { width: 100%; box-sizing: border-box; padding: .6rem .7rem;
-          background: #151a22; color: inherit; border: 1px solid #263041; border-radius: 6px;
+  :root {
+    color-scheme: dark;
+    --bg: #171715;
+    --surface: #1e1e1c;
+    --surface-elevated: #262623;
+    --border: #2e2e2a;
+    --fg: #eceae4;
+    --fg-secondary: #a8a49b;
+    --green: #2dbe60;
+    --amber: #e5a03c;
+  }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.6 "Inter", system-ui,
+         -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 42rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+  h1 { font-size: 1.45rem; font-weight: 600; letter-spacing: .01em; margin: 0 0 .35rem; color: var(--fg); }
+  .brand-pill { display: inline-flex; align-items: center; gap: .45rem; font-size: .78rem;
+                color: var(--fg-secondary); margin-bottom: .75rem; letter-spacing: .04em; text-transform: uppercase; }
+  .brand-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--green); display: inline-block; }
+  .sub { color: var(--fg-secondary); margin: 0 0 2rem; font-size: .92rem; }
+  label { display: block; margin: 1.15rem 0 .4rem; font-size: .78rem; color: var(--fg-secondary);
+          text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+  input, textarea, select { width: 100%; box-sizing: border-box; padding: .65rem .8rem;
+          background: var(--surface); color: inherit; border: 1px solid var(--border); border-radius: 10px;
           font: inherit; }
-  textarea { min-height: 5rem; resize: vertical; }
-  button { margin-top: 1.5rem; padding: .65rem 1.2rem; background: #2b6ef5; color: #fff;
-           border: 0; border-radius: 6px; font: inherit; font-weight: 600; cursor: pointer; }
-  button:disabled { background: #2a3444; color: #6b7688; cursor: default; }
+  input:focus, textarea:focus, select:focus { outline: 1px solid var(--green); border-color: var(--green); }
+  textarea { min-height: 5.5rem; resize: vertical; }
+  button { margin-top: 1.5rem; padding: .7rem 1.25rem; background: var(--green); color: #0e140f;
+           border: 0; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { background: var(--surface-elevated); color: var(--fg-secondary); cursor: default; }
   /* Wraps rather than truncating: an ellipsis on a status line is data loss, and the job
      state is the one thing on this page a person is waiting to read. */
-  #out { margin-top: 1.75rem; padding: .9rem 1rem; background: #10151d; border-radius: 6px;
-         border: 1px solid #1e2735; white-space: pre-wrap; overflow-wrap: anywhere;
-         min-height: 1.5rem; font-size: .88rem; }
+  #out { margin-top: 1.75rem; padding: .95rem 1.05rem; background: var(--surface); border-radius: 10px;
+         border: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere;
+         min-height: 1.5rem; font-size: .88rem; color: var(--fg);
+         font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; }
 </style>
 
 <main>
+  <div class="brand-pill"><span class="brand-dot"></span><span>SyMoNeuRaL Audio</span></div>
   <h1>SyMoNeuRaL Remix</h1>
   <p class="sub">Describe a mood. The local engine picks the tracks and builds the playlist.</p>
 

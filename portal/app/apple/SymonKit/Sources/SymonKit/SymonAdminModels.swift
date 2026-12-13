@@ -705,3 +705,55 @@ public struct TrainingMonitorResponse: Codable, Sendable {
         case logText = "log_text"
     }
 }
+
+public struct AdminFeedbackInboxResponse: Codable, Sendable {
+    public let ok: Bool
+    public let items: [FeedbackItemSummary]
+    public let countsByStatus: [String: Int]?
+    public let total: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, items, total
+        case countsByStatus = "counts_by_status"
+    }
+}
+
+public struct AdminUserListResponse: Codable, Sendable {
+    public struct UserEntry: Codable, Sendable, Identifiable {
+        public let id: Int
+        public let email: String
+        public let role: String
+        public let active: Bool
+        public let createdUtc: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, email, role, active
+            case createdUtc = "created_utc"
+        }
+    }
+
+    public let ok: Bool
+    public let users: [UserEntry]
+}
+
+public struct AdminModelsResponse: Codable, Sendable {
+    public let ok: Bool
+    public let models: [TrainingMonitorModelSummary]
+}
+
+public struct AdminBillingGrantResponse: Codable, Sendable {
+    public struct WalletSummary: Codable, Sendable {
+        public let userId: Int?
+        public let email: String?
+        public let balanceTokens: Int
+
+        enum CodingKeys: String, CodingKey {
+            case email
+            case userId = "user_id"
+            case balanceTokens = "balance_tokens"
+        }
+    }
+
+    public let ok: Bool
+    public let wallet: WalletSummary
+}
