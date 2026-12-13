@@ -5,10 +5,23 @@
 # on separate disk (/dev/sda1) with strict 0700/0600 permissions.
 set -euo pipefail
 
-STACK_ROOT="/home/google/SymonStack"
-PY="${STACK_ROOT}/.venv/bin/python"
-OFFSITE_DIR="${SYMON_OFFSITE_BACKUP_DIR:-/MinIO/symon-db-backups}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+STACK_ROOT="${SYMON_STACK_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
+PY="${SYMON_PYTHON:-${STACK_ROOT}/.venv/bin/python}"
+MINIO_MOUNT="${SYMON_MINIO_MOUNT:-/MinIO}"
+MINIO_UUID="${SYMON_MINIO_UUID:-08966869-419c-4eae-8075-a4d3a3b55b75}"
+MINIO_FSTYPE="${SYMON_MINIO_FSTYPE:-ext4}"
+OFFSITE_DIR="${SYMON_OFFSITE_BACKUP_DIR:-${MINIO_MOUNT}/symon-db-backups}"
 KEEP_OFFSITE="${SYMON_BACKUP_KEEP_LAST:-12}"
+
+# Fail closed BEFORE mkdir -p so backups never land on the internal root NVMe
+# when /MinIO is absent, mismatched, or remounted read-only.
+"${PY}" "${SCRIPT_DIR}/verify_mount_identity.py" \
+    --mount "${MINIO_MOUNT}" \
+    --uuid "${MINIO_UUID}" \
+    --fstype "${MINIO_FSTYPE}" \
+    --require-dir "${OFFSITE_DIR}" \
+    --skip-dir-stat
 
 mkdir -p "${OFFSITE_DIR}"
 chmod 700 "${OFFSITE_DIR}"
