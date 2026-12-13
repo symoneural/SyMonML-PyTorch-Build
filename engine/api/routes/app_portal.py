@@ -24,25 +24,69 @@ _LOCAL_PATHS = {
 }
 
 
-def _catalog(rt: Any, user: dict[str, Any]) -> list[dict[str, str]]:
+_PUBLIC_APP_FIELDS = (
+    "id",
+    "name",
+    "title",
+    "description",
+    "kind",
+    "path",
+    "capabilities",
+    "readiness",
+    "access_policy",
+)
+
+
+def _symonchat_readiness(rt: Any, user: dict[str, Any]) -> str:
+    if user.get("role") in ("owner", "admin"):
+        return "ready"
+    checker = getattr(rt, "_customer_chat_enabled", None)
+    if callable(checker):
+        try:
+            return "ready" if bool(checker()) else "unavailable"
+        except Exception:
+            return "ready"
+    return "ready"
+
+
+def _catalog(rt: Any, user: dict[str, Any]) -> list[dict[str, Any]]:
     if not user or not user.get("session_id"):
         raise HTTPException(401, "Login required.", headers=_PRIVATE)
     private = rt.auth_hook.account_app_grants(user["id"], user["session_id"])
-    apps = []
+    apps: list[dict[str, Any]] = []
     if "/symonchat" in private:
-        apps.append({"id": "symonchat", "name": _CHAT_NAME, "kind": "web",
-                     "description": "Chat with Symon and revisit your conversations."})
+        apps.append({
+            "id": "symonchat",
+            "name": _CHAT_NAME,
+            "title": _CHAT_NAME,
+            "kind": "web",
+            "path": "/symonchat/",
+            "description": "Chat with Symon and revisit your conversations.",
+            "capabilities": ["chat", "code", "sigils", "image", "mcp", "inline-apps"],
+            "readiness": _symonchat_readiness(rt, user),
+            "access_policy": "per_account_grant",
+        })
     for spec in list_first_party_apps():
         app_id = spec["app_id"]
         if app_id in _LOCAL_PATHS and _LOCAL_PATHS[app_id].rstrip("/") in private:
-            apps.append({"id": app_id, "name": spec["name"], "kind": "web",
-                         "description": spec["tagline"]})
+            caps = list(spec.get("capabilities") or ["algebra", "calculus", "steps", "graphing"])
+            apps.append({
+                "id": app_id,
+                "name": spec["name"],
+                "title": spec["name"],
+                "kind": "web",
+                "path": _LOCAL_PATHS[app_id],
+                "description": spec["tagline"],
+                "capabilities": caps,
+                "readiness": "ready",
+                "access_policy": "per_account_grant",
+            })
     for host in remote_apps():
-        app_id = host["id"]
+        app_id = str(host["id"])
         if app_id in LOCAL_IDS or not APP_ID.fullmatch(app_id):
             continue
         if f"/apps/{app_id}" in private:
-            apps.append({k: host[k] for k in ("id", "name", "description", "kind")})
+            apps.append({k: host[k] for k in _PUBLIC_APP_FIELDS})
     return apps
 
 

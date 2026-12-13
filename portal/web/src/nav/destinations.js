@@ -194,7 +194,13 @@ export function parseRoute(rawPathname) {
   if (norm === "/pricing") {
     return { page: "landing", view: "pricing", activeId: "pricing" };
   }
-  if (norm === "/apps") return { page: "apps", activeId: "apps" };
+  if (norm === "/apps") return { page: "apps", activeId: "apps", deepLinkAppId: "" };
+  if (norm.startsWith("/apps/")) {
+    const seg = norm.slice("/apps/".length);
+    if (/^[a-z][a-z0-9-]{0,47}$/.test(seg)) {
+      return { page: "apps", activeId: "apps", deepLinkAppId: seg };
+    }
+  }
   if (norm === "/ravencalc") {
     return { page: "ravencalc", view: "calc", activeId: "ravencalc" };
   }

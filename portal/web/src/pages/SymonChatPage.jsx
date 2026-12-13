@@ -1507,7 +1507,10 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
 
   // Signed-out state on /symonchat/: clear sign-in card inside shared AppShell (ZERO guest trial)
   if (!user) {
-    const forApps = new URLSearchParams(window.location.search).get("next") === "/apps/";
+    const signInParams = new URLSearchParams(window.location.search);
+    const nextParam = signInParams.get("next") || "";
+    const forApps = nextParam === "/apps/" || nextParam.startsWith("/apps/") || nextParam.startsWith("/apps?");
+    const sessionExpired = signInParams.get("reason") === "expired";
     const publicSignInUi = deriveChatUiState(chatStatus, {
       isAdmin: false,
       modelsLoaded,
@@ -1563,6 +1566,17 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                     </span>
                   </div>
                 </div>
+
+                {sessionExpired && (
+                  <div
+                    className="notice warn"
+                    data-session-expired="1"
+                    style={{ marginTop: 0, marginBottom: 12 }}
+                    role="alert"
+                  >
+                    <strong>Session expired.</strong> Please sign in again to return to your apps.
+                  </div>
+                )}
 
                 {!forApps && publicSignInUi.bannerTitle && (
                   <div

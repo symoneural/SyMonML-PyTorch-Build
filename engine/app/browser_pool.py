@@ -21,19 +21,39 @@ class BrowserEngine:
     name: str
     description: str
     upstream: str
+    capabilities: tuple[str, ...] = ("browser-hosted",)
 
     @property
     def mount(self) -> str:
         return f"/run/{self.id}/"
 
-    def card(self) -> dict[str, str]:
-        return {"id": self.id, "name": self.name, "description": self.description, "kind": "hosted"}
+    def card(self) -> dict[str, object]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "title": self.name,
+            "description": self.description,
+            "kind": "hosted",
+            "path": self.mount,
+            "capabilities": list(self.capabilities),
+            "readiness": "ready",
+            "access_policy": "per_account_grant",
+        }
 
 
 def _label(value: object, limit: int) -> str:
     if not isinstance(value, str) or not 1 <= len(value.strip()) <= limit or not value.isprintable():
         raise ValueError("Invalid browser app label")
     return value.strip()
+
+
+def _capabilities(value: object) -> tuple[str, ...]:
+    if value is None:
+        return ("browser-hosted",)
+    if not isinstance(value, list) or not 1 <= len(value) <= 12:
+        raise ValueError("Invalid browser app capabilities")
+    cleaned = tuple(_label(item, 32) for item in value)
+    return cleaned
 
 
 def _endpoint(value: object) -> str:
@@ -57,12 +77,19 @@ def read_pool(path: Path) -> dict[str, BrowserEngine]:
     if not isinstance(rows, list) or len(rows) > 512:
         raise ValueError("Invalid pool")
     apps = {}
+    required = {"id", "name", "description", "upstream"}
+    allowed = required | {"capabilities"}
     for row in rows:
-        if not isinstance(row, dict) or set(row) != {"id", "name", "description", "upstream"}:
+        if not isinstance(row, dict) or not required.issubset(row) or not set(row).issubset(allowed):
             raise ValueError("Invalid browser app fields")
         key = _label(row["id"], 48)
         if not APP_ID.fullmatch(key) or key in LOCAL_IDS or key in apps:
             raise ValueError("Invalid or repeated browser app ID")
-        apps[key] = BrowserEngine(key, _label(row["name"], 64), _label(row["description"], 160),
-                                  _endpoint(row["upstream"]))
+        apps[key] = BrowserEngine(
+            key,
+            _label(row["name"], 64),
+            _label(row["description"], 160),
+            _endpoint(row["upstream"]),
+            _capabilities(row.get("capabilities")),
+        )
     return apps

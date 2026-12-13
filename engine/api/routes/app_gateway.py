@@ -18,8 +18,13 @@ def build_router(rt: Any) -> APIRouter:
             raise HTTPException(403, "Same-origin navigation required.")
         # Older browsers may omit Sec-Fetch-Site. If Origin is present it must match.
         origin = request.headers.get("origin")
-        host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
-        if origin and origin.lower() != "https://" + host.lower():
+        host = (request.headers.get("x-forwarded-host") or request.headers.get("host", "")).strip()
+        proto = (request.headers.get("x-forwarded-proto") or "").strip().lower()
+        host_only = host.split(":")[0].lower()
+        allowed_origins = {"https://" + host.lower()}
+        if host_only in ("127.0.0.1", "localhost") and proto != "https":
+            allowed_origins.add("http://" + host.lower())
+        if origin and origin.lower() not in allowed_origins:
             raise HTTPException(403, "Invalid origin.")
         if request.headers.get("x-forwarded-method", "GET") not in ("GET", "HEAD") and not origin:
             raise HTTPException(403, "Origin required.")

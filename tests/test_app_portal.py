@@ -79,7 +79,14 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(data["schema"], "symon.apps.v1")
         self.assertEqual(data["account"], {"email": self.user["email"]})
         for app in data["apps"]:
-            self.assertEqual(set(app), {"id", "name", "description", "kind"})
+            self.assertEqual(
+                set(app),
+                {"id", "name", "title", "description", "kind", "path", "capabilities", "readiness", "access_policy"},
+            )
+            self.assertEqual(app["access_policy"], "per_account_grant")
+            self.assertIn(app["readiness"], ("ready", "unavailable"))
+            self.assertIsInstance(app["capabilities"], list)
+            self.assertTrue(len(app["capabilities"]) >= 1)
         self.assertNotIn("private.example.test", str(data))
         self.assertNotIn(REMOTE["upstream"], str(data))
         self.assertNotIn("target_url", self.client.get("/api/auth/me").text)

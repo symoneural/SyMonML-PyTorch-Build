@@ -90,7 +90,7 @@ export default function App() {
   } else if (route.page === "suggest") {
     viewNode = <SymonChatPage homeMode initialSuggest />;
   } else if (route.page === "apps") {
-    viewNode = <AppPortalPage />;
+    viewNode = <AppPortalPage deepLinkAppId={route.deepLinkAppId || ""} search={loc.search} />;
   } else if (route.page === "administration") {
     viewNode = <AdministrationPage activeTab={route.tab} search={loc.search} />;
   } else if (route.page === "portal") {

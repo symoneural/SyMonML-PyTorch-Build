@@ -635,13 +635,14 @@ def dispatch(subpath: str) -> Response:
         asset_sub = stripped[stripped.index("/assets/") :]
         return _serve_static_file(WEB_DIST_DIR, asset_sub, immutable=True)
 
-    # React surfaces (including unified Portal, Per-Model Monitor & Admin SPA)
+    # React surfaces (including unified Portal, Symon Portal /apps/<id> deep links, Per-Model Monitor & Admin SPA)
     sub_seg = stripped.strip("/")
     is_model_monitor_route = mount == "/portal/models" and (
         stripped in ("/", "", "/index.html") or bool(re.fullmatch(r"[a-z0-9._-]+", sub_seg))
     )
+    is_app_portal_deeplink = mount == "/apps" and bool(re.fullmatch(r"[a-z][a-z0-9-]{0,47}", sub_seg))
     if mount in REACT_MOUNT_PATHS and (
-        stripped in ("/", "", "/index.html") or is_model_monitor_route
+        stripped in ("/", "", "/index.html") or is_model_monitor_route or is_app_portal_deeplink
     ):
         return _serve_react_entry()
 

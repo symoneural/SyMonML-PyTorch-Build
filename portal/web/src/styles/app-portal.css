@@ -30,6 +30,8 @@
 .sp-app-card:hover, .sp-app-card:focus-visible { background: var(--surface-2); }
 .sp-app-card:active { background: var(--surface-3); }
 .sp-app-card:disabled { cursor: progress; }
+.sp-app-card.sp-app-unavailable { opacity: 0.62; cursor: not-allowed; }
+.sp-app-card.sp-app-unavailable .sp-open { color: var(--fg-secondary); }
 .sp-icon {
   flex-shrink: 0; width: 52px; height: 52px; display: grid; place-items: center;
   background: var(--surface-3); border-radius: 14px; color: var(--fg-strong);
