@@ -1,19 +1,17 @@
-"""Shared SyMoNeuRaL design-system tokens and portfolio metadata for engine apps."""
+"""Engine-app portfolio metadata and `/api/apps/theme.css` adapter using canonical `shared.design` tokens."""
 from __future__ import annotations
 
+import sys
+from pathlib import Path
 from typing import Any
 
-SYMON_DESIGN_TOKENS: dict[str, str] = {
-    "bg": "#171715",
-    "surface": "#1e1e1c",
-    "surface_elevated": "#262623",
-    "border": "#2e2e2a",
-    "fg": "#eceae4",
-    "fg_secondary": "#a8a49b",
-    "green": "#2dbe60",
-    "amber": "#e5a03c",
-    "danger": "#d9534f",
-}
+_STACK_ROOT = str(Path(__file__).resolve().parents[2])
+if _STACK_ROOT not in sys.path:
+    sys.path.insert(0, _STACK_ROOT)
+
+from shared.design import load_app_theme_tokens  # noqa: E402
+
+SYMON_DESIGN_TOKENS: dict[str, str] = load_app_theme_tokens()
 
 PORTFOLIO_SURFACES: dict[str, dict[str, Any]] = {
     "ravencalc": {
@@ -56,8 +54,8 @@ PORTFOLIO_SURFACES: dict[str, dict[str, Any]] = {
 
 
 def render_shared_theme_css() -> str:
-    """Return canonical warm-charcoal editorial CSS tokens aligned with the SyMoNeuRaL portal."""
-    t = SYMON_DESIGN_TOKENS
+    """Return canonical warm-charcoal editorial CSS tokens sourced from `portal/design/symon-design-tokens.json`."""
+    t = load_app_theme_tokens()
     return "\n".join(
         [
             ":root {",

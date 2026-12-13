@@ -37,7 +37,7 @@ Every architectural principle below applies recursively from top-level topology 
 10. **Functional Ownership Over Feature or Initiative Grouping:** Functional ownership always takes precedence over feature, initiative, or prompt grouping across every domain (`training`, `inference`, `image generation`, `coding`, `RavenCalc`, `storage`, `MCP`, `hardware integration`, `learning`, etc.).
     - Extend SymonStack's established authoritative functional root layers (for example `engine/app/<domain>/` or `engine/<domain>/`, `engine/api/routes/`, `shared/`, `portal/`, `bridges/`, `training/`, `platform/`, `scripts/`, `tests/`, `docs/<domain>/`) rather than creating a parallel feature hierarchy with duplicated sub-layers (such as `<feature>/{engine,api,services,tests,docs}/`).
     - Apply this rule recursively: keep tests in `tests/` (or canonical package test suites where packaging requires), operational scripts in `scripts/`, CSS/UI primitives grouped by UI layer rather than historical rollout waves, and cross-zone utilities in `shared/`.
-    - **Independent Boundaries:** Preserve genuinely independent applications, packages, and upstream trees (`engine/cpp/src/llama.cpp/`, `portal/app/apple/*`, `portal/app/android/SymonTV/`, `bridges/sdks/*`, `bridges/mcp-inputs/symon-{trade,weather}/`, and standalone-packaged `engine/app/remix/`), keeping their build/packaging/license boundaries intact rather than forcing artificial assimilation.
+    - **Independent Boundaries:** Preserve genuinely independent applications, packages, firmware targets, and upstream trees (`engine/cpp/src/llama.cpp/`, `portal/app/apple/*`, `portal/app/android/SymonTV/`, `bridges/sdks/*`, `bridges/mcp-inputs/symon-{trade,weather}/`, `firmware/symon-mining-os/`, and standalone-packaged `engine/app/remix/`), keeping their build/packaging/license boundaries intact rather than forcing artificial assimilation.
 
 ## 3. Root-Level Directory Responsibilities
 
@@ -54,4 +54,5 @@ Every architectural principle below applies recursively from top-level topology 
 | `tests/` | Centralized verification suites (unit, integration, API, UI/browser, governance, and benchmark verification) organized by subsystem/domain. | Verification suite |
 | `docs/` | Canonical architectural coverage ledger, executive dashboards, security audits, storage specs, and domain documentation (`docs/<domain>/`). | Documentation layer |
 | `systemd/` | Systemd unit definitions, service wrappers, and drop-in hardening templates. | Host service configuration |
+| `firmware/` | Cross-compiled embedded targets & dual-license BSP isolation (`firmware/symon-mining-os/`: C `symon-minerd-ctl`, Yocto `.bb`, DTS, U-Boot FIT, QEMU VM harness). | Independent embedded target |
 | `.worktrees/` | Ephemeral git worktree checkouts for isolated concurrent development (gitignored; never treated as source ownership). | Ephemeral dev isolation |

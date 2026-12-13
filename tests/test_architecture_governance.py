@@ -86,6 +86,7 @@ class ArchitectureGovernanceTests(unittest.TestCase):
             "tests/",
             "docs/",
             "systemd/",
+            "firmware/",
             ".worktrees/",
         ):
             self.assertIn(root_dir, body, f"Rule root responsibility table missing {root_dir!r}")
@@ -170,6 +171,7 @@ class ArchitectureGovernanceTests(unittest.TestCase):
             "platform/factory/",
             "scripts/",
             "systemd/",
+            "firmware/",
             "tests/",
             "docs/",
             ".agents/rules/architecture.md",

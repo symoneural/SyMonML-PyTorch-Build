@@ -1,14 +1,7 @@
 """
-learn_by_interaction/modalities/vision.py — Native Local Vision I/O Adapter
-===========================================================================
-Brings visual context (image files, desktop screenshots, and live webcam frames)
-directly into `learn_by_interaction/live_teach.py` and archives every frame under
-`learn_by_interaction/sessions/frames/` for future native ViT/SigLIP projector training!
-
-Extraction pipeline (gracefully adapts to installed local tools):
-  1. Image properties (resolution, aspect ratio, average brightness & color tone) via PIL/numpy
-  2. Local OCR text extraction via `tesseract` (reads code, terminal errors, docs on screen!)
-  3. Optional local captioning via HuggingFace BLIP/Florence if installed
+training/engines/multimodal_omni/modalities/vision.py — Isolated Local Vision Adapter
+====================================================================================
+Self-contained multimodal training helper capturing image stats and local OCR.
 """
 
 from __future__ import annotations

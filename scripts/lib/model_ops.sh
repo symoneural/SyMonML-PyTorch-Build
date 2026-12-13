@@ -2,7 +2,7 @@
 # ==============================================================================
 # scripts/lib/model_ops.sh — Shared Per-Model Build, Training & Commissioning Ops
 # Parameterized by MODEL_ID (`symon-*`) reading training/<model_id>/recipe.json.
-# Sourced by scripts/<model_id>/01_preflight.sh .. 05_commission.sh.
+# Invoked via scripts/symon_model_ops.sh <model_id> <step>.
 # ==============================================================================
 set -euo pipefail
 
@@ -12,11 +12,20 @@ symon_stack_root() {
 
 symon_python() {
     local root="$1"
-    if [[ -x "${root}/.venv/bin/python" ]]; then
-        printf '%s\n' "${root}/.venv/bin/python"
-    else
-        command -v python3
+    if [[ -n "${SYMON_PYTHON:-}" && -x "${SYMON_PYTHON}" ]]; then
+        printf '%s\n' "${SYMON_PYTHON}"
+        return 0
     fi
+    for cand in \
+        "${root}/.venv/bin/python" \
+        "$(cd "${root}/../.." 2>/dev/null && pwd)/.venv/bin/python" \
+        "/home/google/SymonStack/.venv/bin/python"; do
+        if [[ -x "${cand}" ]]; then
+            printf '%s\n' "${cand}"
+            return 0
+        fi
+    done
+    command -v python3
 }
 
 symon_read_recipe_json() {

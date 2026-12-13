@@ -1,20 +1,8 @@
 """
-learn_by_interaction/modalities/telemetry.py — Native User-Device Telemetry Adapter
-====================================================================================
-Collects live, privacy-local hardware & environment telemetry directly from the
-user's Linux device using Python stdlib + `nvidia-smi` (zero extra pip packages!):
-  - Local time & hostname / OS / desktop session
-  - CPU load average & core count
-  - System RAM used / total
-  - Disk free / total
-  - GPU name, utilization %, temperature C, power W, VRAM used / total
-  - Battery % & charging status (when running on a laptop / mobile edge device)
-
-Used in two ways:
-  1. Compact `[Device Context: ...]` prompt prefix when `--telemetry` or `/telemetry`
-     is active so the model stays situationally aware.
-  2. Structured JSON snapshot archived in `sessions/interactions.jsonl` and checked
-     privately by `capacity_monitor.py` for sysadmin upgrade advisories.
+training/engines/multimodal_omni/modalities/telemetry.py — Isolated Device Telemetry Helper
+==========================================================================================
+Collects local hardware telemetry using Python stdlib + `nvidia-smi` inside the
+self-contained training environment (no `engine/` or `shared/` imports).
 """
 
 from __future__ import annotations

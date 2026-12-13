@@ -183,16 +183,17 @@ Every tracked root-level directory (`11` total) plus `.worktrees/` has a single 
 | Root Directory | Functional Responsibility | Independent Exceptions Preserved |
 | :--- | :--- | :--- |
 | `.agents/` | Rules, methodology skills, references, Git checkpoint policy | Third-party Stripe vendor skill packs |
-| `shared/` | Zone-neutral IPC (`shared/ipc/`) and storage CLI (`shared/storage/`) primitives | — |
+| `shared/` | Zone-neutral IPC (`shared/ipc/`), design token loader (`shared/design/`), and storage CLI (`shared/storage/`) primitives | — |
 | `engine/` | Execution API/routes/hooks (`engine/api/`), integrated apps (`engine/app/`), CUDA runtime (`engine/cpp/`), storage config (`engine/storage/`) | Upstream `engine/cpp/src/llama.cpp/`, standalone-packaged `engine/app/remix/` |
 | `portal/` | Flask gateway (`portal/flask_app.py`), React web client (`portal/web/`), design tokens (`portal/design/`) | Native Apple apps (`portal/app/apple/*`) & Android TV (`portal/app/android/SymonTV/`) |
 | `bridges/` | MCP servers (`bridges/mcp-inputs/`, `bridges/mcp-outputs/`) and client SDKs | Standalone SDK packages (`bridges/sdks/{rs,python,ts,swift}/`, frozen `experimental/`) & standalone MCP packages (`symon-{trade,weather}`) |
 | `training/` | Model architectures (`training/engines/`), recipes, datasets, checkpoints, evals (`training/symon-27b/` keeps `finetune_symon27b.py` + `benchmark_symon27b.py`) | Historical commissioning PDFs/receipts (`training/docs/`) referenced cleanly by `PROJECT-MAP.md` |
 | `platform/` | Capability catalog, App Factory templates (`platform/factory/`), domain skills & agents | — |
-| `scripts/` | Operational CLI launchers, deploy/rollback, host hardening, storage sync (`scripts/symon-*/` thin wrappers retained for `Makefile` & doc parity) | — |
+| `scripts/` | Unified model CLI (`scripts/symon_model_ops.sh`), coder ladder (`scripts/training/symon-14b-coder-ladder/`), deploy/rollback, host hardening, storage sync | — |
 | `tests/` | Unit, contract, E2E browser, governance, and cross-stack benchmarks (`tests/benchmarks/`) | — |
-| `docs/` | Canonical architectural coverage ledger, executive dashboard, architecture & security specs | — |
+| `docs/` | Canonical architectural coverage ledger, executive dashboard, specs, and archived logs (`docs/archive/`) | — |
 | `systemd/` | Host unit files, env wrappers, hardening drop-ins | — |
+| `firmware/` | Embedded C/DTS/U-Boot/Yocto mining OS (`firmware/symon-mining-os/`) under dual-license rules | Independent embedded BSP target |
 | `.worktrees/` | Gitignored ephemeral parallel dev checkouts | Exempt sandbox isolation |
 
 **Feature-First Audit Disposition Summary:**

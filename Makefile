@@ -118,8 +118,8 @@ visual-check:
 
 visual-asap-dry:
 	@for mid in symon-sticker symon-upscale symon-generate symon-restyle; do \
-		SYMON_TRAINING_DEVICE=cpu bash "$(STACK_ROOT)/scripts/$${mid}/01_preflight.sh" && \
-		SYMON_TRAINING_DEVICE=cpu bash "$(STACK_ROOT)/scripts/$${mid}/03_train.sh" check || exit 1; \
+		SYMON_TRAINING_DEVICE=cpu bash "$(STACK_ROOT)/scripts/symon_model_ops.sh" "$${mid}" preflight && \
+		SYMON_TRAINING_DEVICE=cpu bash "$(STACK_ROOT)/scripts/symon_model_ops.sh" "$${mid}" train check || exit 1; \
 	done
 
 test: test-training test-stack test-unit test-preflight

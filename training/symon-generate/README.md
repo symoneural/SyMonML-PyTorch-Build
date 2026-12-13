@@ -16,9 +16,9 @@
 ## Quick Commands (`.venv` Integrated)
 
 ```bash
-bash scripts/symon-generate/01_preflight.sh
-bash scripts/symon-generate/02_prepare_data.sh
-bash scripts/symon-generate/03_train.sh smoke       # or 'run' for full CUDA BF16 training
-bash scripts/symon-generate/04_export_and_verify.sh
-bash scripts/symon-generate/05_commission.sh
+bash scripts/symon_model_ops.sh symon-generate preflight
+bash scripts/symon_model_ops.sh symon-generate prepare
+bash scripts/symon_model_ops.sh symon-generate train smoke       # or 'run' for full CUDA BF16 training
+bash scripts/symon_model_ops.sh symon-generate export
+bash scripts/symon_model_ops.sh symon-generate commission
 ```

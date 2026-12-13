@@ -1,14 +1,7 @@
 """
-learn_by_interaction/modalities/voice.py — Native Local Voice I/O (STT + TTS)
-=============================================================================
-Provides local, privacy-preserving speech input & spoken replies with graceful
-auto-detection of installed Linux/Python backends:
-  - Mic recording : `arecord` (native ALSA) or Python `sounddevice` + `wave`
-  - Speech-to-Text: `faster_whisper` (fast GPU/CPU) or `openai-whisper`
-  - Text-to-Speech: `piper` (neural local TTS), `espeak-ng`, `espeak`, `spd-say`, or `pyttsx3`
-
-Every recorded clip is archived under `learn_by_interaction/sessions/audio/` so
-future audio-encoder / speech-token training tracks can reuse your real voice data.
+training/engines/multimodal_omni/modalities/voice.py — Isolated Local Voice Adapter
+==================================================================================
+Self-contained STT/TTS adapter for multimodal training sessions (zero `engine/` imports).
 """
 
 from __future__ import annotations

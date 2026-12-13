@@ -16,9 +16,9 @@
 ## Quick Commands (`.venv` Integrated)
 
 ```bash
-bash scripts/symon-restyle/01_preflight.sh
-bash scripts/symon-restyle/02_prepare_data.sh
-bash scripts/symon-restyle/03_train.sh smoke       # or 'run' for full CUDA BF16 training
-bash scripts/symon-restyle/04_export_and_verify.sh
-bash scripts/symon-restyle/05_commission.sh
+bash scripts/symon_model_ops.sh symon-restyle preflight
+bash scripts/symon_model_ops.sh symon-restyle prepare
+bash scripts/symon_model_ops.sh symon-restyle train smoke       # or 'run' for full CUDA BF16 training
+bash scripts/symon_model_ops.sh symon-restyle export
+bash scripts/symon_model_ops.sh symon-restyle commission
 ```

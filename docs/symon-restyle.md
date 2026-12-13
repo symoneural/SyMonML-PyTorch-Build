@@ -59,23 +59,23 @@ SymonStack/
 Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when claiming full NVIDIA 16 GB VRAM, and ensure no competing LLM trainer holds the GPU before launching CUDA runs:
 
 ```bash
-bash scripts/symon-restyle/01_preflight.sh
+bash scripts/symon_model_ops.sh symon-restyle preflight
 ```
 
 ### Step 2 — Prepare Owned Data & Manifest
 Creates `training/symon-restyle/{data,checkpoints,runs,exports}` and validates dataset provenance (`mvtec` strictly blocked):
 
 ```bash
-bash scripts/symon-restyle/02_prepare_data.sh
+bash scripts/symon_model_ops.sh symon-restyle prepare
 ```
 
 ### Step 3 — Train & Transfer Shared Symon Core (`.safetensors`)
 Controlled engineering optimizations (no shortcuts): mixed-precision `BF16` autocast, `channels_last` NHWC layout on Conv2d layers, TF32 tensor cores, and shared core `.safetensors` reuse:
 
 ```bash
-SYMON_TRAINING_DEVICE=cpu bash scripts/symon-restyle/03_train.sh check   # safe offline verification
-bash scripts/symon-restyle/03_train.sh smoke                             # short verified run + held-out eval + core export
-bash scripts/symon-restyle/03_train.sh run                               # full GPU BF16 run
+SYMON_TRAINING_DEVICE=cpu bash scripts/symon_model_ops.sh symon-restyle train check   # safe offline verification
+bash scripts/symon_model_ops.sh symon-restyle train smoke                             # short verified run + held-out eval + core export
+bash scripts/symon_model_ops.sh symon-restyle train run                               # full GPU BF16 run
 ```
 
 Monitor live progress at:
@@ -86,7 +86,7 @@ Monitor live progress at:
 Runs held-out verification and audits BF16 `.safetensors` artifacts under `training/symon-restyle/exports/`:
 
 ```bash
-bash scripts/symon-restyle/04_export_and_verify.sh
+bash scripts/symon_model_ops.sh symon-restyle export
 ```
 
 ---
@@ -94,7 +94,7 @@ bash scripts/symon-restyle/04_export_and_verify.sh
 ## 4. Commissioning & Activation
 
 ```bash
-bash scripts/symon-restyle/05_commission.sh
+bash scripts/symon_model_ops.sh symon-restyle commission
 ```
 
 Once held-out proof gates pass:

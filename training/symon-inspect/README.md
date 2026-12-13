@@ -16,9 +16,9 @@
 ## Quick Commands (`.venv` Integrated)
 
 ```bash
-bash scripts/symon-inspect/01_preflight.sh
-bash scripts/symon-inspect/02_prepare_data.sh
-bash scripts/symon-inspect/03_train.sh smoke       # or 'run' for full CUDA BF16 training
-bash scripts/symon-inspect/04_export_and_verify.sh
-bash scripts/symon-inspect/05_commission.sh
+bash scripts/symon_model_ops.sh symon-inspect preflight
+bash scripts/symon_model_ops.sh symon-inspect prepare
+bash scripts/symon_model_ops.sh symon-inspect train smoke       # or 'run' for full CUDA BF16 training
+bash scripts/symon_model_ops.sh symon-inspect export
+bash scripts/symon_model_ops.sh symon-inspect commission
 ```
