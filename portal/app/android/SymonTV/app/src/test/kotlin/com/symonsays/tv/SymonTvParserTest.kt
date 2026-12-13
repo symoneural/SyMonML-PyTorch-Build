@@ -25,7 +25,19 @@ class SymonTvParserTest {
           "host": {"ram_used_gb": 76.0, "ram_total_gb": 94.0, "ram_available_gb": 17.5, "cpu_percent": 31.2},
           "active_chat_model": {"active_backend": "cpp", "active_model_label": "Symon 27B", "build_note": "Apache-2.0 GPU"},
           "watchdog": {"pipeline": "coder_ladder_local_v1", "status": "running", "current_stage": "symon_coder_e_2960m", "latest_step": 340, "target_step": 30000, "latest_loss": 3.3838, "latest_val_loss": 6.5772, "updated_utc": "2026-12-11T20:00:00Z"},
-          "drives": [{"label": "/MinIO", "total_gb": 670.0, "used_gb": 96.0, "free_gb": 568.0, "pct_used": 15.0}],
+          "drives": [{"label": "/MinIO", "role": "minio_s3_nvme_store", "total_gb": 670.0, "used_gb": 0.1, "free_gb": 663.0, "pct_used": 0.1}],
+          "storage": {
+            "minio_bucket": {
+              "ok": true,
+              "bucket": "symon-model-training",
+              "object_count": 0,
+              "total_gib": 0.0,
+              "stranded_precutover_store": {"exists": true, "xl_meta_objects": 55, "total_gib": 67.4}
+            },
+            "unsynchronized_artifacts": {"training_weights": {"total_count": 23, "not_in_live_minio_count": 23, "not_in_live_minio_gib": 0.6}},
+            "backups": {"snapshot_count": 4},
+            "symoncloud": {"dev_storage": {"catalog_count": 12}}
+          },
           "billing": {"stripe": {"mode": "test"}, "revenue_usd": 250.0, "tokens_sold": 10000, "tokens_consumed": 1200, "inquiries_count": 2, "hardware_goal": {"target_usd": 3000.0, "progress_pct": 8.3}},
           "ide": {"remote_control": {"active": true, "instance": "symon-fiery-sky", "url": "https://antigravity.google.com"}}
         }
@@ -36,6 +48,12 @@ class SymonTvParserTest {
         assertEquals(340, parsed.watchdog?.latestStep)
         assertEquals("Symon 27B", parsed.activeChatModel?.label)
         assertEquals(1, parsed.drives.size)
+        assertEquals("minio_s3_nvme_store", parsed.drives.first().role)
+        assertEquals(0, parsed.storage?.minioLiveObjects)
+        assertEquals(55, parsed.storage?.strandedObjects)
+        assertEquals(23, parsed.storage?.unsyncedWeightCount)
+        assertEquals(4, parsed.storage?.backupSnapshotCount)
+        assertEquals(12, parsed.storage?.symoncloudCatalogCount)
         assertEquals(250.0, parsed.billing?.revenueUsd ?: 0.0, 0.01)
         assertEquals("symon-fiery-sky", parsed.remoteControl?.instance)
     }

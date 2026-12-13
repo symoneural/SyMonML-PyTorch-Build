@@ -153,12 +153,17 @@ struct OpsDashboardView: View {
                         }
                     }
 
-                    if let drives = ops.drives, !drives.isEmpty {
-                        Section("Drives & Cloud Move") {
-                            ForEach(drives) { drv in
+                    if (ops.drives != nil && !(ops.drives?.isEmpty ?? true)) || ops.storage != nil {
+                        Section("Physical Disks, MinIO & SymonCloud") {
+                            ForEach(ops.drives ?? []) { drv in
                                 VStack(alignment: .leading, spacing: 4) {
                                     HStack {
                                         Text(drv.label).font(.subheadline.monospaced().bold())
+                                        if let role = drv.role, !role.isEmpty {
+                                            Text(role)
+                                                .font(.caption2.monospaced())
+                                                .foregroundStyle(.secondary)
+                                        }
                                         Spacer()
                                         Text(String(format: "%.1f GB free (%.0f%%)", drv.freeGb, drv.pctUsed))
                                             .font(.caption.monospaced())
@@ -167,8 +172,38 @@ struct OpsDashboardView: View {
                                     ProgressView(value: drv.pctUsed, total: 100.0)
                                 }
                             }
+                            if let minio = ops.storage?.minioBucket {
+                                MetricRow(
+                                    label: "MinIO Live Bucket (\(minio.bucket))",
+                                    value: "\(minio.objectCount) objs · \(String(format: "%.2f", minio.totalGib)) GiB (\(minio.ok ? "online" : "offline"))"
+                                )
+                                if let stranded = minio.strandedPrecutoverStore, stranded.exists {
+                                    MetricRow(
+                                        label: "Pre-Cutover MinIO Backup",
+                                        value: "\(stranded.xlMetaObjects) objs · \(String(format: "%.2f", stranded.totalGib)) GiB (\(stranded.status))"
+                                    )
+                                }
+                            }
+                            if let weights = ops.storage?.unsynchronizedArtifacts?.trainingWeights {
+                                MetricRow(
+                                    label: "Unsynced Training Weights",
+                                    value: String(format: "%d / %d (%.2f GiB)", weights.notInLiveMinioCount, weights.totalCount, weights.notInLiveMinioGib)
+                                )
+                            }
+                            if let bk = ops.storage?.backups {
+                                MetricRow(
+                                    label: "SQLite WAL Backups",
+                                    value: "\(bk.snapshotCount) snapshots"
+                                )
+                            }
+                            if let devCloud = ops.storage?.symoncloud?.devStorage {
+                                MetricRow(
+                                    label: "SymonCloud 30 TB Catalog",
+                                    value: "\(devCloud.catalogCount) artifacts"
+                                )
+                            }
                             if let tail = ops.rcloneTail, !tail.isEmpty {
-                                Text(tail)
+                                Text("Personal Drive Bisync: \(tail)")
                                     .font(.caption2.monospaced())
                                     .foregroundStyle(.secondary)
                             }

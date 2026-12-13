@@ -104,10 +104,34 @@ object SymonTvJsonParser {
                         totalGb = d.optDouble("total_gb", 0.0),
                         usedGb = d.optDouble("used_gb", 0.0),
                         freeGb = d.optDouble("free_gb", 0.0),
-                        pctUsed = d.optDouble("pct_used", 0.0)
+                        pctUsed = d.optDouble("pct_used", 0.0),
+                        role = d.optString("role", "")
                     )
                 )
             }
+        }
+
+        val storageObj = obj.optJSONObject("storage")
+        val storage = storageObj?.let { st ->
+            val minio = st.optJSONObject("minio_bucket")
+            val stranded = minio?.optJSONObject("stranded_precutover_store")
+            val weights = st.optJSONObject("unsynchronized_artifacts")?.optJSONObject("training_weights")
+            val backups = st.optJSONObject("backups")
+            val symoncloud = st.optJSONObject("symoncloud")?.optJSONObject("dev_storage")
+            StorageBreakdownSummary(
+                minioBucketOk = minio?.optBoolean("ok", false) ?: false,
+                minioBucketName = minio?.optString("bucket", "symon-model-training") ?: "symon-model-training",
+                minioLiveObjects = minio?.optInt("object_count", 0) ?: 0,
+                minioLiveGib = minio?.optDouble("total_gib", 0.0) ?: 0.0,
+                strandedExists = stranded?.optBoolean("exists", false) ?: false,
+                strandedObjects = stranded?.optInt("xl_meta_objects", 0) ?: 0,
+                strandedGib = stranded?.optDouble("total_gib", 0.0) ?: 0.0,
+                unsyncedWeightCount = weights?.optInt("not_in_live_minio_count", 0) ?: 0,
+                totalWeightCount = weights?.optInt("total_count", 0) ?: 0,
+                unsyncedWeightGib = weights?.optDouble("not_in_live_minio_gib", 0.0) ?: 0.0,
+                backupSnapshotCount = backups?.optInt("snapshot_count", 0) ?: 0,
+                symoncloudCatalogCount = symoncloud?.optInt("catalog_count", 0) ?: 0
+            )
         }
 
         val billObj = obj.optJSONObject("billing")
@@ -141,6 +165,7 @@ object SymonTvJsonParser {
             activeChatModel = activeModel,
             watchdog = wd,
             drives = drives,
+            storage = storage,
             billing = billing,
             remoteControl = rc
         )

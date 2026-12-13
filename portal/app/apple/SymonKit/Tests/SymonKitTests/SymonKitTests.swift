@@ -193,6 +193,61 @@ final class SymonKitTests: XCTestCase {
             "backend": "cpp",
             "label": "Symon 27B",
             "build_note": "Apache-2.0 CPU"
+          },
+          "drives": [
+            {
+              "label": "/MinIO",
+              "role": "minio_s3_nvme_store",
+              "total_gb": 670.0,
+              "used_gb": 0.1,
+              "free_gb": 663.0,
+              "pct_used": 0.1
+            }
+          ],
+          "storage": {
+            "minio_bucket": {
+              "ok": true,
+              "alias": "local",
+              "bucket": "symon-model-training",
+              "mountpoint": "/MinIO",
+              "object_count": 0,
+              "total_bytes": 0,
+              "total_gib": 0.0,
+              "stranded_precutover_store": {
+                "exists": true,
+                "store_id": "pre_cutover_local_backup",
+                "bucket": "symon-model-training",
+                "xl_meta_objects": 55,
+                "total_bytes": 72372118407,
+                "total_gib": 67.4,
+                "status": "awaiting_verified_migration"
+              }
+            },
+            "unsynchronized_artifacts": {
+              "training_weights": {
+                "total_count": 23,
+                "total_gib": 0.6,
+                "not_in_live_minio_count": 23,
+                "not_in_live_minio_gib": 0.6
+              }
+            },
+            "backups": {
+              "snapshot_count": 4,
+              "latest_snapshot_id": "snap_001",
+              "latest_created_utc": "2026-12-13T00:00:00Z"
+            },
+            "symoncloud": {
+              "dev_storage": {
+                "remote": "symoncloud:SymonDev/",
+                "catalog_count": 12
+              },
+              "personal_gdrive_bisync": {
+                "mountpoint": "/SymonCloud",
+                "separate_from_minio_and_dev": true,
+                "free_gb": 141.0,
+                "pct_used": 70.0
+              }
+            }
           }
         }
         """.data(using: .utf8)!
@@ -204,6 +259,13 @@ final class SymonKitTests: XCTestCase {
         XCTAssertEqual(decoded.host?.ramAvailableGb, 12.3)
         XCTAssertEqual(decoded.host?.cpuCores, 20)
         XCTAssertEqual(decoded.activeChatModel?.label, "Symon 27B")
+        XCTAssertEqual(decoded.drives?.first?.role, "minio_s3_nvme_store")
+        XCTAssertEqual(decoded.storage?.minioBucket?.objectCount, 0)
+        XCTAssertEqual(decoded.storage?.minioBucket?.strandedPrecutoverStore?.xlMetaObjects, 55)
+        XCTAssertEqual(decoded.storage?.unsynchronizedArtifacts?.trainingWeights?.notInLiveMinioCount, 23)
+        XCTAssertEqual(decoded.storage?.backups?.snapshotCount, 4)
+        XCTAssertEqual(decoded.storage?.symoncloud?.devStorage?.catalogCount, 12)
+        XCTAssertEqual(decoded.storage?.symoncloud?.personalGdriveBisync?.separateFromMinioAndDev, true)
     }
 
     func testTrainingMonitorResponseDecoding() throws {

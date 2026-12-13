@@ -271,12 +271,28 @@ private fun OpsTvScreen(s: SymonTvUiState, vm: SymonTvViewModel) {
                     }
                     Spacer(Modifier.height(4.dp))
                     ops.drives.forEach { d ->
+                        val labelWithRole = if (d.role.isNotBlank()) "${d.label} (${d.role})" else d.label
                         TvProgressRow(
-                            label = d.label,
+                            label = labelWithRole,
                             rightText = "${String.format(Locale.US, "%.1f", d.freeGb)} GB free (${d.pctUsed.toInt()}%)",
                             fraction = (d.pctUsed / 100.0).toFloat(),
                             color = if (d.pctUsed > 85) TvAmber else TvEmerald
                         )
+                    }
+                    ops.storage?.let { st ->
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "MinIO Live: ${st.minioLiveObjects} objs (${String.format(Locale.US, "%.2f", st.minioLiveGib)} GiB) · Unsynced Weights: ${st.unsyncedWeightCount}/${st.totalWeightCount} · WAL Backups: ${st.backupSnapshotCount} · SymonCloud: ${st.symoncloudCatalogCount}",
+                            color = TvMuted,
+                            fontSize = 12.sp
+                        )
+                        if (st.strandedExists) {
+                            Text(
+                                text = "Pre-Cutover MinIO Backup: ${st.strandedObjects} objs (${String.format(Locale.US, "%.2f", st.strandedGib)} GiB) awaiting recovery",
+                                color = TvAmber,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
 

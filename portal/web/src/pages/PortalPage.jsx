@@ -804,7 +804,21 @@ export default function PortalPage({ activeTab = "readiness", modelId = "", isTr
                   <span key={cls} className="badge">Class {cls}: {cnt}</span>
                 ))}
                 <span className="badge">/home Free: {engOverview?.storage?.home_free_gb ?? "?"} GiB</span>
-                <span className="badge">SymonCloud Catalog: {engOverview?.storage?.symoncloud_catalog_count ?? 0}</span>
+                <span className="badge">
+                  Live MinIO: {engOverview?.storage?.storage_overview?.minio_bucket?.object_count ?? "?"} objs ({engOverview?.storage?.storage_overview?.minio_bucket?.total_gib ?? "?"} GiB)
+                </span>
+                {engOverview?.storage?.storage_overview?.minio_bucket?.stranded_precutover_store?.exists && (
+                  <span className="badge">
+                    Pre-Cutover Backup: {engOverview.storage.storage_overview.minio_bucket.stranded_precutover_store.xl_meta_objects} objs ({engOverview.storage.storage_overview.minio_bucket.stranded_precutover_store.total_gib} GiB)
+                  </span>
+                )}
+                <span className="badge">
+                  Unsynced Weights: {engOverview?.storage?.storage_overview?.unsynchronized_artifacts?.training_weights?.not_in_live_minio_count ?? "?"}
+                </span>
+                <span className="badge">
+                  WAL Backups: {engOverview?.storage?.storage_overview?.backups?.snapshot_count ?? 0}
+                </span>
+                <span className="badge">SymonCloud 30 TB Catalog: {engOverview?.storage?.symoncloud_catalog_count ?? 0}</span>
               </div>
             </div>
 

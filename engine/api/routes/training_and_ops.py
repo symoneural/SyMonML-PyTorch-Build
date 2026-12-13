@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
+from hooks.telemetry_hook import storage_overview
 from hooks.transport_switch import get_local_transport, transport_status
 from schemas import BackupRunRequest, BackupVerifyRequest, StartTrainingJobRequest
 
@@ -68,6 +69,19 @@ def build_router(rt: Any) -> APIRouter:
         raw = rt.list_artifacts()
         raw_bucket = str(raw.get("bucket") or "symon-model-training")
         bucket_name = raw_bucket.split("/", 1)[-1] if "/" in raw_bucket else raw_bucket
+        ov = storage_overview(
+            artifacts_result=raw,
+            backup_manager=getattr(rt, "backup_manager", None),
+            include_bisync_tail=False,
+        )
+        disk_map = {d["label"]: d for d in ov.get("physical_disks") or []}
+        storage_summary = {
+            "physical_disk": disk_map.get("/MinIO") or {},
+            "stranded_precutover_store": (ov.get("minio_bucket") or {}).get("stranded_precutover_store") or {},
+            "unsynced_local_weights": (ov.get("unsynchronized_artifacts") or {}).get("training_weights") or {},
+            "backups": ov.get("backups") or {},
+            "symoncloud": (ov.get("symoncloud") or {}).get("dev_storage") or {},
+        }
 
         if not raw.get("ok"):
             return {
@@ -79,6 +93,7 @@ def build_router(rt: Any) -> APIRouter:
                 "total_gib": 0.0,
                 "tracks": [],
                 "items": [],
+                "storage_summary": storage_summary,
                 "error": "Checkpoint storage is currently unavailable.",
             }
 
@@ -126,6 +141,7 @@ def build_router(rt: Any) -> APIRouter:
             "total_gib": round(total_bytes / (1024**3), 2),
             "tracks": tracks,
             "items": items,
+            "storage_summary": storage_summary,
         }
 
     @router.get("/api/admin/backups")
@@ -309,7 +325,6 @@ def build_router(rt: Any) -> APIRouter:
         arch_doc = _safe_json(plat_dir / "factory" / "archetypes.json")
         bench_doc = _safe_json(plat_dir / "factory" / "pilot-benchmarks.json")
         train_doc = _safe_json(stack_root / "training" / "registry.json")
-        cloud_cat = _safe_json(Path("/home/google/SymonBuilds/.symoncloud-catalog.json"))
         apple_chk = _safe_json(plat_dir / "mobile" / "apple-appstore-checklist.json")
         play_chk = _safe_json(plat_dir / "mobile" / "google-play-checklist.json")
         factory_cat = _safe_json(docs_dir / "APP-FACTORY-CATALOG.json")
@@ -317,14 +332,17 @@ def build_router(rt: Any) -> APIRouter:
 
         agents = sorted(p.stem for p in (plat_dir / "agents").glob("*.md")) if (plat_dir / "agents").is_dir() else []
         skills = sorted(p.parent.name for p in (plat_dir / "skills").glob("*/SKILL.md")) if (plat_dir / "skills").is_dir() else []
-        signed_ipas = []
-        signed_dir = Path("/home/google/SymonBuilds/signed")
-        if signed_dir.is_dir():
-            for fp in sorted(signed_dir.glob("*.ipa")):
-                signed_ipas.append({"name": fp.name, "bytes": fp.stat().st_size})
 
-        home_free_gb = round(shutil.disk_usage("/home").free / (1024**3), 1)
-        root_free_gb = round(shutil.disk_usage("/").free / (1024**3), 1)
+        ov = storage_overview(
+            list_artifacts_fn=rt.list_artifacts,
+            backup_manager=getattr(rt, "backup_manager", None),
+            include_bisync_tail=False,
+        )
+        disk_map = {d["label"]: d for d in ov.get("physical_disks") or []}
+        home_free_gb = (disk_map.get("/home") or {}).get("free_gb") or round(shutil.disk_usage("/home").free / (1024**3), 1)
+        root_free_gb = (disk_map.get("/") or {}).get("free_gb") or round(shutil.disk_usage("/").free / (1024**3), 1)
+        dev_cloud = (ov.get("symoncloud") or {}).get("dev_storage") or {}
+        signed_ipas = (ov.get("unsynchronized_artifacts") or {}).get("staged_signed_ipas") or []
 
         return {
             "ok": True,
@@ -353,9 +371,10 @@ def build_router(rt: Any) -> APIRouter:
             "storage": {
                 "home_free_gb": home_free_gb,
                 "root_free_gb": root_free_gb,
-                "symoncloud_catalog_count": len(cloud_cat.get("artifacts", [])),
-                "symoncloud_updated_utc": cloud_cat.get("updated_utc", ""),
+                "symoncloud_catalog_count": dev_cloud.get("catalog_count", 0),
+                "symoncloud_updated_utc": dev_cloud.get("updated_utc", ""),
                 "signed_ipas": signed_ipas,
+                "storage_overview": ov,
             },
             "distribution_gates": {
                 "apple": apple_chk.get("release_gates", []),
@@ -605,12 +624,18 @@ def build_router(rt: Any) -> APIRouter:
 
     @router.get("/api/admin/telemetry", dependencies=[Depends(rt.require_admin_auth)])
     def admin_telemetry() -> dict[str, Any]:
+        minio_res = rt.list_artifacts()
         return {
             "audience": "sysadmin_only",
             "gpu": rt.gpu_telemetry(),
             "model": rt.model_hook.status(),
             "cpp": rt.cpp_health(),
-            "minio": rt.list_artifacts(),
+            "minio": minio_res,
+            "storage": storage_overview(
+                artifacts_result=minio_res,
+                backup_manager=getattr(rt, "backup_manager", None),
+                include_bisync_tail=False,
+            ),
             "modalities": rt.teach_hook.modality_capabilities(),
             "advisories": rt.read_advisories(limit=20),
             "ports": rt.scan_stack_ports(),
@@ -620,34 +645,14 @@ def build_router(rt: Any) -> APIRouter:
     @router.get("/api/admin/ops/overview", dependencies=[Depends(rt.require_admin_auth)])
     def admin_ops_overview() -> dict[str, Any]:
         """Unified owner/admin operational snapshot for the SymonOps iPhone app and Admin console."""
-        drives: list[dict[str, Any]] = []
-        for label, mount_path in (("/MinIO", "/MinIO"), ("/SymonCloud", "/SymonCloud"), ("/", "/"), ("/home", "/home")):
-            p = Path(mount_path)
-            if p.exists():
-                try:
-                    du = shutil.disk_usage(p)
-                    drives.append(
-                        {
-                            "label": label,
-                            "total_gb": round(du.total / (1024**3), 1),
-                            "used_gb": round(du.used / (1024**3), 1),
-                            "free_gb": round(du.free / (1024**3), 1),
-                            "pct_used": round((du.used / du.total) * 100.0, 1) if du.total else 0.0,
-                        }
-                    )
-                except OSError:
-                    pass
-
+        ov = storage_overview(
+            list_artifacts_fn=rt.list_artifacts,
+            backup_manager=getattr(rt, "backup_manager", None),
+            include_bisync_tail=True,
+        )
+        drives = ov.get("physical_disks") or []
+        rclone_tail = ((ov.get("symoncloud") or {}).get("personal_gdrive_bisync") or {}).get("log_tail") or ""
         watchdog_data = _safe_json(Path(rt._STACK_ROOT) / "training" / "watchdog_status.json")
-
-        rclone_tail = ""
-        rc_log = Path("/SymonCloud/cache/rclone/move-bisync.log")
-        if rc_log.is_file():
-            try:
-                lines = rc_log.read_text(encoding="utf-8", errors="replace").splitlines()[-5:]
-                rclone_tail = "\n".join(lines)
-            except Exception:
-                pass
 
         return {
             "ok": True,
@@ -663,6 +668,7 @@ def build_router(rt: Any) -> APIRouter:
             "training": rt.training_hook.active_or_latest_metrics(),
             "watchdog": watchdog_data,
             "drives": drives,
+            "storage": ov,
             "rclone_tail": rclone_tail,
             "billing": rt.billing_hook.admin_summary(),
             "ports": rt.scan_stack_ports(),

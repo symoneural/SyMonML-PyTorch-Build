@@ -287,3 +287,250 @@ def scan_stack_ports() -> list[dict]:
             }
         )
     return entries
+
+
+_MOUNT_SPECS: tuple[tuple[str, str, str], ...] = (
+    ("/MinIO", "/MinIO", "minio_s3_nvme_store"),
+    ("/SymonCloud", "/SymonCloud", "personal_gdrive_bisync_cache"),
+    ("/", "/", "os_root_nvme"),
+    ("/home", "/home", "local_nvme_execution_tier"),
+)
+_WEIGHT_SUFFIXES = (".pt", ".bin", ".safetensors", ".gguf")
+_WEIGHT_SKIP_DIRS = {".git", ".pytest_cache", "__pycache__"}
+
+
+def _sanitize_storage_error(raw_err: str) -> str:
+    txt = str(raw_err or "").strip()
+    if not txt:
+        return ""
+    for forbidden in ("127.0.0.1", "localhost", ":9000", ":9001", "/home/google", "minio-data", "MINIO_ROOT", "accessKey", "secretKey"):
+        if forbidden in txt:
+            return "Checkpoint storage is currently unavailable."
+    return txt[:240]
+
+
+def physical_disks_usage(mount_specs: tuple[tuple[str, str, str], ...] | None = None) -> list[dict]:
+    """Return physical filesystem measurements with explicit storage tier roles."""
+    specs = mount_specs if mount_specs is not None else _MOUNT_SPECS
+    drives: list[dict] = []
+    for label, mount_path, role in specs:
+        p = Path(mount_path)
+        if not p.exists():
+            continue
+        try:
+            du = shutil.disk_usage(p)
+        except OSError:
+            continue
+        drives.append(
+            {
+                "label": label,
+                "mountpoint": str(mount_path),
+                "role": role,
+                "total_gb": round(du.total / (1024**3), 1),
+                "used_gb": round(du.used / (1024**3), 1),
+                "free_gb": round(du.free / (1024**3), 1),
+                "pct_used": round((du.used / du.total) * 100.0, 1) if du.total else 0.0,
+            }
+        )
+    return drives
+
+
+def _scan_training_weights_fast(training_root: Path, live_keys: set[str]) -> dict:
+    """Summarize local weight files vs live MinIO keys without reading multi-GB file bytes."""
+    if not training_root.is_dir():
+        return {
+            "total_count": 0,
+            "total_bytes": 0,
+            "total_gib": 0.0,
+            "not_in_live_minio_count": 0,
+            "not_in_live_minio_bytes": 0,
+            "not_in_live_minio_gib": 0.0,
+            "sample_missing_keys": [],
+        }
+
+    total_count = 0
+    total_bytes = 0
+    missing_count = 0
+    missing_bytes = 0
+    missing_samples: list[str] = []
+
+    for cur, dirs, files in os.walk(training_root):
+        dirs[:] = sorted(d for d in dirs if d not in _WEIGHT_SKIP_DIRS and not d.startswith(".venv"))
+        for fname in sorted(files):
+            if not fname.endswith(_WEIGHT_SUFFIXES):
+                continue
+            full = Path(cur) / fname
+            try:
+                sz = full.stat().st_size
+            except OSError:
+                continue
+            rel = str(full.relative_to(training_root))
+            total_count += 1
+            total_bytes += sz
+            if rel not in live_keys:
+                missing_count += 1
+                missing_bytes += sz
+                if len(missing_samples) < 10:
+                    missing_samples.append(rel)
+
+    return {
+        "total_count": total_count,
+        "total_bytes": total_bytes,
+        "total_gib": round(total_bytes / (1024**3), 2),
+        "not_in_live_minio_count": missing_count,
+        "not_in_live_minio_bytes": missing_bytes,
+        "not_in_live_minio_gib": round(missing_bytes / (1024**3), 2),
+        "sample_missing_keys": missing_samples,
+    }
+
+
+def storage_overview(
+    *,
+    artifacts_result: dict | None = None,
+    list_artifacts_fn=None,
+    backup_manager=None,
+    training_root: Path | None = None,
+    stranded_dir: Path | None = None,
+    catalog_path: Path | None = None,
+    bisync_log_path: Path | None = None,
+    signed_dir: Path | None = None,
+    include_bisync_tail: bool = True,
+) -> dict:
+    """Build unified authoritative storage breakdown separating disks, MinIO, backups, and SymonCloud."""
+    from shared.storage.minio_cli import list_artifacts as default_list_artifacts
+    from shared.storage.minio_recovery import inspect_stranded_store_summary
+
+    disks = physical_disks_usage()
+    disk_by_label = {d["label"]: d for d in disks}
+
+    raw = artifacts_result
+    if raw is None:
+        fn = list_artifacts_fn if list_artifacts_fn is not None else default_list_artifacts
+        try:
+            raw = fn()
+        except Exception as exc:
+            raw = {"ok": False, "bucket": "local/symon-model-training", "error": str(exc), "items": []}
+
+    raw_bucket = str(raw.get("bucket") or "local/symon-model-training")
+    if "/" in raw_bucket:
+        alias_name, bucket_name = raw_bucket.split("/", 1)
+    else:
+        alias_name, bucket_name = "local", raw_bucket
+
+    live_items = raw.get("items") or []
+    live_bytes = sum(int(it.get("size_bytes") or 0) for it in live_items)
+    live_keys = {str(it.get("key") or "").lstrip("/") for it in live_items if it.get("key")}
+
+    live_root = Path(os.environ.get("SYMON_LIVE_ROOT", "/home/google/SymonStack"))
+    eff_training = Path(
+        training_root
+        or os.environ.get("SYMON_TRAINING_ROOT")
+        or (live_root / "training" if (live_root / "training").is_dir() else TRAINING_ROOT)
+    )
+    eff_stranded = Path(stranded_dir or os.environ.get("SYMON_STRANDED_MINIO_DIR") or (live_root / "engine/storage/minio-data"))
+    eff_catalog = Path(catalog_path or os.environ.get("SYMON_SYMONCLOUD_CATALOG", "/home/google/SymonBuilds/.symoncloud-catalog.json"))
+    eff_signed = Path(signed_dir or os.environ.get("SYMON_SIGNED_DIR", "/home/google/SymonBuilds/signed"))
+    eff_bisync = Path(bisync_log_path or os.environ.get("SYMON_BISYNC_LOG", "/SymonCloud/cache/rclone/move-bisync.log"))
+
+    stranded_raw = inspect_stranded_store_summary(eff_stranded, bucket=bucket_name)
+    weights_summary = _scan_training_weights_fast(eff_training, live_keys)
+
+    signed_ipas: list[dict] = []
+    if eff_signed.is_dir():
+        for fp in sorted(eff_signed.glob("*.ipa")):
+            try:
+                signed_ipas.append({"name": fp.name, "bytes": fp.stat().st_size})
+            except OSError:
+                continue
+
+    backups_summary: dict = {
+        "snapshot_count": 0,
+        "latest_snapshot_id": "",
+        "latest_created_utc": "",
+        "live_database_count": 0,
+        "total_snapshot_bytes": 0,
+        "scheduler_running": False,
+    }
+    if backup_manager is not None:
+        try:
+            bk = backup_manager.list_backups()
+            snaps = bk.get("snapshots") or []
+            latest = snaps[0] if snaps else {}
+            total_bk_bytes = sum(
+                int(db.get("size_bytes") or 0)
+                for snap in snaps
+                for db in (snap.get("databases") or [])
+            )
+            backups_summary = {
+                "snapshot_count": int(bk.get("snapshot_count") or len(snaps)),
+                "latest_snapshot_id": str(latest.get("snapshot_id") or ""),
+                "latest_created_utc": str(latest.get("created_utc") or ""),
+                "live_database_count": len(bk.get("live_databases") or []),
+                "total_snapshot_bytes": total_bk_bytes,
+                "scheduler_running": bool(bk.get("scheduler_running", False)),
+            }
+        except Exception:
+            pass
+
+    cloud_cat: dict = {}
+    if eff_catalog.is_file():
+        try:
+            parsed = json.loads(eff_catalog.read_text(encoding="utf-8"))
+            if isinstance(parsed, dict):
+                cloud_cat = parsed
+        except Exception:
+            pass
+    catalog_artifacts = cloud_cat.get("artifacts") or []
+    catalog_bytes = sum(int(a.get("size_bytes") or a.get("bytes") or 0) for a in catalog_artifacts if isinstance(a, dict))
+
+    rclone_tail = ""
+    if include_bisync_tail and eff_bisync.is_file():
+        try:
+            rclone_tail = "\n".join(eff_bisync.read_text(encoding="utf-8", errors="replace").splitlines()[-5:])
+        except Exception:
+            pass
+
+    cloud_disk = disk_by_label.get("/SymonCloud")
+    return {
+        "physical_disks": disks,
+        "minio_bucket": {
+            "ok": bool(raw.get("ok")),
+            "alias": alias_name,
+            "bucket": bucket_name,
+            "mountpoint": "/MinIO",
+            "object_count": len(live_items),
+            "total_bytes": live_bytes,
+            "total_gib": round(live_bytes / (1024**3), 2),
+            "error": "" if raw.get("ok") else _sanitize_storage_error(str(raw.get("error") or "Checkpoint storage is currently unavailable.")),
+            "stranded_precutover_store": {
+                "exists": bool(stranded_raw.get("exists")),
+                "store_id": "pre_cutover_local_backup",
+                "bucket": bucket_name,
+                "xl_meta_objects": int(stranded_raw.get("xl_meta_objects") or 0),
+                "total_bytes": int(stranded_raw.get("logical_or_tree_bytes") or 0),
+                "total_gib": float(stranded_raw.get("logical_or_tree_gib") or 0.0),
+                "status": str(stranded_raw.get("status") or "absent"),
+            },
+        },
+        "unsynchronized_artifacts": {
+            "training_weights": weights_summary,
+            "staged_signed_ipas": signed_ipas,
+        },
+        "backups": backups_summary,
+        "symoncloud": {
+            "dev_storage": {
+                "remote": "symoncloud:SymonDev/",
+                "catalog_count": len(catalog_artifacts),
+                "total_bytes": catalog_bytes,
+                "total_gib": round(catalog_bytes / (1024**3), 2),
+                "updated_utc": str(cloud_cat.get("updated_utc") or ""),
+            },
+            "personal_gdrive_bisync": {
+                "mountpoint": "/SymonCloud",
+                "separate_from_minio_and_dev": True,
+                "free_gb": cloud_disk.get("free_gb") if cloud_disk else None,
+                "pct_used": cloud_disk.get("pct_used") if cloud_disk else None,
+                "log_tail": rclone_tail,
+            },
+        },
+    }

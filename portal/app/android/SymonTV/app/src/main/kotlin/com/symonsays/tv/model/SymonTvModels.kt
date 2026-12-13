@@ -41,7 +41,23 @@ data class DriveSummary(
     val totalGb: Double,
     val usedGb: Double,
     val freeGb: Double,
-    val pctUsed: Double
+    val pctUsed: Double,
+    val role: String = ""
+)
+
+data class StorageBreakdownSummary(
+    val minioBucketOk: Boolean,
+    val minioBucketName: String,
+    val minioLiveObjects: Int,
+    val minioLiveGib: Double,
+    val strandedExists: Boolean,
+    val strandedObjects: Int,
+    val strandedGib: Double,
+    val unsyncedWeightCount: Int,
+    val totalWeightCount: Int,
+    val unsyncedWeightGib: Double,
+    val backupSnapshotCount: Int,
+    val symoncloudCatalogCount: Int
 )
 
 data class WatchdogSummary(
@@ -107,6 +123,7 @@ data class OpsOverview(
     val activeChatModel: ActiveChatModelSummary?,
     val watchdog: WatchdogSummary?,
     val drives: List<DriveSummary>,
+    val storage: StorageBreakdownSummary? = null,
     val billing: BillingSummary?,
     val remoteControl: IdeRemoteControl?
 )

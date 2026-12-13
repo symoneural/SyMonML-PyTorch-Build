@@ -10,6 +10,13 @@ export default function AdminMinioTab({
   setMinioCategory,
   groupedMinio,
 }) {
+  const summary = minioData.storage_summary || null;
+  const disk = summary?.physical_disk || null;
+  const stranded = summary?.stranded_precutover_store || null;
+  const unsynced = summary?.unsynced_local_weights || null;
+  const backups = summary?.backups || null;
+  const symoncloud = summary?.symoncloud || null;
+
   return (
     <section id="minio-browser" aria-label="MinIO Read-Only Checkpoint Browser">
       <div className="compact-card" style={{ marginBottom: 12 }}>
@@ -26,9 +33,43 @@ export default function AdminMinioTab({
           </span>
           <span className="badge">read-only</span>
           <span className="mono" style={{ fontSize: 12, color: "var(--fg-secondary)" }}>
-            {minioData.count} objects · {minioData.total_gib} GiB · {minioData.tracks.length} tracks
+            Live bucket: {minioData.count} objects · {minioData.total_gib} GiB · {minioData.tracks.length} tracks
           </span>
         </div>
+
+        {summary && (
+          <div
+            className="admin-row-meta"
+            data-minio-storage-tiers="1"
+            style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--border-subtle)" }}
+          >
+            {disk?.free_gb != null && (
+              <span className="badge">
+                /MinIO Disk: {disk.free_gb} / {disk.total_gb} GiB free ({disk.pct_used}% used)
+              </span>
+            )}
+            {stranded?.exists && (
+              <span className="badge" title="Pre-cutover store awaiting verified SHA-256 recovery">
+                Pre-Cutover Backup: {stranded.xl_meta_objects} objects · {stranded.total_gib} GiB ({stranded.status})
+              </span>
+            )}
+            {unsynced && (
+              <span className="badge">
+                Unsynced Training Weights: {unsynced.not_in_live_minio_count ?? 0} / {unsynced.total_count ?? 0} ({unsynced.not_in_live_minio_gib ?? 0} GiB)
+              </span>
+            )}
+            {backups && (
+              <span className="badge">
+                SQLite WAL Backups: {backups.snapshot_count ?? 0} snapshots
+              </span>
+            )}
+            {symoncloud && (
+              <span className="badge">
+                SymonCloud 30 TB: {symoncloud.catalog_count ?? 0} artifacts
+              </span>
+            )}
+          </div>
+        )}
 
         <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ position: "relative" }}>

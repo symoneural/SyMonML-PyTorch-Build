@@ -64,6 +64,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
     total_gib: 0,
     tracks: [],
     items: [],
+    storage_summary: null,
     error: "",
   });
   const [minioQuery, setMinioQuery] = useState("");
@@ -148,6 +149,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
         total_gib: Number(mRes.total_gib || 0),
         tracks: mRes.tracks || [],
         items: mRes.items || [],
+        storage_summary: mRes.storage_summary || null,
         error: mRes.error || "",
       });
     } catch (err) {
