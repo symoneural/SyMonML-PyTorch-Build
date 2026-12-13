@@ -30,7 +30,7 @@ for p in (ROOT, ROOT / "engine" / "api"):
 
 import dependencies
 from hooks.auth_hook import AuthAccessHook
-from routes import app_portal, auth_and_access
+from routes import app_gateway, app_portal, auth_and_access
 from tests._browser_harness import (
     build_vite_bundle, close_cdp_page, find_chromium, free_port,
     launch_headless_chromium, open_cdp_page, terminate_procs, wait_for_endpoints,
@@ -58,6 +58,7 @@ def portal_api(auth: AuthAccessHook) -> FastAPI:
     dependencies.register_security_middleware(api, rt, [])
     api.include_router(auth_and_access.build_router(rt))
     api.include_router(app_portal.build_router(rt))
+    api.include_router(app_gateway.build_router(rt))
     api.get("/api/chat/status")(rt._customer_chat_status_payload)
     return api
 

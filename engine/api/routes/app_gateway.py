@@ -18,7 +18,8 @@ def build_router(rt: Any) -> APIRouter:
             raise HTTPException(403, "Same-origin navigation required.")
         # Older browsers may omit Sec-Fetch-Site. If Origin is present it must match.
         origin = request.headers.get("origin")
-        if origin and origin.lower() != "https://" + request.headers.get("host", "").lower():
+        host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
+        if origin and origin.lower() != "https://" + host.lower():
             raise HTTPException(403, "Invalid origin.")
         app = check_app_grant(rt, user, app_id)
         if app["kind"] != "hosted":
