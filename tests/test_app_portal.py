@@ -186,3 +186,51 @@ class PortalTests(unittest.TestCase):
         self.grant(chat, False)
         self.assertEqual(self.ids(), [])
         self.assertEqual(self.launch("symonchat").status_code, 404)
+
+    def test_staged_local_grant_enforcement_for_ravencalc_api(self):
+        from hooks.billing_hook import BillingLedgerHook
+        from engine.app import ravencalc as rc_mod
+
+        with tempfile.TemporaryDirectory() as td:
+            billing = BillingLedgerHook(Path(td) / "billing.sqlite")
+            billing.credit_tokens(self.user["id"], self.user["email"], 50, kind="manual_credit", note="test")
+            rt = SimpleNamespace(
+                auth_hook=self.auth,
+                billing_hook=billing,
+                ADMIN_TOKEN="test-only",
+                REQUIRE_AUTH_ENV=True,
+                _customer_chat_enabled=lambda: True,
+            )
+            rt._extract_session_user = partial(dependencies.extract_session_user, rt)
+            vars(rt).update(dependencies.make_auth_dependencies(rt))
+            rc_app = FastAPI()
+            rc_mod.set_request_guard(dependencies.make_ravencalc_guard(rt))
+            rc_app.include_router(rc_mod.build_router())
+            client = TestClient(rc_app)
+            self.addCleanup(client.close)
+            self.addCleanup(rc_mod.set_request_guard, None)
+            client.cookies.set(SESSION_COOKIE_NAME, self.token)
+            body = {"operation": "evaluate", "expression": "2 + 3"}
+
+            # Default OFF preserves existing contract (succeeds without explicit /ravencalc grant)
+            with patch.dict(os.environ, SYMON_PORTAL_ENFORCE_LOCAL_GRANTS="0"):
+                r_compat = client.post("/api/ravencalc/compute", json=body)
+                self.assertEqual(r_compat.status_code, 200, r_compat.text)
+                self.assertEqual(billing.get_wallet(self.user["id"])["balance_tokens"], 49)
+
+            # Opt-in ON enforces explicit per-account grant and charges 0 tokens when denied
+            with patch.dict(os.environ, SYMON_PORTAL_ENFORCE_LOCAL_GRANTS="1"):
+                r_denied = client.post("/api/ravencalc/compute", json=body)
+                self.assertEqual(r_denied.status_code, 403)
+                self.assertEqual(billing.get_wallet(self.user["id"])["balance_tokens"], 49)
+
+                self.grant(self.calc, True)
+                r_ok = client.post("/api/ravencalc/compute", json=body)
+                self.assertEqual(r_ok.status_code, 200)
+                self.assertEqual(billing.get_wallet(self.user["id"])["balance_tokens"], 48)
+
+                # Immediate revocation re-check
+                self.grant(self.calc, False)
+                r_revoked = client.post("/api/ravencalc/compute", json=body)
+                self.assertEqual(r_revoked.status_code, 403)
+                self.assertEqual(billing.get_wallet(self.user["id"])["balance_tokens"], 48)
