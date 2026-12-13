@@ -156,8 +156,34 @@ def _normalize_reasoning(payload: dict[str, Any]) -> tuple[bool | None, str | No
         "ultra": ("xhigh", "ultra"),
         "xhigh": ("xhigh", "ultra"),
     }
-    llama_effort, tier = tier_map.get(raw_effort, ("low", "moderate"))
-    return (True, llama_effort, tier)
+    if raw_effort:
+        if raw_effort not in tier_map:
+            raise ValueError(
+                f"Unsupported reasoning_effort={raw_effort!r}; expected one of "
+                f"{sorted((*tier_map.keys(), 'off', 'none'))} (silent fallback refused)"
+            )
+        llama_effort, tier = tier_map[raw_effort]
+        return (True, llama_effort, tier)
+    return (True, "low", "moderate")
+
+
+def payload_contains_images(messages: list[dict[str, Any]]) -> bool:
+    """Return True if any message contains multimodal `image_url` content blocks."""
+    for m in messages or []:
+        c = m.get("content")
+        if isinstance(c, list):
+            for part in c:
+                if isinstance(part, dict) and str(part.get("type") or "").strip().lower() == "image_url":
+                    return True
+    return False
+
+
+def validate_vision_requirements(messages: list[dict[str, Any]], *, has_mtmd: bool) -> None:
+    """Fail closed when image content is submitted to a runtime without mmproj/vision loaded."""
+    if payload_contains_images(messages) and not has_mtmd:
+        raise ValueError(
+            "Image input requires a vision projector (mmproj-BF16.gguf), which is unavailable or disabled."
+        )
 
 
 def _sanitize_content(content: Any) -> str | list[dict[str, Any]]:
@@ -252,13 +278,21 @@ def _prepare_chat_body(payload: dict[str, Any], *, stream: bool) -> dict[str, An
     else:
         adaptive = os.environ.get("SYMON_ADAPTIVE_REASONING", "1").strip().lower() not in ("0", "false", "off")
         explicit_env = os.environ.get("SYMON_CPP_REASONING_EFFORT", "").strip().lower()
-        if explicit_env == "none":
+        if explicit_env in ("none", "off"):
             effort, budget = "none", 0
         elif adaptive and not explicit_env:
             effort, budget = classify_adaptive_reasoning(messages)
-        else:
-            effort = explicit_env if explicit_env in ("minimal", "low", "medium", "high") else "low"
+        elif not explicit_env:
+            effort = "low"
             budget = int(os.environ.get("SYMON_UNIFIED_THINK_BUDGET", "448"))
+        elif explicit_env in ("minimal", "low", "medium", "high"):
+            effort = explicit_env
+            budget = int(os.environ.get("SYMON_UNIFIED_THINK_BUDGET", "448"))
+        else:
+            raise ValueError(
+                f"Invalid SYMON_CPP_REASONING_EFFORT={explicit_env!r} "
+                "(expected none|off|minimal|low|medium|high; silent fallback refused)"
+            )
         if effort == "none" or budget <= 0:
             body["reasoning_effort"] = "none"
             body["reasoning_budget_tokens"] = 0
@@ -269,6 +303,21 @@ def _prepare_chat_body(payload: dict[str, Any], *, stream: bool) -> dict[str, An
             body["reasoning_budget_message"] = "\n\nEnough thinking; I will give the final answer cleanly now.\n"
             body["chat_template_kwargs"] = {"enable_thinking": True}
     return body
+
+
+def resolve_request_reasoning(payload: dict[str, Any]) -> dict[str, Any]:
+    """Return exact resolved reasoning parameters for observability and strict verification."""
+    r_on, _, r_tier = _normalize_reasoning(payload)
+    body = _prepare_chat_body(payload, stream=False)
+    return {
+        "explicit": r_on is not None,
+        "explicit_enabled": r_on,
+        "tier": r_tier or ("adaptive" if r_on is None else "off"),
+        "reasoning_effort": body["reasoning_effort"],
+        "reasoning_budget_tokens": int(body["reasoning_budget_tokens"]),
+        "enable_thinking": bool((body.get("chat_template_kwargs") or {}).get("enable_thinking")),
+        "max_tokens": int(body["max_tokens"]),
+    }
 
 
 def _use_stdio_inference() -> bool:
@@ -286,7 +335,11 @@ def _openweight_chat_completion(payload: dict[str, Any]) -> dict[str, Any]:
     surface_reasoning = bool(r_on is True)
     req_body = _prepare_chat_body(payload, stream=False)
     if _use_stdio_inference():
-        status, raw = get_stdio_engine().request_json("chat_completions", req_body, timeout=180.0)
+        eng = get_stdio_engine()
+        if payload_contains_images(req_body["messages"]):
+            h = eng.health()
+            validate_vision_requirements(req_body["messages"], has_mtmd=bool(h.get("has_mtmd")))
+        status, raw = eng.request_json("chat_completions", req_body, timeout=180.0)
         if status >= 400 or not isinstance(raw, dict):
             raise RuntimeError(f"symon-stdio error HTTP {status}: {raw}")
     else:
@@ -352,7 +405,11 @@ def _openweight_chat_completion_stream(payload: dict[str, Any]) -> Iterator[byte
 
     def _iter_lines() -> Iterator[bytes]:
         if _use_stdio_inference():
-            yield from get_stdio_engine().stream_sse("chat_completions", req_body, timeout=180.0)
+            eng = get_stdio_engine()
+            if payload_contains_images(req_body["messages"]):
+                h = eng.health()
+                validate_vision_requirements(req_body["messages"], has_mtmd=bool(h.get("has_mtmd")))
+            yield from eng.stream_sse("chat_completions", req_body, timeout=180.0)
             return
         req = urllib.request.Request(
             f"{_cpp_base()}/v1/chat/completions",

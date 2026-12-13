@@ -117,12 +117,12 @@ def run_model_controlled_mcp(
             }
         )
 
-    from hooks.cpp_openweight import classify_adaptive_reasoning
+    from hooks.cpp_openweight import _normalize_reasoning, classify_adaptive_reasoning
 
-    req_reasoning = req_payload.get("reasoning_enabled")
-    if req_reasoning is True:
+    r_on, _, _ = _normalize_reasoning(req_payload)
+    if r_on is True:
         needs_phase2_reasoning = True
-    elif req_reasoning is False:
+    elif r_on is False:
         needs_phase2_reasoning = False
     else:
         _ad_eff, _ad_bud = classify_adaptive_reasoning(messages)
