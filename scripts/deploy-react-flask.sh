@@ -140,7 +140,7 @@ for rel in \
     engine/api/webhook_edge.py; do
     [[ -f "${WT}/${rel}" || -f "${LIVE}/${rel}" ]] && UPDATED_FILES+=("${rel}")
 done
-for tree in shared engine/api/routes engine/api/hooks; do
+for tree in shared engine/app engine/api/routes engine/api/hooks; do
     for root_dir in "${WT}" "${LIVE}"; do
         if [[ -d "${root_dir}/${tree}" ]]; then
             while IFS= read -r -d '' pyf; do
@@ -149,7 +149,7 @@ for tree in shared engine/api/routes engine/api/hooks; do
                     *" ${rel} "*) ;;
                     *) UPDATED_FILES+=("${rel}") ;;
                 esac
-            done < <(find "${root_dir}/${tree}" -type f -name '*.py' -print0 | sort -z)
+            done < <(find "${root_dir}/${tree}" -type f -name '*.py' -not -path '*/.venv/*' -not -path '*/__pycache__/*' -print0 | sort -z)
         fi
     done
 done
@@ -337,10 +337,17 @@ if ! curl -sS --max-time 5 http://127.0.0.1:8000/ | head -c 500 | grep -q 'id="r
 fi
 echo "   / serves React entry"
 
-for nav_path in /architecture/ /gallery/ /pricing/ /symonchat/ /administration/; do
+for nav_path in /architecture/ /gallery/ /pricing/ /calculate/ /symonchat/ /administration/; do
     nav_code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000${nav_path}")
     if [[ "${nav_code}" != "200" ]]; then
         echo "FATAL: ${nav_path} returned ${nav_code} (expected 200); roll back NOW."
+        exit 23
+    fi
+done
+for redir_path in /calculate /ravencalc /ravencalc/; do
+    rc_code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000${redir_path}")
+    if [[ "${rc_code}" != "301" ]]; then
+        echo "FATAL: ${redir_path} returned ${rc_code} (expected 301 redirect to /calculate/); roll back NOW."
         exit 23
     fi
 done

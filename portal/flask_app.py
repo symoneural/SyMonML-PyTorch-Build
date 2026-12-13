@@ -77,6 +77,8 @@ LEGACY_ALIASES = {
     "/checkpoints/": "/administration/minio/",
     "/design-preview": "/",
     "/design-preview/": "/",
+    "/ravencalc": "/calculate/",
+    "/ravencalc/": "/calculate/",
 }
 
 # Ordered longest-prefix first so sub-mounts (e.g. /administration/minio) match before /administration.
@@ -103,7 +105,7 @@ MOUNT_PREFIXES = (
     "/architecture",
     "/gallery",
     "/pricing",
-    "/ravencalc",
+    "/calculate",
     "/suggest",
     "/terms",
     "/privacy",
@@ -134,7 +136,7 @@ REACT_MOUNT_PATHS: tuple[str, ...] = (
     "/architecture",
     "/gallery",
     "/pricing",
-    "/ravencalc",
+    "/calculate",
     "/suggest",
     "/terms",
     "/privacy",

@@ -671,7 +671,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
 
   function openRavenCalcInline() {
     if (!user) {
-      navigateTo("/ravencalc/", { spa: true });
+      navigateTo("/calculate/", { spa: true });
       return;
     }
     const existing = convs.find((c) => c.id === activeConvId) || null;
@@ -689,7 +689,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
           app_id: "ravencalc",
           kind: "interactive",
           title: "RavenCalc",
-          standalone_href: "/ravencalc/",
+          standalone_href: "/calculate/",
           request: { operation: "differentiate", expression: "x**3 * sin(x)", variable: "x" },
         },
       ],
@@ -1360,7 +1360,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
               onFocusInput={() => setTimeout(() => textareaRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 140)}
               onSend={() => submitGuestPrompt()}
               onOpenPlugins={() => setPluginsOpen(true)}
-              onOpenRavenCalc={() => navigateTo("/ravencalc/", { spa: true })}
+              onOpenRavenCalc={() => navigateTo("/calculate/", { spa: true })}
               onStartSuggest={() => {
                 setInputText("/suggest ");
                 submitGuestPrompt("/suggest");
