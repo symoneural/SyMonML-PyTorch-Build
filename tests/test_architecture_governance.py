@@ -187,18 +187,19 @@ class ArchitectureGovernanceTests(unittest.TestCase):
         agents_md = REPO_ROOT / "AGENTS.md"
         gemini_md = REPO_ROOT / "GEMINI.md"
         claude_md = REPO_ROOT / "CLAUDE.md"
-        self.assertTrue(gemini_md.is_symlink())
+        self.assertTrue(agents_md.is_file(), "Authoritative root AGENTS.md must exist")
+        self.assertFalse(gemini_md.exists() or gemini_md.is_symlink(), "Project-owned GEMINI.md must not exist")
         self.assertFalse(claude_md.exists() or claude_md.is_symlink(), "Project-owned CLAUDE.md must not exist")
-        self.assertEqual(agents_md.read_text(encoding="utf-8"), gemini_md.read_text(encoding="utf-8"))
-        # Zero nested CLAUDE.md files anywhere outside vendored upstream/build trees
-        nested_claude = [
+        # Zero nested CLAUDE.md / GEMINI.md files anywhere outside vendored upstream/build trees
+        nested_override_mds = [
             p
-            for p in REPO_ROOT.rglob("CLAUDE.md")
+            for fname in ("CLAUDE.md", "GEMINI.md")
+            for p in REPO_ROOT.rglob(fname)
             if ".git" not in p.parts
             and "node_modules" not in p.parts
             and "engine/cpp/src" not in p.as_posix()
         ]
-        self.assertEqual(nested_claude, [], f"Found disallowed project CLAUDE.md files: {nested_claude}")
+        self.assertEqual(nested_override_mds, [], f"Found disallowed project override markdown files: {nested_override_mds}")
         self.assertFalse(
             (REPO_ROOT / "training" / "engines").exists(),
             "Legacy training/engines/ must remain consolidated into engine/training/ and engine/learning/",
@@ -265,7 +266,6 @@ class ArchitectureGovernanceTests(unittest.TestCase):
                 "ls-files",
                 "--error-unmatch",
                 "AGENTS.md",
-                "GEMINI.md",
                 ".agents/rules/architecture.md",
                 ".agents/rules/git-checkpoints.md",
                 ".agents/skills/symoneural-architecture/SKILL.md",

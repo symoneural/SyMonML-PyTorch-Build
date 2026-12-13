@@ -103,7 +103,7 @@ Passing unit, integration, or browser tests alone does **not** constitute accept
 ## 4. Reconciliation with Existing SyMoNeuRaL Skills & Rules
 
 This skill unifies — and **never overwrites** — the specialized lifecycle skills and rules already active in `SymonStack`:
-- [`AGENTS.md`](../../../AGENTS.md) / `GEMINI.md`: Business priorities, 30 TB SymonCloud storage policy, autonomous vs manual approval boundaries + Sections 5–6 linking architecture & checkpoint rules.
+- [`AGENTS.md`](../../../AGENTS.md): Single authoritative root governance covering business priorities, 30 TB SymonCloud storage policy, autonomous vs manual approval boundaries + Sections 5–6 linking architecture & checkpoint rules.
 - [`symoneural-progressive-development`](../symoneural-progressive-development/SKILL.md) & [`.agents/rules/git-checkpoints.md`](../../rules/git-checkpoints.md): Mariya's 9-step progressive development & architectural reconciliation cycle, cross-language implementation conventions, and contemporaneous per-task Git checkpoints.
 - [`architecture-selection`](../../../platform/skills/architecture-selection/SKILL.md): Runtime & IPC transport selection (`stdio` / `0600` UDS vs HTTPS) — governs *transport choice*; `symoneural-architecture` governs *internal structural decomposition & ownership across all layers*.
 - [`existing-source-reuse`](../../../platform/skills/existing-source-reuse/SKILL.md): Component lookup across `SymonKit`, `bridges/sdks/`, `engine/app/`, `symon-studio`.
