@@ -42,12 +42,14 @@ def cpp_base_url() -> str:
 def cpp_health() -> dict[str, Any]:
     if not _use_http():
         try:
+            import json
             from shared.ipc import get_api_stdio_bridge
 
-            data = get_api_stdio_bridge().get("/health")
+            status, _hdrs, body = get_api_stdio_bridge().request_bytes(method="GET", path="/health", timeout=2.0)
+            data = json.loads(body.decode("utf-8", errors="replace")) if body else {}
             cpp_info = data.get("cpp") or {}
             return {
-                "up": bool(cpp_info.get("up", data.get("loaded", False))),
+                "up": status < 500 and bool(cpp_info.get("up", data.get("loaded", False))),
                 "transport": "stdio",
                 "binary_present": DEFAULT_STDIO_BIN.is_file(),
                 **({k: v for k, v in cpp_info.items() if k != "transport"} if isinstance(cpp_info, dict) else {}),
