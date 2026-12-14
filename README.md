@@ -56,6 +56,7 @@ make build-web
 
 - **Model artifacts:** Restore/verify local checkpoints and `.gguf` exports via `bash training/sync_artifacts.sh pull` / `verify`.
 - **Stripe & runtime credentials:** Store API keys and webhook secrets outside the repo in `~/.config/symon/stripe.env` (`chmod 0600`) using `engine/api/stripe_setup.sh` as reference (`STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_SCHEMA=v2`).
+- **Swarms AI Agent API & Neon Postgres:** See [`.env.example`](.env.example) and [`docs/SWARMS-AGENT-INTEGRATION.md`](docs/SWARMS-AGENT-INTEGRATION.md) for `DATABASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL`, and Antigravity IDE MCP configuration.
 
 ### 4. Verification & Deploy
 

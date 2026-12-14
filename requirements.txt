@@ -33,6 +33,8 @@ sentencepiece>=0.2.0
 fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
 pydantic>=2.9.0
+psycopg[binary]>=3.2.0
+swarms>=18.0.0
 
 # --- React + Waitress Portal Server (portal/) ---
 flask>=3.0,<4.0
