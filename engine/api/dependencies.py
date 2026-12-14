@@ -220,9 +220,11 @@ def make_auth_dependencies(rt: Any) -> dict[str, Any]:
                 return {"id": 0, "email": "admin-token@symoneural.local", "role": "owner", "active": True}
             adm_tok = rt.auth_hook.verify_api_token(provided, required_scope="symontraining")
             if adm_tok is not None:
-                adm_user = rt.auth_hook.get_user_by_id(int(adm_tok["user_id"]))
-                if adm_user is not None:
-                    return adm_user
+                uid = adm_tok.get("user_id", adm_tok.get("id"))
+                if uid is not None:
+                    adm_user = rt.auth_hook.get_user_by_id(int(uid))
+                    if adm_user is not None:
+                        return adm_user
             cust_tok = rt.auth_hook.verify_customer_api_token(provided)
             if cust_tok is not None:
                 cust_user = rt.auth_hook.get_user_by_id(int(cust_tok["user_id"]))

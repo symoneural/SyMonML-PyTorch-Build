@@ -12,7 +12,7 @@ import logging
 import os
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -75,8 +75,8 @@ def _format_ts(value: Any) -> str | None:
         return None
     if isinstance(value, datetime):
         if value.tzinfo is None:
-            value = value.replace(tzinfo=timezone.utc)
-        return value.astimezone(timezone.utc).isoformat()
+            value = value.replace(tzinfo=UTC)
+        return value.astimezone(UTC).isoformat()
     return str(value)
 
 
@@ -337,21 +337,20 @@ class SwarmsRunStore:
 
         self.ensure_schema()
         try:
-            with self._connect() as conn:
-                with conn.cursor() as cur:
-                    if allow_any_owner:
-                        cur.execute(
-                            f"SELECT {_SELECT_RUN_COLUMNS} FROM swarms_runs WHERE id = %s",
-                            (normalized_id,),
-                        )
-                    else:
-                        if owner_user_id is None:
-                            return None
-                        cur.execute(
-                            f"SELECT {_SELECT_RUN_COLUMNS} FROM swarms_runs WHERE id = %s AND owner_user_id = %s",
-                            (normalized_id, int(owner_user_id)),
-                        )
-                    row = cur.fetchone()
+            with self._connect() as conn, conn.cursor() as cur:
+                if allow_any_owner:
+                    cur.execute(
+                        f"SELECT {_SELECT_RUN_COLUMNS} FROM swarms_runs WHERE id = %s",
+                        (normalized_id,),
+                    )
+                else:
+                    if owner_user_id is None:
+                        return None
+                    cur.execute(
+                        f"SELECT {_SELECT_RUN_COLUMNS} FROM swarms_runs WHERE id = %s AND owner_user_id = %s",
+                        (normalized_id, int(owner_user_id)),
+                    )
+                row = cur.fetchone()
         except (SwarmsStoreConfigError, SwarmsStoreError):
             raise
         except Exception as exc:

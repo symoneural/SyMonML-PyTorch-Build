@@ -17,7 +17,7 @@ _MCP_DIR = str(Path(__file__).resolve().parent)
 if _MCP_DIR not in sys.path:
     sys.path.insert(0, _MCP_DIR)
 
-from client import SwarmsApiClient, SwarmsApiClientError  # noqa: E402
+from client import SwarmsApiClient, SwarmsApiClientError
 
 SERVER_INFO = {
     "name": "symon-swarms-mcp",
@@ -176,7 +176,8 @@ def handle_jsonrpc(
 
     msg_id = req.get("id")
     method = str(req.get("method") or "")
-    params = req.get("params") if isinstance(req.get("params"), dict) else {}
+    raw_params = req.get("params")
+    params: dict[str, Any] = raw_params if isinstance(raw_params, dict) else {}
 
     if msg_id is None and method.startswith("notifications/"):
         return None
@@ -225,7 +226,7 @@ def handle_jsonrpc(
             "id": msg_id,
             "error": {"code": -32000, "message": str(exc)},
         }
-    except Exception:
+    except Exception:  # noqa: BLE001 — JSON-RPC boundary must never crash or leak tracebacks
         sys.stderr.write("[symon-swarms-mcp] Unexpected error handling JSON-RPC request\n")
         if method == "tools/call":
             return {

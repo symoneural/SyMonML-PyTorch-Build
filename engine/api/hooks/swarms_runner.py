@@ -15,7 +15,8 @@ import os
 import re
 import threading
 import uuid
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from hooks.swarms_store import SwarmsRunStore
 
@@ -245,7 +246,7 @@ class SwarmsService:
                 except Exception:
                     logger.exception("Unable to persist execution failure for Swarms run %s", run_id)
                     return None
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 — background worker boundary must persist safe failure
                 logger.error(
                     "Unexpected Swarms service error for run %s (error_type=%s)",
                     run_id,

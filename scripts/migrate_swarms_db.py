@@ -13,7 +13,11 @@ for _p in (str(STACK_ROOT), str(API_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from hooks.swarms_store import SwarmsStoreConfigError, SwarmsStoreError, apply_migrations  # noqa: E402
+from hooks.swarms_store import (
+    SwarmsStoreConfigError,
+    SwarmsStoreError,
+    apply_migrations,
+)
 
 
 def main() -> int:

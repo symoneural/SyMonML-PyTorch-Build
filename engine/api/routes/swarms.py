@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
-
 from hooks.swarms_runner import SwarmsConfigurationError
 from hooks.swarms_store import SwarmsStoreConfigError, SwarmsStoreError
 from schemas import SwarmsRunCreateRequest, SwarmsRunResponse
@@ -13,13 +12,14 @@ from schemas import SwarmsRunCreateRequest, SwarmsRunResponse
 
 def build_router(rt: Any) -> APIRouter:
     router = APIRouter(prefix="/api/swarms", tags=["swarms"])
+    auth_dep = Depends(rt._require_session_or_customer_bearer)
 
     @router.post("/runs", response_model=SwarmsRunResponse)
     async def create_swarms_run(
         req: SwarmsRunCreateRequest,
         background_tasks: BackgroundTasks,
         response: Response,
-        user: dict[str, Any] = Depends(rt._require_session_or_customer_bearer),
+        user: dict[str, Any] = auth_dep,
     ) -> SwarmsRunResponse:
         """Start a Swarms agent run using server-side OpenAI configuration."""
         response.headers["Cache-Control"] = "no-store"
@@ -73,7 +73,7 @@ def build_router(rt: Any) -> APIRouter:
     async def get_swarms_run(
         run_id: str,
         response: Response,
-        user: dict[str, Any] = Depends(rt._require_session_or_customer_bearer),
+        user: dict[str, Any] = auth_dep,
     ) -> SwarmsRunResponse:
         """Retrieve a Swarms agent run by ID (enforcing per-user ownership unless admin)."""
         response.headers["Cache-Control"] = "no-store"
