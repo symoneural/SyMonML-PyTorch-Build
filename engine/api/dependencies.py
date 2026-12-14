@@ -422,6 +422,6 @@ def register_security_middleware(app: FastAPI, rt: Any, allowed_cors_origins: li
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-        if request.url.path.startswith(("/api/auth/", "/api/billing/")):
+        if request.url.path.startswith(("/api/auth/", "/api/billing/", "/api/swarms/")):
             resp.headers.setdefault("Cache-Control", "no-store")
         return resp
