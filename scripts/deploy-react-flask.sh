@@ -140,7 +140,7 @@ for rel in \
     engine/api/webhook_edge.py; do
     [[ -f "${WT}/${rel}" || -f "${LIVE}/${rel}" ]] && UPDATED_FILES+=("${rel}")
 done
-for tree in shared engine/api/routes engine/api/hooks; do
+for tree in shared engine/api/routes engine/api/hooks engine/api/migrations; do
     for root_dir in "${WT}" "${LIVE}"; do
         if [[ -d "${root_dir}/${tree}" ]]; then
             while IFS= read -r -d '' pyf; do
@@ -149,7 +149,7 @@ for tree in shared engine/api/routes engine/api/hooks; do
                     *" ${rel} "*) ;;
                     *) UPDATED_FILES+=("${rel}") ;;
                 esac
-            done < <(find "${root_dir}/${tree}" -type f -name '*.py' -print0 | sort -z)
+            done < <(find "${root_dir}/${tree}" -type f \( -name '*.py' -o -name '*.sql' \) -print0 | sort -z)
         fi
     done
 done

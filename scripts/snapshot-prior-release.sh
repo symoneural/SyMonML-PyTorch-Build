@@ -46,7 +46,7 @@ TRACKED_FILES=(
     portal/design/symon-design-tokens.json
     .gitignore
 )
-for tree in shared engine/api/routes engine/api/hooks; do
+for tree in shared engine/api/routes engine/api/hooks engine/api/migrations; do
     while IFS= read -r rel; do
         [[ -n "${rel}" ]] || continue
         case " ${TRACKED_FILES[*]} " in
