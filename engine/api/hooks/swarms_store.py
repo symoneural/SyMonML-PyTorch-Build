@@ -9,13 +9,14 @@ of `engine/api/app.py` boots cleanly even when `DATABASE_URL` is unset.
 from __future__ import annotations
 
 import logging
-import os
 import threading
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from shared.auth.symonoauth import get_runtime_secret
 
 logger = logging.getLogger("symon.swarms.store")
 
@@ -104,7 +105,8 @@ def apply_migrations(
     connect_timeout: int = 10,
 ) -> list[str]:
     """Apply all pending SQL migrations idempotently under a transaction advisory lock."""
-    resolved_dsn = prepare_neon_dsn(dsn if dsn is not None else os.environ.get("DATABASE_URL"))
+    raw_dsn = dsn if dsn is not None else get_runtime_secret("DATABASE_URL")
+    resolved_dsn = prepare_neon_dsn(raw_dsn)
     mig_dir = Path(migrations_dir or DEFAULT_MIGRATIONS_DIR)
     if not mig_dir.is_dir():
         raise SwarmsStoreConfigError(f"Migrations directory does not exist: {mig_dir}")
@@ -166,7 +168,7 @@ class SwarmsRunStore:
         self._migrated_dsn: str | None = None
 
     def _resolve_dsn(self) -> str:
-        raw = self._explicit_dsn if self._explicit_dsn is not None else os.environ.get("DATABASE_URL")
+        raw = self._explicit_dsn if self._explicit_dsn is not None else get_runtime_secret("DATABASE_URL")
         return prepare_neon_dsn(raw)
 
     def ensure_schema(self) -> None:

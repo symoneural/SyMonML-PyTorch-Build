@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
@@ -18,12 +17,16 @@ from hooks.swarms_store import (
     SwarmsStoreError,
     apply_migrations,
 )
+from shared.auth.symonoauth import get_runtime_secret
 
 
 def main() -> int:
-    dsn = os.environ.get("DATABASE_URL", "").strip()
+    dsn = get_runtime_secret("DATABASE_URL")
     if not dsn:
-        sys.stderr.write("ERROR: DATABASE_URL is not set. Export your Neon Postgres DSN first.\n")
+        sys.stderr.write(
+            "ERROR: DATABASE_URL is not available. Run via SymonOAuth "
+            "(`scripts/symonoauth.py exec --key DATABASE_URL -- ...`) or set DATABASE_URL in process env.\n"
+        )
         return 2
     try:
         applied = apply_migrations(dsn)

@@ -8,10 +8,18 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any
+
+_STACK_ROOT = str(Path(__file__).resolve().parents[3])
+if _STACK_ROOT not in sys.path:
+    sys.path.insert(0, _STACK_ROOT)
+
+from shared.auth.symonoauth import get_runtime_secret
 
 DEFAULT_API_URL = "http://127.0.0.1:9100"
 DEFAULT_TIMEOUT_SEC = 120.0
@@ -35,14 +43,35 @@ def resolve_api_token(explicit_token: str | None = None) -> str:
         tok = explicit_token.strip()
     else:
         tok = (
-            os.environ.get("SYMON_API_TOKEN", "").strip()
-            or os.environ.get("SYMON_ADMIN_TOKEN", "").strip()
+            get_runtime_secret("SYMON_API_TOKEN")
+            or get_runtime_secret("SYMON_ADMIN_TOKEN")
         )
     if not tok:
         raise SwarmsApiClientError(
-            "Authentication token missing. Set SYMON_API_TOKEN in the MCP server environment."
+            "Authentication token missing. Authenticate via SymonOAuth or set SYMON_API_TOKEN in process env."
         )
     return tok
+
+
+def resolve_auth_headers(explicit_token: str | None = None) -> dict[str, str]:
+    """Resolve auth headers strictly from RAM (SymonOAuth broker/FD) or process env."""
+    if explicit_token is not None:
+        tok = explicit_token.strip()
+        if not tok:
+            raise SwarmsApiClientError("Authentication token is empty.")
+        return {"Authorization": f"Bearer {tok}"}
+
+    bearer = get_runtime_secret("SYMON_API_TOKEN") or get_runtime_secret("SYMON_ADMIN_TOKEN")
+    if bearer:
+        return {"Authorization": f"Bearer {bearer}"}
+
+    session_cookie = get_runtime_secret("SYMON_SESSION_COOKIE")
+    if session_cookie:
+        return {"Cookie": f"symon_session={session_cookie}"}
+
+    raise SwarmsApiClientError(
+        "No active SymonOAuth session. Authenticate via SymonOAuth (Alt+Space or `scripts/symonoauth.py session`)."
+    )
 
 
 def resolve_timeout_sec(explicit_timeout: float | None = None) -> float:
@@ -92,14 +121,14 @@ class SwarmsApiClient:
         payload: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         base = resolve_api_url(self._explicit_base_url)
-        token = resolve_api_token(self._explicit_api_token)
+        auth_headers = resolve_auth_headers(self._explicit_api_token)
         timeout = resolve_timeout_sec(self._explicit_timeout_sec)
 
         url = f"{base}{path}"
         body = json.dumps(payload).encode("utf-8") if payload is not None else None
         headers = {
             "Accept": "application/json",
-            "Authorization": f"Bearer {token}",
+            **auth_headers,
         }
         if body is not None:
             headers["Content-Type"] = "application/json"
