@@ -252,7 +252,7 @@ def _exec_ravencalc_compute(args: dict[str, Any]) -> dict[str, Any]:
         payload["point"] = _normalize_math_expr(str(args.get("point", "0")))
     if operation == "limit" and args.get("direction") in {"+", "-", "+-"}:
         payload["direction"] = str(args["direction"])
-    if operation in {"integrate", "solve"} and args.get("lower") is not None and args.get("upper") is not None:
+    if operation == "integrate" and args.get("lower") is not None and args.get("upper") is not None:
         low_s = _normalize_math_expr(str(args["lower"]))
         up_s = _normalize_math_expr(str(args["upper"]))
         if low_s and up_s:
@@ -392,8 +392,8 @@ _FIRST_PARTY_APPS: dict[str, FirstPartyAppSpec] = {
                     "operation": "simplify|evaluate|solve|differentiate|integrate|limit|series|factor|expand",
                     "expression": "SymPy syntax expression e.g. x**3 * sin(x) or x**2 - 5*x + 6",
                     "variable": "x (required for differentiate/integrate/limit/series/solve)",
-                    "lower": "optional lower bound for a definite integral e.g. '0' or '-oo'; for solve, the search interval start when no exact method exists",
-                    "upper": "optional upper bound e.g. 'pi' or 'oo'; for solve, the search interval end",
+                    "lower": "optional lower bound for definite integral e.g. '0' or '-oo'",
+                    "upper": "optional upper bound e.g. 'pi' or 'oo'",
                     "point": "optional point for limit/series e.g. '0'",
                     "at": {"x": "optional bindings dict for evaluate"},
                     "steps": True,

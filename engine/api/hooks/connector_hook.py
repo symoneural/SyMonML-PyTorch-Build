@@ -57,10 +57,6 @@ _KALSHI_TOOL_ACTION_RE = re.compile(
     r"get_exchange_status|kalshi\s+markets?|kalshi\s+exchange|run\s+kalshi)\b",
     re.IGNORECASE,
 )
-_TRADE_RE = re.compile(
-    r"\b(place\s+(?:an?\s+)?order|buy\s+\d+|sell\s+\d+|trade\s+on\s+kalshi|execute\s+trade)\b",
-    re.IGNORECASE,
-)
 _PORTFOLIO_OR_TRADE_RE = re.compile(
     r"\b(my\s+(?:kalshi\s+)?(?:portfolio|positions?|balance|account|orders?|fills?)|"
     r"place\s+(?:an?\s+)?order|buy\s+\d+|sell\s+\d+|trade\s+on\s+kalshi|execute\s+trade)\b",
@@ -714,12 +710,8 @@ class ConnectorRegistry:
         user: dict[str, Any] | None = None,
         authenticated: bool = False,
         open_mcp_web_ready: bool = False,
-        user_added_providers: frozenset[str] = frozenset(),
     ) -> dict[str, Any] | None:
         """Inspect ONLY the latest user message upstream of free-text generation.
-
-        `user_added_providers`: official providers (e.g. "kalshi") the signed-in user has added under Tools.
-        Their own connector answers questions about them, so the legacy stubs below step aside.
 
         Returns None for normal non-tool conversation turns (never hardcodes greetings).
         Returns `{reply, tool_executions, connector_state, handled_kind}` when the user asks
@@ -759,33 +751,14 @@ class ConnectorRegistry:
                 "tool_executions": [rec],
             }
 
-        signed_in = bool(user and user.get("id"))
-        account_topic = bool(
+        # 1. Explicit refusal for real portfolios / trading requests (never access portfolios or trade)
+        if _PORTFOLIO_OR_TRADE_RE.search(last_user) and (
             _KALSHI_MENTION_RE.search(last_user) or "portfolio" in last_user.lower() or "order" in last_user.lower()
-        )
-
-        # 1. Trades are always refused. Reading one's own account (balance, positions) is a signed-in user's
-        #    own connector's job: their connected Kalshi tools, or the Connect card when it is not added yet.
-        if _TRADE_RE.search(last_user) and account_topic:
+        ):
             st, rec = self.check_status_with_record("kalshi_mcp", user=user, authenticated=authenticated)
             reply = (
-                "Symon doesn't place trades or orders.\n\n"
-                "Connected accounts are read-only here: once Kalshi is connected under **Tools**, ask for your balance, "
-                "positions or market odds and Symon reads them for you. Trades stay on Kalshi."
-            )
-            return {
-                "handled_kind": "portfolio_or_trade_refused",
-                "connector_state": st["state"],
-                "reply": reply,
-                "tool_executions": [rec],
-            }
-        if signed_in and _PORTFOLIO_OR_TRADE_RE.search(last_user) and account_topic:
-            return None
-        if _PORTFOLIO_OR_TRADE_RE.search(last_user) and account_topic:
-            st, rec = self.check_status_with_record("kalshi_mcp", user=user, authenticated=authenticated)
-            reply = (
-                "Sign in to connect your Kalshi account; Symon never places trades.\n\n"
-                f"Server connector status for **Kalshi MCP**: **{st['state'].replace('_', ' ')}** (no account tool ran)."
+                "Symon does not access real portfolios, balances, or place trades.\n\n"
+                f"Server connector status for **Kalshi MCP**: **{st['state'].replace('_', ' ')}** (read-only only; no portfolio or trading tool ran)."
             )
             return {
                 "handled_kind": "portfolio_or_trade_refused",
@@ -795,7 +768,7 @@ class ConnectorRegistry:
             }
 
         # 2. Kalshi-specific requests (status check vs. allowlisted read-only tool invocation)
-        if "kalshi" not in user_added_providers and _KALSHI_MENTION_RE.search(last_user):
+        if _KALSHI_MENTION_RE.search(last_user):
             explicit_tool_phrase = re.search(
                 r"\b(exchange\s+status|get_exchange_status|run\s+kalshi|query\s+kalshi|check\s+kalshi\s+exchange)\b",
                 last_user,
@@ -849,11 +822,6 @@ class ConnectorRegistry:
             lines = ["Server-verified Tools status for this SymonChat session:"]
             for c in connectors:
                 ttype = str(c.get("tool_type") or "tool").upper()
-                if c.get("id") == "kalshi_mcp" and "kalshi" in user_added_providers:
-                    # The user's own Kalshi connector (Tools page, OAuth) replaces the legacy built-in entry.
-                    c = {**c, "label": "Kalshi (your connector)", "state": "added_under_tools",
-                         "detail": "added by you under Tools; reads balance, positions and market odds through your "
-                                   "own Kalshi sign-in. Trades stay on Kalshi."}
                 lines.append(f"- **[{ttype}] {c['label']}**: **{c['state'].replace('_', ' ')}** — {c['detail']}")
             lines.append("- Saved entries in the browser Tools picker or tools active in other assistants are not connected to SymonChat.")
             rec = {

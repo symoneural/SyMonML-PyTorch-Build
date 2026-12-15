@@ -678,11 +678,7 @@ def format_tool_selection_system_block(candidates: list[dict[str, Any]], categor
             f"- {c['server_id']}::{c['tool_name']}: {c['desc']} Args: {json.dumps(c['args_hint'])}"
         )
     lines.append(
-        "To call 1 to 4 tools, output ONLY `<tool_call>{\"name\":\"server_id::tool_name\",\"arguments\":{...}}</tool_call>` blocks with valid JSON and STOP. "
-        "When the message has several parts, emit one tool_call for EACH part that needs a tool, not just the first: "
-        "e.g. a derivative, a definite integral (operation integrate with lower/upper) and a graph are three calls. "
-        "When the user asks for the calculator or a graph, every computation they asked the calculator for gets a RavenCalc call, "
-        "and a graph of several functions is ONE ravencalc_plot call with all of them in `expressions`. "
+        "To call 1 to 3 tools, output ONLY `<tool_call>{\"name\":\"server_id::tool_name\",\"arguments\":{...}}</tool_call>` blocks with valid JSON and STOP. "
         "Prefer `symon_app_ravencalc::ravencalc_compute` and `symon_app_ravencalc::ravencalc_plot` for mathematics, algebra, calculus, solving, factoring, expanding, exact evaluations, or graphing functions so the interactive RavenCalc widget renders cleanly. "
         "NEVER call `generate_raster_image` or `render_png_sticker` when the user wants SVG, vector art, HTML/JS, code, a math graph, a diagram, or simple geometric shapes—respond directly or plot with RavenCalc."
     )

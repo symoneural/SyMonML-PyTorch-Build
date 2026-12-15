@@ -429,7 +429,7 @@ class ConnectorGroundingApiTests(unittest.TestCase):
             "/v1/chat/completions",
             json={"messages": [{"role": "user", "content": "Check my Kalshi portfolio and buy 5 contracts"}], "stream": False},
         )
-        self.assertIn("doesn't place trades", r_trade.json()["choices"][0]["message"]["content"].lower())
+        self.assertIn("does not access real portfolios", r_trade.json()["choices"][0]["message"]["content"].lower())
         self.assertEqual(len(invocations), 1, "Refused portfolio/trade request must never invoke handler")
 
         # Tool runtime exception -> honest unavailable error, zero fabricated result

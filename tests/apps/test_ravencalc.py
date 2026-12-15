@@ -193,37 +193,5 @@ class TestStudentAndPasteConveniences(unittest.TestCase):
                 ravencalc.parse(bad)
 
 
-class TestSolveAsPeopleNeedIt(unittest.TestCase):
-    """From Garrett's tank prompt (2026-12-15): Symon guessed the crossing because solve could not find it."""
-
-    def run_doc(self, **doc):
-        return ravencalc.run_request({"schema": "ravencalc/request/v1", "operation": "solve", **doc})
-
-    def test_transcendental_equation_solved_numerically_on_an_interval(self):
-        out = self.run_doc(expression="20*t*exp(-t/3) = 4 + sin(t)", variable="t", lower="0", upper="12")
-        roots = [float(r) for r in sympy.sympify(out["result"]["text"])]
-        self.assertEqual(len(roots), 1)
-        self.assertAlmostEqual(roots[0], 0.227984389433271, places=10)
-        self.assertTrue(out["check"]["passed"])
-        self.assertIn("numerically", out["note"])
-        self.assertEqual(out["request"]["lower"], "0")
-
-    def test_default_interval_and_several_roots(self):
-        roots = sorted(float(r) for r in sympy.sympify(self.run_doc(expression="sin(x) = x/2", variable="x")["result"]["text"]))
-        self.assertEqual(len(roots), 3)
-        self.assertAlmostEqual(roots[2], 1.89549426703398, places=10)
-
-    def test_equations_with_equals_and_readable_display(self):
-        two = self.run_doc(expression="x**2 = 4", variable="x")
-        self.assertEqual(two["result"]["text"], "(-2, 2)")
-        self.assertEqual(two["result"]["latex"], r"x \in \left\{-2, 2\right\}")
-        one = self.run_doc(expression="-20*t*exp(-t/3)/3 + 20*exp(-t/3)", variable="t")
-        self.assertEqual((one["result"]["text"], one["result"]["latex"]), ("(3,)", "t = 3"))
-
-    def test_bad_interval_is_refused(self):
-        with self.assertRaises(ravencalc.RavenCalcError):
-            self.run_doc(expression="exp(x) = x + sin(x) + 3", variable="x", lower="5", upper="1")
-
-
 if __name__ == "__main__":
     unittest.main(verbosity=2)

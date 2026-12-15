@@ -123,16 +123,6 @@ def build_router(rt: Any) -> APIRouter:
             "remaining_tokens": rem_bal,
         }
 
-    def _user_added_providers(rt_: Any, user_: dict[str, Any] | None) -> frozenset[str]:
-        svc = getattr(rt_, "get_custom_mcp_service", None)
-        if not user_ or not user_.get("id") or svc is None:
-            return frozenset()
-        try:
-            service = svc()
-            return service.added_official_providers(int(user_["id"])) if service is not None else frozenset()
-        except Exception:
-            return frozenset()
-
     @router.post("/v1/chat/completions")
     def chat_completions(
         req: ChatCompletionRequest,
@@ -188,7 +178,6 @@ def build_router(rt: Any) -> APIRouter:
             user=user,
             authenticated=True,
             open_mcp_web_ready=open_mcp_web_ready,
-            user_added_providers=_user_added_providers(rt, user),
         )
         if upstream_connector is not None:
             return handle_connector_response(
