@@ -10,7 +10,7 @@ extension SymonAPIClient {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await session.data(for: request)
         } catch {
             throw SymonClientError.transportError(error.localizedDescription)
         }
@@ -169,7 +169,7 @@ extension SymonAPIClient {
                         accept: "text/event-stream"
                     )
                     #if canImport(FoundationNetworking)
-                    let (data, response) = try await URLSession.shared.data(for: req)
+                    let (data, response) = try await session.data(for: req)
                     if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                         let msg = String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)"
                         throw SymonClientError.httpError(statusCode: http.statusCode, message: msg)
@@ -186,7 +186,7 @@ extension SymonAPIClient {
                     }
                     continuation.finish()
                     #else
-                    let (bytes, response) = try await URLSession.shared.bytes(for: req)
+                    let (bytes, response) = try await session.bytes(for: req)
                     if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                         throw SymonClientError.httpError(statusCode: http.statusCode, message: "HTTP \(http.statusCode)")
                     }

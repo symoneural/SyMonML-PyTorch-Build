@@ -8,7 +8,7 @@ import FoundationNetworking
 public final class SymonAPIClient: Sendable {
     public let baseURL: URL
     public let bearerToken: String?
-    private let session: URLSession
+    internal let session: URLSession
 
     public init(
         baseURL: URL = SymonEndpoints.publicPortalBaseURL,
@@ -36,7 +36,7 @@ public final class SymonAPIClient: Sendable {
         accept: String = "application/json"
     ) -> URLRequest {
         let cleaned = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        let targetURL = baseURL.appendingPathComponent(cleaned)
+        let targetURL = SymonEndpoints.resolvePathURL(baseURL: baseURL, path: cleaned)
         var req = URLRequest(url: targetURL)
         req.httpMethod = method
         req.setValue(accept, forHTTPHeaderField: "Accept")

@@ -12,6 +12,7 @@ import java.net.CookieManager
 import java.net.CookiePolicy
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 class SymonTvHttpException(val statusCode: Int, message: String) : Exception(message)
 
@@ -119,10 +120,12 @@ class SymonTvClient(
     suspend fun fetchIdeStatus(): IdeStatusOverview =
         SymonTvJsonParser.parseIdeStatus(request("api/admin/ide/status"))
 
-    suspend fun fetchIdeMessages(conversationId: String, limit: Int = 20): List<IdeMessage> =
-        SymonTvJsonParser.parseIdeMessages(
-            request("api/admin/ide/conversations/$conversationId/messages?limit=$limit")
+    suspend fun fetchIdeMessages(conversationId: String, limit: Int = 20): List<IdeMessage> {
+        val encodedId = URLEncoder.encode(conversationId, "UTF-8")
+        return SymonTvJsonParser.parseIdeMessages(
+            request("api/admin/ide/conversations/$encodedId/messages?limit=$limit")
         )
+    }
 
     suspend fun dispatchIdePrompt(prompt: String, conversationId: String): IdeJob {
         val body = JSONObject()
@@ -135,8 +138,10 @@ class SymonTvClient(
         )
     }
 
-    suspend fun fetchIdeJob(jobId: String): IdeJob =
-        SymonTvJsonParser.parseIdeJob(request("api/admin/ide/jobs/$jobId"))
+    suspend fun fetchIdeJob(jobId: String): IdeJob {
+        val encodedJob = URLEncoder.encode(jobId, "UTF-8")
+        return SymonTvJsonParser.parseIdeJob(request("api/admin/ide/jobs/$encodedJob"))
+    }
 
     suspend fun sendChat(history: List<Pair<String, String>>): String {
         val msgs = JSONArray()

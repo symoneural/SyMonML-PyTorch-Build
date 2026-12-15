@@ -16,8 +16,7 @@ let package = Package(
         .executableTarget(
             name: "SymoNeuralTVRestream",
             dependencies: [
-                .product(name: "Hummingbird", package: "hummingbird"),
-                .product(name: "HummingbirdFoundation", package: "hummingbird")
+                .product(name: "Hummingbird", package: "hummingbird")
             ],
             path: "Sources/SymoNeuralTVRestream"
         )

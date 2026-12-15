@@ -141,7 +141,7 @@ struct TrainingMonitorView: View {
                         .foregroundStyle(.green)
                 }
 
-                ProgressView(value: Double(step), total: Double(target))
+                ProgressView(value: min(max(0, Double(step)), Double(target)), total: Double(target))
 
                 HStack {
                     if let eta = metrics?.eta {

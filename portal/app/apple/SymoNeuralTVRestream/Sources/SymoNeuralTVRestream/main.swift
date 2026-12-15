@@ -1,9 +1,8 @@
 import Foundation
 import Hummingbird
-import HummingbirdFoundation
 
 // MARK: - Config
-struct AppConfig {
+struct AppConfig: Sendable {
     var host: String = ProcessInfo.processInfo.environment["SYM_HOST"] ?? "0.0.0.0"
     var port: Int = Int(ProcessInfo.processInfo.environment["SYM_PORT"] ?? "8080") ?? 8080
 
@@ -14,16 +13,19 @@ struct AppConfig {
     /// Where HLS playlists/segments are written. Served at /hls/...
     var hlsRoot: URL = {
         let p = ProcessInfo.processInfo.environment["SYM_HLS_ROOT"] ?? "./data/hls"
-        return URL(fileURLWithPath: p, isDirectory: true)
+        return URL(fileURLWithPath: p, isDirectory: true).standardizedFileURL
     }()
+
+    /// Where Public web assets live.
+    var publicRoot: String = ProcessInfo.processInfo.environment["SYM_PUBLIC_ROOT"] ?? "Public"
 }
 
-struct JSONMessage: Codable {
+struct JSONMessage: Codable, Sendable {
     let ok: Bool
     let message: String
 }
 
-struct HlsStartResponse: Codable {
+struct HlsStartResponse: Codable, Sendable {
     let ok: Bool
     let streamID: String
     let inputURL: String
@@ -31,19 +33,32 @@ struct HlsStartResponse: Codable {
 }
 
 // MARK: - Helpers
-func getQueryValue(_ req: Request, key: String) -> String? {
-    // Very small query parser (avoids extra dependencies).
-    guard let q = req.uri.query, !q.isEmpty else { return nil }
-    for part in q.split(separator: "&") {
-        let kv = part.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-        guard kv.count >= 1 else { continue }
-        let k = String(kv[0])
-        let v = kv.count == 2 ? String(kv[1]) : ""
-        if k == key {
-            return v.removingPercentEncoding ?? v
-        }
+func jsonResponse<T: Encodable>(_ value: T, status: HTTPResponse.Status = .ok, noStore: Bool = false) throws -> Response {
+    let data = try JSONEncoder().encode(value)
+    var headers = HTTPFields()
+    headers[.contentType] = "application/json; charset=utf-8"
+    if noStore {
+        headers[.cacheControl] = "no-store"
     }
-    return nil
+    return Response(status: status, headers: headers, body: .init(byteBuffer: ByteBuffer(bytes: data)))
+}
+
+func safeHlsFilePath(hlsRoot: URL, components: [Substring]) -> String? {
+    guard !components.isEmpty else { return nil }
+    var target = hlsRoot.standardizedFileURL
+    for rawPart in components {
+        let part = String(rawPart)
+        if part.isEmpty || part == "." || part == ".." || part.contains("/") || part.contains("\\") {
+            return nil
+        }
+        target.appendPathComponent(part)
+    }
+    let resolved = target.standardizedFileURL.path
+    let rootPrefix = hlsRoot.standardizedFileURL.path.hasSuffix("/")
+        ? hlsRoot.standardizedFileURL.path
+        : hlsRoot.standardizedFileURL.path + "/"
+    guard resolved.hasPrefix(rootPrefix) else { return nil }
+    return resolved
 }
 
 // MARK: - Boot
@@ -51,60 +66,62 @@ let config = AppConfig()
 let fileIO = FileIO(threadPool: .singleton)
 
 // Restream manager owns ffmpeg processes.
-let restream = RestreamManager(fileIO: fileIO, hlsRoot: config.hlsRoot)
+let restream = RestreamManager(hlsRoot: config.hlsRoot)
 
-var router = Router()
+let router = Router()
 
 // Global middleware
-router.add(middleware: CORSMiddleware()) // allow all by default
-router.add(middleware: LogRequestsMiddleware())
+router.middlewares.add(CORSMiddleware(allowOrigin: .all))
+router.middlewares.add(LogRequestsMiddleware())
 
 // Frontend
-router.get("") { _, _ in
-    let buffer = try await fileIO.loadFile(path: "Public/index.html")
-    var res = Response(status: .ok, body: .init(byteBuffer: buffer))
-    res.headers.replaceOrAdd(name: "content-type", value: "text/html; charset=utf-8")
-    res.headers.replaceOrAdd(name: "cache-control", value: "no-cache")
-    return res
+router.get("") { _, context in
+    let body = try await fileIO.loadFile(path: "\(config.publicRoot)/index.html", context: context)
+    var headers = HTTPFields()
+    headers[.contentType] = "text/html; charset=utf-8"
+    headers[.cacheControl] = "no-cache"
+    return Response(status: .ok, headers: headers, body: body)
 }
-router.get("player.js") { _, _ in
-    let buffer = try await fileIO.loadFile(path: "Public/player.js")
-    var res = Response(status: .ok, body: .init(byteBuffer: buffer))
-    res.headers.replaceOrAdd(name: "content-type", value: "application/javascript; charset=utf-8")
-    res.headers.replaceOrAdd(name: "cache-control", value: "no-cache")
-    return res
+router.get("player.js") { _, context in
+    let body = try await fileIO.loadFile(path: "\(config.publicRoot)/player.js", context: context)
+    var headers = HTTPFields()
+    headers[.contentType] = "application/javascript; charset=utf-8"
+    headers[.cacheControl] = "no-cache"
+    return Response(status: .ok, headers: headers, body: body)
 }
-router.get("styles.css") { _, _ in
-    let buffer = try await fileIO.loadFile(path: "Public/styles.css")
-    var res = Response(status: .ok, body: .init(byteBuffer: buffer))
-    res.headers.replaceOrAdd(name: "content-type", value: "text/css; charset=utf-8")
-    res.headers.replaceOrAdd(name: "cache-control", value: "no-cache")
-    return res
+router.get("styles.css") { _, context in
+    let body = try await fileIO.loadFile(path: "\(config.publicRoot)/styles.css", context: context)
+    var headers = HTTPFields()
+    headers[.contentType] = "text/css; charset=utf-8"
+    headers[.cacheControl] = "no-cache"
+    return Response(status: .ok, headers: headers, body: body)
 }
 
 // Health
 router.get("health") { _, _ in
-    let msg = JSONMessage(ok: true, message: "ok")
-    var res = Response(status: .ok, body: .init(data: try JSONEncoder().encode(msg)))
-    res.headers.replaceOrAdd(name: "content-type", value: "application/json")
-    return res
+    try jsonResponse(JSONMessage(ok: true, message: "ok"))
 }
 
 // Start BWUP live restream -> returns /hls/<channel>/index.m3u8
-router.get("tv", "live", "hls", ":id") { req, _ in
-    guard let id = req.parameters.get("id"), !id.isEmpty else {
-        let payload = JSONMessage(ok: false, message: "missing id")
-        return Response(status: .badRequest, body: .init(data: try JSONEncoder().encode(payload)))
+router.get("tv/live/hls/:id") { req, context in
+    guard let id = context.parameters.get("id"), !id.isEmpty else {
+        return try jsonResponse(JSONMessage(ok: false, message: "missing id"), status: .badRequest, noStore: true)
+    }
+
+    let allowedID = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_-"))
+    guard id.unicodeScalars.allSatisfy({ allowedID.contains($0) }) else {
+        return try jsonResponse(JSONMessage(ok: false, message: "invalid id"), status: .badRequest, noStore: true)
     }
 
     // Allow overriding the template per-request, useful for testing other sources:
     // /tv/live/hls/12?tmpl=https%3A%2F%2Fexample.com%2Flive%2F%7Bid%7D.ts
-    let tmpl = getQueryValue(req, key: "tmpl") ?? config.bwupTemplate
+    let tmpl = req.uri.queryParameters.get("tmpl") ?? config.bwupTemplate
 
     let input = tmpl.replacingOccurrences(of: "{id}", with: id)
-    guard let inputURL = URL(string: input) else {
-        let payload = JSONMessage(ok: false, message: "invalid input url")
-        return Response(status: .badRequest, body: .init(data: try JSONEncoder().encode(payload)))
+    guard let inputURL = URL(string: input),
+          let scheme = inputURL.scheme?.lowercased(),
+          scheme == "http" || scheme == "https" else {
+        return try jsonResponse(JSONMessage(ok: false, message: "invalid input url"), status: .badRequest, noStore: true)
     }
 
     let channelID = "bwup_live_\(id)"
@@ -112,43 +129,43 @@ router.get("tv", "live", "hls", ":id") { req, _ in
 
     do {
         try await restream.ensureRestream(channelID: channelID, inputURL: inputURL)
-        let payload = HlsStartResponse(ok: true, streamID: id, inputURL: input, playlistURL: playlistPath)
-        var res = Response(status: .ok, body: .init(data: try JSONEncoder().encode(payload)))
-        res.headers.replaceOrAdd(name: "content-type", value: "application/json")
-        res.headers.replaceOrAdd(name: "cache-control", value: "no-store")
-        return res
+        return try jsonResponse(
+            HlsStartResponse(ok: true, streamID: id, inputURL: input, playlistURL: playlistPath),
+            status: .ok,
+            noStore: true
+        )
     } catch {
-        let payload = JSONMessage(ok: false, message: "Failed to start restream: \(error)")
-        var res = Response(status: .internalServerError, body: .init(data: try JSONEncoder().encode(payload)))
-        res.headers.replaceOrAdd(name: "content-type", value: "application/json")
-        res.headers.replaceOrAdd(name: "cache-control", value: "no-store")
-        return res
+        return try jsonResponse(
+            JSONMessage(ok: false, message: "Failed to start restream: \(error)"),
+            status: .internalServerError,
+            noStore: true
+        )
     }
 }
 
 // Serve HLS files (playlist + segments)
-router.get("hls", "**") { req, _ in
-    let rel = req.parameters.getCatchAll().joined(separator: "/")
-    let safeRel = rel.replacingOccurrences(of: "..", with: "")
-    let onDisk = config.hlsRoot.appendingPathComponent(safeRel).path
+router.get("hls/**") { _, context in
+    guard let onDisk = safeHlsFilePath(hlsRoot: config.hlsRoot, components: context.parameters.getCatchAll()) else {
+        return Response(status: .badRequest, body: .init(byteBuffer: ByteBuffer(string: "invalid path")))
+    }
 
     do {
-        let buffer = try await fileIO.loadFile(path: onDisk)
-        var res = Response(status: .ok, body: .init(byteBuffer: buffer))
+        let body = try await fileIO.loadFile(path: onDisk, context: context)
+        var headers = HTTPFields()
 
         if onDisk.hasSuffix(".m3u8") {
-            res.headers.replaceOrAdd(name: "content-type", value: "application/vnd.apple.mpegurl")
+            headers[.contentType] = "application/vnd.apple.mpegurl"
         } else if onDisk.hasSuffix(".ts") {
-            res.headers.replaceOrAdd(name: "content-type", value: "video/mp2t")
+            headers[.contentType] = "video/mp2t"
         } else {
-            res.headers.replaceOrAdd(name: "content-type", value: "application/octet-stream")
+            headers[.contentType] = "application/octet-stream"
         }
 
-        res.headers.replaceOrAdd(name: "cache-control", value: "no-cache")
-        res.headers.replaceOrAdd(name: "access-control-allow-origin", value: "*")
-        return res
+        headers[.cacheControl] = "no-cache"
+        headers[.accessControlAllowOrigin] = "*"
+        return Response(status: .ok, headers: headers, body: body)
     } catch {
-        return Response(status: .notFound, body: .init(string: "not found"))
+        return Response(status: .notFound, body: .init(byteBuffer: ByteBuffer(string: "not found")))
     }
 }
 

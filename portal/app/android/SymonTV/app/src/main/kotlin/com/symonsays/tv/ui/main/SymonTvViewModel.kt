@@ -78,7 +78,7 @@ class SymonTvViewModel(app: Application) : AndroidViewModel(app) {
                     prefs.edit().putString("token", minted).apply()
                     _state.update { it.copy(bearerToken = minted) }
                 }
-                refreshAll()
+                refreshAllInternal()
                 _state.update { it.copy(busy = false, statusBanner = "Connected", showSettings = false) }
                 onDone(true)
             } catch (e: Exception) {
@@ -92,55 +92,59 @@ class SymonTvViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshAll() {
         viewModelScope.launch {
-            _state.update { it.copy(busy = true, errorBanner = "") }
-            val client = makeClient()
-            try {
-                val auth = client.fetchAuthStatus()
-                if (!auth.authorized && _state.value.bearerToken.isBlank()) {
-                    _state.update {
-                        it.copy(
-                            busy = false,
-                            authUser = null,
-                            ops = null,
-                            showSettings = true,
-                            statusBanner = "Sign in to connect TV to SymonStack"
-                        )
-                    }
-                    return@launch
-                }
-                val ops = try { client.fetchOpsOverview() } catch (_: Exception) { null }
-                val dot = try { client.fetchDotOverview() } catch (_: Exception) { null }
-                val ide = try { client.fetchIdeStatus() } catch (_: Exception) { null }
-                val convId = _state.value.selectedConversationId.ifBlank {
-                    ide?.conversations?.firstOrNull()?.id ?: ""
-                }
-                if (convId.isNotBlank()) {
-                    prefs.edit().putString("conv_id", convId).apply()
-                }
-                val msgs = if (convId.isNotBlank()) {
-                    try { client.fetchIdeMessages(convId, 16) } catch (_: Exception) { emptyList() }
-                } else emptyList()
+            refreshAllInternal()
+        }
+    }
 
+    private suspend fun refreshAllInternal() {
+        _state.update { it.copy(busy = true, errorBanner = "") }
+        val client = makeClient()
+        try {
+            val auth = client.fetchAuthStatus()
+            if (!auth.authorized && _state.value.bearerToken.isBlank()) {
                 _state.update {
                     it.copy(
                         busy = false,
-                        authUser = auth.user ?: AuthUser(0, "token@symoneural", "owner"),
-                        ops = ops,
-                        dot = dot,
-                        ide = ide,
-                        selectedConversationId = convId,
-                        ideMessages = msgs,
-                        statusBanner = if (ops != null) "Synced ${ops.activeChatModel?.label ?: "Symon"}" else "Connected"
+                        authUser = null,
+                        ops = null,
+                        showSettings = true,
+                        statusBanner = "Sign in to connect TV to SymonStack"
                     )
                 }
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(
-                        busy = false,
-                        errorBanner = e.message ?: "Connection error",
-                        showSettings = it.ops == null
-                    )
-                }
+                return
+            }
+            val ops = try { client.fetchOpsOverview() } catch (_: Exception) { null }
+            val dot = try { client.fetchDotOverview() } catch (_: Exception) { null }
+            val ide = try { client.fetchIdeStatus() } catch (_: Exception) { null }
+            val convId = _state.value.selectedConversationId.ifBlank {
+                ide?.conversations?.firstOrNull()?.id ?: ""
+            }
+            if (convId.isNotBlank()) {
+                prefs.edit().putString("conv_id", convId).apply()
+            }
+            val msgs = if (convId.isNotBlank()) {
+                try { client.fetchIdeMessages(convId, 16) } catch (_: Exception) { emptyList() }
+            } else emptyList()
+
+            _state.update {
+                it.copy(
+                    busy = false,
+                    authUser = auth.user ?: AuthUser(0, "token@symoneural", "owner"),
+                    ops = ops,
+                    dot = dot,
+                    ide = ide,
+                    selectedConversationId = convId,
+                    ideMessages = msgs,
+                    statusBanner = if (ops != null) "Synced ${ops.activeChatModel?.label ?: "Symon"}" else "Connected"
+                )
+            }
+        } catch (e: Exception) {
+            _state.update {
+                it.copy(
+                    busy = false,
+                    errorBanner = e.message ?: "Connection error",
+                    showSettings = it.ops == null
+                )
             }
         }
     }
@@ -150,7 +154,7 @@ class SymonTvViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(busy = true, errorBanner = "") }
             try {
                 makeClient().setCustomerChatEnabled(enabled)
-                refreshAll()
+                refreshAllInternal()
             } catch (e: Exception) {
                 _state.update { it.copy(busy = false, errorBanner = e.message ?: "Toggle failed") }
             }
@@ -248,7 +252,7 @@ class SymonTvViewModel(app: Application) : AndroidViewModel(app) {
                         break
                     }
                 }
-                refreshAll()
+                refreshAllInternal()
             } catch (e: Exception) {
                 _state.update { it.copy(busy = false, errorBanner = e.message ?: "IDE dispatch failed") }
             }

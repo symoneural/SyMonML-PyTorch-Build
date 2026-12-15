@@ -1,13 +1,14 @@
 import Foundation
-import HummingbirdFoundation
 
 enum RestreamError: Error, CustomStringConvertible {
     case ffmpegNotFound
+    case invalidChannelID
     case processFailed(Int32)
 
     var description: String {
         switch self {
         case .ffmpegNotFound: return "ffmpeg not found on PATH"
+        case .invalidChannelID: return "invalid channel ID"
         case .processFailed(let code): return "ffmpeg exited with code \(code)"
         }
     }
@@ -23,18 +24,32 @@ actor RestreamManager {
         let outputDir: URL
     }
 
-    private let fileIO: FileIO
     private let hlsRoot: URL
     private var running: [String: Running] = [:]
 
-    init(fileIO: FileIO, hlsRoot: URL) {
-        self.fileIO = fileIO
-        self.hlsRoot = hlsRoot
+    init(hlsRoot: URL) {
+        self.hlsRoot = hlsRoot.standardizedFileURL
+    }
+
+    /// Resolves `ffmpeg` executable from PATH so `Process.executableURL` works reliably.
+    nonisolated static func resolveFFmpegURL() -> URL? {
+        let pathEnv = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/local/bin:/usr/bin:/bin"
+        for dir in pathEnv.split(separator: ":") {
+            let candidate = URL(fileURLWithPath: String(dir), isDirectory: true)
+                .appendingPathComponent("ffmpeg")
+            if FileManager.default.isExecutableFile(atPath: candidate.path) {
+                return candidate
+            }
+        }
+        return nil
     }
 
     nonisolated func verifyFFmpegAvailable() throws {
+        guard let ffmpegURL = Self.resolveFFmpegURL() else {
+            throw RestreamError.ffmpegNotFound
+        }
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "ffmpeg")
+        p.executableURL = ffmpegURL
         p.arguments = ["-version"]
         p.standardOutput = Pipe()
         p.standardError = Pipe()
@@ -48,8 +63,18 @@ actor RestreamManager {
     }
 
     func ensureRestream(channelID: String, inputURL: URL) async throws {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_-"))
+        guard !channelID.isEmpty,
+              channelID.unicodeScalars.allSatisfy({ allowed.contains($0) }) else {
+            throw RestreamError.invalidChannelID
+        }
+
         if let existing = running[channelID], existing.process.isRunning {
             return
+        }
+
+        guard let ffmpegURL = Self.resolveFFmpegURL() else {
+            throw RestreamError.ffmpegNotFound
         }
 
         let outDir = hlsRoot.appendingPathComponent(channelID, isDirectory: true)
@@ -85,7 +110,7 @@ actor RestreamManager {
         ]
 
         let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "ffmpeg")
+        proc.executableURL = ffmpegURL
         proc.arguments = args
 
         let errPipe = Pipe()

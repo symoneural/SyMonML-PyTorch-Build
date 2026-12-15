@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -497,7 +498,7 @@ private fun IdeTvScreen(s: SymonTvUiState, vm: SymonTvViewModel) {
                         }
                     }
                 }
-                items(s.ideMessages, key = { "${it.stepIndex}-${it.role}" }) { m ->
+                itemsIndexed(s.ideMessages, key = { idx, m -> "$idx-${m.stepIndex}-${m.role}" }) { _, m ->
                     TvCard(title = m.role.uppercase(), onClick = {}) {
                         Text(m.text, color = TvText, fontSize = 13.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
                     }

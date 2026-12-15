@@ -7,11 +7,9 @@ import SymonKit
 struct RavenCalcApp: App {
     var body: some Scene {
         WindowGroup {
-            NavigationStack {
-                RavenCalcRootView()
-            }
-            .preferredColorScheme(.dark)
-            .tint(Color(red: 0.16, green: 0.78, blue: 0.48))
+            RavenCalcRootView()
+                .preferredColorScheme(.dark)
+                .tint(Color(red: 0.16, green: 0.78, blue: 0.48))
         }
     }
 }

@@ -22,7 +22,8 @@ let package = Package(
                 .product(name: "SymonKit", package: "SymonKit"),
                 .product(name: "SymonInference", package: "SymonKit"),
             ],
-            path: "Sources/SymonControl"
+            path: "Sources/SymonControl",
+            exclude: ["Resources"]
         ),
     ]
 )

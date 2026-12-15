@@ -1,8 +1,37 @@
 // Copyright © SymonSaysLLC. Proprietary Software (100% First-Party Provenance).
 
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import XCTest
 @testable import SymonKit
 @testable import SymonInference
+
+private final class MockSymonURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var handler: ((URLRequest) throws -> (Int, Data))?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.handler, let url = request.url else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        do {
+            let (status, data) = try handler(request)
+            let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
 
 final class SymonKitTests: XCTestCase {
     func testNormalizedBaseURLLoopbackAndTLSDefaults() throws {
@@ -448,5 +477,62 @@ final class SymonKitTests: XCTestCase {
         XCTAssertEqual(reqObj["reasoning_effort"] as? String, "ultra")
         XCTAssertEqual(reqObj["privacy_mode"] as? String, "anonymous")
         XCTAssertEqual(reqObj["studio_mode"] as? String, "sigil")
+    }
+
+    func testMakeURLRequestAndNormalizedPathPreserveQueryStrings() {
+        let client = SymonAPIClient(baseURL: SymonEndpoints.publicPortalBaseURL, bearerToken: "tok_q")
+        let attReq = client.makeURLRequest(path: "api/admin/ide/attachments?limit=20")
+        XCTAssertEqual(attReq.url?.absoluteString, "https://symoneural.com/api/admin/ide/attachments?limit=20")
+        XCTAssertFalse(attReq.url?.absoluteString.contains("%3F") ?? true)
+
+        let fbURL = SymonEndpoints.normalizedPathURL(
+            host: "symoneural.com",
+            path: "/api/admin/feedback?limit=50&status=new"
+        )
+        XCTAssertEqual(fbURL?.absoluteString, "https://symoneural.com/api/admin/feedback?limit=50&status=new")
+    }
+
+    func testAdminAndCustomerClientRequestsOverMockSession() async throws {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [MockSymonURLProtocol.self]
+        let mockSession = URLSession(configuration: cfg)
+        let client = SymonAPIClient(
+            baseURL: SymonEndpoints.publicPortalBaseURL,
+            bearerToken: "tok_mock",
+            session: mockSession
+        )
+
+        MockSymonURLProtocol.handler = { req in
+            let full = req.url?.absoluteString ?? ""
+            XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer tok_mock")
+            if full == "https://symoneural.com/api/admin/ide/attachments?limit=15" {
+                return (200, Data(#"{"ok":true,"attachments":[]}"#.utf8))
+            }
+            if full == "https://symoneural.com/api/admin/feedback?limit=25&status=new" {
+                return (200, Data(#"{"ok":true,"items":[]}"#.utf8))
+            }
+            if full == "https://symoneural.com/api/billing/balance" {
+                return (200, Data(#"{"ok":true,"balance_tokens":1200,"lifetime_purchased":5000,"lifetime_spent":3800,"ledger":[]}"#.utf8))
+            }
+            if full == "https://symoneural.com/api/chat/open-mcp/catalog" {
+                return (200, Data(#"{"ok":true,"servers":[{"id":"weather","name":"SymonWeather","transport":"stdio","enabled":true,"auth_required":false}]}"#.utf8))
+            }
+            if full == "https://symoneural.com/v1/models" {
+                return (200, Data(#"{"object":"list","data":[{"id":"symon","object":"model","owned_by":"SymonSaysLLC"}]}"#.utf8))
+            }
+            return (404, Data("unexpected url: \(full)".utf8))
+        }
+        defer { MockSymonURLProtocol.handler = nil }
+
+        let atts = try await client.fetchIdeAttachments(limit: 15)
+        XCTAssertTrue(atts.ok)
+        let fb = try await client.fetchAdminFeedback(status: "new", limit: 25)
+        XCTAssertTrue(fb.ok)
+        let bal = try await client.fetchBillingBalance()
+        XCTAssertEqual(bal.balanceTokens, 1200)
+        let mcp = try await client.fetchOpenMcpCatalog()
+        XCTAssertEqual(mcp.resolvedServers.first?.displayName, "SymonWeather")
+        let models = try await client.listModels()
+        XCTAssertEqual(models.first?.id, "symon")
     }
 }

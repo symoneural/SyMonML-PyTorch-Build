@@ -283,7 +283,11 @@ class SymonOAuthOverlay(QWidget):
         self._ttl_combo.addItem("30 minutes", 1800)
         self._ttl_combo.addItem("1 hour", 3600)
         self._ttl_combo.addItem("2 hours", 7200)
-        self._ttl_combo.setCurrentIndex(1)
+        ttl_idx = self._ttl_combo.findData(self._default_ttl)
+        if ttl_idx < 0:
+            self._ttl_combo.addItem(f"{self._default_ttl} seconds (custom)", self._default_ttl)
+            ttl_idx = self._ttl_combo.count() - 1
+        self._ttl_combo.setCurrentIndex(ttl_idx)
         ttl_row.addWidget(self._ttl_combo, 1)
         auth_layout.addLayout(ttl_row)
 
@@ -465,12 +469,16 @@ class SymonOAuthOverlay(QWidget):
         self.close()
 
     def closeEvent(self, event: object) -> None:
+        self._poll_timer.stop()
         self._wipe_all_inputs()
         if self._broker is not None:
             self._broker.shred_and_stop()
             self._broker = None
             self._vault = None
         super().closeEvent(event)  # type: ignore[arg-type]
+        app = QApplication.instance()
+        if app is not None and not app.quitOnLastWindowClosed():
+            app.quit()
 
 
 def main(argv: list[str] | None = None) -> int:
