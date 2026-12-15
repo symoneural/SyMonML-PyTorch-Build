@@ -1,7 +1,7 @@
 # Symon Mining Systems — Continuous ASIC Market Intelligence
 
 <!-- LIVE_TELEMETRY_START -->
-> **Live Cycle Telemetry (2026-12-12T22:49:42Z):** BTC Spot `$48,016.15` · Network Hashrate `963.29 EH/s` · Difficulty `134.68T` · Theoretical SHA-256 Hashprice `$0.02241 / TH / day` (`live_public_blockchain_mempool`)
+> **Live Cycle Telemetry (2026-12-13T13:41:14Z):** BTC Spot `$47,909.08` · Network Hashrate `978.06 EH/s` · Difficulty `134.68T` · Theoretical SHA-256 Hashprice `$0.02236 / TH / day` (`live_public_blockchain_mempool`)
 <!-- LIVE_TELEMETRY_END -->
 
 

@@ -1,16 +1,16 @@
 # ASIC Mining Profitability, Break-Even & Developer-Fee Revenue Model
 
 <!-- LIVE_PROFIT_MATRIX_START -->
-## Live Tariff Snapshot @ $0.045/kWh (2026-12-12T22:49:42Z)
+## Live Tariff Snapshot @ $0.045/kWh (2026-12-13T13:41:14Z)
 
 | Profile | Hashrate | Power | Efficiency | Net Profit / Day | Break-Even Tariff | DevFee (Locked) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Antminer S19k Pro (Stock 23.0 J/TH) | 120.0 TH/s | 2760.0 W | 23.0 J/TH | $-0.291 | $0.0406/kWh | 0 bps |
-| Antminer S19k Pro (Symon Low-Power ~19.5 J/TH) | 100.0 TH/s | 1950.0 W | 19.5 J/TH | $0.135 | $0.0479/kWh | 0 bps |
-| Antminer S19j / XC7010 (Symon Tuned ~25.5 J/TH) | 96.0 TH/s | 2448.0 W | 25.5 J/TH | $-0.492 | $0.0366/kWh | 0 bps |
-| Whatsminer M60S (Stock API-Managed ~18.5 J/TH) | 186.0 TH/s | 3441.0 W | 18.5 J/TH | $0.452 | $0.0505/kWh | 0 bps |
-| Antminer S21 (API-Managed ~17.5 J/TH) | 200.0 TH/s | 3500.0 W | 17.5 J/TH | $0.702 | $0.0534/kWh | 0 bps |
-| Bitaxe Gamma 601 (~15.0 J/TH Home/Dev) | 1.2 TH/s | 18.0 W | 15.0 J/TH | $0.007 | $0.0623/kWh | 0 bps |
+| Antminer S19k Pro (Stock 23.0 J/TH) | 120.0 TH/s | 2760.0 W | 23.0 J/TH | $-0.297 | $0.0405/kWh | 0 bps |
+| Antminer S19k Pro (Symon Low-Power ~19.5 J/TH) | 100.0 TH/s | 1950.0 W | 19.5 J/TH | $0.130 | $0.0478/kWh | 0 bps |
+| Antminer S19j / XC7010 (Symon Tuned ~25.5 J/TH) | 96.0 TH/s | 2448.0 W | 25.5 J/TH | $-0.497 | $0.0365/kWh | 0 bps |
+| Whatsminer M60S (Stock API-Managed ~18.5 J/TH) | 186.0 TH/s | 3441.0 W | 18.5 J/TH | $0.443 | $0.0504/kWh | 0 bps |
+| Antminer S21 (API-Managed ~17.5 J/TH) | 200.0 TH/s | 3500.0 W | 17.5 J/TH | $0.692 | $0.0532/kWh | 0 bps |
+| Bitaxe Gamma 601 (~15.0 J/TH Home/Dev) | 1.2 TH/s | 18.0 W | 15.0 J/TH | $0.007 | $0.0621/kWh | 0 bps |
 <!-- LIVE_PROFIT_MATRIX_END -->
 
 

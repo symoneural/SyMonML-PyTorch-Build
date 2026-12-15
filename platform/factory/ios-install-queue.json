@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_utc": "2026-12-12T22:36:33Z",
+  "updated_utc": "2026-12-14T19:57:39Z",
   "apps": [
     {
       "id": "symoneural",
@@ -65,6 +65,28 @@
       "raw_name": "PromptVault.ipa",
       "bundle_id": "com.symonsays.promptvault",
       "label": "PromptVault",
+      "version_tag": "v1.0-b1",
+      "skip_if_flag": ""
+    },
+    {
+      "id": "focusledger",
+      "name": "FocusLedger",
+      "pkg_dir": "FocusLedger",
+      "signed_name": "FocusLedger.ipa",
+      "raw_name": "FocusLedger.ipa",
+      "bundle_id": "com.symonsays.focusledger",
+      "label": "FocusLedger",
+      "version_tag": "v1.0-b1",
+      "skip_if_flag": ""
+    },
+    {
+      "id": "localpulse",
+      "name": "LocalPulse",
+      "pkg_dir": "LocalPulse",
+      "signed_name": "LocalPulse.ipa",
+      "raw_name": "LocalPulse.ipa",
+      "bundle_id": "com.symonsays.localpulse",
+      "label": "LocalPulse",
       "version_tag": "v1.0-b1",
       "skip_if_flag": ""
     }

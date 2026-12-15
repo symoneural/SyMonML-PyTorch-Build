@@ -1,10 +1,10 @@
 # SyMoNeuRaL Apple App Factory — Live Operations Dashboard
 
-- **Updated (UTC):** 2026-12-12T22:36:33Z
-- **Control Mode:** `running` · **Systemd Timer:** `active` (Next run: `Sat 2026-12-12 17:57:54`)
-- **Production Guard:** GPU `NVIDIA GeForce RTX 5070 Ti` (`20/16303 MiB`, `36°C`) · RAM free `81.64 GiB` · Load `1.94` · Disk `GUARD OK: /home=251G /=104G /tmp=45G /SymonCloud=141G (needed=+5G)`
-- **Model Quota:** Gemini Weekly `86%` / 5h `97%`
-- **Portfolio Metrics:** Researched/Tracked: **9** · In Dev: **0** · Completed: **6** · IPAs Staged: **6** · Queued: **3** · Awaiting macOS Archive: **8** · Automated Pass Rate: **100.0% (28/28)** · SymonCloud Cataloged Artifacts: **75** (`29.277 TiB` free pool)
+- **Updated (UTC):** 2026-12-14T19:57:39Z
+- **Control Mode:** `paused` · **Systemd Timer:** `active` (Next run: `-       - Mon 2026-12-14 14:57:37`)
+- **Production Guard:** GPU `NVIDIA GeForce RTX 5070 Ti` (`301/16303 MiB`, `36°C`) · RAM free `89.12 GiB` · Load `0.97` · Disk `GUARD OK: /home=234G /=102G /tmp=48G /SymonCloud=141G (needed=+5G)`
+- **Model Quota:** Gemini Weekly `81%` / 5h `100%`
+- **Portfolio Metrics:** Researched/Tracked: **9** · In Dev: **1** · Completed: **8** · IPAs Staged: **8** · Queued: **0** · Awaiting macOS Archive: **8** · Automated Pass Rate: **100.0% (40/40)** · SymonCloud Cataloged Artifacts: **127** (`29.277 TiB` free pool)
 
 ## Control Commands
 ```bash
@@ -25,6 +25,6 @@ bash /home/google/SymonStack/scripts/install_ios_portfolio.sh   # Connect + unlo
 | **SigilCraft** | `com.symonsays.sigilcraft` | `completed` | `1.0` | SigilCraftCoreTests: 4/4 passed (0.012s) | signed_verified | Verified | Freemium -> $6.99 One-Time Pro Unlock + optional Symon Cloud tokens · _macOS Xcode archive + StoreKit 2 Pro testing before public App Store_ |
 | **SpecBench** | `com.symonsays.specbench` | `completed` | `1.0` | SpecBenchCoreTests: 4/4 passed (0.103s) | signed_verified | Verified | $9.99 One-Time Pro Unlock (zero ads, zero recurring subscription) · _macOS Xcode archive + StoreKit 2 Pro testing before public App Store_ |
 | **PromptVault** | `com.symonsays.promptvault` | `completed` | `1.0` | Executed 6 tests, with 0 failures | signed_verified | Verified | $7.99 One-Time Pro Unlock + optional Symon 27B evaluation calls · _Autonomous 30-min App Factory build, test, IPA sign & SymonCloud push_ |
-| **FocusLedger** | `com.symonsays.focusledger` | `queued` | `1.0` | queued | pending | Pending | $4.99 One-Time Purchase · _Queued after PromptVault_ |
-| **LocalPulse** | `com.symonsays.localpulse` | `queued` | `1.0` | queued | pending | Pending | $6.99 One-Time Pro Unlock · _Queued after FocusLedger_ |
-| **FieldSnap** | `com.symonsays.fieldsnap` | `queued` | `1.0` | queued | pending | Pending | $4.99 One-Time Purchase · _Queued after LocalPulse_ |
+| **FocusLedger** | `com.symonsays.focusledger` | `completed` | `1.0` | Executed 4 tests, with 0 failures | signed_verified | Verified | $4.99 One-Time Purchase · _Queued after PromptVault_ |
+| **LocalPulse** | `com.symonsays.localpulse` | `completed` | `1.0` | Executed 5 tests, with 0 failures | signed_verified | Verified | $6.99 One-Time Pro Unlock · _Queued after FocusLedger_ |
+| **FieldSnap** | `com.symonsays.fieldsnap` | `packaging` | `1.0` | Executed 3 tests, with 0 failures | build_failed: xtool build failed rc=1 | Pending | $4.99 One-Time Purchase · _Queued after LocalPulse_ |

@@ -1,13 +1,13 @@
 {
   "schema_version": 2,
-  "updated_utc": "2026-12-12T22:49:42Z",
+  "updated_utc": "2026-12-13T13:41:14Z",
   "build_root": "/home/google/SymonBuilds/mining-systems/builds",
   "c_tests_passed": true,
   "qemu_verified": true,
   "physical_hardware_verified": false,
   "cloud_archived": true,
   "cloud_archive_ref": "symoncloud:SymonDev/firmware/asic-mining/symon-mining-os/v1.0.0/symon-mining-os-v1.0.0.tar.gz",
-  "cloud_status": "RESTORE TEST OK: SymonDev/firmware/asic-mining/symon-mining-os/1.0.0/symon-mining-os-v1.0.0.tar.gz (sha256=aaea96377037854da7bbca12f6f46d07944e0c7d82bf9ca29c738f6c44fedc80)",
+  "cloud_status": "RESTORE TEST OK: SymonDev/firmware/asic-mining/symon-mining-os/1.0.0/symon-mining-os-v1.0.0.tar.gz (sha256=8a4972e1c27cd42c574bf161d6df0062a45bfca24634bc24105e1d024c6308fe)",
   "artifacts": [
     {
       "name": "symon-minerd-ctl-aarch64",
@@ -61,14 +61,14 @@
     {
       "name": "boot.scr",
       "size_bytes": 960,
-      "sha256": "afc7f9bddb6aa33783f68debd1207c97fa764ca524ca0b75c74f13d72b452399",
+      "sha256": "504a8f36cb67f2ddd9dbaf9345e2902c829d9eef61541615997962eb873725ff",
       "validation_stage": "host_compiled_uimage_fit_pending_hardware",
       "physical_hardware_verified": false
     },
     {
       "name": "symon-mining-xc7010.itb",
       "size_bytes": 74732,
-      "sha256": "1e1528b67bfb3dd8cd616e8282117bfda279beb3354adbc7a14a574e677ae756",
+      "sha256": "aca565213ebe45907f6aa6b1bc5bf8d0379552397cfb836c2062aa4e263b9e13",
       "validation_stage": "host_compiled_uimage_fit_pending_hardware",
       "physical_hardware_verified": false
     }
@@ -126,14 +126,14 @@
     {
       "name": "boot.scr",
       "size_bytes": 960,
-      "sha256": "afc7f9bddb6aa33783f68debd1207c97fa764ca524ca0b75c74f13d72b452399",
+      "sha256": "504a8f36cb67f2ddd9dbaf9345e2902c829d9eef61541615997962eb873725ff",
       "validation_stage": "host_compiled_uimage_fit_pending_hardware",
       "physical_hardware_verified": false
     },
     {
       "name": "symon-mining-xc7010.itb",
       "size_bytes": 74732,
-      "sha256": "1e1528b67bfb3dd8cd616e8282117bfda279beb3354adbc7a14a574e677ae756",
+      "sha256": "aca565213ebe45907f6aa6b1bc5bf8d0379552397cfb836c2062aa4e263b9e13",
       "validation_stage": "host_compiled_uimage_fit_pending_hardware",
       "physical_hardware_verified": false
     }
