@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from engine.api import dependencies
-from engine.api.hooks.auth_hook import AuthAccessHook, INITIAL_USERS, SESSION_COOKIE_NAME
+from engine.api.hooks.auth_hook import SYSTEM_ACTOR, AuthAccessHook, INITIAL_USERS, SESSION_COOKIE_NAME
 from engine.api.routes import app_gateway, app_portal, auth_and_access
 
 CATALOG = "/api/apps/catalog"
@@ -138,7 +138,7 @@ class PortalTests(unittest.TestCase):
         fresh, _ = self.auth.authenticate_and_create_session(self.user["email"], "fixture-pass")
         self.client.cookies.set(SESSION_COOKIE_NAME, fresh)
         self.assertEqual(self.client.get(path).status_code, 204)
-        self.auth.update_user(self.user["id"], active=False)
+        self.auth.update_user(self.user["id"], actor=SYSTEM_ACTOR, active=False)
         self.assertEqual(self.client.get(path).status_code, 401)
 
     def test_revoke_and_disable(self):
@@ -147,7 +147,7 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(self.launch("symonchat").status_code, 401)
         fresh, _ = self.auth.authenticate_and_create_session(self.user["email"], "fixture-pass")
         self.client.cookies.set(SESSION_COOKIE_NAME, fresh)
-        self.auth.update_user(self.user["id"], active=False)
+        self.auth.update_user(self.user["id"], actor=SYSTEM_ACTOR, active=False)
         self.assertEqual(self.client.get(CATALOG).status_code, 401)
 
     def test_cross_origin_and_credential_mixing_rejected(self):
@@ -169,7 +169,7 @@ class PortalTests(unittest.TestCase):
         seeded = AuthAccessHook(self.auth.db_path)
         owner = next(u for u in seeded.list_users() if u["email"] == INITIAL_USERS[0][0])
         admin = seeded.create_user("admin@example.test", role="admin")
-        promoted = seeded.update_user(self.user["id"], role="admin")
+        promoted = seeded.update_user(self.user["id"], actor=SYSTEM_ACTOR, role="admin")
         for user in [owner, admin, promoted]:
             self.assertNotIn(self.remote["id"], user["route_ids"])
             self.assertNotIn(self.remote["slug"], [r["slug"] for r in user["accessible_routes"]])

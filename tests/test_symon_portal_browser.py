@@ -29,7 +29,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from engine.api import dependencies
-from engine.api.hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME
+from engine.api.hooks.auth_hook import SYSTEM_ACTOR, AuthAccessHook, SESSION_COOKIE_NAME
 from engine.api.routes import app_gateway, app_portal, auth_and_access
 from tests._browser_harness import (
     build_vite_bundle, close_cdp_page, find_chromium, free_port,
@@ -189,7 +189,7 @@ class SymonPortalBrowser(unittest.TestCase):
             await cdp.call("Page.reload", {"ignoreCache": True})
             await cdp.wait_for("document.body?.innerText.includes('No apps assigned yet')")
             self.assertEqual(await cdp.eval(CARDS), [])
-            self.auth.update_user(self.uid, active=False)
+            self.auth.update_user(self.uid, actor=SYSTEM_ACTOR, active=False)
             await cdp.eval("document.querySelector('[aria-label=\"Refresh apps\"]').click()")
             await cdp.wait_for("!!document.querySelector('#sc-signin-form')")
             self.assertNotIn("alex@example.test", await cdp.eval("document.body.innerText"))

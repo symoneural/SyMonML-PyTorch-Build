@@ -159,11 +159,14 @@ def build_router(rt: Any) -> APIRouter:
     @router.post("/api/admin/users")
     def admin_create_user(
         req: CreateUserRequest,
-        _: dict[str, Any] = Depends(rt.require_logged_in_admin),
+        actor: dict[str, Any] = Depends(rt.require_logged_in_admin),
     ) -> dict[str, Any]:
         try:
+            rt.auth_hook.assert_can_assign_role(actor, req.role)
             user = rt.auth_hook.create_user(req.email, role=req.role, password=req.password)
             return {"ok": True, "user": user}
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -171,11 +174,13 @@ def build_router(rt: Any) -> APIRouter:
     def admin_update_user(
         user_id: int,
         req: UpdateUserRequest,
-        _: dict[str, Any] = Depends(rt.require_logged_in_admin),
+        actor: dict[str, Any] = Depends(rt.require_logged_in_admin),
     ) -> dict[str, Any]:
         try:
-            user = rt.auth_hook.update_user(user_id, role=req.role, active=req.active)
+            user = rt.auth_hook.update_user(user_id, actor=actor, role=req.role, active=req.active)
             return {"ok": True, "user": user}
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
@@ -184,11 +189,14 @@ def build_router(rt: Any) -> APIRouter:
     @router.post("/api/admin/users/{user_id}/invite")
     def admin_create_invite(
         user_id: int,
-        _: dict[str, Any] = Depends(rt.require_logged_in_admin),
+        actor: dict[str, Any] = Depends(rt.require_logged_in_admin),
     ) -> dict[str, Any]:
         try:
+            rt.auth_hook.assert_can_manage_account(actor, user_id)
             inv = rt.auth_hook.create_invite_token(user_id)
             return {"ok": True, "invite": inv}
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 

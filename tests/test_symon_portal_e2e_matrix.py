@@ -33,7 +33,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from engine.api import dependencies
-from engine.api.hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME
+from engine.api.hooks.auth_hook import SYSTEM_ACTOR, AuthAccessHook, SESSION_COOKIE_NAME
 from engine.api.hooks.billing_hook import BillingLedgerHook
 from engine.api.routes import app_gateway, app_portal, apps as app_routes, auth_and_access
 from engine.app import apps_status
@@ -132,7 +132,7 @@ class SymonPortalE2EMatrix(unittest.TestCase):
         self.tok_a, self.user_a = self.auth.register_customer("usera@example.test", "fixture-pass-a")
         self.tok_b, self.user_b = self.auth.register_customer("userb@example.test", "fixture-pass-b")
         self.tok_dis, self.user_dis = self.auth.register_customer("disabled@example.test", "fixture-pass-d")
-        self.auth.update_user(self.user_dis["id"], active=False)
+        self.auth.update_user(self.user_dis["id"], actor=SYSTEM_ACTOR, active=False)
 
         for u in (self.user_a, self.user_b):
             self.billing.credit_tokens(user_id=u["id"], email=u["email"], tokens=50, kind="manual_credit", note="fixture")

@@ -51,6 +51,10 @@ API_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 AUTH_DB_PATH = Path(os.environ.get("SYMON_AUTH_DB", str(API_DATA_DIR / "symon_auth.sqlite3")))
 
 
+
+#: The actor for in-process callers (CLI scripts, tests): never derived from a web request.
+SYSTEM_ACTOR: dict[str, Any] = {"id": 0, "role": "system", "email": "system"}
+
 class AuthAccessHook:
     def __init__(self, db_path: Path | None = None) -> None:
         self.db_path = db_path or AUTH_DB_PATH
@@ -635,7 +639,44 @@ class AuthAccessHook:
             row = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
             return self._format_user(conn, row)
 
-    def update_user(self, user_id: int, *, role: str | None = None, active: bool | None = None) -> dict[str, Any]:
+    # --- Owner-role guard ------------------------------------------------------------------------
+    # Only an active owner may grant or remove the owner role, deactivate an owner, or issue an
+    # owner's invite (an invite sets the account's password). The last active owner can never be
+    # demoted or deactivated. The acting user's role is re-read inside the same transaction, never
+    # trusted from a session dict. Requests always pass the signed-in user; in-process callers (CLI,
+    # tests) pass SYSTEM_ACTOR explicitly, so a new route cannot skip the check by omission.
+
+    @staticmethod
+    def _actor_is_owner(conn: sqlite3.Connection, actor: dict[str, Any]) -> bool:
+        if actor is SYSTEM_ACTOR:
+            return True
+        row = conn.execute("SELECT role, active FROM users WHERE id = ?", (int(actor.get("id") or 0),)).fetchone()
+        return bool(row and row["role"] == "owner" and row["active"])
+
+    def assert_can_assign_role(self, actor: dict[str, Any], role: str) -> None:
+        """Creating an account with the owner role is an owner's decision."""
+        if role == "owner":
+            with self._tx() as conn:
+                if not self._actor_is_owner(conn, actor):
+                    raise PermissionError("Only an owner can grant the owner role.")
+
+    def assert_can_manage_account(self, actor: dict[str, Any], user_id: int) -> None:
+        """An owner's account (e.g. its password-setting invite) is managed only by an owner."""
+        with self._tx() as conn:
+            row = conn.execute("SELECT role FROM users WHERE id = ?", (user_id,)).fetchone()
+            if not row:
+                raise KeyError(f"User not found: {user_id}")
+            if row["role"] == "owner" and not self._actor_is_owner(conn, actor):
+                raise PermissionError("Only an owner can manage an owner's account.")
+
+    def update_user(
+        self,
+        user_id: int,
+        *,
+        actor: dict[str, Any],
+        role: str | None = None,
+        active: bool | None = None,
+    ) -> dict[str, Any]:
         with self._tx() as conn:
             row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
             if not row:
@@ -644,6 +685,17 @@ class AuthAccessHook:
             if new_role not in ("owner", "admin", "member", "customer"):
                 raise ValueError("Role must be owner, admin, member, or customer.")
             new_active = int(active) if active is not None else row["active"]
+            was_owner = row["role"] == "owner"
+            loses_owner = was_owner and bool(row["active"]) and (new_role != "owner" or not new_active)
+            gains_owner = new_role == "owner" and not was_owner
+            if (gains_owner or loses_owner or (was_owner and new_role != "owner")) and not self._actor_is_owner(conn, actor):
+                raise PermissionError("Only an owner can grant or remove the owner role, or deactivate an owner.")
+            if loses_owner:
+                others = conn.execute(
+                    "SELECT COUNT(*) FROM users WHERE role = 'owner' AND active = 1 AND id != ?", (user_id,)
+                ).fetchone()[0]
+                if others == 0:
+                    raise ValueError("The last owner cannot be demoted or deactivated.")
             conn.execute("UPDATE users SET role = ?, active = ? WHERE id = ?", (new_role, new_active, user_id))
             if new_role in ("owner", "admin"):
                 grant_admin_defaults(conn, user_id)
