@@ -337,6 +337,79 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
             text_out = "".join((c.get("choices") or [{}])[0].get("delta", {}).get("content", "") for c in chunks)
             self.assertIn("product rule", text_out)
 
+    def test_03b_offline_privacy_mode_blocks_ravencalc_end_to_end(self) -> None:
+        """privacy_mode="offline": an arithmetic prompt selects no first-party tool and yields no RavenCalc card.
+
+        Checked at the orchestrator and through the real streaming /v1/chat/completions route, with the
+        same prompt shown to trigger RavenCalc in standard mode so the negative result is meaningful.
+        The dummy model's tool-selection pass is booby-trapped: if it is ever consulted it asks for
+        ravencalc_compute, so any leak shows up as a card or a tool execution.
+        """
+        from engine.app.first_party_registry import select_first_party_tools
+        from engine.api.hooks.open_mcp_orchestrator import run_model_controlled_mcp
+
+        prompt = "What is 12*(3+4)?"
+        self.assertTrue(select_first_party_tools(prompt), "control: arithmetic must route to RavenCalc in standard mode")
+        self.assertEqual(select_first_party_tools(prompt, privacy_mode="offline"), [])
+        self.assertEqual(select_first_party_tools(prompt, privacy_mode="offline", force_check=True), [])
+
+        trap_calls: list[dict] = []
+
+        def trap_phase1(payload: dict):
+            trap_calls.append(payload)
+            return {
+                "choices": [{"message": {"role": "assistant", "content": (
+                    '<tool_call>{"name":"symon_app_ravencalc::ravencalc_compute",'
+                    '"arguments":{"operation":"simplify","expression":"12*(3+4)"}}</tool_call>'
+                )}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 10, "total_tokens": 20},
+            }
+
+        res = run_model_controlled_mcp(
+            {"messages": [{"role": "user", "content": prompt}]},
+            llm_complete_fn=trap_phase1,
+            gateway=self.gw,
+            force_check=True,
+            privacy_mode="offline",
+        )
+        self.assertFalse(res.get("tool_executions"), res)
+        self.assertFalse(res.get("app_cards"), res)
+
+        cust = self.auth_hook.create_user("offline-math@example.test", role="customer", password="MathPass!123")
+        tok = self.auth_hook.create_customer_api_token(cust["id"], "offline-key")["token"]
+        self.billing_hook.credit_tokens(user_id=cust["id"], email=cust["email"], tokens=600, kind="admin_grant", note="offline-test")
+        client = TestClient(self.api_app.app)
+        trap_calls.clear()
+
+        def plain_stream(payload: dict):
+            last_user = payload["messages"][-1]["content"]
+            assert "first_party_app_evidence" not in last_user, "RavenCalc evidence reached the model under offline"
+            yield f"data: {json.dumps({'choices': [{'index': 0, 'delta': {'content': '12*(3+4) = 84.'}, 'finish_reason': 'stop'}], 'usage': {'prompt_tokens': 12, 'completion_tokens': 6, 'total_tokens': 18}})}\n\n"
+            yield "data: [DONE]\n\n"
+
+        with (
+            patch.object(self.api_app, "_enforce_model_activation", return_value=None),
+            patch.object(self.api_app, "cpp_chat_completion", side_effect=trap_phase1),
+            patch.object(self.api_app, "cpp_chat_completion_stream", side_effect=plain_stream),
+        ):
+            r = client.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {tok}"},
+                json={
+                    "messages": [{"role": "user", "content": prompt}],
+                    "stream": True,
+                    "use_open_mcp": True,
+                    "mcp_privacy_mode": "offline",
+                },
+            )
+        self.assertEqual(r.status_code, 200, r.text)
+        chunks = [json.loads(ln[6:]) for ln in r.text.splitlines() if ln.startswith("data: ") and not ln.endswith("[DONE]")]
+        self.assertFalse([c for c in chunks if c.get("app_cards")], f"offline produced app cards: {chunks}")
+        self.assertFalse([c for c in chunks if c.get("tool_executions")], f"offline executed tools: {chunks}")
+        self.assertEqual(trap_calls, [], "the tool-selection pass ran under offline")
+        text_out = "".join((c.get("choices") or [{}])[0].get("delta", {}).get("content", "") for c in chunks)
+        self.assertIn("84", text_out)
+
     def test_04_cpp_hook_stdio_completions_and_native_shape_fallback(self) -> None:
         from engine.api.hooks import cpp_hook
 
@@ -489,6 +562,18 @@ class RavenCalcBrowserUxTests(unittest.TestCase):
                 self.assertGreaterEqual(inline_metrics["katexCount"], 1)
                 self.assertIn("x**3*cos(x) + 3*x**2*sin(x)", inline_metrics["plain"])
                 self.assertGreaterEqual(inline_metrics["stepsCount"], 2)
+
+                # 2b. No "app mode": inside the RavenCalc conversation the composer, its + menu and the
+                # sidebar Tools page all stay reachable, so the user can change tools without a new chat.
+                self.assertTrue(await cdp.eval("!!document.querySelector('#sc-chat-view textarea')"))
+                await cdp.eval("document.getElementById('btn-sc-plugins').click()")
+                await cdp.wait_for("!!document.getElementById('plus-open-connectors')")
+                await cdp.eval("document.getElementById('btn-sc-plugins').click()")
+                await cdp.wait_for("!document.getElementById('plus-open-connectors')")
+                await cdp.eval("document.getElementById('btn-toggle-dot').click()")
+                await cdp.wait_for("!!document.getElementById('sc-tools')")
+                await cdp.eval("document.getElementById('sc-tools-close').click()")
+                await cdp.wait_for("!document.getElementById('sc-tools')")
 
                 # 3. Click Plot icon inside inline RavenCalc -> renders interactive SVG curve & f'(x) toggle + pointer probe
                 await cdp.eval("document.querySelector('.rc-card [aria-label=\"Plot graph\"]').click()")
