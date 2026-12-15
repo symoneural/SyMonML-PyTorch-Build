@@ -1,4 +1,4 @@
-export const WELCOME_PLACEHOLDER =
+export const WELCOME_MESSAGE =
   "Hi, Symon here. Want to connect tools like facebook, kalshi, local weather, etc? Just tell me what site/account you want me synced with and I will guide you all the way, once connected you can ask me anything such as whats my balance or much more!!! I will also be able to tell you prior to adding the server what all their api offers us!!!";
 
 /**
@@ -115,7 +115,7 @@ export function deriveChatUiState(
       bannerTitle: null,
       bannerDetail: "",
       composerNote: "",
-      placeholder: WELCOME_PLACEHOLDER,
+      placeholder: "Ask Symon anything…",
       adminFixHref: "",
       adminFixLabel: "",
     };
@@ -132,7 +132,7 @@ export function deriveChatUiState(
     bannerTitle: null,
     bannerDetail: "",
     composerNote: "",
-    placeholder: WELCOME_PLACEHOLDER,
+    placeholder: "Ask Symon anything…",
     adminFixHref: "",
     adminFixLabel: "",
   };

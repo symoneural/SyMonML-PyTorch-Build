@@ -32,7 +32,7 @@ import {
 } from "../components/Icons.jsx";
 import { handleLinkClick, isAdminOnlyPath, isAdminUser, NAV_EVENT, navigateTo, sanitizeNextPath } from "../nav/destinations.js";
 import { formatApiError, reqJson } from "../utils/api.js";
-import { deriveChatUiState } from "../utils/chatStatus.js";
+import { WELCOME_MESSAGE, deriveChatUiState } from "../utils/chatStatus.js";
 import { ChatAccountModal, ChatSettingsModal } from "../components/ChatModals.jsx";
 import {
   PRIVACY_BADGE_LABELS,
@@ -1428,6 +1428,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                     <IconBrandGlyph size={72} />
                   </div>
                   <h2>Symon 27B</h2>
+                  <p className="welcome-onboarding">{WELCOME_MESSAGE}</p>
                   {showAdminPauseBanner ? (
                     <span className={`status-pill tone-${guestUi.tone}`} data-public-chat-state={publicChatState}>
                       <span className={`status-dot ${guestUi.tone}`} />
@@ -2163,6 +2164,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                   <IconBrandGlyph size={52} />
                 </div>
                 <h2>Symon 27B</h2>
+                  <p className="welcome-onboarding">{WELCOME_MESSAGE}</p>
                 {chatUi.bannerTitle && (
                   <div className={`notice ${chatUi.tone}`} style={{ maxWidth: 440, marginTop: 12 }} role="status">
                     <strong>{chatUi.bannerTitle}</strong> {chatUi.bannerDetail}

@@ -226,7 +226,7 @@ export default function ChatComposer({
           <textarea
             id="sc-input"
             ref={resolvedInputRef}
-            rows={value ? 1 : 4}
+            rows={1}
             value={value}
             onChange={(e) => {
               setSlashDismissed(false);

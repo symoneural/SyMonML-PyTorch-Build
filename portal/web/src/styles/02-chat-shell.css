@@ -542,6 +542,14 @@
   max-width: 46ch;
 }
 
+/* Onboarding copy under the Symon 27B logo on an empty chat */
+.welcome .welcome-onboarding {
+  margin-top: 10px;
+  padding: 0 18px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
 .starter-grid {
   width: 100%;
   display: grid;
