@@ -49,6 +49,10 @@ _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.S)
 class PlaylistGenerationError(Exception):
     """The model did not produce a usable tracklist. Terminal for the job."""
 
+    def __init__(self, message: str, raw: str | None = None):
+        super().__init__(message)
+        self.raw = raw
+
 
 @dataclass(frozen=True)
 class GeneratedTrack:
@@ -75,7 +79,9 @@ def parse_tracklist(reply: str) -> list[GeneratedTrack]:
     try:
         payload: Any = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise PlaylistGenerationError(f"the model's reply was not JSON: {exc.msg}") from exc
+        raise PlaylistGenerationError(
+            f"the model's reply was not JSON: {exc.msg}", raw=reply
+        ) from exc
 
     if isinstance(payload, dict):
         # Accepts {"tracks": [...]} and {"playlist": [...]}, which is what it produces about a
@@ -125,11 +131,13 @@ class SymonClient:
         return headers
 
     async def generate(self, prompt: str, count: int = 20,
-                       taste: dict[str, Any] | None = None) -> list[GeneratedTrack]:
+                       taste: dict[str, Any] | str | None = None) -> list[GeneratedTrack]:
         """The tracklist. `taste` is optional and `{}` is a supported value -- a listener with no
-        linked account gets a playlist, or the DJ would be a connector feature wearing our name."""
+        linked account gets a playlist, or the DJ would be an external feature wearing our name."""
         wanted = f"{prompt.strip()}\n\nReturn exactly {int(count)} tracks."
-        if taste and taste.get("artists"):
+        if isinstance(taste, str) and taste.strip():
+            wanted += f"\n\nListener taste notes:\n{taste.strip()}"
+        elif isinstance(taste, dict) and taste.get("artists"):
             wanted += ("\n\nThis listener already likes: "
                        + ", ".join(taste["artists"][:15])
                        + ". Use that as a hint about range, not a list to draw from.")
@@ -164,6 +172,16 @@ class SymonClient:
         else:
             text = str(body.get("answer", ""))
         return parse_tracklist(text)
+
+    async def generate_playlist(
+        self,
+        prompt: str,
+        count: int = 20,
+        taste_summary: dict[str, Any] | str | None = None,
+    ) -> tuple[str | None, list[dict[str, str]]]:
+        """Pipeline adapter returning `(suggested_name, [{"artist", "track"}, ...])`."""
+        rows = await self.generate(prompt, count=count, taste=taste_summary)
+        return None, [{"artist": r.artist, "track": r.track} for r in rows]
 
     async def aclose(self) -> None:
         await self._http.aclose()

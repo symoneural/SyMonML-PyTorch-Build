@@ -217,7 +217,8 @@ def save_interactive_checkpoints(
 def main() -> None:
     training_root = Path(__file__).resolve().parents[2] / "training"
     m322 = training_root / "symon-322m-instruct"
-    default_init = m322 / "align" / "checkpoints" / "best.pt"
+    scope_dir = m322 / "align"
+    default_init = scope_dir / "checkpoints" / "best.pt"
     if not default_init.exists():
         sibling_fw = m322 / "pretrain" / "checkpoints" / "best.pt"
         if sibling_fw.exists():
@@ -437,17 +438,18 @@ def main() -> None:
             print(f"  [learned] Reinforced reply (loss {l0:.3f} -> {l1:.3f} | total updates={updates})\n")
         elif fb.lower().startswith("teach:"):
             better = fb[6:].strip()
-            if better:
-                l0, l1 = teach_step(model, optimizer, enc, formatted_prompt, better, device, steps=args.teach_steps)
-                updates += 1
-                dirty = True
-                record["action"] = "correct"
-                record["chosen"] = better
-                record["rejected"] = reply
-                print(
-                    f"  [taught!] Applied {args.teach_steps} masked grad steps "
-                    f"(loss {l0:.3f} -> {l1:.3f} | total updates={updates})\n"
-                )
+            if not better:
+                continue
+            l0, l1 = teach_step(model, optimizer, enc, formatted_prompt, better, device, steps=args.teach_steps)
+            updates += 1
+            dirty = True
+            record["action"] = "correct"
+            record["chosen"] = better
+            record["rejected"] = reply
+            print(
+                f"  [taught!] Applied {args.teach_steps} masked grad steps "
+                f"(loss {l0:.3f} -> {l1:.3f} | total updates={updates})\n"
+            )
         else:
             # Treat any direct typed sentence as a correction
             l0, l1 = teach_step(model, optimizer, enc, formatted_prompt, fb, device, steps=args.teach_steps)

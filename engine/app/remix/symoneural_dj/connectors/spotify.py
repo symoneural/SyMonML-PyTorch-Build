@@ -105,11 +105,26 @@ class TokenStore:
 
 
 class OwnershipStore(TokenStore):
-    """Which listener owns which playlist.
+    """Which account owns which connected listener identity.
 
     Same shape, different file, and a separate class because the two are read in different
-    places and conflating them would put playlist ids in the credentials file.
+    places and conflating them would put ownership mappings in the credentials file.
     """
+
+    def claim(self, owner_id: str, listener: str) -> None:
+        data = self._load()
+        owned = list(data.get(owner_id) or [])
+        if listener and listener not in owned:
+            owned.append(listener)
+        data[owner_id] = owned
+        self._save(data)
+
+    def owned_by(self, owner_id: str) -> list[str]:
+        owned = self._load().get(owner_id)
+        return list(owned) if isinstance(owned, list) else []
+
+    def owns(self, owner_id: str, listener: str) -> bool:
+        return listener in self.owned_by(owner_id)
 
 
 class SpotifyClient:
@@ -228,14 +243,19 @@ class SpotifyClient:
                 for row in items if row.get("uri")]
 
     async def create_playlist(self, listener: str, name: str,
-                              description: str = "") -> PlaylistRef:
+                              description: str | bool = "",
+                              extra_description: str | None = None,
+                              *, public: bool = False) -> PlaylistRef:
+        if isinstance(description, bool):
+            public = description
+            description = extra_description or ""
         token = self.store.get_user(listener) or {}
         user_id = token.get("user_id")
         if not user_id:
             raise SpotifyAuthError("no Spotify user for this listener")
         reply = await self._call(listener, "POST", f"/users/{user_id}/playlists",
                                  json={"name": name, "description": description,
-                                       "public": False})
+                                       "public": bool(public)})
         if reply.status_code not in (200, 201):
             raise ConnectorError(f"Spotify would not create the playlist ({reply.status_code})")
         body = reply.json()
