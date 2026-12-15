@@ -110,13 +110,13 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [engine/training/transformer_torch/train_model_track.py](../../engine/training/transformer_torch/train_model_track.py) | 12.2 KiB |  |
 | [engine/training/transformer_torch/transformer_322m.py](../../engine/training/transformer_torch/transformer_322m.py) | 18.2 KiB |  |
 
-## 5. Active Model Track (`training/symon-322m-instruct/`) (146 files)
+## 5. Active Model Track (`training/symon-322m-instruct/`) (26 tracked files + local gitignored runtime artifacts)
 
 | Path (relative to repo root) | Size | Notes |
 | :--- | ---: | :--- |
 | [training/symon-322m-instruct/README.md](../../training/symon-322m-instruct/README.md) | 1.2 KiB |  |
-| [training/symon-322m-instruct/align/checkpoints/best.pt](../../training/symon-322m-instruct/align/checkpoints/best.pt) | 712.7 MiB | Inference BF16 weights (gitignored) |
-| [training/symon-322m-instruct/align/checkpoints/latest.pt](../../training/symon-322m-instruct/align/checkpoints/latest.pt) | 1.2 GiB | Weights + AdamW optimizer state for resume (gitignored) |
+| `training/symon-322m-instruct/align/checkpoints/best.pt` | 712.7 MiB | Inference BF16 weights (gitignored runtime artifact) |
+| `training/symon-322m-instruct/align/checkpoints/latest.pt` | 1.2 GiB | Weights + AdamW optimizer state for resume (gitignored runtime artifact) |
 | [training/symon-322m-instruct/align/dpo/README.md](../../training/symon-322m-instruct/align/dpo/README.md) | 558 B |  |
 | [training/symon-322m-instruct/align/dpo/checklist.md](../../training/symon-322m-instruct/align/dpo/checklist.md) | 580 B |  |
 | [training/symon-322m-instruct/align/dpo/run.sh](../../training/symon-322m-instruct/align/dpo/run.sh) | 3.3 KiB |  |
@@ -124,103 +124,25 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [training/symon-322m-instruct/align/run_live_teach.sh](../../training/symon-322m-instruct/align/run_live_teach.sh) | 501 B |  |
 | [training/symon-322m-instruct/deploy/README.md](../../training/symon-322m-instruct/deploy/README.md) | 562 B |  |
 | [training/symon-322m-instruct/deploy/checklist.md](../../training/symon-322m-instruct/deploy/checklist.md) | 582 B |  |
-| [training/symon-322m-instruct/deploy/exports/fineweb_322m_hf/config.json](../../training/symon-322m-instruct/deploy/exports/fineweb_322m_hf/config.json) | 564 B |  |
-| [training/symon-322m-instruct/deploy/exports/fineweb_322m_hf/generation_config.json](../../training/symon-322m-instruct/deploy/exports/fineweb_322m_hf/generation_config.json) | 112 B |  |
-| [training/symon-322m-instruct/deploy/exports/fineweb_322m_hf/merges.txt](../../training/symon-322m-instruct/deploy/exports/fineweb_322m_hf/merges.txt) | 445.6 KiB |  |
-| [training/symon-322m-instruct/deploy/exports/fineweb_322m_hf/model.safetensors](../../training/symon-322m-instruct/deploy/exports/fineweb_322m_hf/model.safetensors) | 614.4 MiB | Exported serving artifact (gitignored) |
-| [training/symon-322m-instruct/deploy/exports/fineweb_322m_hf/pytorch_model.bin](../../training/symon-322m-instruct/deploy/exports/fineweb_322m_hf/pytorch_model.bin) | 614.4 MiB | Tokenized training/validation cache (gitignored) |
-| [training/symon-322m-instruct/deploy/exports/fineweb_322m_hf/tokenizer.json](../../training/symon-322m-instruct/deploy/exports/fineweb_322m_hf/tokenizer.json) | 3.4 MiB |  |
-| [training/symon-322m-instruct/deploy/exports/fineweb_322m_hf/tokenizer_config.json](../../training/symon-322m-instruct/deploy/exports/fineweb_322m_hf/tokenizer_config.json) | 281 B |  |
-| [training/symon-322m-instruct/deploy/exports/fineweb_322m_hf/vocab.json](../../training/symon-322m-instruct/deploy/exports/fineweb_322m_hf/vocab.json) | 877.6 KiB |  |
-| [training/symon-322m-instruct/deploy/exports/gguf/fineweb_322m_hf_f16.gguf](../../training/symon-322m-instruct/deploy/exports/gguf/fineweb_322m_hf_f16.gguf) | 616.2 MiB | Exported serving artifact (gitignored) |
-| [training/symon-322m-instruct/deploy/exports/gguf/fineweb_322m_hf_q4_k_m.gguf](../../training/symon-322m-instruct/deploy/exports/gguf/fineweb_322m_hf_q4_k_m.gguf) | 196.6 MiB | Exported serving artifact (gitignored) |
-| [training/symon-322m-instruct/deploy/exports/gguf/fineweb_322m_hf_q8_0.gguf](../../training/symon-322m-instruct/deploy/exports/gguf/fineweb_322m_hf_q8_0.gguf) | 328.2 MiB | Exported serving artifact (gitignored) |
-| [training/symon-322m-instruct/deploy/exports/gguf/sft_chat_322m_hf_f16.gguf](../../training/symon-322m-instruct/deploy/exports/gguf/sft_chat_322m_hf_f16.gguf) | 616.2 MiB | Exported serving artifact (gitignored) |
-| [training/symon-322m-instruct/deploy/exports/gguf/sft_chat_322m_hf_q4_k_m.gguf](../../training/symon-322m-instruct/deploy/exports/gguf/sft_chat_322m_hf_q4_k_m.gguf) | 196.6 MiB | Exported serving artifact (gitignored) |
-| [training/symon-322m-instruct/deploy/exports/gguf/sft_chat_322m_hf_q8_0.gguf](../../training/symon-322m-instruct/deploy/exports/gguf/sft_chat_322m_hf_q8_0.gguf) | 328.2 MiB | Exported serving artifact (gitignored) |
-| [training/symon-322m-instruct/deploy/exports/sft_chat_322m_hf/config.json](../../training/symon-322m-instruct/deploy/exports/sft_chat_322m_hf/config.json) | 564 B |  |
-| [training/symon-322m-instruct/deploy/exports/sft_chat_322m_hf/generation_config.json](../../training/symon-322m-instruct/deploy/exports/sft_chat_322m_hf/generation_config.json) | 112 B |  |
-| [training/symon-322m-instruct/deploy/exports/sft_chat_322m_hf/merges.txt](../../training/symon-322m-instruct/deploy/exports/sft_chat_322m_hf/merges.txt) | 445.6 KiB |  |
-| [training/symon-322m-instruct/deploy/exports/sft_chat_322m_hf/model.safetensors](../../training/symon-322m-instruct/deploy/exports/sft_chat_322m_hf/model.safetensors) | 614.4 MiB | Exported serving artifact (gitignored) |
-| [training/symon-322m-instruct/deploy/exports/sft_chat_322m_hf/tokenizer.json](../../training/symon-322m-instruct/deploy/exports/sft_chat_322m_hf/tokenizer.json) | 3.4 MiB |  |
-| [training/symon-322m-instruct/deploy/exports/sft_chat_322m_hf/tokenizer_config.json](../../training/symon-322m-instruct/deploy/exports/sft_chat_322m_hf/tokenizer_config.json) | 281 B |  |
-| [training/symon-322m-instruct/deploy/exports/sft_chat_322m_hf/vocab.json](../../training/symon-322m-instruct/deploy/exports/sft_chat_322m_hf/vocab.json) | 877.6 KiB |  |
+| `training/symon-322m-instruct/deploy/exports/` | ~3.6 GiB | Local HF SafeTensors & GGUF exports (`fineweb_322m_hf`, `sft_chat_322m_hf`, `gguf/*.gguf`; gitignored runtime artifacts) |
 | [training/symon-322m-instruct/deploy/run.sh](../../training/symon-322m-instruct/deploy/run.sh) | 700 B |  |
 | [training/symon-322m-instruct/deploy/run_export.sh](../../training/symon-322m-instruct/deploy/run_export.sh) | 363 B |  |
 | [training/symon-322m-instruct/deploy/run_serve.sh](../../training/symon-322m-instruct/deploy/run_serve.sh) | 375 B |  |
-| [training/symon-322m-instruct/labs/custom_docs_lora/README.md](../../training/symon-322m-instruct/labs/custom_docs_lora/README.md) | 519 B |  |
-| [training/symon-322m-instruct/labs/custom_docs_lora/checklist.md](../../training/symon-322m-instruct/labs/custom_docs_lora/checklist.md) | 552 B |  |
-| [training/symon-322m-instruct/labs/custom_docs_lora/run.sh](../../training/symon-322m-instruct/labs/custom_docs_lora/run.sh) | 672 B |  |
-| [training/symon-322m-instruct/labs/long_context/README.md](../../training/symon-322m-instruct/labs/long_context/README.md) | 519 B |  |
-| [training/symon-322m-instruct/labs/long_context/checklist.md](../../training/symon-322m-instruct/labs/long_context/checklist.md) | 574 B |  |
-| [training/symon-322m-instruct/labs/long_context/run.sh](../../training/symon-322m-instruct/labs/long_context/run.sh) | 4.3 KiB | 1k -> 4k RoPE extension launcher (`check`/`smoke`/`run`) |
-| [training/symon-322m-instruct/labs/synthetic_textbooks/README.md](../../training/symon-322m-instruct/labs/synthetic_textbooks/README.md) | 504 B |  |
-| [training/symon-322m-instruct/labs/synthetic_textbooks/checklist.md](../../training/symon-322m-instruct/labs/synthetic_textbooks/checklist.md) | 475 B |  |
-| [training/symon-322m-instruct/labs/synthetic_textbooks/run.sh](../../training/symon-322m-instruct/labs/synthetic_textbooks/run.sh) | 661 B |  |
-| [training/symon-322m-instruct/labs/tiny_shakespeare/README.md](../../training/symon-322m-instruct/labs/tiny_shakespeare/README.md) | 560 B |  |
-| [training/symon-322m-instruct/labs/tiny_shakespeare/checkpoints/best.pt](../../training/symon-322m-instruct/labs/tiny_shakespeare/checkpoints/best.pt) | 41.0 MiB | Inference BF16 weights (gitignored) |
-| [training/symon-322m-instruct/labs/tiny_shakespeare/checkpoints/latest.pt](../../training/symon-322m-instruct/labs/tiny_shakespeare/checkpoints/latest.pt) | 41.0 MiB | Weights + AdamW optimizer state for resume (gitignored) |
-| [training/symon-322m-instruct/labs/tiny_shakespeare/data/tiny_shakespeare.txt](../../training/symon-322m-instruct/labs/tiny_shakespeare/data/tiny_shakespeare.txt) | 1.1 MiB |  |
-| [training/symon-322m-instruct/labs/tiny_shakespeare/sample.py](../../training/symon-322m-instruct/labs/tiny_shakespeare/sample.py) | 3.6 KiB |  |
-| [training/symon-322m-instruct/labs/tiny_shakespeare/sample.sh](../../training/symon-322m-instruct/labs/tiny_shakespeare/sample.sh) | 269 B |  |
-| [training/symon-322m-instruct/labs/tiny_shakespeare/train.py](../../training/symon-322m-instruct/labs/tiny_shakespeare/train.py) | 20.4 KiB |  |
-| [training/symon-322m-instruct/labs/tiny_shakespeare/train.sh](../../training/symon-322m-instruct/labs/tiny_shakespeare/train.sh) | 268 B |  |
-| [training/symon-322m-instruct/labs/tinystories/README.md](../../training/symon-322m-instruct/labs/tinystories/README.md) | 521 B |  |
-| [training/symon-322m-instruct/labs/tinystories/checkpoints/best.pt](../../training/symon-322m-instruct/labs/tinystories/checkpoints/best.pt) | 712.7 MiB | Inference BF16 weights (gitignored) |
-| [training/symon-322m-instruct/labs/tinystories/checkpoints/latest.pt](../../training/symon-322m-instruct/labs/tinystories/checkpoints/latest.pt) | 3.6 GiB | Weights + AdamW optimizer state for resume (gitignored) |
-| [training/symon-322m-instruct/labs/tinystories/checkpoints/run_summary.json](../../training/symon-322m-instruct/labs/tinystories/checkpoints/run_summary.json) | 128 B |  |
-| [training/symon-322m-instruct/labs/tinystories/data/meta.json](../../training/symon-322m-instruct/labs/tinystories/data/meta.json) | 247 B |  |
-| [training/symon-322m-instruct/labs/tinystories/data/train.bin](../../training/symon-322m-instruct/labs/tinystories/data/train.bin) | 904.1 MiB | Tokenized training/validation cache (gitignored) |
-| [training/symon-322m-instruct/labs/tinystories/data/val.bin](../../training/symon-322m-instruct/labs/tinystories/data/val.bin) | 9.1 MiB | Tokenized training/validation cache (gitignored) |
-| [training/symon-322m-instruct/labs/tinystories/run_2k.sh](../../training/symon-322m-instruct/labs/tinystories/run_2k.sh) | 705 B |  |
-| [training/symon-322m-instruct/labs/tinystories/run_smoke.sh](../../training/symon-322m-instruct/labs/tinystories/run_smoke.sh) | 666 B |  |
-| [training/symon-322m-instruct/labs/tinystories/runs/events.out.tfevents.1796546457.symon.157556.0](../../training/symon-322m-instruct/labs/tinystories/runs/events.out.tfevents.1796546457.symon.157556.0) | 7.7 KiB |  |
-| [training/symon-322m-instruct/labs/tinystories/runs/events.out.tfevents.1796546694.symon.161328.0](../../training/symon-322m-instruct/labs/tinystories/runs/events.out.tfevents.1796546694.symon.161328.0) | 30.6 KiB |  |
-| [training/symon-322m-instruct/labs/tinystories/sample.sh](../../training/symon-322m-instruct/labs/tinystories/sample.sh) | 330 B |  |
 | [training/symon-322m-instruct/pretrain/README.md](../../training/symon-322m-instruct/pretrain/README.md) | 866 B |  |
-| [training/symon-322m-instruct/pretrain/checkpoints/best.pt](../../training/symon-322m-instruct/pretrain/checkpoints/best.pt) | 712.7 MiB | Inference BF16 weights (gitignored) |
-| [training/symon-322m-instruct/pretrain/checkpoints/latest.pt](../../training/symon-322m-instruct/pretrain/checkpoints/latest.pt) | 3.6 GiB | Weights + AdamW optimizer state for resume (gitignored) |
-| [training/symon-322m-instruct/pretrain/checkpoints/run_summary.json](../../training/symon-322m-instruct/pretrain/checkpoints/run_summary.json) | 1.6 KiB |  |
-| [training/symon-322m-instruct/pretrain/data/meta.json](../../training/symon-322m-instruct/pretrain/data/meta.json) | 246 B |  |
-| [training/symon-322m-instruct/pretrain/data/train.bin](../../training/symon-322m-instruct/pretrain/data/train.bin) | 4.7 GiB | Tokenized training/validation cache (gitignored) |
-| [training/symon-322m-instruct/pretrain/data/val.bin](../../training/symon-322m-instruct/pretrain/data/val.bin) | 9.5 MiB | Tokenized training/validation cache (gitignored) |
+| `training/symon-322m-instruct/pretrain/checkpoints/` | ~4.3 GiB | `best.pt`, `latest.pt`, `run_summary.json` (gitignored runtime artifacts) |
+| `training/symon-322m-instruct/pretrain/data/` | ~4.7 GiB | `meta.json`, `train.bin`, `val.bin` (gitignored runtime artifacts) |
 | [training/symon-322m-instruct/pretrain/run_10k.sh](../../training/symon-322m-instruct/pretrain/run_10k.sh) | 991 B |  |
 | [training/symon-322m-instruct/pretrain/run_14k.sh](../../training/symon-322m-instruct/pretrain/run_14k.sh) | 991 B |  |
 | [training/symon-322m-instruct/pretrain/run_15k.sh](../../training/symon-322m-instruct/pretrain/run_15k.sh) | 991 B |  |
 | [training/symon-322m-instruct/pretrain/run_8k.sh](../../training/symon-322m-instruct/pretrain/run_8k.sh) | 1002 B |  |
-| [training/symon-322m-instruct/pretrain/runs/events.out.tfevents.1796549256.symon.240225.0](../../training/symon-322m-instruct/pretrain/runs/events.out.tfevents.1796549256.symon.240225.0) | 2.2 MiB |  |
-| [training/symon-322m-instruct/pretrain/runs/events.out.tfevents.1796589300.symon.15888.0](../../training/symon-322m-instruct/pretrain/runs/events.out.tfevents.1796589300.symon.15888.0) | 353.1 KiB |  |
-| [training/symon-322m-instruct/pretrain/runs/events.out.tfevents.1796595870.symon.97599.0](../../training/symon-322m-instruct/pretrain/runs/events.out.tfevents.1796595870.symon.97599.0) | 2.7 MiB |  |
-| [training/symon-322m-instruct/pretrain/runs/events.out.tfevents.1796675066.symon.10322.0](../../training/symon-322m-instruct/pretrain/runs/events.out.tfevents.1796675066.symon.10322.0) | 13.3 KiB |  |
-| [training/symon-322m-instruct/pretrain/runs/events.out.tfevents.1796675433.symon.15810.0](../../training/symon-322m-instruct/pretrain/runs/events.out.tfevents.1796675433.symon.15810.0) | 315.6 KiB |  |
-| [training/symon-322m-instruct/pretrain/runs/events.out.tfevents.1796679771.symon.19655.0](../../training/symon-322m-instruct/pretrain/runs/events.out.tfevents.1796679771.symon.19655.0) | 3.2 MiB |  |
-| [training/symon-322m-instruct/pretrain/runs/events.out.tfevents.1796724192.symon.65364.0](../../training/symon-322m-instruct/pretrain/runs/events.out.tfevents.1796724192.symon.65364.0) | 2.5 MiB |  |
-| [training/symon-322m-instruct/pretrain/runs/fineweb_322m.log](../../training/symon-322m-instruct/pretrain/runs/fineweb_322m.log) | 814.1 KiB |  |
+| `training/symon-322m-instruct/pretrain/runs/` | ~12 MiB | TensorBoard events & `fineweb_322m.log` (gitignored runtime artifacts) |
 | [training/symon-322m-instruct/pretrain/sample.sh](../../training/symon-322m-instruct/pretrain/sample.sh) | 370 B |  |
 | [training/symon-322m-instruct/recipe.json](../../training/symon-322m-instruct/recipe.json) | 1.2 KiB |  |
 | [training/symon-322m-instruct/sft/README.md](../../training/symon-322m-instruct/sft/README.md) | 508 B |  |
 | [training/symon-322m-instruct/sft/REPRO_SFT.md](../../training/symon-322m-instruct/sft/REPRO_SFT.md) | 3.8 KiB |  |
 | [training/symon-322m-instruct/sft/checklist.md](../../training/symon-322m-instruct/sft/checklist.md) | 547 B |  |
-| [training/symon-322m-instruct/sft/checkpoints/best.pt](../../training/symon-322m-instruct/sft/checkpoints/best.pt) | 712.7 MiB | Inference BF16 weights (gitignored) |
-| [training/symon-322m-instruct/sft/checkpoints/latest.pt](../../training/symon-322m-instruct/sft/checkpoints/latest.pt) | 3.6 GiB | Weights + AdamW optimizer state for resume (gitignored) |
-| [training/symon-322m-instruct/sft/checkpoints/run_summary.json](../../training/symon-322m-instruct/sft/checkpoints/run_summary.json) | 206 B |  |
-| [training/symon-322m-instruct/sft/data/commercial-7h/frozen/MANIFEST.json](../../training/symon-322m-instruct/sft/data/commercial-7h/frozen/MANIFEST.json) | 4.2 KiB |  |
-| [training/symon-322m-instruct/sft/data/commercial-7h/frozen/MANIFEST.sha256](../../training/symon-322m-instruct/sft/data/commercial-7h/frozen/MANIFEST.sha256) | 80 B |  |
-| [training/symon-322m-instruct/sft/data/commercial-7h/frozen/sft_chat.json](../../training/symon-322m-instruct/sft/data/commercial-7h/frozen/sft_chat.json) | 84.8 MiB |  |
-| [training/symon-322m-instruct/sft/data/commercial-7h/frozen/sft_chat.sha256](../../training/symon-322m-instruct/sft/data/commercial-7h/frozen/sft_chat.sha256) | 80 B |  |
-| [training/symon-322m-instruct/sft/data/commercial-7h/sources/aya/train-00000-of-00001.parquet](../../training/symon-322m-instruct/sft/data/commercial-7h/sources/aya/train-00000-of-00001.parquet) | 130.8 MiB |  |
-| [training/symon-322m-instruct/sft/data/commercial-7h/sources/oasst2/2023-11-05_oasst2_ready.trees.jsonl.gz](../../training/symon-322m-instruct/sft/data/commercial-7h/sources/oasst2/2023-11-05_oasst2_ready.trees.jsonl.gz) | 51.9 MiB |  |
-| [training/symon-322m-instruct/sft/data/commercial-7h/sources/oasst2_paths_sample.json](../../training/symon-322m-instruct/sft/data/commercial-7h/sources/oasst2_paths_sample.json) | 4.1 KiB |  |
-| [training/symon-322m-instruct/sft/data/repro-36k/RELOCATED-PATHS.json](../../training/symon-322m-instruct/sft/data/repro-36k/RELOCATED-PATHS.json) | 2.1 KiB |  |
-| [training/symon-322m-instruct/sft/data/repro-36k/held_out_fresh.json](../../training/symon-322m-instruct/sft/data/repro-36k/held_out_fresh.json) | 9.2 KiB |  |
-| [training/symon-322m-instruct/sft/data/repro-36k/shards/train_sft-00000-of-00003-a3ecf92756993583.parquet](../../training/symon-322m-instruct/sft/data/repro-36k/shards/train_sft-00000-of-00003-a3ecf92756993583.parquet) | 232.7 MiB |  |
-| [training/symon-322m-instruct/sft/data/repro-36k/shards/train_sft-00001-of-00003-0a1804bcb6ae68c6.parquet](../../training/symon-322m-instruct/sft/data/repro-36k/shards/train_sft-00001-of-00003-0a1804bcb6ae68c6.parquet) | 232.6 MiB |  |
-| [training/symon-322m-instruct/sft/data/repro-36k/shards/train_sft-00002-of-00003-ee46ed25cfae92c6.parquet](../../training/symon-322m-instruct/sft/data/repro-36k/shards/train_sft-00002-of-00003-ee46ed25cfae92c6.parquet) | 232.8 MiB |  |
-| [training/symon-322m-instruct/sft/data/repro-36k/shards_manifest.in-project.json](../../training/symon-322m-instruct/sft/data/repro-36k/shards_manifest.in-project.json) | 1.4 KiB |  |
-| [training/symon-322m-instruct/sft/data/repro-36k/shards_manifest.json](../../training/symon-322m-instruct/sft/data/repro-36k/shards_manifest.json) | 1.4 KiB |  |
-| [training/symon-322m-instruct/sft/data/repro-36k/ultrachat.json](../../training/symon-322m-instruct/sft/data/repro-36k/ultrachat.json) | 15.3 MiB |  |
-| [training/symon-322m-instruct/sft/data/repro-36k/ultrachat.sha256](../../training/symon-322m-instruct/sft/data/repro-36k/ultrachat.sha256) | 114 B |  |
-| [training/symon-322m-instruct/sft/data/sft_cache.pt](../../training/symon-322m-instruct/sft/data/sft_cache.pt) | 4.3 MiB | Tokenized training/validation cache (gitignored) |
+| `training/symon-322m-instruct/sft/checkpoints/` | ~4.3 GiB | `best.pt`, `latest.pt`, `run_summary.json` (gitignored runtime artifacts) |
+| `training/symon-322m-instruct/sft/data/` | ~1.0 GiB | `commercial-7h/`, `repro-36k/`, `sft_cache.pt` (gitignored runtime artifacts) |
 | [training/symon-322m-instruct/sft/repro_sft.py](../../training/symon-322m-instruct/sft/repro_sft.py) | 15.2 KiB |  |
 | [training/symon-322m-instruct/sft/run.sh](../../training/symon-322m-instruct/sft/run.sh) | 1.2 KiB |  |
 | [training/symon-322m-instruct/sft/run_2day_pipeline.sh](../../training/symon-322m-instruct/sft/run_2day_pipeline.sh) | 1.9 KiB |  |
@@ -229,36 +151,7 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [training/symon-322m-instruct/sft/run_overnight_chat.sh](../../training/symon-322m-instruct/sft/run_overnight_chat.sh) | 1.4 KiB |  |
 | [training/symon-322m-instruct/sft/run_sft_full.sh](../../training/symon-322m-instruct/sft/run_sft_full.sh) | 625 B |  |
 | [training/symon-322m-instruct/sft/run_smoke.sh](../../training/symon-322m-instruct/sft/run_smoke.sh) | 565 B |  |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/continue-2280-20261209-164739/checkpoints/latest.pt](../../training/symon-322m-instruct/sft/runs/commercial-7h/continue-2280-20261209-164739/checkpoints/latest.pt) | 3.6 GiB | Weights + AdamW optimizer state for resume (gitignored) |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/continue-2280-20261209-164739/checkpoints/run_summary.json](../../training/symon-322m-instruct/sft/runs/commercial-7h/continue-2280-20261209-164739/checkpoints/run_summary.json) | 209 B |  |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/continue-2280-20261209-164739/manifest.json](../../training/symon-322m-instruct/sft/runs/commercial-7h/continue-2280-20261209-164739/manifest.json) | 1.4 KiB |  |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/continue-2280-20261209-164739/training.log](../../training/symon-322m-instruct/sft/runs/commercial-7h/continue-2280-20261209-164739/training.log) | 38.2 KiB |  |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/continue-3040-20261209-232515/checkpoints/latest.pt](../../training/symon-322m-instruct/sft/runs/commercial-7h/continue-3040-20261209-232515/checkpoints/latest.pt) | 3.6 GiB | Weights + AdamW optimizer state for resume (gitignored) |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/continue-3040-20261209-232515/checkpoints/run_summary.json](../../training/symon-322m-instruct/sft/runs/commercial-7h/continue-3040-20261209-232515/checkpoints/run_summary.json) | 208 B |  |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/continue-3040-20261209-232515/manifest.json](../../training/symon-322m-instruct/sft/runs/commercial-7h/continue-3040-20261209-232515/manifest.json) | 1.7 KiB |  |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/continue-3040-20261209-232515/result.json](../../training/symon-322m-instruct/sft/runs/commercial-7h/continue-3040-20261209-232515/result.json) | 625 B |  |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/continue-3040-20261209-232515/run_continue.py](../../training/symon-322m-instruct/sft/runs/commercial-7h/continue-3040-20261209-232515/run_continue.py) | 11.0 KiB |  |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/continue-3040-20261209-232515/training.log](../../training/symon-322m-instruct/sft/runs/commercial-7h/continue-3040-20261209-232515/training.log) | 56.2 KiB |  |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/checkpoints/best.pt](../../training/symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/checkpoints/best.pt) | 712.7 MiB | Inference BF16 weights (gitignored) |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/checkpoints/latest.pt](../../training/symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/checkpoints/latest.pt) | 3.6 GiB | Weights + AdamW optimizer state for resume (gitignored) |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/checkpoints/run_summary.json](../../training/symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/checkpoints/run_summary.json) | 209 B |  |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/held-out-native-step2280.jsonl](../../training/symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/held-out-native-step2280.jsonl) | 27.0 KiB |  |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/held-out-native.jsonl](../../training/symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/held-out-native.jsonl) | 25.8 KiB |  |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/manifest.json](../../training/symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/manifest.json) | 3.9 KiB |  |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/result.json](../../training/symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/result.json) | 438 B |  |
-| [training/symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/training.log](../../training/symon-322m-instruct/sft/runs/commercial-7h/manual-20261209-104626/training.log) | 116.2 KiB |  |
-| [training/symon-322m-instruct/sft/runs/repro-36k/baseline-a/checkpoints/best.pt](../../training/symon-322m-instruct/sft/runs/repro-36k/baseline-a/checkpoints/best.pt) | 712.7 MiB | Inference BF16 weights (gitignored) |
-| [training/symon-322m-instruct/sft/runs/repro-36k/baseline-a/checkpoints/latest.pt](../../training/symon-322m-instruct/sft/runs/repro-36k/baseline-a/checkpoints/latest.pt) | 3.6 GiB | Weights + AdamW optimizer state for resume (gitignored) |
-| [training/symon-322m-instruct/sft/runs/repro-36k/baseline-a/checkpoints/run_summary.json](../../training/symon-322m-instruct/sft/runs/repro-36k/baseline-a/checkpoints/run_summary.json) | 207 B |  |
-| [training/symon-322m-instruct/sft/runs/repro-36k/baseline-a/manifest.json](../../training/symon-322m-instruct/sft/runs/repro-36k/baseline-a/manifest.json) | 3.7 KiB |  |
-| [training/symon-322m-instruct/sft/runs/repro-36k/baseline-a/result.json](../../training/symon-322m-instruct/sft/runs/repro-36k/baseline-a/result.json) | 436 B |  |
-| [training/symon-322m-instruct/sft/runs/repro-36k/baseline-a/training.log](../../training/symon-322m-instruct/sft/runs/repro-36k/baseline-a/training.log) | 7.6 KiB |  |
-| [training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/checkpoints/best.pt](../../training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/checkpoints/best.pt) | 712.7 MiB | Inference BF16 weights (gitignored) |
-| [training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/checkpoints/latest.pt](../../training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/checkpoints/latest.pt) | 3.6 GiB | Weights + AdamW optimizer state for resume (gitignored) |
-| [training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/checkpoints/run_summary.json](../../training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/checkpoints/run_summary.json) | 207 B |  |
-| [training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/manifest.json](../../training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/manifest.json) | 3.7 KiB |  |
-| [training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/result.json](../../training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/result.json) | 436 B |  |
-| [training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/training.log](../../training/symon-322m-instruct/sft/runs/repro-36k/baseline-b/training.log) | 7.6 KiB |  |
+| `training/symon-322m-instruct/sft/runs/` | ~20 GiB | `commercial-7h/` and `repro-36k/` run logs & checkpoints (gitignored runtime artifacts) |
 | [training/symon-322m-instruct/sft/train_sft.py](../../training/symon-322m-instruct/sft/train_sft.py) | 32.0 KiB |  |
 
 ## 6. Additional Engine-Ready Model Tracks (`training/symon-*`) (27 files)
@@ -293,13 +186,12 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [training/symon-8b-flow/README.md](../../training/symon-8b-flow/README.md) | 732 B |  |
 | [training/symon-8b-flow/recipe.json](../../training/symon-8b-flow/recipe.json) | 737 B |  |
 
-## 7. Engine (`engine/`: API `:9100`, C++ `:9200`, MinIO `:9000`) (35 files)
+## 7. Engine (`engine/`: API `:9100`, C++ `:9200`, MinIO `:9000`) (33 core files)
 
 | Path (relative to repo root) | Size | Notes |
 | :--- | ---: | :--- |
 | [engine/api/PORT](../../engine/api/PORT) | 5 B |  |
 | [engine/api/app.py](../../engine/api/app.py) | 83.7 KiB |  |
-| [engine/api/config_322m.py](../../engine/api/config_322m.py) | 712 B |  |
 | [engine/api/hooks/__init__.py](../../engine/api/hooks/__init__.py) | 60 B |  |
 | [engine/api/hooks/auth_hook.py](../../engine/api/hooks/auth_hook.py) | 49.6 KiB |  |
 | [engine/api/hooks/billing_hook.py](../../engine/api/hooks/billing_hook.py) | 26.1 KiB |  |
@@ -325,7 +217,6 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [engine/api/set_password.py](../../engine/api/set_password.py) | 3.4 KiB |  |
 | [engine/api/set_password.sh](../../engine/api/set_password.sh) | 483 B |  |
 | [engine/api/stripe_setup.sh](../../engine/api/stripe_setup.sh) | 4.5 KiB |  |
-| [engine/api/transformer_322m.py](../../engine/api/transformer_322m.py) | 8.1 KiB |  |
 | [engine/cpp/PORT](../../engine/cpp/PORT) | 5 B |  |
 | [engine/cpp/README.md](../../engine/cpp/README.md) | 966 B |  |
 | [engine/cpp/build_llama_server.sh](../../engine/cpp/build_llama_server.sh) | 1.6 KiB |  |
@@ -393,70 +284,20 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [portal/web/src/utils/api.js](../../portal/web/src/utils/api.js) | 1.4 KiB |  |
 | [portal/web/vite.config.js](../../portal/web/vite.config.js) | 230 B |  |
 
-## 10. Operations Scripts & Systemd Units (`scripts/`, `systemd/`) (64 files)
+## 10. Operations Scripts & Systemd Units (`scripts/`, `systemd/`) (14 core files)
 
 | Path (relative to repo root) | Size | Notes |
 | :--- | ---: | :--- |
 | [scripts/deploy-react-flask.sh](../../scripts/deploy-react-flask.sh) | 16.0 KiB |  |
-| [scripts/gpu_compute_mode.sh](../../scripts/gpu_compute_mode.sh) | 16.0 KiB |  |
 | [scripts/lib/model_ops.sh](../../scripts/lib/model_ops.sh) | 12.0 KiB |  |
 | [scripts/lib/preflight.sh](../../scripts/lib/preflight.sh) | 13.6 KiB |  |
 | [scripts/ports.sh](../../scripts/ports.sh) | 2.2 KiB |  |
 | [scripts/rollback-react-flask.sh](../../scripts/rollback-react-flask.sh) | 7.9 KiB |  |
 | [scripts/snapshot-prior-release.sh](../../scripts/snapshot-prior-release.sh) | 3.0 KiB |  |
 | [scripts/start_stack.sh](../../scripts/start_stack.sh) | 3.0 KiB |  |
+| [scripts/symon_model_ops.sh](../../scripts/symon_model_ops.sh) | 2.9 KiB | Unified per-model preflight/prepare/train/export/commission CLI (replaces legacy per-model `scripts/symon-*/01..05.sh` wrappers) |
 | [scripts/symon_watchdog.py](../../scripts/symon_watchdog.py) | 25.3 KiB | Detached multi-stage supervisor + MinIO backup + thermal guard |
 | [scripts/symon_watchdog_launch.sh](../../scripts/symon_watchdog_launch.sh) | 1.9 KiB | `systemd-run --user --scope` detached watchdog launcher |
-| [scripts/symon-0.5b-nano/01_preflight.sh](../../scripts/symon-0.5b-nano/01_preflight.sh) | 280 B |  |
-| [scripts/symon-0.5b-nano/02_prepare_data.sh](../../scripts/symon-0.5b-nano/02_prepare_data.sh) | 294 B |  |
-| [scripts/symon-0.5b-nano/03_train.sh](../../scripts/symon-0.5b-nano/03_train.sh) | 273 B |  |
-| [scripts/symon-0.5b-nano/04_export_and_verify.sh](../../scripts/symon-0.5b-nano/04_export_and_verify.sh) | 290 B |  |
-| [scripts/symon-0.5b-nano/05_commission.sh](../../scripts/symon-0.5b-nano/05_commission.sh) | 285 B |  |
-| [scripts/symon-12b-vision/01_preflight.sh](../../scripts/symon-12b-vision/01_preflight.sh) | 282 B |  |
-| [scripts/symon-12b-vision/02_prepare_data.sh](../../scripts/symon-12b-vision/02_prepare_data.sh) | 296 B |  |
-| [scripts/symon-12b-vision/03_train.sh](../../scripts/symon-12b-vision/03_train.sh) | 275 B |  |
-| [scripts/symon-12b-vision/04_export_and_verify.sh](../../scripts/symon-12b-vision/04_export_and_verify.sh) | 292 B |  |
-| [scripts/symon-12b-vision/05_commission.sh](../../scripts/symon-12b-vision/05_commission.sh) | 287 B |  |
-| [scripts/symon-14b-coder/01_preflight.sh](../../scripts/symon-14b-coder/01_preflight.sh) | 280 B |  |
-| [scripts/symon-14b-coder/02_prepare_data.sh](../../scripts/symon-14b-coder/02_prepare_data.sh) | 294 B |  |
-| [scripts/symon-14b-coder/03_train.sh](../../scripts/symon-14b-coder/03_train.sh) | 273 B |  |
-| [scripts/symon-14b-coder/04_export_and_verify.sh](../../scripts/symon-14b-coder/04_export_and_verify.sh) | 290 B |  |
-| [scripts/symon-14b-coder/05_commission.sh](../../scripts/symon-14b-coder/05_commission.sh) | 285 B |  |
-| [scripts/symon-14b-core/01_preflight.sh](../../scripts/symon-14b-core/01_preflight.sh) | 278 B |  |
-| [scripts/symon-14b-core/02_prepare_data.sh](../../scripts/symon-14b-core/02_prepare_data.sh) | 292 B |  |
-| [scripts/symon-14b-core/03_train.sh](../../scripts/symon-14b-core/03_train.sh) | 271 B |  |
-| [scripts/symon-14b-core/04_export_and_verify.sh](../../scripts/symon-14b-core/04_export_and_verify.sh) | 288 B |  |
-| [scripts/symon-14b-core/05_commission.sh](../../scripts/symon-14b-core/05_commission.sh) | 283 B |  |
-| [scripts/symon-14b-think/01_preflight.sh](../../scripts/symon-14b-think/01_preflight.sh) | 280 B |  |
-| [scripts/symon-14b-think/02_prepare_data.sh](../../scripts/symon-14b-think/02_prepare_data.sh) | 294 B |  |
-| [scripts/symon-14b-think/03_train.sh](../../scripts/symon-14b-think/03_train.sh) | 273 B |  |
-| [scripts/symon-14b-think/04_export_and_verify.sh](../../scripts/symon-14b-think/04_export_and_verify.sh) | 290 B |  |
-| [scripts/symon-14b-think/05_commission.sh](../../scripts/symon-14b-think/05_commission.sh) | 285 B |  |
-| [scripts/symon-21b-a3.6b-pro/01_preflight.sh](../../scripts/symon-21b-a3.6b-pro/01_preflight.sh) | 288 B |  |
-| [scripts/symon-21b-a3.6b-pro/02_prepare_data.sh](../../scripts/symon-21b-a3.6b-pro/02_prepare_data.sh) | 302 B |  |
-| [scripts/symon-21b-a3.6b-pro/03_train.sh](../../scripts/symon-21b-a3.6b-pro/03_train.sh) | 281 B |  |
-| [scripts/symon-21b-a3.6b-pro/04_export_and_verify.sh](../../scripts/symon-21b-a3.6b-pro/04_export_and_verify.sh) | 298 B |  |
-| [scripts/symon-21b-a3.6b-pro/05_commission.sh](../../scripts/symon-21b-a3.6b-pro/05_commission.sh) | 293 B |  |
-| [scripts/symon-2b-bit/01_preflight.sh](../../scripts/symon-2b-bit/01_preflight.sh) | 274 B |  |
-| [scripts/symon-2b-bit/02_prepare_data.sh](../../scripts/symon-2b-bit/02_prepare_data.sh) | 288 B |  |
-| [scripts/symon-2b-bit/03_train.sh](../../scripts/symon-2b-bit/03_train.sh) | 267 B |  |
-| [scripts/symon-2b-bit/04_export_and_verify.sh](../../scripts/symon-2b-bit/04_export_and_verify.sh) | 284 B |  |
-| [scripts/symon-2b-bit/05_commission.sh](../../scripts/symon-2b-bit/05_commission.sh) | 279 B |  |
-| [scripts/symon-322m-instruct/01_preflight.sh](../../scripts/symon-322m-instruct/01_preflight.sh) | 288 B |  |
-| [scripts/symon-322m-instruct/02_prepare_data.sh](../../scripts/symon-322m-instruct/02_prepare_data.sh) | 302 B |  |
-| [scripts/symon-322m-instruct/03_train.sh](../../scripts/symon-322m-instruct/03_train.sh) | 281 B |  |
-| [scripts/symon-322m-instruct/04_export_and_verify.sh](../../scripts/symon-322m-instruct/04_export_and_verify.sh) | 298 B |  |
-| [scripts/symon-322m-instruct/05_commission.sh](../../scripts/symon-322m-instruct/05_commission.sh) | 293 B |  |
-| [scripts/symon-7b-omni/01_preflight.sh](../../scripts/symon-7b-omni/01_preflight.sh) | 276 B |  |
-| [scripts/symon-7b-omni/02_prepare_data.sh](../../scripts/symon-7b-omni/02_prepare_data.sh) | 290 B |  |
-| [scripts/symon-7b-omni/03_train.sh](../../scripts/symon-7b-omni/03_train.sh) | 269 B |  |
-| [scripts/symon-7b-omni/04_export_and_verify.sh](../../scripts/symon-7b-omni/04_export_and_verify.sh) | 286 B |  |
-| [scripts/symon-7b-omni/05_commission.sh](../../scripts/symon-7b-omni/05_commission.sh) | 281 B |  |
-| [scripts/symon-8b-flow/01_preflight.sh](../../scripts/symon-8b-flow/01_preflight.sh) | 276 B |  |
-| [scripts/symon-8b-flow/02_prepare_data.sh](../../scripts/symon-8b-flow/02_prepare_data.sh) | 290 B |  |
-| [scripts/symon-8b-flow/03_train.sh](../../scripts/symon-8b-flow/03_train.sh) | 269 B |  |
-| [scripts/symon-8b-flow/04_export_and_verify.sh](../../scripts/symon-8b-flow/04_export_and_verify.sh) | 286 B |  |
-| [scripts/symon-8b-flow/05_commission.sh](../../scripts/symon-8b-flow/05_commission.sh) | 281 B |  |
 | [scripts/test-preflight.sh](../../scripts/test-preflight.sh) | 38.6 KiB |  |
 | [scripts/verify_fresh_holdout_no_overlap.py](../../scripts/verify_fresh_holdout_no_overlap.py) | 5.3 KiB |  |
 | [systemd/symonstack.service](../../systemd/symonstack.service) | 705 B |  |

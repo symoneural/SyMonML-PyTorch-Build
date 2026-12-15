@@ -145,7 +145,11 @@ def load_local_shard_rows(manifest_path):
 def freeze(out, shards_manifest=None, count=COUNT):
     resolved_out = out.resolve()
     if resolved_out.is_relative_to(REPO) and not _is_gitignored_in_repo(resolved_out, ALLOWED_IN_REPO_DATA_DIR):
-        raise ValueError("Keep frozen token data outside tracked checkout paths (use gitignored sft_chat_322m/data/ or an external path)")
+        raise ValueError("Keep frozen token data outside tracked checkout paths (use gitignored symon-322m-instruct/sft/data/ or an external path)")
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    if str(ENGINE) not in sys.path:
+        sys.path.insert(0, str(ENGINE))
     import tiktoken
     import train_sft
     tokenizer = tiktoken.get_encoding("gpt2")
@@ -202,7 +206,7 @@ def run(frozen, expected, base, out, max_steps=100):
         raise RuntimeError("Commit the runner and training modules before running")
     git = command("git", "rev-parse", "HEAD")
     if (out.is_relative_to(REPO) and not _is_gitignored_in_repo(out, ALLOWED_IN_REPO_RUNS_DIR)) or out.exists():
-        raise ValueError("Use a new run directory in gitignored sft_chat_322m/runs/ or outside the checkout")
+        raise ValueError("Use a new run directory in gitignored symon-322m-instruct/sft/runs/ or outside the checkout")
     active_trainer()
     gpu = command("nvidia-smi", "--query-gpu=name,driver_version,memory.free", "--format=csv,noheader,nounits")
     if len(gpu.splitlines()) != 1 or int(gpu.split(",")[-1].strip()) < 12000:
@@ -320,9 +324,7 @@ def main():
     if a.action == "freeze":
         freeze(a.output, shards_manifest=a.shards_manifest, count=a.count)
     elif a.action == "verify":
-        if sha(a.frozen) != a.sha256.lower():
-            raise ValueError("Frozen data digest mismatch")
-        x, y = verify(json.loads(a.frozen.read_text()))
+        x, y = load_verified_split(a.frozen, a.sha256)
         print(f"Verified train={len(x)} val={len(y)}")
     else:
         with (Path.home() / ".symon-repro-sft.lock").open("a") as lock:

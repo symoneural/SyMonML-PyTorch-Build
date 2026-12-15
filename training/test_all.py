@@ -11,12 +11,12 @@ Verifies 11 guarantees across training/:
   3. Valid Bash syntax (`bash -n`) & zero legacy shared/ or learn_by_*/ refs in .sh launchers
   4. Raw 64.0 MB BF16 CUDA matmul proof (when CUDA GPU is present)
   5. engine/training/transformer_torch/test_sanity.py 6-test CUDA regression suite
-  6. symon-322m-instruct/labs/tiny_shakespeare standalone forward/backward/generate isolation
-  7. engine/learning/live_teach.py + modalities/ end-to-end
-  8. engine/training/transformer_torch/export_hf_and_gguf.py SymonForCausalLM weight mapping
-  9. engine/training/transformer_torch/serve_api.py live OpenAI HTTP API server
- 10. docs/ markdown & both illustrated %PDF- guides intact
- 11. registry.json + all symon-* model recipes, engine/training/, evals/, and active local paths verified
+  6. engine/learning/live_teach.py + modalities/ end-to-end
+  7. engine/training/transformer_torch/export_hf_and_gguf.py SymonForCausalLM weight mapping
+  8. engine/training/transformer_torch/serve_api.py live OpenAI HTTP API server
+  9. docs/ markdown & illustrated %PDF- guides intact
+ 10. registry.json + all symon-* model recipes, engine/training/, evals/, and active local paths verified
+ 11. All 6 engines (LLM + Imager + Vision tracks) forward/backward checks
 """
 
 from __future__ import annotations
@@ -99,7 +99,7 @@ def test_02_zero_legacy_imports() -> None:
             for pat in bad_patterns:
                 m = pat.search(text)
                 if m:
-                    violations.append(f"{py.relative_to(TRAINING_ROOT)}: `{m.group(0).strip()}`")
+                    violations.append(f"{py.relative_to(STACK_ROOT)}: `{m.group(0).strip()}`")
     assert not violations, "Legacy imports found:\n  " + "\n  ".join(violations)
 
 
@@ -133,7 +133,7 @@ def test_04_cuda_bf16_matmul_proof() -> None:
 
 
 def test_05_transformer_torch_sanity_suite() -> None:
-    """Run engines/transformer_torch/test_sanity.py in a subprocess."""
+    """Run engine/training/transformer_torch/test_sanity.py in a subprocess."""
     res = subprocess.run(
         [PYTHON, "test_sanity.py"],
         cwd=str(ENGINE_TORCH),
@@ -200,7 +200,7 @@ print("OK")
 
 
 def test_08_symon_export_mapping() -> None:
-    """Verify engines/transformer_torch/export_hf_and_gguf.py maps every weight cleanly to SymonForCausalLM."""
+    """Verify engine/training/transformer_torch/export_hf_and_gguf.py maps every weight cleanly to SymonForCausalLM."""
     code = f"""
 import sys
 import torch
@@ -240,7 +240,7 @@ print("OK")
 
 
 def test_09_serve_api_live_http() -> None:
-    """Spin up engines/transformer_torch/serve_api.py on a tiny checkpoint & verify /health, /v1/models, /v1/chat/completions."""
+    """Spin up engine/training/transformer_torch/serve_api.py on a tiny checkpoint & verify /health, /v1/models, /v1/chat/completions."""
     import torch
 
     with tempfile.TemporaryDirectory() as tmp:
