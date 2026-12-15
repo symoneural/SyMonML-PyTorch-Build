@@ -59,6 +59,8 @@ def run_model_controlled_mcp(
     force_check: bool = False,
     privacy_mode: str = "standard",
     on_status: Callable[[dict[str, Any]], None] | None = None,
+    user_id: int | None = None,
+    custom_mcp: Any | None = None,
 ) -> dict[str, Any]:
     """Run Symon 27B tool-selection & validation workflow over OpenMcpGateway.
 
@@ -93,8 +95,14 @@ def run_model_controlled_mcp(
         privacy_mode=priv,
         has_attached_image=has_attached_img,
     )
+    # The signed-in user's own MCP servers rank ahead of built-in public servers: the user chose to add them.
+    custom_candidates = (
+        custom_mcp.candidate_tools(user_id, user_text, privacy_mode=priv, approved=approved)
+        if custom_mcp is not None and user_id
+        else []
+    )
     max_pool = max(int(gw.get_budgets().get("max_exposed_tools") or 6), len(first_party_candidates))
-    candidates = [*first_party_candidates, *open_candidates][:max_pool]
+    candidates = [*first_party_candidates, *custom_candidates, *open_candidates][:max_pool]
     if not candidates:
         return {
             "handled_by_mcp": False,
@@ -223,8 +231,12 @@ def run_model_controlled_mcp(
         )
 
     t_exec0 = time.perf_counter()
+    custom_ids = {c["server_id"] for c in custom_candidates}
     first_party_calls = [c for c in approved_calls if is_first_party_server(c["server_id"])]
-    ext_calls = [c for c in approved_calls if not is_first_party_server(c["server_id"])]
+    custom_calls = [c for c in approved_calls if c["server_id"] in custom_ids]
+    ext_calls = [
+        c for c in approved_calls if not is_first_party_server(c["server_id"]) and c["server_id"] not in custom_ids
+    ]
 
     first_party_results = [
         execute_first_party_tool(c["server_id"], c["tool_name"], c.get("arguments") or {})
@@ -235,6 +247,14 @@ def run_model_controlled_mcp(
         if ext_calls
         else []
     )
+    if custom_calls:
+        results += custom_mcp.call_tools(
+            user_id,
+            custom_calls,
+            privacy_mode=priv,
+            approved=approved,
+            max_chars=int(gw.get_budgets().get("max_chars_per_tool_result") or 2600),
+        )
     exec_ms = round((time.perf_counter() - t_exec0) * 1000.0, 1)
 
     now_utc = datetime.now(timezone.utc).isoformat()
@@ -247,7 +267,7 @@ def run_model_controlled_mcp(
             "transport": str(r.get("transport") or ""),
             "network_egress": r.get("network_egress") or tool_network_egress(str(r.get("server_id") or ""), str(r.get("tool_name") or ""), str(r.get("transport") or "")),
             "fallback_from": r.get("fallback_from"),
-            "read_only": True,
+            "read_only": bool(r.get("read_only", True)),
             "verified": True,
             "status": "ok" if r.get("ok") else "error",
             "cache_hit": bool(r.get("cache_hit")),

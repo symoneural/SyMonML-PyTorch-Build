@@ -99,6 +99,8 @@ def handle_cpp_backend(
                             gateway=open_mcp_gw,
                             privacy_mode=mcp_privacy,
                             on_status=lambda ev: mcp_events.append(ev),
+                            user_id=int(user["id"]) if user else None,
+                            custom_mcp=rt.get_custom_mcp_service(),
                         )
                         tele = mcp_res.get("telemetry") or {}
                         for sev in mcp_events:
@@ -262,6 +264,8 @@ def handle_cpp_backend(
                 approved=bool(req.open_mcp_approved),
                 gateway=open_mcp_gw,
                 privacy_mode=mcp_privacy,
+                user_id=int(user["id"]) if user else None,
+                custom_mcp=rt.get_custom_mcp_service(),
             )
             if mcp_res.get("media_action") is not None:
                 m_out = execute_unified_media_action(

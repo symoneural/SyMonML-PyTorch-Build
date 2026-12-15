@@ -42,6 +42,7 @@ from engine.api.hooks.queue_guard import ChatQueueGuard
 from engine.api.hooks.cpp_hook import cpp_health, cpp_models
 from engine.api.hooks.cpp_openweight import cpp_chat_completion, cpp_chat_completion_stream, should_use_openweight_chat
 from engine.api.hooks.cpp_stdio_client import get_stdio_engine
+from engine.api.hooks.custom_mcp_service import get_custom_mcp_service
 from engine.api.hooks.open_mcp_gateway import get_open_mcp_gateway
 from engine.api.hooks.open_mcp_orchestrator import run_model_controlled_mcp
 from engine.api.hooks.dot_hook import DotHook
@@ -65,6 +66,7 @@ from engine.api.routes import (
     auth_and_access,
     billing_and_feedback,
     chat_and_media,
+    custom_mcp,
     dot_and_ide,
     mcp_and_inputs,
     swarms,
@@ -283,6 +285,7 @@ app.include_router(billing_and_feedback.build_router(_RUNTIME))
 app.include_router(dot_and_ide.build_router(_RUNTIME))
 app.include_router(system_and_models.build_router(_RUNTIME))
 app.include_router(mcp_and_inputs.build_router(_RUNTIME))
+app.include_router(custom_mcp.build_router(_RUNTIME))
 app.include_router(training_and_ops.build_router(_RUNTIME))
 app.include_router(chat_and_media.build_router(_RUNTIME))
 app.include_router(swarms.build_router(_RUNTIME))

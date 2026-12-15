@@ -258,6 +258,17 @@ class OpenMcpServerUpdateRequest(BaseModel):
     timeout_sec: int | None = Field(default=None, ge=2, le=60)
 
 
+class CustomMcpServerCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field(default="", max_length=200)
+    url: str = Field(min_length=8, max_length=500)
+    consent: bool = False
+
+
+class CustomMcpServerUpdateRequest(BaseModel):
+    enabled: bool
+
+
 class OpenMcpBudgetUpdateRequest(BaseModel):
     max_calls_per_turn: int | None = Field(default=None, ge=1, le=12)
     max_exposed_tools: int | None = Field(default=None, ge=1, le=20)
