@@ -189,6 +189,13 @@
         "commissioning_report": "training/symon-27b/commissioning_report.json",
         "trainer_script": "training/symon-27b/finetune_symon27b.py"
       },
+      "required_artifacts": [
+        {
+          "local_path": "training/symon-27b/exports/symon_27b.imatrix",
+          "bucket_key": "symon-27b/exports/symon_27b.imatrix",
+          "expected_size_bytes": 23337152
+        }
+      ],
       "lineup": "llm",
       "group": "llm"
     },

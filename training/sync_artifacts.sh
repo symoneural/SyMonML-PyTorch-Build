@@ -157,15 +157,71 @@ local_content_hash() {
     sha256sum "${path}" 2>/dev/null | awk '{print $1}'
 }
 
+# Shared push worker used by both scanned local artifacts and declared artifacts.
+# Mutates caller counters: uploaded, skipped, conflicted, unverifiable.
+push_one_artifact() {
+    local rel="$1"
+    local local_path="$2"
+    local tag="${3:-}"
+    local lsize rsize lhash rhash
+    lsize="$(stat -c%s "${local_path}")"
+    rsize="$(remote_size "${rel}")"
+    lhash="$(local_content_hash "${local_path}")"
+
+    if [[ "${rsize}" == "-1" ]]; then
+        printf "[PUSH%s] %s (%s bytes, first upload)...\n" "${tag}" "${rel}" "${lsize}"
+        "${MC_BIN}" cp --checksum SHA256 "${local_path}" "${BUCKET_URI}/${rel}"
+        uploaded=$((uploaded + 1))
+        return 0
+    fi
+
+    rhash="$(remote_content_hash "${rel}")"
+    if [[ -z "${rhash}" ]]; then
+        printf "[UNVERIFIABLE%s] %s: cannot read remote checksum (no X-Amz-Checksum-Sha256 and mc cat failed); refusing to proceed\n" \
+            "${tag}" "${rel}" >&2
+        unverifiable=$((unverifiable + 1))
+        return 0
+    fi
+
+    if [[ "${FORCE}" != "1" && "${lhash}" == "${rhash}" ]]; then
+        printf "[SKIP%s] %s (content hash matches, %s bytes)\n" "${tag}" "${rel}" "${lsize}"
+        skipped=$((skipped + 1))
+    elif [[ "${FORCE}" != "1" ]]; then
+        # Bytes differ (whether size matches or not). Treat same-size
+        # different-content as a hard conflict — the size-only check in
+        # the previous revision would have SKIPPED this silently.
+        printf "[CONFLICT%s] %s (local sha256=%s… remote sha256=%s…); refusing to overwrite — FORCE=1 to push anyway\n" \
+            "${tag}" "${rel}" "${lhash:0:12}" "${rhash:0:12}" >&2
+        conflicted=$((conflicted + 1))
+    else
+        printf "[PUSH%s --force] %s (%s bytes)...\n" "${tag}" "${rel}" "${lsize}"
+        "${MC_BIN}" cp --checksum SHA256 "${local_path}" "${BUCKET_URI}/${rel}"
+        uploaded=$((uploaded + 1))
+    fi
+}
+
 cmd_push() {
     check_bucket
     mapfile -t files < <(list_local_artifacts)
-    if [[ ${#files[@]} -eq 0 ]]; then
-        echo "No local artifact files (*.pt, *.bin, *.safetensors, *.gguf) found."
+
+    local decl_output="" decl_err=0
+    if decl_output="$(list_declared_artifacts)"; then
+        :
+    else
+        decl_err=1
+    fi
+
+    local -a decl_lines=()
+    if [[ -n "${decl_output}" ]]; then
+        mapfile -t decl_lines <<< "${decl_output}"
+    fi
+
+    if [[ ${#files[@]} -eq 0 && ${#decl_lines[@]} -eq 0 && ${decl_err} -eq 0 ]]; then
+        echo "No local or declared artifact files found."
         exit 0
     fi
 
-    echo "=== Pushing ${#files[@]} artifacts to ${BUCKET_URI} ==="
+    echo "=== Pushing ${#files[@]} local artifacts and ${#decl_lines[@]} declared artifacts to ${BUCKET_URI} ==="
     # Content-hash safety: refuse to overwrite a remote object whose bytes
     # differ from the local file we'd push (same bytes → skip; different
     # bytes → CONFLICT regardless of size equality; unverifiable remote
@@ -175,48 +231,46 @@ cmd_push() {
     #
     # Every upload uses `mc cp --checksum SHA256` so the next verify has a
     # server-side checksum to read instead of streaming the object.
-    local uploaded=0 skipped=0 conflicted=0 unverifiable=0
+    local uploaded=0 skipped=0 conflicted=0 unverifiable=0 decl_missing=0 decl_mismatch=0
+    local -A seen_keys=()
+
     for rel in "${files[@]}"; do
-        local local_path="${REPO_ROOT}/${rel}"
-        local lsize rsize lhash rhash
-        lsize="$(stat -c%s "${local_path}")"
-        rsize="$(remote_size "${rel}")"
-        lhash="$(local_content_hash "${local_path}")"
-
-        if [[ "${rsize}" == "-1" ]]; then
-            printf "[PUSH] %s (%s bytes, first upload)...\n" "${rel}" "${lsize}"
-            "${MC_BIN}" cp --checksum SHA256 "${local_path}" "${BUCKET_URI}/${rel}"
-            uploaded=$((uploaded + 1))
-            continue
-        fi
-
-        rhash="$(remote_content_hash "${rel}")"
-        if [[ -z "${rhash}" ]]; then
-            printf "[UNVERIFIABLE] %s: cannot read remote checksum (no X-Amz-Checksum-Sha256 and mc cat failed); refusing to proceed\n" \
-                "${rel}" >&2
-            unverifiable=$((unverifiable + 1))
-            continue
-        fi
-
-        if [[ "${FORCE}" != "1" && "${lhash}" == "${rhash}" ]]; then
-            printf "[SKIP] %s (content hash matches, %s bytes)\n" "${rel}" "${lsize}"
-            skipped=$((skipped + 1))
-        elif [[ "${FORCE}" != "1" ]]; then
-            # Bytes differ (whether size matches or not). Treat same-size
-            # different-content as a hard conflict — the size-only check in
-            # the previous revision would have SKIPPED this silently.
-            printf "[CONFLICT] %s (local sha256=%s… remote sha256=%s…); refusing to overwrite — FORCE=1 to push anyway\n" \
-                "${rel}" "${lhash:0:12}" "${rhash:0:12}" >&2
-            conflicted=$((conflicted + 1))
-        else
-            printf "[PUSH --force] %s (%s bytes)...\n" "${rel}" "${lsize}"
-            "${MC_BIN}" cp --checksum SHA256 "${local_path}" "${BUCKET_URI}/${rel}"
-            uploaded=$((uploaded + 1))
-        fi
+        seen_keys["${rel}"]=1
+        push_one_artifact "${rel}" "${REPO_ROOT}/${rel}" ""
     done
-    echo "=== Push complete: ${uploaded} uploaded, ${skipped} already up-to-date, ${conflicted} conflicts, ${unverifiable} unverifiable ==="
+
+    for line in "${decl_lines[@]}"; do
+        [[ -z "${line}" ]] && continue
+        local d_id d_key d_path d_exp d_in_root
+        IFS=$'\t' read -r d_id d_key d_path d_exp d_in_root <<< "${line}"
+        [[ -z "${d_key}" ]] && continue
+        if [[ -n "${seen_keys["${d_key}"]:-}" ]]; then
+            continue
+        fi
+        seen_keys["${d_key}"]=1
+        if [[ ! -f "${d_path}" ]]; then
+            printf "[MISSING:LOCAL] %s: declared artifact missing locally (model=%s path=%s)\n" \
+                "${d_key}" "${d_id}" "${d_path}" >&2
+            decl_missing=$((decl_missing + 1))
+            continue
+        fi
+        local dlsize
+        dlsize="$(stat -c%s "${d_path}")"
+        if [[ "${d_exp}" != "-1" && "${dlsize}" != "${d_exp}" ]]; then
+            printf "[MISMATCH:LOCAL] %s: local=%s expected=%s (model=%s path=%s)\n" \
+                "${d_key}" "${dlsize}" "${d_exp}" "${d_id}" "${d_path}" >&2
+            decl_mismatch=$((decl_mismatch + 1))
+            continue
+        fi
+        push_one_artifact "${d_key}" "${d_path}" ":DECLARED"
+    done
+
+    echo "=== Push complete: ${uploaded} uploaded, ${skipped} already up-to-date, ${conflicted} conflicts, ${unverifiable} unverifiable, ${decl_missing} missing local declared, ${decl_mismatch} size mismatches, ${decl_err} declaration error(s) ==="
     if [[ ${conflicted} -gt 0 || ${unverifiable} -gt 0 ]]; then
         exit 7
+    fi
+    if [[ ${decl_missing} -gt 0 || ${decl_mismatch} -gt 0 || ${decl_err} -ne 0 ]]; then
+        exit 1
     fi
 }
 

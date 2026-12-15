@@ -381,6 +381,77 @@ class SyncArtifactsContentVerifyTests(unittest.TestCase):
         self.assertIn("[DECLARED:ERROR]", r.stderr)
         self.assertIn("1 declaration error(s)", r.stdout)
 
+    # ---- T12 -----------------------------------------------------------
+    def test_12_push_uploads_declared_out_of_scope_artifact_and_verify_passes(self) -> None:
+        gguf_bytes = b"GGUF-SYMON-27B-PUSH-THEN-VERIFY" * 64
+        _, state = self._setup_declared_active_model(gguf_bytes, expected_size=len(gguf_bytes))
+        # Also test non-standard extension declared via required_artifacts (.imatrix)
+        imatrix_path = self.repo / "symon-27b" / "exports" / "symon_27b.imatrix"
+        imatrix_path.parent.mkdir(parents=True, exist_ok=True)
+        imatrix_bytes = b"IMATRIX-BYTES-123456" * 16
+        imatrix_path.write_bytes(imatrix_bytes)
+        reg_path = self.repo / "registry.json"
+        reg_doc = json.loads(reg_path.read_text(encoding="utf-8"))
+        reg_doc["models"][0]["required_artifacts"] = [
+            {
+                "local_path": str(imatrix_path),
+                "bucket_key": "symon-27b/exports/symon_27b.imatrix",
+                "expected_size_bytes": len(imatrix_bytes),
+            }
+        ]
+        reg_path.write_text(json.dumps(reg_doc), encoding="utf-8")
+
+        # 1. Before push, verify MUST fail loudly on both declared artifacts
+        r_pre = self._run("verify", state)
+        self.assertNotEqual(r_pre.returncode, 0)
+        self.assertIn("Declared: 0/2 matched, 2 failed", r_pre.stdout)
+
+        # 2. Push uploads both declared artifacts with --checksum SHA256
+        r_push = self._run("push", state)
+        self.assertEqual(r_push.returncode, 0, f"\n{r_push.stdout}\n{r_push.stderr}")
+        self.assertIn("[PUSH:DECLARED] symon-27b/exports/Symon-27B-IQ4_XS.gguf", r_push.stdout)
+        self.assertIn("[PUSH:DECLARED] symon-27b/exports/symon_27b.imatrix", r_push.stdout)
+
+        # Read mutated remote state persisted by fake mc
+        new_state = json.loads((self.fake_dir / "remote_state.json").read_text(encoding="utf-8"))
+        self.assertIn("symon-27b/exports/Symon-27B-IQ4_XS.gguf", new_state)
+        self.assertIn("symon-27b/exports/symon_27b.imatrix", new_state)
+
+        # 3. Verify now passes with SHA-256 parity on both declared artifacts
+        r_post = self._run("verify", new_state)
+        self.assertEqual(r_post.returncode, 0, f"\n{r_post.stdout}\n{r_post.stderr}")
+        self.assertIn("Declared: 2/2 matched, 0 failed", r_post.stdout)
+        self.assertIn("[OK:DECLARED:SHA]", r_post.stdout)
+
+        # 4. Second push skips both cleanly (even when REPO_ROOT has zero scanned local artifacts)
+        self.local_file.unlink()
+        r_push2 = self._run("push", new_state)
+        self.assertEqual(r_push2.returncode, 0, f"\n{r_push2.stdout}\n{r_push2.stderr}")
+        self.assertIn("[SKIP:DECLARED] symon-27b/exports/Symon-27B-IQ4_XS.gguf", r_push2.stdout)
+        self.assertIn("[SKIP:DECLARED] symon-27b/exports/symon_27b.imatrix", r_push2.stdout)
+
+    # ---- T13 -----------------------------------------------------------
+    def test_13_push_refuses_conflict_on_declared_artifact_without_force(self) -> None:
+        local_gguf = b"GGUF-LOCAL-VERSION" * 32
+        remote_gguf = b"GGUF-REMOT-VERSION" * 32
+        self.assertEqual(len(local_gguf), len(remote_gguf))
+        _, state = self._setup_declared_active_model(local_gguf, expected_size=len(local_gguf))
+        state["symon-27b/exports/Symon-27B-IQ4_XS.gguf"] = {
+            "size": len(remote_gguf),
+            "sha256_b64": _sha256_b64(remote_gguf),
+            "bytes_b64": base64.b64encode(remote_gguf).decode("ascii"),
+        }
+        r = self._run("push", state)
+        self.assertEqual(r.returncode, 7, f"expected CONFLICT exit 7\n{r.stdout}\n{r.stderr}")
+        self.assertIn("[CONFLICT:DECLARED]", r.stderr)
+
+    # ---- T14 -----------------------------------------------------------
+    def test_14_push_fails_loudly_when_declared_artifact_missing_locally(self) -> None:
+        _, state = self._setup_declared_active_model(None)
+        r = self._run("push", state)
+        self.assertNotEqual(r.returncode, 0, f"expected failure when declared artifact missing locally\n{r.stdout}\n{r.stderr}")
+        self.assertIn("[MISSING:LOCAL]", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
