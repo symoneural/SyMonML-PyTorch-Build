@@ -71,4 +71,29 @@ class SymonTvParserTest {
         assertEquals(1, ide.conversations.size)
         assertEquals("All up", ide.jobs.first().responseText)
     }
+
+    @Test
+    fun parseChatReplyAndAuthStatusHandleFallbackAndCaseInsensitiveLocalhost() {
+        assertEquals("http://LOCALHOST:9100", SymonTvJsonParser.normalizeBaseUrl("LOCALHOST:9100/"))
+        assertEquals(
+            "Hello from message",
+            SymonTvJsonParser.parseChatReply("""{"choices":[{"message":{"content":"Hello from message"}}]}""")
+        )
+        assertEquals(
+            "Legacy text fallback",
+            SymonTvJsonParser.parseChatReply("""{"choices":[{"message":{},"text":"Legacy text fallback"}]}""")
+        )
+        assertEquals("", SymonTvJsonParser.parseChatReply("""{"choices":[]}"""))
+
+        val auth = SymonTvJsonParser.parseAuthStatus("""{"authenticated":true,"user":{"id":1,"email":"owner@symoneural.com","role":"owner"}}""")
+        assertTrue(auth.authorized)
+        assertEquals("owner@symoneural.com", auth.user?.email)
+
+        assertEquals("tok_abc", SymonTvJsonParser.parseMintedToken("""{"token":{"token":"tok_abc"}}"""))
+        val msgs = SymonTvJsonParser.parseIdeMessages("""{"messages":[{"step_index":0,"role":"user","text":"hi","created_at":"now"}]}""")
+        assertEquals(1, msgs.size)
+        assertEquals("hi", msgs.first().text)
+        val job = SymonTvJsonParser.parseIdeJob("""{"job":{"id":"j2","prompt":"check","conversation_id":"c1","status":"done","response_text":"ok","error_text":""}}""")
+        assertEquals("j2", job.id)
+    }
 }

@@ -414,12 +414,15 @@ class EphemeralMinioSession:
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:
                 out = self.proc.stdout.read() if self.proc.stdout else ""
-                raise RuntimeError(f"Ephemeral MinIO exited prematurely ({self.proc.returncode}): {out[:400]}")
+                rc = self.proc.returncode
+                self.__exit__(None, None, None)
+                raise RuntimeError(f"Ephemeral MinIO exited prematurely ({rc}): {out[:400]}")
             try:
                 with socket.create_connection(("127.0.0.1", self.s3_port), timeout=0.5):
                     return self
             except OSError:
                 time.sleep(0.2)
+        self.__exit__(None, None, None)
         raise TimeoutError(f"Timed out waiting for ephemeral MinIO on 127.0.0.1:{self.s3_port}")
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
@@ -615,11 +618,12 @@ def verify_recovery_source(
         DEFAULT_STAGING_PARENT.mkdir(parents=True, exist_ok=True)
         created_temp_root = Path(tempfile.mkdtemp(prefix="_minio_verify_tmp_", dir=str(DEFAULT_STAGING_PARENT)))
         copy_data_dir = created_temp_root / "minio-data"
-        subprocess.run(["cp", "-a", str(source_dir), str(copy_data_dir)], check=True)
         if cleanup_copy:
             cleanup_target = created_temp_root
 
     try:
+        if created_temp_root is not None:
+            subprocess.run(["cp", "-a", str(source_dir), str(copy_data_dir)], check=True)
         with EphemeralMinioSession(minio_bin, copy_data_dir) as sess:
             stranded_items = collect_bucket_inventory(
                 mc_bin,
@@ -706,20 +710,31 @@ def _stream_pipe_mc(
 
     h = hashlib.sha256()
     nbytes = 0
-    while True:
-        chunk = p_src.stdout.read(1024 * 1024)
-        if not chunk:
-            break
-        h.update(chunk)
-        nbytes += len(chunk)
-        p_dst.stdin.write(chunk)
-    p_dst.stdin.close()
+    write_err: BaseException | None = None
+    try:
+        while True:
+            chunk = p_src.stdout.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+            nbytes += len(chunk)
+            p_dst.stdin.write(chunk)
+    except OSError as exc:
+        write_err = exc
+    finally:
+        try:
+            p_dst.stdin.close()
+        except OSError:
+            pass
     src_err = p_src.stderr.read().decode("utf-8", "replace").strip()
     dst_err = p_dst.stderr.read().decode("utf-8", "replace").strip()
     rc_src = p_src.wait()
     rc_dst = p_dst.wait()
-    if rc_src != 0 or rc_dst != 0:
-        raise RuntimeError(f"Pipe transfer failed for {src_uri} -> {dst_uri} (rc_src={rc_src}: {src_err}; rc_dst={rc_dst}: {dst_err})")
+    if write_err is not None or rc_src != 0 or rc_dst != 0:
+        raise RuntimeError(
+            f"Pipe transfer failed for {src_uri} -> {dst_uri} "
+            f"(rc_src={rc_src}: {src_err}; rc_dst={rc_dst}: {dst_err}; io={write_err})"
+        )
     return nbytes, h.hexdigest()
 
 
@@ -748,7 +763,6 @@ def apply_recovery(
     DEFAULT_STAGING_PARENT.mkdir(parents=True, exist_ok=True)
     temp_root = Path(tempfile.mkdtemp(prefix="_minio_apply_tmp_", dir=str(DEFAULT_STAGING_PARENT)))
     copy_data_dir = temp_root / "minio-data"
-    subprocess.run(["cp", "-a", str(source_dir), str(copy_data_dir)], check=True)
 
     migrated_stranded: list[str] = []
     skipped_identical: list[str] = []
@@ -756,6 +770,7 @@ def apply_recovery(
     pushed_local: list[str] = []
 
     try:
+        subprocess.run(["cp", "-a", str(source_dir), str(copy_data_dir)], check=True)
         with EphemeralMinioSession(minio_bin, copy_data_dir) as sess:
             stranded_items = collect_bucket_inventory(
                 mc_bin,

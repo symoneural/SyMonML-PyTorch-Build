@@ -311,7 +311,12 @@ def public_web_search(query: str, limit: int = 5) -> dict[str, Any]:
     lim = max(1, min(int(limit or 5), 10))
     searx_base = os.environ.get("SEARXNG_URL", "").strip().rstrip("/")
     if searx_base:
-        allow_loc = searx_base.startswith("http://127.0.0.1") or searx_base.startswith("http://localhost")
+        parsed_searx = urllib.parse.urlparse(searx_base)
+        allow_loc = parsed_searx.scheme == "http" and (parsed_searx.hostname or "").lower() in (
+            "127.0.0.1",
+            "localhost",
+            "::1",
+        )
         surl = f"{searx_base}/search?" + urllib.parse.urlencode({"q": q, "format": "json"})
         data, _ = safe_fetch_json(surl, timeout=10.0, allow_localhost=allow_loc)
         results = []

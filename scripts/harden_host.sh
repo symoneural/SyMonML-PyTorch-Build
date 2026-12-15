@@ -124,10 +124,22 @@ if [[ "${MODE}" == "rollback" ]]; then
   echo "Rolling back host hardening from ${latest}..."
   nft delete table inet "${NFT_TABLE}" 2>/dev/null || true
   rm -f "${NFT_CONF}" "${SYSCTL_FILE}"
-  [[ -f "${latest}/10-key-only.conf" ]] && cp -a "${latest}/10-key-only.conf" "${SSHD_DROPIN}"
-  [[ -f "${latest}/99-codex-google" ]] && cp -a "${latest}/99-codex-google" "${SUDO_TEMP}" && chmod 440 "${SUDO_TEMP}"
-  [[ -f "${latest}/90-session-admin" ]] && cp -a "${latest}/90-session-admin" "${SUDO_TIMEOUT}" && chmod 440 "${SUDO_TIMEOUT}"
-  [[ -f "${latest}/Caddyfile" ]] && cp -a "${latest}/Caddyfile" "${CADDYFILE}"
+  if [[ -f "${latest}/10-key-only.conf" ]]; then
+    cp -a "${latest}/10-key-only.conf" "${SSHD_DROPIN}"
+  else
+    rm -f "${SSHD_DROPIN}"
+  fi
+  if [[ -f "${latest}/99-codex-google" ]]; then
+    cp -a "${latest}/99-codex-google" "${SUDO_TEMP}"
+    chmod 440 "${SUDO_TEMP}"
+  fi
+  if [[ -f "${latest}/90-session-admin" ]]; then
+    cp -a "${latest}/90-session-admin" "${SUDO_TIMEOUT}"
+    chmod 440 "${SUDO_TIMEOUT}"
+  fi
+  if [[ -f "${latest}/Caddyfile" ]]; then
+    cp -a "${latest}/Caddyfile" "${CADDYFILE}"
+  fi
   sshd -t && systemctl reload ssh
   sysctl --system >/dev/null
   echo "[OK] Rolled back sshd, nftables, sysctl, sudoers, and Caddyfile cleanly."

@@ -2,6 +2,7 @@ import React from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { StickerAttachmentCard, ThinkingTrace } from "./ChatMessageCards.jsx";
+import { IconExternalLink } from "./Icons.jsx";
 import RichCodeBlock from "./RichCodeBlock.jsx";
 
 export { StickerAttachmentCard, ThinkingTrace };
@@ -186,7 +187,7 @@ function renderInlineTokens(text, keyPrefix = "in", depth = 0) {
             title={url}
           >
             <span>{label}</span>
-            {!isCitation && <IconExternalLink className="md-link-icon" width={11} height={11} />}
+            {!isCitation && <IconExternalLink className="md-link-ext" width={11} height={11} />}
           </a>
         );
       } else {

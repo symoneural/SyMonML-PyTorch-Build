@@ -80,6 +80,7 @@ else:
             params: dict[str, Any] | None = None,
             json: Any = None,
             data: Any = None,
+            content: bytes | bytearray | str | None = None,
         ) -> Response:
             import json as _json
             full_url = url
@@ -88,7 +89,9 @@ else:
                 full_url = f"{url}{sep}{urllib.parse.urlencode(params, doseq=True)}"
             req_headers = dict(headers or {})
             body: bytes | None = None
-            if json is not None:
+            if content is not None:
+                body = content.encode("utf-8") if isinstance(content, str) else bytes(content)
+            elif json is not None:
                 body = _json.dumps(json).encode("utf-8")
                 req_headers.setdefault("Content-Type", "application/json")
             elif isinstance(data, dict):
@@ -115,6 +118,9 @@ else:
 
         async def post(self, url: str, **kw: Any) -> Response:
             return await self.request("POST", url, **kw)
+
+        async def put(self, url: str, **kw: Any) -> Response:
+            return await self.request("PUT", url, **kw)
 
         async def aclose(self) -> None:
             return None

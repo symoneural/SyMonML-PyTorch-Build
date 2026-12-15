@@ -32,12 +32,8 @@
 ```text
 SymonStack/
 ├── docs/symon-322m-instruct.md
-├── scripts/symon-322m-instruct/
-│   ├── 01_preflight.sh
-│   ├── 02_prepare_data.sh
-│   ├── 03_train.sh
-│   ├── 04_export_and_verify.sh
-│   └── 05_commission.sh
+├── scripts/symon_model_ops.sh          # unified CLI (preflight|prepare|train|export|commission)
+├── scripts/lib/model_ops.sh
 └── training/symon-322m-instruct/
     ├── README.md
     ├── recipe.json

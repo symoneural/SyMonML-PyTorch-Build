@@ -232,6 +232,7 @@ class StdioMcpProxyClient:
         self._proc: subprocess.Popen[str] | None = None
         self._pending: dict[str, queue.Queue[dict[str, Any] | None]] = {}
         self._initialized = False
+        self._last_err = ""
 
     def ensure_started(self, timeout: float = 10.0) -> None:
         with self._lock:
@@ -254,8 +255,17 @@ class StdioMcpProxyClient:
                 cwd=str(self.script_path.parent),
                 env=env,
             )
-            assert proc.stdin is not None and proc.stdout is not None
+            assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
             self._proc = proc
+
+            def _drain_err() -> None:
+                try:
+                    for ln in proc.stderr:  # type: ignore[union-attr]
+                        s = ln.rstrip()
+                        if s:
+                            self._last_err = s
+                except Exception:
+                    pass
 
             def _reader() -> None:
                 try:
@@ -275,12 +285,19 @@ class StdioMcpProxyClient:
                     for q in list(self._pending.values()):
                         q.put(None)
 
+            threading.Thread(target=_drain_err, name="shared-mcp-stdio-err", daemon=True).start()
             threading.Thread(target=_reader, name="shared-mcp-stdio-reader", daemon=True).start()
-            init_res = self._rpc("initialize", {}, timeout=timeout)
-            if "error" in init_res:
-                raise RuntimeError(f"MCP initialize failed: {init_res['error']}")
-            self._send({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}})
-            self._initialized = True
+            try:
+                init_res = self._rpc("initialize", {}, timeout=timeout)
+                if "error" in init_res:
+                    raise RuntimeError(f"MCP initialize failed: {init_res['error']}")
+                self._send({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}})
+                self._initialized = True
+            except Exception as exc:
+                self.close()
+                if isinstance(exc, queue.Empty):
+                    raise RuntimeError(f"MCP stdio_server startup timeout: {self._last_err}") from exc
+                raise
 
     def _send(self, obj: dict[str, Any]) -> None:
         assert self._proc is not None and self._proc.stdin is not None

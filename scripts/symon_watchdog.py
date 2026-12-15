@@ -145,63 +145,70 @@ def build_pipeline_stages(
     llama_cpp = REPO_ROOT / "engine/cpp/src/llama.cpp"
     llama_args = ["--llama-cpp-dir", str(llama_cpp)] if llama_cpp.is_dir() else []
 
-    stages: list[dict[str, Any]] = [
-        {
-            "name": "long_context_4k",
-            "kind": "train",
-            "cmd": [
-                "bash",
-                str(model_dir / "labs/long_context/run.sh"),
-                "run",
-                "--max-steps",
-                str(long_ctx_steps),
-                "--decay-steps",
-                str(max(200, long_ctx_steps // 5)),
-            ],
-            "log_file": str(model_dir / "labs/long_context/runs/long_context_4k.log"),
-            "checkpoint_dir": str(model_dir / "labs/long_context/checkpoints"),
-            "resume_ok": True,
-            "sync_minio": True,
-        },
-        {
-            "name": "symon_322m_coder_sft",
-            "kind": "train",
-            "cmd": [
-                "bash",
-                str(model_dir / "sft/run_coder_sft.sh"),
-                "run",
-                "--max-steps",
-                str(coder_steps),
-            ],
-            "log_file": str(model_dir / "sft/runs/symon-322m-coder/training.log"),
-            "checkpoint_dir": str(model_dir / "sft/runs/symon-322m-coder/checkpoints"),
-            "resume_ok": True,
-            "sync_minio": True,
-        },
-        {
-            "name": "export_coder_sft",
-            "kind": "export",
-            "cmd": [
-                "bash",
-                str(model_dir / "deploy/run_export.sh"),
-                "--checkpoint",
-                str(model_dir / "sft/runs/symon-322m-coder/checkpoints/best.pt"),
-                "--out-dir",
-                str(model_dir / "deploy/exports/symon_322m_coder_hf"),
-                "--model-name",
-                "Symon-322M-Coder",
-                "--author",
-                "Garrett McDonald (SyMoNeuRaL)",
-                "--organization",
-                "SymonSaysLLC",
-                *llama_args,
-            ],
-            "log_file": str(model_dir / "sft/runs/symon-322m-coder/export.log"),
-            "checkpoint_dir": str(model_dir / "sft/runs/symon-322m-coder/checkpoints"),
-            "resume_ok": False,
-            "sync_minio": True,
-        },
-    ]
+    stages: list[dict[str, Any]] = []
+    long_ctx_script = model_dir / "labs/long_context/run.sh"
+    if long_ctx_script.is_file():
+        stages.append(
+            {
+                "name": "long_context_4k",
+                "kind": "train",
+                "cmd": [
+                    "bash",
+                    str(long_ctx_script),
+                    "run",
+                    "--max-steps",
+                    str(long_ctx_steps),
+                    "--decay-steps",
+                    str(max(200, long_ctx_steps // 5)),
+                ],
+                "log_file": str(model_dir / "labs/long_context/runs/long_context_4k.log"),
+                "checkpoint_dir": str(model_dir / "labs/long_context/checkpoints"),
+                "resume_ok": True,
+                "sync_minio": True,
+            }
+        )
+    stages.extend(
+        [
+            {
+                "name": "symon_322m_coder_sft",
+                "kind": "train",
+                "cmd": [
+                    "bash",
+                    str(model_dir / "sft/run_coder_sft.sh"),
+                    "run",
+                    "--max-steps",
+                    str(coder_steps),
+                ],
+                "log_file": str(model_dir / "sft/runs/symon-322m-coder/training.log"),
+                "checkpoint_dir": str(model_dir / "sft/runs/symon-322m-coder/checkpoints"),
+                "resume_ok": True,
+                "sync_minio": True,
+            },
+            {
+                "name": "export_coder_sft",
+                "kind": "export",
+                "cmd": [
+                    "bash",
+                    str(model_dir / "deploy/run_export.sh"),
+                    "--checkpoint",
+                    str(model_dir / "sft/runs/symon-322m-coder/checkpoints/best.pt"),
+                    "--out-dir",
+                    str(model_dir / "deploy/exports/symon_322m_coder_hf"),
+                    "--model-name",
+                    "Symon-322M-Coder",
+                    "--author",
+                    "Garrett McDonald (SyMoNeuRaL)",
+                    "--organization",
+                    "SymonSaysLLC",
+                    *llama_args,
+                ],
+                "log_file": str(model_dir / "sft/runs/symon-322m-coder/export.log"),
+                "checkpoint_dir": str(model_dir / "sft/runs/symon-322m-coder/checkpoints"),
+                "resume_ok": False,
+                "sync_minio": True,
+            },
+        ]
+    )
 
     if dpo_steps > 0:
         coder_dpo_run = model_dir / "align/dpo/runs/coder-dpo"

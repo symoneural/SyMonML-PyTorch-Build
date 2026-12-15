@@ -15,6 +15,7 @@ from __future__ import annotations
 import html
 import io
 import json
+import re
 import subprocess
 import urllib.parse
 from pathlib import Path
@@ -164,6 +165,9 @@ def media_metadata_inspect(image_url: str) -> dict[str, Any]:
         }
 
 
+_HEX_COLOR_RE = re.compile(r"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+
+
 def svg_sigil_compose(
     label: str = "SYMON 27B",
     subtitle: str = "CPU VECTOR SIGIL",
@@ -173,7 +177,8 @@ def svg_sigil_compose(
     """Generate a deterministic, crisp vector SVG sigil/sticker entirely on CPU (0 GPU tokens)."""
     txt = html.escape(sanitize_text(label, 24) or "SYMON")
     sub = html.escape(sanitize_text(subtitle, 32) or "SIGIL")
-    accent = accent_hex.strip() if accent_hex.strip().startswith("#") and len(accent_hex.strip()) in (4, 7) else "#D97757"
+    raw_accent = (accent_hex or "").strip()
+    accent = raw_accent if _HEX_COLOR_RE.fullmatch(raw_accent) else "#D97757"
     if shape == "circle":
         frame = f'<circle cx="128" cy="128" r="108" fill="#141416" stroke="{accent}" stroke-width="6"/>'
     else:

@@ -64,9 +64,24 @@ public enum SymonEndpoints {
         return url
     }
 
+    /// Appends a relative path (preserving any `?query` string) onto `baseURL` without percent-encoding `?`.
+    public static func resolvePathURL(baseURL: URL, path: String) -> URL {
+        let cleaned = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        let parts = cleaned.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        let pathPart = String(parts[0])
+        let queryPart = parts.count > 1 ? String(parts[1]) : nil
+
+        let withPath = pathPart.isEmpty ? baseURL : baseURL.appendingPathComponent(pathPart)
+        guard let queryPart, !queryPart.isEmpty,
+              var components = URLComponents(url: withPath, resolvingAgainstBaseURL: false) else {
+            return withPath
+        }
+        components.percentEncodedQuery = queryPart
+        return components.url ?? withPath
+    }
+
     public static func normalizedPathURL(host: String, path: String) -> URL? {
         guard let base = try? normalizedBaseURL(from: host) else { return nil }
-        let cleaned = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        return base.appendingPathComponent(cleaned)
+        return resolvePathURL(baseURL: base, path: path)
     }
 }

@@ -3,8 +3,12 @@
 from collections.abc import Callable
 from typing import Annotated
 
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.exceptions import ToolError
+try:
+    from mcp.server.mcpserver import MCPServer as _MCPServer
+    from mcp.server.mcpserver.exceptions import ToolError
+except ImportError:  # pragma: no cover - mcp 1.x fallback
+    from mcp.server.fastmcp import FastMCP as _MCPServer  # type: ignore[no-redef]
+    from mcp.server.fastmcp.exceptions import ToolError  # type: ignore[no-redef]
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field, ValidationError
 
@@ -59,8 +63,8 @@ class ForecastResult(PlaceResult):
     periods: list[ForecastPeriod]
 
 
-def make_server(client_factory: Callable[[], XweatherClient] = XweatherClient.from_environment) -> FastMCP:
-    server = FastMCP(
+def make_server(client_factory: Callable[[], XweatherClient] = XweatherClient.from_environment) -> _MCPServer:
+    server = _MCPServer(
         "Symon Weather",
         instructions="Read-only Xweather REST data. Distinguish observed from forecast timestamps.",
     )

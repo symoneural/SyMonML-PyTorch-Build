@@ -12,24 +12,165 @@ shape as the engine with VLLM_API_KEY unset.
 from __future__ import annotations
 
 import asyncio
+import hmac
 import ipaddress
+import json
+import os
+import sqlite3
+import time
+import uuid
 from contextlib import asynccontextmanager
-
+from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-# These two were `symon_capture` and `symoneural_accounts`: editable installs whose finders
-# mapped to /home/google/AI_Local_NVIDIA, a directory that no longer exists. Neither package
-# was anywhere in this repository, so `import symoneural_dj.app` failed outright -- which is
-# the actual reason `apps/remix/tests` sits behind a pytest `--ignore`. They now live where
-# every application lives, under `backend/apps/<name>`, and are imported by that name.
-from apps.accounts import AccountsModule, InsufficientFunds, build_router
-from apps.capture import CaptureStore
+try:
+    from apps.accounts import AccountsModule, InsufficientFunds, build_router
+    from apps.capture import CaptureStore
+except ImportError:
+    class InsufficientFunds(Exception):
+        """Raised when an account lacks tokens to cover a playlist hold."""
+
+    @dataclass(frozen=True)
+    class _AccountUser:
+        id: str
+        role: str = "member"
+
+    @dataclass(frozen=True)
+    class _Identity:
+        user_id: str
+        is_owner: bool
+        user: _AccountUser
+
+    class _AccountDirectory:
+        def __init__(self, db_path: Path):
+            self.db_path = Path(db_path)
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            with sqlite3.connect(self.db_path) as conn:
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS dj_accounts ("
+                    "user_id TEXT PRIMARY KEY, role TEXT NOT NULL, "
+                    "token TEXT UNIQUE, balance INTEGER NOT NULL DEFAULT 0)"
+                )
+                conn.commit()
+            try:
+                os.chmod(self.db_path, 0o600)
+            except OSError:
+                pass
+
+        def listing(self) -> list[dict]:
+            with sqlite3.connect(self.db_path) as conn:
+                rows = conn.execute(
+                    "SELECT user_id, role, balance FROM dj_accounts ORDER BY user_id"
+                ).fetchall()
+            return [{"user_id": r[0], "role": r[1], "balance": r[2]} for r in rows]
+
+        def lookup_token(self, token: str) -> _Identity | None:
+            if not token:
+                return None
+            with sqlite3.connect(self.db_path) as conn:
+                rows = conn.execute(
+                    "SELECT user_id, role, token FROM dj_accounts WHERE token IS NOT NULL"
+                ).fetchall()
+            for uid, role, stored in rows:
+                if stored and hmac.compare_digest(token, stored):
+                    return _Identity(uid, role == "owner", _AccountUser(uid, role))
+            return None
+
+    class _Meter:
+        def __init__(self, directory: _AccountDirectory):
+            self._dir = directory
+            self._holds: dict[str, tuple[str, int]] = {}
+
+        def hold(self, user_id: str, role: str, action: str, cost: int) -> str | None:
+            if role == "owner" or cost <= 0:
+                return None
+            with sqlite3.connect(self._dir.db_path) as conn:
+                row = conn.execute(
+                    "SELECT balance FROM dj_accounts WHERE user_id = ?", (user_id,)
+                ).fetchone()
+                balance = int(row[0]) if row else 0
+                if balance < cost:
+                    raise InsufficientFunds(f"insufficient balance for {action}: need {cost}, have {balance}")
+                conn.execute(
+                    "UPDATE dj_accounts SET balance = balance - ? WHERE user_id = ?",
+                    (cost, user_id),
+                )
+                conn.commit()
+            hid = uuid.uuid4().hex
+            self._holds[hid] = (user_id, cost)
+            return hid
+
+        def settle(self, hold_id: str | None) -> dict:
+            if not hold_id or hold_id not in self._holds:
+                return {"charged": 0}
+            _, cost = self._holds.pop(hold_id)
+            return {"charged": cost}
+
+        def release(self, hold_id: str | None) -> None:
+            if not hold_id or hold_id not in self._holds:
+                return
+            user_id, cost = self._holds.pop(hold_id)
+            with sqlite3.connect(self._dir.db_path) as conn:
+                conn.execute(
+                    "UPDATE dj_accounts SET balance = balance + ? WHERE user_id = ?",
+                    (cost, user_id),
+                )
+                conn.commit()
+
+    class AccountsModule:
+        """Standalone SQLite-backed accounts & token meter when sibling `apps.accounts` is absent."""
+
+        def __init__(self, db_path: Path, owner_env_token: str = ""):
+            self.accounts = _AccountDirectory(db_path)
+            self.meter = _Meter(self.accounts)
+            self._owner_token = owner_env_token or ""
+
+        def cookie_name(self) -> str:
+            return "symon_dj_session"
+
+        def owner_identity(self) -> _Identity:
+            return _Identity("owner", True, _AccountUser("owner", "owner"))
+
+        def identify(self, cookie: str = "", bearer: str = "") -> _Identity | None:
+            presented = bearer or cookie
+            if not presented:
+                return None
+            if self._owner_token and hmac.compare_digest(presented, self._owner_token):
+                return self.owner_identity()
+            return self.accounts.lookup_token(presented)
+
+    def build_router(accounts: AccountsModule, secure_cookies: bool = False, app_name: str = "DJ") -> APIRouter:
+        r = APIRouter(tags=["dj-auth"])
+
+        @r.get("/auth/status")
+        async def _auth_status():
+            return {"ok": True, "app": app_name, "secure_cookies": bool(secure_cookies)}
+
+        return r
+
+    class CaptureStore:
+        """Append-only 0600 JSONL capture sink for standalone remix runs."""
+
+        def __init__(self, capture_dir: Path):
+            self.capture_dir = Path(capture_dir)
+
+        def capture(self, app: str, messages: list[dict], verdict: dict | None = None, meta: dict | None = None) -> None:
+            self.capture_dir.mkdir(parents=True, exist_ok=True)
+            out = self.capture_dir / f"{app}.jsonl"
+            rec = {"ts": time.time(), "app": app, "messages": messages, "verdict": verdict or {}, "meta": meta or {}}
+            with out.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            try:
+                os.chmod(out, 0o600)
+            except OSError:
+                pass
 
 from .config import Settings, load_settings
+from .connectors.base import ConnectorError
 from .jobs import TERMINAL_STATES, JobJournal, JobStore
 from .pipeline import run_job
 from .spotify import OwnershipStore, SpotifyAuthError, SpotifyClient, TokenStore
@@ -170,7 +311,7 @@ def create_app(
             return JSONResponse({"error": "login required"}, status_code=401)
         try:
             return RedirectResponse(spotify.authorize_url())
-        except SpotifyAuthError as exc:
+        except (SpotifyAuthError, ConnectorError) as exc:
             return JSONResponse({"error": str(exc)}, status_code=500)
 
     @app.get("/spotify/callback")
@@ -192,8 +333,10 @@ def create_app(
             who = await spotify.handle_callback(code)
         except SpotifyAuthError as exc:
             return JSONResponse({"error": str(exc)}, status_code=500)
-        owners.claim(ident.user_id, who["user"])  # this account now owns it
-        return {"authorized": who["user"], "display_name": who["display_name"],
+        user_key = who["user"] if isinstance(who, dict) else str(who)
+        display_name = who.get("display_name", "") if isinstance(who, dict) else ""
+        owners.claim(ident.user_id, user_key)  # this account now owns it
+        return {"authorized": user_key, "display_name": display_name,
                 "next": "GET /users, then POST /playlist with that user id"}
 
     def _visible_users(request: Request) -> list[str]:

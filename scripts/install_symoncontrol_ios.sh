@@ -9,10 +9,11 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BUILD_ROOT="/home/google/SymonBuilds"
+BUILD_ROOT="${SYMON_APPLE_BUILD_ROOT:-/home/google/SymonBuilds}"
 WORK_APPLE="${BUILD_ROOT}/apple-src"
 OUT_IPA="${BUILD_ROOT}/SymonControl.ipa"
-XDG_OVERLAY="${HOME}/.cache/symon-xtool-xdg"
+XDG_OVERLAY="${SYMON_XTOOL_XDG_OVERLAY:-${HOME}/.cache/symon-xtool-xdg}"
+XTOOL_BIN="${XTOOL_BIN:-/usr/local/bin/xtool}"
 SWIFT_BIN="${HOME}/.local/share/swiftly/toolchains/6.4.0/usr/bin"
 CLANG_INC_DIR="${HOME}/.local/share/swiftly/toolchains/6.4.0/usr/lib/clang/21/include"
 DARWIN_SDK="${HOME}/.config/swiftpm/swift-sdks/darwin.artifactbundle"
@@ -58,17 +59,17 @@ export XDG_CONFIG_HOME="${XDG_OVERLAY}"
 cd "${WORK_APPLE}/SymonControl"
 if [[ ${INSTALL_MODE} -eq 1 ]]; then
     echo "=== Checking Apple Developer Auth ==="
-    if ! /usr/local/bin/xtool auth status >/dev/null 2>&1; then
+    if ! "${XTOOL_BIN}" auth status >/dev/null 2>&1; then
         echo "Apple Developer session expired or missing. Running interactive xtool auth login:"
-        /usr/local/bin/xtool auth login
+        "${XTOOL_BIN}" auth login
     fi
     echo "=== Checking USB Devices (idevice_id / xtool devices) ==="
-    /usr/local/bin/xtool devices || true
+    "${XTOOL_BIN}" devices || true
     echo "=== Building, Signing, and Installing SymonControl onto USB iPhone ==="
-    /usr/local/bin/xtool dev run
+    "${XTOOL_BIN}" dev run
 else
     echo "=== Building arm64-apple-ios SymonControl.ipa in ${WORK_APPLE}/SymonControl ==="
-    /usr/local/bin/xtool dev build --ipa
+    "${XTOOL_BIN}" dev build --ipa
     BUILT_IPA="$(find "${WORK_APPLE}/SymonControl" -maxdepth 3 -name "*.ipa" | head -n 1)"
     if [[ -n "${BUILT_IPA}" && -f "${BUILT_IPA}" ]]; then
         cp -f "${BUILT_IPA}" "${OUT_IPA}"

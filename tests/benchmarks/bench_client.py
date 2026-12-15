@@ -153,10 +153,7 @@ def build_uds_chat_payload(
 
     resolved_meta: dict[str, Any] = {"model": resolved_model}
     if validate_resolved:
-        api_dir = Path(__file__).resolve().parents[2] / "engine" / "api"
-        if str(api_dir) not in sys.path:
-            sys.path.insert(0, str(api_dir))
-        from hooks.cpp_openweight import resolve_request_reasoning
+        from engine.api.hooks.cpp_openweight import resolve_request_reasoning
 
         resolved_meta["reasoning"] = resolve_request_reasoning(payload)
     return payload, resolved_meta

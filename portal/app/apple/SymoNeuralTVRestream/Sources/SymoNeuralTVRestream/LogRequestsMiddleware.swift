@@ -2,8 +2,12 @@ import Foundation
 import Hummingbird
 
 /// Minimal request logger middleware.
-struct LogRequestsMiddleware: RouterMiddleware {
-    func handle(_ request: Request, context: some RequestContext, next: @escaping (Request, some RequestContext) async throws -> Response) async throws -> Response {
+struct LogRequestsMiddleware<Context: RequestContext>: RouterMiddleware {
+    func handle(
+        _ request: Request,
+        context: Context,
+        next: (Request, Context) async throws -> Response
+    ) async throws -> Response {
         let start = Date()
         do {
             let res = try await next(request, context)

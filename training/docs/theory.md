@@ -8,7 +8,7 @@ Core mental models, architectural choices, RTX 5070 Ti VRAM math, `*.pt` checkpo
 
 ### A. Model ↔ Hardware (How VRAM Works)
 Like a video game loading textures and meshes from **SSD → System RAM → GPU VRAM** so parallel cores can run shaders:
-- An AI checkpoint file on SSD (`.pt`, `.safetensors`, `.gguf`) is just giant grids of numbers (**tensors** = learned weights and biases). See [`checkpoints/README.md`](../checkpoints/README.md) for the exact internal structure of every `.pt` file in this repository.
+- An AI checkpoint file on SSD (`.pt`, `.safetensors`, `.gguf`) is just giant grids of numbers (**tensors** = learned weights and biases). See [`CHECKPOINTS_PT_GUIDE.md`](CHECKPOINTS_PT_GUIDE.md) for the exact internal structure of every `.pt` file in this repository.
 - `model.to("cuda")` copies those tensors from **SSD → RAM → PCIe → GPU VRAM**.
 - **Inference** multiplies input tokens through those weight matrices layer by layer to produce next-token probabilities:
   - `Inference VRAM ≈ weights + KV-cache` (`96 MB` for Tiny 10.75M, `0.65 GB` for Modern 322M — **17–22× smaller** than training!).
@@ -110,4 +110,4 @@ Training VRAM splits into five measured buckets:
 - **Per-Block `torch.compile` + Fused AdamW:** Compiling each `ModernTransformerBlock` individually (Meta `torchtitan` pattern) fuses RMSNorm, RoPE, and SwiGLU into Triton kernels in ~6–8s (`+22%` in Tiny 10.75M, `+66–72%` in Modern 322M) without triggering whole-model chunk-unroll OOMs.
 - **BPE + `uint16` `.bin` + `numpy.memmap`:** Packs ~4.0–4.6 chars/token into 2-byte unsigned ints (`0..65,535`) streamed straight from NVMe with near-zero System RAM overhead.
 - **KV-Cache Prefill vs. Decode (`sample/sample_322m.py`):** Always separate `use_cache` from `kv_cache is not None` so prefill (`T > 1`, `is_causal=True`) populates the initial 4:1 GQA `(K, V)` cache (`24 MB` full `ctx=1024`), then single-token decode (`T = 1`, `is_causal=False`) runs in $O(1)$ per step with `temperature`, `top_k`, and `top_p` sampling (`52.8–54.5 BPE tok/s`).
-- **Checkpoint Compatibility (`*.pt`):** Always strip `_orig_mod.` compile keys via `raw_model.state_dict()` / `clean_state_dict()`, save atomically via `.pt.tmp → replace()`, and bundle `model_config` + tokenizer metadata. See [`checkpoints/README.md`](../checkpoints/README.md) for every `.pt` file's exact schema and byte breakdown.
+- **Checkpoint Compatibility (`*.pt`):** Always strip `_orig_mod.` compile keys via `raw_model.state_dict()` / `clean_state_dict()`, save atomically via `.pt.tmp → replace()`, and bundle `model_config` + tokenizer metadata. See [`CHECKPOINTS_PT_GUIDE.md`](CHECKPOINTS_PT_GUIDE.md) for every `.pt` file's exact schema and byte breakdown.

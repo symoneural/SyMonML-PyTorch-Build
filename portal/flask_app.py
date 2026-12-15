@@ -363,7 +363,7 @@ def _proxy_upstream(upstream_base: str, target_path_and_query: str) -> Response:
     except Exception as exc:
         conn.close()
         return Response(
-            f'{{"error":"Upstream unreachable","detail":"{exc}"}}',
+            json.dumps({"error": "Upstream unreachable", "detail": str(exc)}),
             status=502,
             mimetype="application/json",
         )

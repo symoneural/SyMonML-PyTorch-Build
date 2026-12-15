@@ -1,7 +1,7 @@
 # Subtree-specific training ignores (common secret/cache/weight/checkpoint patterns live in /.gitignore)
 symon-*/data/dataset_manifest.json
-engines/*/core/*.safetensors
-engines/*/core/*.pt
+cores/*/*.safetensors
+cores/*/*.pt
 watchdog*.log
 watchdog.pid
 watchdog_status.json

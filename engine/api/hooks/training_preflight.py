@@ -105,6 +105,9 @@ def _check_gitignored(
     reasons: list[str],
     blockers: list[str],
 ) -> None:
+    if not probe_dir.resolve().is_relative_to(STACK_ROOT.resolve()):
+        checks.append({"id": check_id, "status": "pass", "detail": f"outside repo: {pass_detail}"})
+        return
     try:
         res = subprocess.run(
             ["git", "check-ignore", "-q", str(probe_dir / ".preflight-probe")],
@@ -363,10 +366,15 @@ def run_preflight_sft_chat_7h(active_gpu_job: dict[str, Any] | None) -> dict[str
         blockers.append("fresh_holdout_missing")
 
     runs_root = TRAINING_ROOT / RUNS_ROOT_REL
+    runs_root_detail = (
+        str(runs_root.relative_to(STACK_ROOT))
+        if runs_root.resolve().is_relative_to(STACK_ROOT.resolve())
+        else str(runs_root)
+    )
     _check_gitignored(
         runs_root,
         check_id="runs_root_gitignored",
-        pass_detail=str(runs_root.relative_to(STACK_ROOT)),
+        pass_detail=runs_root_detail,
         fail_detail="git check-ignore said the output dir is tracked",
         fail_reason="Output dir is NOT gitignored \u2014 would commit logs/checkpoints.",
         fail_blocker="runs_root_tracked",

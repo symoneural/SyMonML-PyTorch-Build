@@ -14,13 +14,13 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-API = Path(__file__).resolve().parents[1] / "engine" / "api"
-if str(API) not in sys.path:
-    sys.path.insert(0, str(API))
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-import dependencies
-from hooks.auth_hook import AuthAccessHook, INITIAL_USERS, SESSION_COOKIE_NAME
-from routes import app_gateway, app_portal, auth_and_access
+from engine.api import dependencies
+from engine.api.hooks.auth_hook import AuthAccessHook, INITIAL_USERS, SESSION_COOKIE_NAME
+from engine.api.routes import app_gateway, app_portal, auth_and_access
 
 CATALOG = "/api/apps/catalog"
 REMOTE = {"id": "reports", "name": "Reports", "description": "Monthly summary",

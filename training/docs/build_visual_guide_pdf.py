@@ -47,7 +47,7 @@ from reportlab.platypus import (
 # ---------------------------------------------------------------------------
 ROOT_DIR = Path(__file__).resolve().parent.parent
 OUT_PDF = ROOT_DIR / "docs" / "Transformer_Visual_Reference_Guide.pdf"
-LOG_PATH = ROOT_DIR / "learn_by_bin" / "fineweb_322m" / "runs" / "fineweb_322m.log"
+LOG_PATH = ROOT_DIR / "symon-322m-instruct" / "pretrain" / "runs" / "fineweb_322m.log"
 
 FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")
 pdfmetrics.registerFont(TTFont("Sans", str(FONT_DIR / "DejaVuSans.ttf")))
@@ -617,16 +617,17 @@ def draw_real_loss_curve(steps, losses, evals) -> Drawing:
             d.add(Circle(ex, ey, 2.3, fillColor=TEAL, strokeColor=WHITE, strokeWidth=0.4))
         d.add(PolyLine(epts, strokeColor=TEAL, strokeWidth=1.1))
 
-    lx_now, ly_now = to_xy(max_s, losses[-1] if losses else 2.95)
+    last_loss = losses[-1] if losses else 2.95
+    lx_now, ly_now = to_xy(max_s, last_loss)
     d.add(Circle(lx_now, ly_now, 3.2, fillColor=CORAL, strokeColor=WHITE, strokeWidth=0.7))
     # Position annotation cleanly left of point when near 18k
     if max_s > 12000:
         add_arrow(d, lx_now - 46, ly_now + 34, lx_now - 3, ly_now + 4, color=CORAL, sw=1.0, head=4)
-        d.add(String(lx_now - 49, ly_now + 36, f"Latest: step {max_s:,} (train≈{losses[-1]:.2f})", fontName="Sans-Bold", fontSize=6.7, fillColor=CORAL, textAnchor="end"))
+        d.add(String(lx_now - 49, ly_now + 36, f"Latest: step {max_s:,} (train≈{last_loss:.2f})", fontName="Sans-Bold", fontSize=6.7, fillColor=CORAL, textAnchor="end"))
         d.add(String(lx_now - 49, ly_now + 27, f"Best val: {best_ev[1]:.4f} (ppl {best_ev[2]:.2f} @ {best_ev[0]:,})", fontName="Mono", fontSize=6.0, fillColor=DARK_SLATE, textAnchor="end"))
     else:
         add_arrow(d, lx_now + 38, ly_now + 26, lx_now + 4, ly_now + 4, color=CORAL, sw=1.0, head=4)
-        d.add(String(lx_now + 41, ly_now + 26, f"Latest: step {max_s:,} (train≈{losses[-1]:.2f})", fontName="Sans-Bold", fontSize=6.7, fillColor=CORAL))
+        d.add(String(lx_now + 41, ly_now + 26, f"Latest: step {max_s:,} (train≈{last_loss:.2f})", fontName="Sans-Bold", fontSize=6.7, fillColor=CORAL))
         d.add(String(lx_now + 41, ly_now + 17, f"Best val: {best_ev[1]:.4f} (ppl {best_ev[2]:.2f} @ {best_ev[0]:,})", fontName="Mono", fontSize=6.0, fillColor=DARK_SLATE))
 
     _, y_rand = to_xy(0, 10.82)

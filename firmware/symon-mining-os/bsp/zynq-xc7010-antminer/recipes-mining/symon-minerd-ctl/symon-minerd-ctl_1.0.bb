@@ -1,8 +1,9 @@
 SUMMARY = "SyMoNeuRaL Proprietary Mining Control & Thermal Safety Daemon"
 DESCRIPTION = "First-party ASIC thermal/PSU/autotuning supervisor (default 0 bps dev fee)"
 LICENSE = "Proprietary"
-LIC_FILES_CHKSUM = "file://common/include/symon_minerd.h;beginline=1;endline=1;md5=d41d8cd98f00b204e9800998ecf8427e"
+LIC_FILES_CHKSUM = "file://common/include/symon_minerd.h;beginline=1;endline=1;md5=1654322e28db964b20506a331ed02917"
 
+FILESEXTRAPATHS:prepend := "${THISDIR}/../../../..:"
 SRC_URI = "file://common/include/symon_minerd.h \
            file://common/src/symon_minerd_ctl.c"
 

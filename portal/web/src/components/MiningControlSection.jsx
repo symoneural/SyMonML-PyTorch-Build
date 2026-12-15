@@ -110,24 +110,24 @@ export default function MiningControlSection({ miningOverview, onRefresh, onNoti
           padding: 10,
           borderRadius: 10,
           background: "rgba(255,255,255,0.03)",
-          border: "1px solid var(--border-subtle, rgba(255,255,255,0.08))",
+          border: "1px solid var(--hairline)",
         }}
       >
         <input
           type="text"
-          className="input"
+          className="select-field"
           placeholder="Label (e.g. Lab S19j #1)"
           value={label}
           onChange={(e) => setLabel(e.target.value)}
         />
         <input
           type="text"
-          className="input mono"
+          className="select-field mono"
           placeholder="LAN IP (e.g. 192.168.1.50)"
           value={host}
           onChange={(e) => setHost(e.target.value)}
         />
-        <select className="input" value={protocol} onChange={(e) => setProtocol(e.target.value)}>
+        <select className="select-field" value={protocol} onChange={(e) => setProtocol(e.target.value)}>
           <option value="auto">Auto (Vendor APIs)</option>
           <option value="cgminer_tcp">CGMiner TCP :4028</option>
           <option value="whatsminer_tcp">Whatsminer TCP :4433</option>
@@ -177,8 +177,8 @@ export default function MiningControlSection({ miningOverview, onRefresh, onNoti
               step="0.005"
               min="0"
               max="1"
-              className="input mono"
-              style={{ width: 88, padding: "4px 8px" }}
+              className="select-field mono"
+              style={{ width: 88, minHeight: 34, padding: "4px 8px" }}
               value={tariff}
               onChange={(e) => setTariff(e.target.value)}
             />

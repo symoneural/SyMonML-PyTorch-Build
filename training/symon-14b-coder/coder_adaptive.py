@@ -6,10 +6,16 @@ import math
 import os
 import random
 import subprocess
+import sys
+from pathlib import Path
 from typing import Any
 
 import torch
 import torch.nn as nn
+
+_ENGINE_TORCH = str(Path(__file__).resolve().parents[2] / "engine" / "training" / "transformer_torch")
+if _ENGINE_TORCH not in sys.path:
+    sys.path.insert(0, _ENGINE_TORCH)
 
 from config_322m import ModelConfig
 from transformer_322m import ModernTransformerLM

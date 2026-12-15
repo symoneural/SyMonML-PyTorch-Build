@@ -7,9 +7,10 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BUILD_ROOT="/home/google/SymonBuilds"
+BUILD_ROOT="${SYMON_APPLE_BUILD_ROOT:-/home/google/SymonBuilds}"
 WORK_APPLE="${BUILD_ROOT}/apple-split-src"
-XDG_OVERLAY="${HOME}/.cache/symon-xtool-xdg"
+XDG_OVERLAY="${SYMON_XTOOL_XDG_OVERLAY:-${HOME}/.cache/symon-xtool-xdg}"
+XTOOL_BIN="${XTOOL_BIN:-/usr/local/bin/xtool}"
 SWIFT_BIN="${HOME}/.local/share/swiftly/toolchains/6.4.0/usr/bin"
 CLANG_INC_DIR="${HOME}/.local/share/swiftly/toolchains/6.4.0/usr/lib/clang/21/include"
 DARWIN_SDK="${HOME}/.config/swiftpm/swift-sdks/darwin.artifactbundle"
@@ -44,7 +45,7 @@ export XDG_CONFIG_HOME="${XDG_OVERLAY}"
 
 echo "=== 1. Building Public SyMoNeuRaL.ipa (com.symonsays.symoneural) ==="
 cd "${WORK_APPLE}/Symoneural"
-/usr/local/bin/xtool dev build --ipa
+"${XTOOL_BIN}" dev build --ipa
 PUB_IPA="$(find "${WORK_APPLE}/Symoneural" -maxdepth 3 -name "*.ipa" | head -n 1)"
 if [[ -n "${PUB_IPA}" && -f "${PUB_IPA}" ]]; then
     cp -f "${PUB_IPA}" "${BUILD_ROOT}/SyMoNeuRaL.ipa"
@@ -53,7 +54,7 @@ fi
 
 echo "=== 2. Building Private SymonControl-candidate.ipa (com.symonsays.control) ==="
 cd "${WORK_APPLE}/SymonControl"
-/usr/local/bin/xtool dev build --ipa
+"${XTOOL_BIN}" dev build --ipa
 ADM_IPA="$(find "${WORK_APPLE}/SymonControl" -maxdepth 3 -name "*.ipa" | head -n 1)"
 if [[ -n "${ADM_IPA}" && -f "${ADM_IPA}" ]]; then
     cp -f "${ADM_IPA}" "${BUILD_ROOT}/SymonControl-candidate.ipa"

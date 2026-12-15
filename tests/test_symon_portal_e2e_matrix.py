@@ -31,15 +31,14 @@ import uvicorn
 from fastapi import FastAPI
 
 ROOT = Path(__file__).resolve().parents[1]
-for p in (ROOT, ROOT / "engine" / "api"):
-    if str(p) not in sys.path:
-        sys.path.insert(0, str(p))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-import dependencies
-from engine.app import ravencalc as rc_mod, register_app_routers
-from hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME
-from hooks.billing_hook import BillingLedgerHook
-from routes import app_gateway, app_portal, auth_and_access, billing_and_feedback
+from engine.api import dependencies
+from engine.api.hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME
+from engine.api.hooks.billing_hook import BillingLedgerHook
+from engine.api.routes import app_gateway, app_portal, apps as app_routes, auth_and_access
+from engine.app import apps_status
 from tests._browser_harness import (
     build_vite_bundle,
     close_cdp_page,
@@ -77,6 +76,7 @@ def _full_portal_api(auth: AuthAccessHook, billing: BillingLedgerHook) -> FastAP
             "active_model_label": "Symon 27B (fixture)",
         },
         feedback_hook=None,
+        apps_status=apps_status,
     )
     rt._extract_session_user = partial(dependencies.extract_session_user, rt)
     rt._client_ip_from_request = dependencies.client_ip_from_request
@@ -92,8 +92,7 @@ def _full_portal_api(auth: AuthAccessHook, billing: BillingLedgerHook) -> FastAP
     api.get("/api/billing/packs")(lambda: {"ok": True, "packs": [], "stripe": {"mode": "test"}})
     api.get("/api/chat/status")(rt._customer_chat_status_payload)
     api.get("/api/admin/billing/summary")(lambda: {"wallets": []})
-    register_app_routers(api)
-    rc_mod.set_request_guard(dependencies.make_ravencalc_guard(rt))
+    api.include_router(app_routes.build_router(rt))
     return api
 
 
@@ -148,7 +147,6 @@ class SymonPortalE2EMatrix(unittest.TestCase):
 
         self.api_port = free_port()
         api = _full_portal_api(self.auth, self.billing)
-        self.addCleanup(rc_mod.set_request_guard, None)
         server = uvicorn.Server(
             uvicorn.Config(api, host="127.0.0.1", port=self.api_port, log_level="error", loop="asyncio")
         )
@@ -228,21 +226,24 @@ class SymonPortalE2EMatrix(unittest.TestCase):
         # Anonymous denied everywhere
         self.assertEqual(self._http_call("GET", "/api/apps/catalog")[0], 401)
         self.assertEqual(self._http_call("POST", "/api/ravencalc/compute", body=rc_body)[0], 401)
-        st_anon_rc, _, h_anon_rc = self._http_call("GET", "/ravencalc/")
+        st_legacy_rc, _, h_legacy_rc = self._http_call("GET", "/ravencalc/")
+        self.assertEqual(st_legacy_rc, 301)
+        self.assertEqual(h_legacy_rc.get("Location", ""), "/calculate/")
+        st_anon_rc, _, h_anon_rc = self._http_call("GET", "/calculate/")
         self.assertEqual(st_anon_rc, 302)
-        self.assertEqual(h_anon_rc.get("Location", ""), "/symonchat/?auth=signin&next=/ravencalc/")
+        self.assertEqual(h_anon_rc.get("Location", ""), "/symonchat/?auth=signin&next=/calculate/")
 
         # Disabled user denied everywhere
         self.assertEqual(self._http_call("GET", "/api/apps/catalog", self.tok_dis)[0], 401)
         self.assertEqual(self._http_call("POST", "/api/ravencalc/compute", self.tok_dis, body=rc_body)[0], 401)
 
         # Account B (no /ravencalc grant) denied direct URL & API with 0 tokens charged
-        self.assertEqual(self._http_call("GET", "/ravencalc/", self.tok_b)[0], 403)
+        self.assertEqual(self._http_call("GET", "/calculate/", self.tok_b)[0], 403)
         self.assertEqual(self._http_call("POST", "/api/ravencalc/compute", self.tok_b, body=rc_body)[0], 403)
         self.assertEqual(self.billing.get_wallet(self.user_b["id"])["balance_tokens"], 50)
 
         # Account A (granted /ravencalc) succeeds on direct URL & API
-        self.assertEqual(self._http_call("GET", "/ravencalc/", self.tok_a)[0], 200)
+        self.assertEqual(self._http_call("GET", "/calculate/", self.tok_a)[0], 200)
         st_a, data_a, _ = self._http_call("POST", "/api/ravencalc/compute", self.tok_a, body=rc_body)
         self.assertEqual(st_a, 200, data_a)
         self.assertEqual(self.billing.get_wallet(self.user_a["id"])["balance_tokens"], 49)
@@ -255,12 +256,12 @@ class SymonPortalE2EMatrix(unittest.TestCase):
                 await cdp.wait_for("!!document.querySelector('#sc-signin-form')")
                 self.assertEqual(await cdp.eval("new URLSearchParams(location.search).get('next')"), "/apps/ravencalc")
 
-                # Sign in as Account A -> deep link auto-launches /ravencalc/!
+                # Sign in as Account A -> deep link auto-launches /calculate/!
                 for sel, val in (("#sc-in-email", "usera@example.test"), ("#sc-in-pw", "fixture-pass-a")):
                     await cdp.eval(f"document.querySelector('{sel}').focus()")
                     await cdp.call("Input.insertText", {"text": val})
                 await cdp.eval("document.querySelector('#sc-signin-form').requestSubmit()")
-                await cdp.wait_for("location.pathname === '/ravencalc/' && !!document.querySelector('#rc-standalone-shell')", timeout=12.0)
+                await cdp.wait_for("location.pathname === '/calculate/' && !!document.querySelector('#rc-standalone-shell')", timeout=12.0)
 
                 # Verify RavenCalc way-back button to Symon Portal works
                 await cdp.wait_for("!!document.querySelector('[data-nav-id=back-to-apps]')")
@@ -312,7 +313,7 @@ class SymonPortalE2EMatrix(unittest.TestCase):
                 await cdp.call("Input.dispatchKeyEvent", {"type": "rawKeyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13})
                 await cdp.call("Input.dispatchKeyEvent", {"type": "char", "text": "\r", "unmodifiedText": "\r"})
                 await cdp.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13})
-                await cdp.wait_for("location.pathname === '/ravencalc/' && !!document.querySelector('#rc-standalone-shell')")
+                await cdp.wait_for("location.pathname === '/calculate/' && !!document.querySelector('#rc-standalone-shell')")
 
                 # Responsive + Landscape rotation (844x390) + 200% zoom + Safe-area check inside RavenCalc
                 for w, h, mob, zoom in (
@@ -372,8 +373,8 @@ class SymonPortalE2EMatrix(unittest.TestCase):
                 })
 
                 # Revocation while open + bfcache/visibility refresh check
-                await cdp.call("Page.navigate", {"url": self.url + "/ravencalc/"})
-                await cdp.wait_for("location.pathname === '/ravencalc/'")
+                await cdp.call("Page.navigate", {"url": self.url + "/calculate/"})
+                await cdp.wait_for("location.pathname === '/calculate/'")
                 self.auth.set_user_route_access(self.user_a["id"], self.r_calc["id"], False)
                 # Direct API fails immediately with 403 while page is still open!
                 st_rev, _, _ = self._http_call("POST", "/api/ravencalc/compute", self.tok_a, body=rc_body)

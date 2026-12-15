@@ -12,6 +12,7 @@ STACK_ROOT = Path(__file__).resolve().parents[3]
 API_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 LOGS_DIR = Path(os.environ.get("SYMON_TRAINING_LOGS_DIR", str(API_DATA_DIR / "training_logs")))
 TRAINING_ROOT = Path(os.environ.get("SYMON_TRAINING_ROOT", str(STACK_ROOT / "training")))
+ENGINE_TORCH_DIR = STACK_ROOT / "engine" / "training" / "transformer_torch"
 
 # Pinned commercial-readiness 7h SFT launch constants
 BASE_CKPT_REL = "symon-322m-instruct/pretrain/checkpoints/best.pt"
@@ -229,8 +230,8 @@ def _build_job_catalog() -> list[dict[str, Any]]:
             "long_run": False,
             "est_time": "~10s",
             "description": "Verifies tied weights, KV-cache parity, compile+AdamW resume, uint16 shards, best.pt load, and --init-from + RNG reproducibility.",
-            "cmd": [py, "-u", str(TRAINING_ROOT / "engines/transformer_torch/test_sanity.py")],
-            "cwd": str(TRAINING_ROOT / "engines/transformer_torch"),
+            "cmd": [py, "-u", str(ENGINE_TORCH_DIR / "test_sanity.py")],
+            "cwd": str(ENGINE_TORCH_DIR),
         },
         {
             "id": "test_all",
@@ -257,8 +258,8 @@ def _build_job_catalog() -> list[dict[str, Any]]:
             "long_run": False,
             "est_time": "~25s",
             "description": "3-step compiled BF16 dry-run measuring exact peak VRAM and BPE tok/s before long training.",
-            "cmd": [py, "-u", str(TRAINING_ROOT / "engines/transformer_torch/transformer_322m.py"), "--micro-batch", "9", "--no-ckpt", "--compile"],
-            "cwd": str(TRAINING_ROOT / "engines/transformer_torch"),
+            "cmd": [py, "-u", str(ENGINE_TORCH_DIR / "transformer_322m.py"), "--micro-batch", "9", "--no-ckpt", "--compile"],
+            "cwd": str(ENGINE_TORCH_DIR),
         },
         {
             "id": "export_hf",
@@ -272,7 +273,7 @@ def _build_job_catalog() -> list[dict[str, Any]]:
             "est_time": "~15s",
             "description": "Maps symon-322m-instruct/pretrain/checkpoints/best.pt to SymonForCausalLM SafeTensors + offline GPT-2 vocab.json & merges.txt.",
             "cmd": [
-                py, "-u", str(TRAINING_ROOT / "engines/transformer_torch/export_hf_and_gguf.py"),
+                py, "-u", str(ENGINE_TORCH_DIR / "export_hf_and_gguf.py"),
                 "--checkpoint", str(TRAINING_ROOT / "symon-322m-instruct/pretrain/checkpoints/best.pt"),
                 "--out-dir", str(TRAINING_ROOT / "symon-322m-instruct/deploy/exports/fineweb_322m_hf"),
             ],
@@ -333,34 +334,6 @@ def _build_job_catalog() -> list[dict[str, Any]]:
             "est_time": "~4 min",
             "description": "Quick assistant-masked Chat SFT test on 2,000 dialogues with live chat responses every 25 steps.",
             "cmd": ["bash", str(TRAINING_ROOT / "symon-322m-instruct/sft/run_smoke.sh")],
-            "cwd": str(TRAINING_ROOT),
-        },
-        {
-            "id": "train_tiny_shakespeare",
-            "name": "Train TinyShakespeare (10.75M)",
-            "model_id": "symon-322m-instruct",
-            "stage": "labs",
-            "stage_label": "Labs & Foundations",
-            "category": "train_short",
-            "uses_gpu": True,
-            "long_run": False,
-            "est_time": "~30s",
-            "description": "Trains the standalone 10.75M char-level Transformer in symon-322m-instruct/labs/tiny_shakespeare/.",
-            "cmd": ["bash", str(TRAINING_ROOT / "symon-322m-instruct/labs/tiny_shakespeare/train.sh")],
-            "cwd": str(TRAINING_ROOT),
-        },
-        {
-            "id": "train_tinystories_smoke",
-            "name": "TinyStories 322M Smoke (100 steps)",
-            "model_id": "symon-322m-instruct",
-            "stage": "labs",
-            "stage_label": "Labs & Foundations",
-            "category": "train_short",
-            "uses_gpu": True,
-            "long_run": False,
-            "est_time": "~5 min",
-            "description": "Runs the 100-step TinyStories 322M smoke preset (run_smoke.sh).",
-            "cmd": ["bash", str(TRAINING_ROOT / "symon-322m-instruct/labs/tinystories/run_smoke.sh")],
             "cwd": str(TRAINING_ROOT),
         },
         # --- Long Multi-Hour Training Runs (require explicit confirmation) ---
@@ -439,20 +412,6 @@ def _build_job_catalog() -> list[dict[str, Any]]:
                 "--max-steps",
                 "__MAX_STEPS_FROM_MANIFEST__",
             ],
-            "cwd": str(TRAINING_ROOT),
-        },
-        {
-            "id": "train_tinystories_2k",
-            "name": "TinyStories 322M Resume (2,000 steps)",
-            "model_id": "symon-322m-instruct",
-            "stage": "labs",
-            "stage_label": "Labs & Foundations",
-            "category": "train_long",
-            "uses_gpu": True,
-            "long_run": True,
-            "est_time": "~2.4 hr",
-            "description": "Resumes TinyStories 322M to 2,000 steps (~262M BPE tokens).",
-            "cmd": ["bash", str(TRAINING_ROOT / "symon-322m-instruct/labs/tinystories/run_2k.sh")],
             "cwd": str(TRAINING_ROOT),
         },
         {

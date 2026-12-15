@@ -44,10 +44,14 @@ class MCPHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
 
-    def _send_json(self, code: int, payload: dict) -> None:
+    def _send_json(self, code: int, payload: dict, *, close: bool = False) -> None:
         raw = json.dumps(payload).encode("utf-8")
+        if close:
+            self.close_connection = True
         self.send_response(code)
         self._cors()
+        if close:
+            self.send_header("Connection", "close")
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
@@ -60,7 +64,7 @@ class MCPHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self) -> None:
-        if self.path == "/health":
+        if self.path in {"/health", "/mcp/health"}:
             # Cheap liveness only. The previous version ran `mc ls --recursive
             # --json` via subprocess on every probe, which turned a polling
             # health check into a continuous MinIO load generator. Callers
@@ -101,7 +105,8 @@ class MCPHandler(BaseHTTPRequestHandler):
             self.send_header("Connection", "keep-alive")
             self.end_headers()
             try:
-                self.wfile.write(f"event: endpoint\ndata: http://{MCP_HOST}:{MCP_PORT}/mcp\n\n".encode("utf-8"))
+                bound_port = getattr(self.server, "server_port", MCP_PORT)
+                self.wfile.write(f"event: endpoint\ndata: http://{MCP_HOST}:{bound_port}/mcp\n\n".encode("utf-8"))
                 self.wfile.flush()
                 while True:
                     time.sleep(15)
@@ -114,14 +119,26 @@ class MCPHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         if self.path not in {"/mcp", "/"}:
-            self._send_json(404, {"error": "use POST /mcp"})
+            self._send_json(404, {"error": "use POST /mcp"}, close=True)
             return
         # Request-body size cap. MCP JSON-RPC calls are small by nature (tool
         # names + arguments); 1 MiB is far above any legitimate call. Without a
         # cap, an attacker could submit a multi-GB body and exhaust memory on
         # json.loads. Env var MCP_MAX_BODY_BYTES overrides (bytes).
         max_body = int(os.environ.get("MCP_MAX_BODY_BYTES", str(1024 * 1024)))
-        length = int(self.headers.get("Content-Length", "0"))
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send_json(
+                400,
+                {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32600, "message": "Invalid Content-Length header"},
+                },
+                close=True,
+            )
+            return
         if length < 0 or length > max_body:
             self._send_json(
                 413,
@@ -130,6 +147,7 @@ class MCPHandler(BaseHTTPRequestHandler):
                     "id": None,
                     "error": {"code": -32600, "message": f"Request body too large ({length} > {max_body} bytes)"},
                 },
+                close=True,
             )
             return
         raw = self.rfile.read(length).decode("utf-8") if length > 0 else ""

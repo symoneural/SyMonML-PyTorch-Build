@@ -56,14 +56,14 @@ token IDs (B, T)
 
 ## 5. Tiny Transformer (`10.75M` · TinyShakespeare) `[Done]`
 
-Built in [`train/train_tiny.py`](../train/README.md) + [`sample/sample_tiny.py`](../sample/README.md) (`D_MODEL=384`, `N_HEADS=6`, `N_LAYERS=6`, `CONTEXT_LEN=256`, `BATCH_SIZE=64`, `65`-char vocab on `data/tiny_shakespeare/tiny_shakespeare.txt`):
+Built in `train/train_tiny.py` + `sample/sample_tiny.py` *(historical Step 1 lab; see [`evidence.md`](evidence.md))* (`D_MODEL=384`, `N_HEADS=6`, `N_LAYERS=6`, `CONTEXT_LEN=256`, `BATCH_SIZE=64`, `65`-char vocab on `data/tiny_shakespeare/tiny_shakespeare.txt`):
 
 - **Baseline run (uncompiled, 600 steps):** ~14s (`~685k chars/s`), loss `4.32 → 1.91`, peak `1,639 MB` PyTorch (`2,206 MiB` `nvidia-smi` `Type: C`).
 - **Compiled run (`torch.compile` + fused AdamW, `DROPOUT=0.2`, 2,500 steps):**
   - Throughput jumped to **`~830k–846k chars/s`** (**+22% faster**), VRAM dropped to `1,602 MB` PyTorch (`2,114 MiB` `nvidia-smi`).
   - Saved best validation checkpoint (`val_loss = 1.493` at step `2,250`, catching overfitting at step `2,500`) to `checkpoints/tiny_transformer/best.pt` (`41.0 MB`) plus `latest.pt`.
 - **Standalone inference (`sample/sample_tiny.py`):** Loads `checkpoints/tiny_transformer/best.pt` in `eval()` + `@torch.no_grad()` using only **`96.0 MB`** peak VRAM (**~17× smaller** than training).
-- **Launchers:** [`training_scripts/tiny_transformer/`](../training_scripts/tiny_transformer/README.md) (`train_tiny_shakespeare.sh`, `sample_tiny_shakespeare.sh`).
+- **Launchers (historical Step 1 lab):** `training_scripts/tiny_transformer/` (`train_tiny_shakespeare.sh`, `sample_tiny_shakespeare.sh`).
 
 ---
 
@@ -93,6 +93,6 @@ Modular Symon Transformer architecture (**`322,097,152` params**: `24L, d=1024, 
 
 ## 7. Checkpoints, Launchers & Next Phase
 
-- **Checkpoint anatomy (`*.pt`):** Every `.pt` file schema, byte calculation, and atomic save mechanism is documented in [`checkpoints/README.md`](../checkpoints/README.md).
-- **Training & sampling launchers:** Mirrored 1-to-1 with `checkpoints/` inside [`training_scripts/`](../training_scripts/README.md) (`common/`, `tiny_transformer/`, `tinystories_322m/`, `fineweb_322m/`).
+- **Checkpoint anatomy (`*.pt`):** Every `.pt` file schema, byte calculation, and atomic save mechanism is documented in [`CHECKPOINTS_PT_GUIDE.md`](CHECKPOINTS_PT_GUIDE.md).
+- **Training & sampling launchers:** Consolidated into model-first track folders under [`training/`](../README.md) (`symon-322m-instruct/{pretrain,sft,align,deploy}/`).
 - **Post-Training (Planned):** Supervised Fine-Tuning (SFT) + optional DPO/RL on top of the finished 18,000-step `checkpoints/fineweb_322m/best.pt` base model to build an instruction-following chat model.

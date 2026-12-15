@@ -578,7 +578,7 @@ class RavenCalcBrowserUxTests(unittest.TestCase):
                 # Direct refresh on desktop viewport
                 await cdp.call("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 860, "deviceScaleFactor": 1, "mobile": False})
                 await cdp.call("Page.reload", {"ignoreCache": True})
-                await cdp.wait_for("window.location.pathname === '/ravencalc/' && !!document.getElementById('rc-standalone-shell')")
+                await cdp.wait_for("window.location.pathname === '/calculate/' && !!document.getElementById('rc-standalone-shell')")
                 self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0)
                 (shots_dir / "ravencalc_mobile_standalone.png").write_bytes(
                     base64.b64decode((await cdp.call("Page.captureScreenshot", {"format": "png"}))["data"])

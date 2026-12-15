@@ -32,12 +32,8 @@
 ```text
 SymonStack/
 ├── docs/symon-0.5b-nano.md
-├── scripts/symon-0.5b-nano/
-│   ├── 01_preflight.sh
-│   ├── 02_prepare_data.sh
-│   ├── 03_train.sh
-│   ├── 04_export_and_verify.sh
-│   └── 05_commission.sh
+├── scripts/symon_model_ops.sh          # unified CLI (preflight|prepare|train|export|commission)
+├── scripts/lib/model_ops.sh
 └── training/symon-0.5b-nano/
     ├── README.md
     ├── recipe.json

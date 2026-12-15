@@ -1,6 +1,6 @@
 # SyMoNeuRaL Documentation Index
 
-Each Symon model is cleanly isolated across documentation (`docs/<model>.md`), CLI commissioning scripts (`scripts/<model>/`), training workspaces (`training/<model>/`), and per-model live monitoring pages (`/portal/models/<model>/`).
+Each Symon model is cleanly isolated across documentation (`docs/<model>.md`), the unified CLI commissioning entrypoint (`scripts/symon_model_ops.sh <model>`), training workspaces (`training/<model>/`), and per-model live monitoring pages (`/portal/models/<model>/`).
 
 - **A2 Engineering PDFs:** [Symon_Model_Roadmap_and_Repo_Plan.pdf](../training/docs/Symon_Model_Roadmap_and_Repo_Plan.pdf) (LLM Lineup) · [Symon_Imager_Vision_Roadmap_and_Plan.pdf](../training/docs/Symon_Imager_Vision_Roadmap_and_Plan.pdf) (Imager + Vision Lineup)
 
@@ -40,16 +40,16 @@ Prioritized ASAP build order (`scripts/symon_watchdog.py --pipeline imager_asap_
 - See [mcp-architecture.md](mcp-architecture.md) for how **MCP Inputs** (`bridges/mcp-inputs/`, Symon as Client), **MCP Outputs** (`bridges/mcp-outputs/symon-mcp/`, Symon as Server), **API Inputs** (`engine/api/inputs/`), and **API Outputs** (`engine/api/outputs/`) are separated.
 
 ## Commissioning Workflow Summary
-1. Follow `docs/<model>.md` and run `bash scripts/<model>/01_preflight.sh` through `05_commission.sh`.
+1. Follow `docs/<model>.md` and run `bash scripts/symon_model_ops.sh <model> preflight` through `commission`.
 2. Watch live GPU feedback, host hardware specs, loss curves, samples, and logs in `/portal/models/<model>/` (monitoring-only WebUI).
 3. Once verified, activate the model in **Administration -> Models** (`/administration/models/`).
 
 ## Platform Architecture, Network & Client Guides
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Current workstation topology, Two-Track architecture (`gpt-oss-20b` MXFP4 CPU chat on `:9200` + `Symon-Coder-E` 2.96B GPU training), host ports (`:8000`, `:9000/:9001`, `:9100`, `:9200`, `:9300`, `:65080`, Caddy `:80/:443`), systemd services, storage drives, and rclone mounts.
-- [NETWORK-INFO.md](NETWORK-INFO.md) — Verified WireGuard (`wg0` / TP-Link Archer BE11000 Pro) split-route fix (`pref 10151`/`10152`), Spectrum WAN gateway/ports, DNS records (`*.symoneural.com`), Caddy routes, and remote client access matrix (secrets redacted).
+- `docs/NETWORK-INFO.md` *(local gitignored host network guide)* — Verified WireGuard (`wg0` / TP-Link Archer BE11000 Pro) split-route fix (`pref 10151`/`10152`), Spectrum WAN gateway/ports, DNS records (`*.symoneural.com`), Caddy routes, and remote client access matrix (secrets redacted).
 - [LOCAL-AI-DECISION.md](LOCAL-AI-DECISION.md) — Intermediate-level tensor/transformer engineering breakdown comparing `gpt-oss-20b` MXFP4 (`:9200`) vs `Symon-Coder-E` 2.96B PyTorch training, quantization, inherited guardrails, and parameter choices.
 - Companion Native Apps & Blueprints:
   - **SymonControl (iOS)** — [`portal/app/apple/`](../portal/app/apple/) (`SymonControl.ipa`)
   - **SymonTV (Android TV & Fire TV)** — [`portal/app/android/SymonTV/`](../portal/app/android/SymonTV/) (`SymonTV.apk`)
   - **Model & Vision Roadmaps** — [`training/docs/`](../training/docs/) (`Symon_Model_Roadmap_and_Repo_Plan.pdf`, `Symon_Imager_Vision_Roadmap_and_Plan.pdf`)
-  - **SYMONFLEX Provenance, Network & Local AI Package** — [`SYMONFLEX/`](SYMONFLEX/) (`01..05` ownership/GGUF proofs, `local ai decision.{pdf,docx}`, `NetworkInfo.docx`, `SyMoNeuRaL-Network-Information-Sheet.{md,pdf}`)
+  - **SYMONFLEX Provenance, Network & Local AI Package** — `docs/SYMONFLEX/` *(local gitignored provenance archive)* (`01..05` ownership/GGUF proofs, `local ai decision.{pdf,docx}`, `NetworkInfo.docx`, `SyMoNeuRaL-Network-Information-Sheet.{md,pdf}`)

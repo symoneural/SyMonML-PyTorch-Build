@@ -1,6 +1,6 @@
 # Model Checkpoints (`checkpoints/`) — In-Depth Guide to Every `*.pt` File
 
-Every model family in **SymonModelTraining** stores its trained weights in its own dedicated subfolder here — mirrored 1-to-1 by [`training_scripts/`](../training_scripts/README.md):
+Every model family in **SymonModelTraining** stores its trained weights in its own dedicated checkpoint subfolder — launched via the model-first scripts under [`training/`](../README.md):
 
 ```text
 checkpoints/

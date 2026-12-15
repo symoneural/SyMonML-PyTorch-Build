@@ -34,7 +34,7 @@ case "${STEP}" in
         symon_model_preflight "${MODEL_ID}"
         ;;
     prepare|prepare_data|02_prepare_data|02_prepare_data.sh)
-        symon_model_prepare "${MODEL_ID}"
+        symon_model_prepare_data "${MODEL_ID}"
         ;;
     train|03_train|03_train.sh)
         if [[ "${MODEL_ID}" == "symon-14b-coder" ]]; then

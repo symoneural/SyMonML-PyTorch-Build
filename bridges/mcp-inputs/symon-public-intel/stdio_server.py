@@ -302,11 +302,17 @@ _HANDLERS: dict[str, Callable[..., dict[str, Any]]] = {
 
 
 def handle_jsonrpc(req: dict[str, Any]) -> dict[str, Any] | None:
-    method = req.get("method")
+    if not isinstance(req, dict):
+        return {
+            "jsonrpc": "2.0",
+            "id": None,
+            "error": {"code": -32600, "message": "Invalid Request: expected JSON object."},
+        }
+    method = str(req.get("method") or "")
     rid = req.get("id")
-    params = req.get("params") or {}
+    params = req.get("params") if isinstance(req.get("params"), dict) else {}
 
-    if method == "notifications/initialized":
+    if rid is None and method.startswith("notifications/"):
         return None
     if method == "initialize":
         return {

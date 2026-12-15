@@ -7,7 +7,15 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STACK_ROOT="${SYMON_STACK_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
-PY="${SYMON_PYTHON:-${STACK_ROOT}/.venv/bin/python}"
+if [[ -n "${SYMON_PYTHON:-}" && -x "${SYMON_PYTHON}" ]]; then
+    PY="${SYMON_PYTHON}"
+elif [[ -x "${STACK_ROOT}/.venv/bin/python" ]]; then
+    PY="${STACK_ROOT}/.venv/bin/python"
+elif [[ -x "/home/google/SymonStack/.venv/bin/python" ]]; then
+    PY="/home/google/SymonStack/.venv/bin/python"
+else
+    PY="$(command -v python3)"
+fi
 MINIO_MOUNT="${SYMON_MINIO_MOUNT:-/MinIO}"
 MINIO_UUID="${SYMON_MINIO_UUID:-08966869-419c-4eae-8075-a4d3a3b55b75}"
 MINIO_FSTYPE="${SYMON_MINIO_FSTYPE:-ext4}"

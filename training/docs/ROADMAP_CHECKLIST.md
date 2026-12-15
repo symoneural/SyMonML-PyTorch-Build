@@ -4,8 +4,8 @@
 >
 > **Companion Visual Guides (PDF):**
 > - [`Transformer_Visual_Reference_Guide.pdf`](Transformer_Visual_Reference_Guide.pdf) — How the Transformer internals, VRAM buckets, and live curves work
-> - [`LLM_10_Track_Roadmap_Guide.pdf`](LLM_10_Track_Roadmap_Guide.pdf) — Illustrated architecture diagrams & VRAM budgets for all 10 tracks below
-> - Deep references: [`theory.md`](theory.md) · [`evidence.md`](evidence.md) · [`checkpoints/README.md`](../../checkpoints/README.md)
+> - [`LLM_Roadmap_Guide.pdf`](LLM_Roadmap_Guide.pdf) — Illustrated architecture diagrams & VRAM budgets for all 10 tracks below
+> - Deep references: [`theory.md`](theory.md) · [`evidence.md`](evidence.md) · [`CHECKPOINTS_PT_GUIDE.md`](CHECKPOINTS_PT_GUIDE.md)
 
 ---
 
@@ -31,16 +31,16 @@ flowchart TD
 
 | # | Track | Architecture | Target RTX 5070 Ti VRAM | Status | Recommended Final Checkpoint / Artifact |
 | :-: | :--- | :--- | :---: | :---: | :--- |
-| **1** | [`tiny_transformer`](../tiny_transformer/checklist.md) | `architectures/tiny_char` (`10.75M`) | `1.60 GB` (`2.11 GiB` smi) | `[Done]` | `checkpoints/tiny_transformer/best.pt` (`val_loss ≤ 1.50`) |
-| **2** | [`tinystories_322m`](../tinystories_322m/checklist.md) | `architectures/modern_dense` (`322.1M`) | `13.66 GB` (`14.4 GiB` smi) | `[In Progress]` | `checkpoints/tinystories_322m/best.pt` (`2k` steps, `val_loss ≤ 2.10`) |
-| **3** | [`fineweb_322m`](../fineweb_322m/checklist.md) | `architectures/modern_dense` (`322.1M`) | `14.51 GB` (`15.3 GiB` smi) | `[97% Done]` | `checkpoints/fineweb_322m/best.pt` (`18k` steps, `val_loss ≤ 3.05`) |
-| **4** | [`long_context_322m`](../long_context_322m/checklist.md) | `architectures/modern_dense` (`4,096` ctx) | `~12.5 GB` (`--grad-ckpt`) | `[Planned]` | `checkpoints/long_context_322m/best.pt` (`4k` ctx, `ppl ≤ 24`) |
-| **5** | [`sft_chat_322m`](../sft_chat_322m/checklist.md) | `architectures/modern_dense` (`322.1M`) | `~11–13 GB` | `[Planned]` | `checkpoints/sft_chat_322m/best.pt` (clean multi-turn ChatML) |
-| **6** | [`lora_domain_322m`](../lora_domain_322m/checklist.md) | `architectures/adapters_lora` (`r=16`) | `~4.5–6.5 GB` | `[Planned]` | `checkpoints/lora_domain_322m/adapter_best.pt` (`< 15 MB`) + merged `best.pt` |
-| **7** | [`dpo_align_322m`](../dpo_align_322m/checklist.md) | `architectures/modern_dense` (policy+ref) | `~12–13.5 GB` (`--grad-ckpt`) | `[Planned]` | `checkpoints/dpo_align_322m/best.pt` (reward margin `> +0.5`) |
-| **8** | [`reasoning_grpo_322m`](../reasoning_grpo_322m/checklist.md) | `architectures/modern_dense` (RL loop) | `~11–13.5 GB` | `[Planned]` | `checkpoints/reasoning_grpo_322m/best.pt` (`+15%` math verifier pass@1) |
-| **9** | [`moe_sparse_600m`](../moe_sparse_600m/checklist.md) | `architectures/modern_moe` (`8× Top-2`) | `~13.5–14.5 GB` (`--grad-ckpt`) | `[Planned]` | `checkpoints/moe_sparse_600m/best.pt` (balanced routing, `val_loss ≤ 2.95`) |
-| **10** | [`quant_serve_322m`](../quant_serve_322m/checklist.md) | `GGUF / INT4 / INT8` + HTTP API | `~0.25–0.65 GB` serve | `[Planned]` | `checkpoints/quant_serve_322m/sft_322m_q4_k_m.gguf` (`~200 MB`, `>120 tok/s`) |
+| **1** | `tiny_transformer` *(retired lab)* | `architectures/tiny_char` (`10.75M`) | `1.60 GB` (`2.11 GiB` smi) | `[Done]` | `checkpoints/tiny_transformer/best.pt` (`val_loss ≤ 1.50`) |
+| **2** | `tinystories_322m` *(retired lab)* | `engine/training/transformer_torch` (`322.1M`) | `13.66 GB` (`14.4 GiB` smi) | `[In Progress]` | `checkpoints/tinystories_322m/best.pt` (`2k` steps, `val_loss ≤ 2.10`) |
+| **3** | [`fineweb_322m`](../symon-322m-instruct/pretrain/README.md) | `engine/training/transformer_torch` (`322.1M`) | `14.51 GB` (`15.3 GiB` smi) | `[97% Done]` | `checkpoints/fineweb_322m/best.pt` (`18k` steps, `val_loss ≤ 3.05`) |
+| **4** | `long_context_322m` *(retired lab)* | `engine/training/transformer_torch` (`4,096` ctx) | `~12.5 GB` (`--grad-ckpt`) | `[Planned]` | `checkpoints/long_context_322m/best.pt` (`4k` ctx, `ppl ≤ 24`) |
+| **5** | [`sft_chat_322m`](../symon-322m-instruct/sft/checklist.md) | `engine/training/transformer_torch` (`322.1M`) | `~11–13 GB` | `[Planned]` | `checkpoints/sft_chat_322m/best.pt` (clean multi-turn ChatML) |
+| **6** | [`lora_domain_322m`](../symon-14b-coder/code_lora/checklist.md) | `engine/training/transformer_torch` (`r=16`) | `~4.5–6.5 GB` | `[Planned]` | `checkpoints/lora_domain_322m/adapter_best.pt` (`< 15 MB`) + merged `best.pt` |
+| **7** | [`dpo_align_322m`](../symon-322m-instruct/align/dpo/checklist.md) | `engine/training/transformer_torch` (policy+ref) | `~12–13.5 GB` (`--grad-ckpt`) | `[Planned]` | `checkpoints/dpo_align_322m/best.pt` (reward margin `> +0.5`) |
+| **8** | [`reasoning_grpo_322m`](../symon-14b-think/reasoning_grpo/checklist.md) | `engine/training/transformer_torch` (RL loop) | `~11–13.5 GB` | `[Planned]` | `checkpoints/reasoning_grpo_322m/best.pt` (`+15%` math verifier pass@1) |
+| **9** | [`moe_sparse_600m`](../symon-21b-a3.6b-pro/moe/checklist.md) | `engine/training/transformer_torch` (`8× Top-2`) | `~13.5–14.5 GB` (`--grad-ckpt`) | `[Planned]` | `checkpoints/moe_sparse_600m/best.pt` (balanced routing, `val_loss ≤ 2.95`) |
+| **10** | [`quant_serve_322m`](../symon-322m-instruct/deploy/checklist.md) | `GGUF / INT4 / INT8` + HTTP API | `~0.25–0.65 GB` serve | `[Planned]` | `checkpoints/quant_serve_322m/sft_322m_q4_k_m.gguf` (`~200 MB`, `>120 tok/s`) |
 
 ---
 

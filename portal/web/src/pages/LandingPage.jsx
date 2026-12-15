@@ -282,6 +282,7 @@ export default function LandingPage({ view = "overview" }) {
                 onChange={setInputText}
                 onSend={() => handleLaunchChat()}
                 onOpenPlugins={() => setPluginsOpen(true)}
+                onOpenRavenCalc={() => navigateTo("/calculate/", { spa: true })}
                 onStartSuggest={() => navigateTo("/suggest/", { spa: true })}
                 placeholder="Ask Symon anything…"
                 buildNote={activeModelLabel}
@@ -307,6 +308,7 @@ export default function LandingPage({ view = "overview" }) {
             authenticated={Boolean(user)}
             mcpPrivacyMode={mcpPrivacyMode}
             onPrivacyModeChange={setMcpPrivacyMode}
+            onOpenRavenCalc={() => navigateTo("/calculate/", { spa: true })}
             onStartSuggest={() =>
               navigateTo(
                 "/suggest/",

@@ -45,13 +45,16 @@ def list_artifacts(
     if not mc:
         return {"ok": False, "bucket": bucket_uri, "error": "mc binary not found", "items": []}
 
-    proc = subprocess.run(
-        [mc, "ls", "--recursive", "--json", bucket_uri],
-        capture_output=True,
-        text=True,
-        timeout=15,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            [mc, "ls", "--recursive", "--json", bucket_uri],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "bucket": bucket_uri, "error": "mc ls timed out", "items": []}
     if proc.returncode != 0:
         return {
             "ok": False,
@@ -104,13 +107,16 @@ def sync_action(
     if not script.is_file():
         return {"ok": False, "action": action, "error": f"sync_artifacts.sh not found at {script}"}
 
-    proc = subprocess.run(
-        ["bash", str(script), action],
-        capture_output=True,
-        text=True,
-        timeout=600,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            ["bash", str(script), action],
+            capture_output=True,
+            text=True,
+            timeout=600,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "action": action, "exit_code": 124, "stdout": "", "stderr": "sync_artifacts.sh timed out"}
     return {
         "ok": proc.returncode == 0,
         "action": action,

@@ -7,7 +7,7 @@ Establishes end-to-end native mobile build, signing, QA, compliance, and release
 ## 1. Apple (iPhone & iPad) Pipeline
 
 ### Verified Linux Cross-Build & Provisioning Environment
-- **Active Workspace & Shared IP:** `.worktrees/dev-apps/portal/app/apple/SymonKit` (`SymonKit` + `SymonInference`), apps `SyMoNeuRaL` (`com.symonsays.symoneural`), `RavenCalc` (`com.symonsays.ravencalc`), `SymonControl` (`com.symonsays.control`, internal ops only — NOT for public App Store).
+- **Active Workspace & Shared IP:** `portal/app/apple/SymonKit` (`SymonKit` + `SymonInference`), apps `SyMoNeuRaL` (`com.symonsays.symoneural`), `RavenCalc` (`com.symonsays.ravencalc`), `SymonControl` (`com.symonsays.control`, internal ops only — NOT for public App Store).
 - **Toolchain (`verified_live`):** Swift 6.4 (`~/.local/share/swiftly/`), Darwin cross-SDK artifactbundle, `/usr/local/bin/xtool 1.20.1`, ASC key `L285RPSHM5`, `libimobiledevice` (`idevice_id`, `ideviceinfo`, `ideviceinstaller`).
 - **Unified Local Script:** [`scripts/install_ios_portfolio.sh`](../scripts/install_ios_portfolio.sh) builds Release signed `.ipa`s, validates `_CodeSignature` + `embedded.mobileprovision` + Mach-O `arm64`, protects existing app data/settings, installs per-app safely, and verifies installed versions.
 

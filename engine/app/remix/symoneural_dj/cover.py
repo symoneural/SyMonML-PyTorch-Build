@@ -53,11 +53,12 @@ def render_cover(name: str, prompt: str = "", size: int = 640) -> bytes | None:
         digest = hashlib.sha256((name + prompt).encode()).digest()
         bars = 24
         width = size / bars
+        y_bottom = size - size * 0.10
         for i in range(bars):
             height = (digest[i % len(digest)] / 255.0) * (size * 0.55) + size * 0.05
             x0 = i * width
-            draw.rectangle([x0 + width * 0.18, size - height,
-                            x0 + width * 0.82, size - size * 0.10],
+            draw.rectangle([x0 + width * 0.18, y_bottom - height,
+                            x0 + width * 0.82, y_bottom],
                            fill=ACCENT if i % 3 else (255, 255, 255))
 
         buffer = io.BytesIO()

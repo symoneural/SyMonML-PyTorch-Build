@@ -24,17 +24,80 @@ import time
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path("/home/google/SymonStack")
-SCRATCH = Path("/home/google/.gemini/antigravity/brain/4b561466-5121-45db-a21b-470307ccc870/scratch")
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-sys.path.insert(0, str(REPO_ROOT / "training" / "symon-14b-coder"))
-sys.path.insert(0, str(SCRATCH))
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CODER_DIR = REPO_ROOT / "training" / "symon-14b-coder"
+for _p in (str(REPO_ROOT), str(CODER_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
-from compare_d_vs_e_4k import ARENA_TASKS  # noqa: E402
+from coder_tasks import evaluate_python_verifier  # noqa: E402
 from engine.api.hooks.context_json import concise_system_context  # noqa: E402
 from engine.api.hooks.cpp_stdio_client import StdioEngineClient  # noqa: E402
-from run_coder_rung import evaluate_python_verifier  # noqa: E402
+
+# Exact 12 Arena coding tasks (R1 unseen 8 + R2 hard systems 4), ZERO overlap with training data
+ARENA_TASKS: list[dict[str, Any]] = [
+    {
+        "id": "unseen_is_palindrome",
+        "prompt": "Write ONLY valid Python code (no markdown fences) defining `def is_palindrome(s: str) -> bool:` returning True iff alphanumeric chars in s read the same forward and backward case-insensitively.\n",
+        "tests": "assert is_palindrome('A man, a plan, a canal: Panama') is True\nassert is_palindrome('race a car') is False\nassert is_palindrome('') is True\n",
+    },
+    {
+        "id": "unseen_count_vowels",
+        "prompt": "Write ONLY valid Python code defining `def count_vowels(s: str) -> int:` returning count of a,e,i,o,u (case-insensitive).\n",
+        "tests": "assert count_vowels('SyMoNeuRaL') == 4\nassert count_vowels('xyz') == 0\n",
+    },
+    {
+        "id": "unseen_factorial_iter",
+        "prompt": "Write ONLY valid Python code defining `def factorial_iter(n: int) -> int:` returning n! iteratively (raise ValueError if n < 0).\n",
+        "tests": "assert factorial_iter(0) == 1\nassert factorial_iter(6) == 720\n",
+    },
+    {
+        "id": "unseen_reverse_words",
+        "prompt": "Write ONLY valid Python code defining `def reverse_words(s: str) -> str:` reversing word order after collapsing extra whitespace.\n",
+        "tests": "assert reverse_words('  hello   world  python ') == 'python world hello'\nassert reverse_words('one') == 'one'\n",
+    },
+    {
+        "id": "unseen_unique_sorted",
+        "prompt": "Write ONLY valid Python code defining `def unique_sorted(nums: list[int]) -> list[int]:` returning sorted deduplicated ints.\n",
+        "tests": "assert unique_sorted([5,1,3,5,2,1]) == [1,2,3,5]\n",
+    },
+    {
+        "id": "unseen_dot_product",
+        "prompt": "Write ONLY valid Python code defining `def dot(a: list[float], b: list[float]) -> float:` returning dot product and raising ValueError on unequal lengths.\n",
+        "tests": "assert dot([1,2,3],[4,5,6]) == 32\n",
+    },
+    {
+        "id": "unseen_max_diff",
+        "prompt": "Write ONLY valid Python code defining `def max_profit(prices: list[int]) -> int:` max single buy-before-sell profit (0 if none).\n",
+        "tests": "assert max_profit([7,1,5,3,6,4]) == 5\nassert max_profit([7,6,4,3,1]) == 0\n",
+    },
+    {
+        "id": "unseen_fim_clamp_pos",
+        "prompt": "<|fim_prefix|>def clamp_pos(x: int, limit: int) -> int:\n    if x < 0:\n        return 0\n<|fim_suffix|>    return x\n<|fim_middle|>",
+        "tests": "def clamp_pos(x: int, limit: int) -> int:\n    if x < 0:\n        return 0\n{COMPLETION}\n    return x\nassert clamp_pos(-5, 10) == 0\nassert clamp_pos(20, 10) == 10\nassert clamp_pos(4, 10) == 4\n",
+        "is_fim": True,
+    },
+    {
+        "id": "hard_topo_cycle",
+        "prompt": "Write ONLY Python `def topo_order(edges: list[tuple[str, str]]) -> list[str]:` returning Kahn topological sort or raising ValueError on cycle.\n",
+        "tests": "res = topo_order([('a','b'),('b','c')])\nassert res == ['a','b','c']\ntry:\n    topo_order([('a','b'),('b','a')])\n    assert False\nexcept ValueError:\n    pass\n",
+    },
+    {
+        "id": "hard_token_bucket",
+        "prompt": "Write ONLY Python class `TokenBucket(capacity: float, refill_per_sec: float)` with `.consume(tokens: float, now: float) -> bool`.\n",
+        "tests": "tb = TokenBucket(10.0, 2.0)\nassert tb.consume(6.0, 0.0) is True\nassert tb.consume(6.0, 0.5) is False\nassert tb.consume(6.0, 1.0) is True\n",
+    },
+    {
+        "id": "hard_sse_parse",
+        "prompt": "Write ONLY Python `def parse_sse_events(raw: str) -> list[dict]:` parsing `event:` / `data:` SSE frames.\n",
+        "tests": "evs = parse_sse_events('event: msg\\ndata: {\"a\":1}\\n\\n')\nassert evs and evs[0].get('data')\n",
+    },
+    {
+        "id": "hard_env_sub",
+        "prompt": "Write ONLY Python `def expand_env(text: str, env: dict[str, str]) -> str:` expanding `${VAR:-default}` cleanly once (no recursion on substituted text).\n",
+        "tests": "assert expand_env('hi ${NAME:-anon}', {}) == 'hi anon'\nassert expand_env('${A}', {'A':'${B}','B':'x'}) == '${B}'\n",
+    },
+]
 
 MODEL_PATH = "/home/google/.cache/symon-preview-models/Symon-27B-IQ4_XS.gguf"
 VISION_TEST_PNG = REPO_ROOT / "portal" / "web" / "src" / "assets" / "symon-mark.png"
@@ -145,7 +208,7 @@ def main() -> None:
         t0_suite = time.perf_counter()
         for t in ARENA_TASKS:
             r = stdio_stream_chat(client, [{"role": "user", "content": t["prompt"]}], max_tokens=1400)
-            code = r["content"].strip()
+            code = r["content"].strip("\r\n") if t.get("is_fim") else r["content"].strip()
             score = evaluate_python_verifier(code, t["tests"], timeout_sec=2.0)
             ok = (score == 1.0)
             passed_12 += int(ok)

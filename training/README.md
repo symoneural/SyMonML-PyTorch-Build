@@ -1,16 +1,17 @@
 # `training/` (`~/SymonStack/training`)
 
-Model-first training & serving workspace on **SYMON** (`RTX 5070 Ti 16 GB`): **20 Symon model folders at the root** (`10` LLM + `10` Imager & Vision), backed by **6 shared runtime engines** (`engines/`), shared held-out evaluation harnesses (`evals/`), and MinIO S3 artifact sync (`sync_artifacts.sh`).
+Model-first training & serving workspace on **SYMON** (`RTX 5070 Ti 16 GB`): **21 Symon model folders at the root** (`symon-27b` flagship + `10` LLM + `10` Imager & Vision tracks), backed by **6 shared runtime engines** (`../engine/training/`), live learning (`../engine/learning/`), shared held-out evaluation harnesses (`evals/`), and MinIO S3 artifact sync (`sync_artifacts.sh`).
 
 ```text
 training/
-├── symon-322m-instruct/   # Active first-party 322M LLM (pretrain/, sft/, align/, deploy/, labs/)
+├── symon-27b/             # Active commercial flagship QLoRA + IMatrix IQ4_XS track
+├── symon-322m-instruct/   # First-party 322M LLM (pretrain/, sft/, align/, deploy/)
 ├── symon-0.5b-nano/       # Compact edge dense LLM recipe
 ├── symon-2b-bit/          # Native 1.58-bit ternary LLM recipe
 ├── symon-14b-core/        # Mid-size dense generalist LLM recipe
-├── symon-14b-think/       # CoT reasoning + reasoning_grpo/ lab
-├── symon-14b-coder/       # Code + FIM + code_lora/ lab
-├── symon-21b-a3.6b-pro/   # Sparse MoE + moe/ lab
+├── symon-14b-think/       # CoT reasoning + reasoning_grpo/
+├── symon-14b-coder/       # Code + FIM ladder + code_lora/
+├── symon-21b-a3.6b-pro/   # Sparse MoE + moe/
 ├── symon-8b-flow/         # Mamba-2 SSM hybrid LLM recipe
 ├── symon-12b-vision/      # Vision-Language multimodal LLM recipe
 ├── symon-7b-omni/         # Voice + Vision Omni LLM recipe
@@ -24,10 +25,9 @@ training/
 ├── symon-describe/        # Grounded VLM caption/Q&A + unanswerable abstain
 ├── symon-inspect/         # Defect heatmap scorer (strict commercial MVTec exclusion)
 ├── symon-compare/         # Paired-image align & change detector
-├── engines/               # 6 shared engines (transformer_torch, bitnet_158, hybrid_mamba, multimodal_omni, vision_cnn, latent_diffusion)
-├── evals/                 # Shared held-out eval index
+├── evals/                 # Shared held-out eval index & unified capability eval
 ├── docs/                  # Architecture guides, checklists, PDFs & receipts
-├── registry.json          # Machine-readable catalog of all 20 Symon models
+├── registry.json          # Machine-readable catalog of registered Symon models
 ├── sync_artifacts.sh      # Native MinIO S3 sync (`push | pull | verify | list`)
 ├── test_all.py            # End-to-end layout, CUDA, engine & model-registry test suite
 └── Makefile

@@ -26,7 +26,7 @@
       "build_command": "xtool dev build --configuration release --sign --ipa",
       "test_command": "swift test (SymonKitTests) + physical device verification",
       "symoncloud_category": "apps/apple",
-      "pilot_reference": ".worktrees/dev-apps/portal/app/apple/{Symoneural,RavenCalc,SymonControl}"
+      "pilot_reference": "portal/app/apple/{Symoneural,RavenCalc,SymonControl}"
     },
     {
       "id": "android-tv",
@@ -68,7 +68,7 @@
       "id": "backend-service",
       "name": "Backend API Module / Router (FastAPI App Router plugging into engine/app/)",
       "shared_components": ["auth_identity", "data_persistence_cloud", "billing_metering", "diagnostics_telemetry"],
-      "build_command": "Python wheel / FastAPI router registration (`engine/app/__init__.py`)",
+      "build_command": "Python wheel / FastAPI router registration (`engine/api/routes/apps.py` & `engine/app/first_party_registry.py`)",
       "test_command": "FastAPI TestClient + Schemathesis fuzz + billing test",
       "symoncloud_category": "repos/sdks-and-sources",
       "pilot_reference": "engine/app/ravencalc & engine/app/sigils"
@@ -94,7 +94,7 @@
     {
       "id": "embedded-system",
       "name": "Embedded Appliance / Linux Service Target (Yocto Scarthgap / Buildroot)",
-      "shared_components": ["linux-distro-build", "security_provenance", "diagnostics_telemetry"],
+      "shared_components": ["linux_distro_build", "security_provenance", "diagnostics_telemetry"],
       "build_command": "BitBake / Yocto recipe in isolated Podman container + QEMU smoke boot",
       "test_command": "QEMU boot console verification + SPDX SBOM license gate",
       "symoncloud_category": "os/custom-linux-iso",

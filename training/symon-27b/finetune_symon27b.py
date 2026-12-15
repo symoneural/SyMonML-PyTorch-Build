@@ -30,18 +30,18 @@ from shared.storage.artifact_guard import (  # noqa: E402
 )
 
 BASE_HF_DIR = Path("/home/google/.cache/qwen38-27b-hf")
-DATA_PATH = Path("/home/google/SymonStack/training/symon-27b/data/symon_27b_sft.jsonl")
-OUT_ROOT = Path("/home/google/SymonStack/training/symon-27b")
+DATA_PATH = REPO_ROOT / "training" / "symon-27b" / "data" / "symon_27b_sft.jsonl"
+OUT_ROOT = REPO_ROOT / "training" / "symon-27b"
 LORA_DIR = OUT_ROOT / "checkpoints" / "symon_27b_lora"
 MERGED_HF_DIR = OUT_ROOT / "exports" / "Symon-27B-HF"
 IMATRIX_PATH = OUT_ROOT / "exports" / "symon_27b.imatrix"
 PRODUCTION_SERVING_GGUF_FORBIDDEN = Path("/home/google/.cache/symon-preview-models/Symon-27B-IQ4_XS.gguf")
 TMP_BF16_GGUF = OUT_ROOT / "exports" / "symon-27b-bf16.gguf"
 
-LLAMA_CONVERT = Path("/home/google/SymonStack/engine/cpp/src/llama.cpp/convert_hf_to_gguf.py")
-LLAMA_IMATRIX = Path("/home/google/SymonStack/engine/cpp/build/bin/llama-imatrix")
-LLAMA_QUANTIZE = Path("/home/google/SymonStack/engine/cpp/build/bin/llama-quantize")
-LLAMA_LIB = "/home/google/SymonStack/engine/cpp/build/bin"
+LLAMA_CONVERT = REPO_ROOT / "engine" / "cpp" / "src" / "llama.cpp" / "convert_hf_to_gguf.py"
+LLAMA_IMATRIX = REPO_ROOT / "engine" / "cpp" / "build" / "bin" / "llama-imatrix"
+LLAMA_QUANTIZE = REPO_ROOT / "engine" / "cpp" / "build" / "bin" / "llama-quantize"
+LLAMA_LIB = str(REPO_ROOT / "engine" / "cpp" / "build" / "bin")
 
 
 def resolve_isolated_target_gguf(
@@ -388,7 +388,7 @@ def merge_and_quantize(
         TMP_BF16_GGUF.unlink()
     subprocess.run(
         [
-            "/home/google/SymonStack/.venv/bin/python",
+            sys.executable,
             str(LLAMA_CONVERT),
             str(MERGED_HF_DIR),
             "--outtype",

@@ -134,7 +134,7 @@ async def _run(job: Job, spotify: SpotifyClient, symon: SymonClient, capture=Non
             break
         results = await spotify.search_track(job.user, item["artist"], item["track"])
         match = pick_track(item["artist"], results)
-        uri = match.get("uri") if match else None
+        uri = (match.get("uri") if isinstance(match, dict) else getattr(match, "uri", None)) if match else None
         if not uri:
             dropped.append(
                 {
@@ -157,24 +157,31 @@ async def _run(job: Job, spotify: SpotifyClient, symon: SymonClient, capture=Non
     playlist = await spotify.create_playlist(
         job.user, playlist_name, job.public, job.prompt
     )
-    await spotify.add_tracks(job.user, playlist["id"], uris)
+    playlist_id = playlist["id"] if isinstance(playlist, dict) else playlist.id
+    await spotify.add_tracks(job.user, playlist_id, uris)
 
     # Cover art is a bonus, never a blocker: any failure is logged onto the
     # job as "skipped: <why>" and the job still finishes.
     job.progress = "uploading cover art"
     try:
         art = cover.render_cover(playlist_name, job.prompt)
-        await spotify.upload_cover(job.user, playlist["id"], art)
-        job.cover = "ok"
+        if art is None:
+            job.cover = "skipped: cover renderer returned no image"
+        else:
+            uploaded = await spotify.upload_cover(job.user, playlist_id, art)
+            job.cover = "skipped: unsupported" if uploaded is False else "ok"
     except Exception as exc:
         logging.getLogger(__name__).warning(
             "job %s: cover upload skipped: %s", job.id, exc
         )
         job.cover = f"skipped: {exc}"
-    job.playlist_id = playlist["id"]
-    job.playlist_url = (playlist.get("external_urls") or {}).get(
-        "spotify"
-    ) or f"https://open.spotify.com/playlist/{playlist['id']}"
+    job.playlist_id = playlist_id
+    if isinstance(playlist, dict):
+        job.playlist_url = (playlist.get("external_urls") or {}).get(
+            "spotify"
+        ) or f"https://open.spotify.com/playlist/{playlist_id}"
+    else:
+        job.playlist_url = playlist.url or f"https://open.spotify.com/playlist/{playlist_id}"
     job.tracks_added = len(uris)
     job.progress = f"added {len(uris)} tracks"
     job.state = "done"

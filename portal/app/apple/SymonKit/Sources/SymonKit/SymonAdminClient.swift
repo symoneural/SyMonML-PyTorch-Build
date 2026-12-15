@@ -10,7 +10,7 @@ extension SymonAPIClient {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await session.data(for: request)
         } catch {
             throw SymonClientError.transportError(error.localizedDescription)
         }
@@ -162,7 +162,10 @@ extension SymonAPIClient {
 
     public func fetchAdminFeedback(status: String = "", limit: Int = 100) async throws -> AdminFeedbackInboxResponse {
         var qs = "limit=\(limit)"
-        if !status.isEmpty { qs += "&status=\(status)" }
+        if !status.isEmpty {
+            let encodedStatus = status.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? status
+            qs += "&status=\(encodedStatus)"
+        }
         let req = makeURLRequest(path: "api/admin/feedback?\(qs)")
         return try await performRaw(req, as: AdminFeedbackInboxResponse.self)
     }

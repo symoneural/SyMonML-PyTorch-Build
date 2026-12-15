@@ -680,6 +680,7 @@ def run_cycle(allow_agent: bool = True, max_apps_per_tick: int = 1) -> int:
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
+        lock_fd.close()
         print("LOCKED: another symon_app_factory worker is already running; skipping overlap.")
         return 0
 

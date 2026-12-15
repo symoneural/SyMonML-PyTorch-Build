@@ -2,9 +2,10 @@
 # scripts/gpu-governor.sh — Named exclusive GPU card lock for SyMoNeuRaL surfaces.
 set -euo pipefail
 
-LOCK_DIR="/tmp/symon-gpu-governor.d"
+LOCK_DIR="${SYMON_GPU_GOVERNOR_LOCK_DIR:-/tmp/symon-gpu-governor.d}"
 HOLDER_FILE="${LOCK_DIR}/holder"
 PID_FILE="${LOCK_DIR}/pid"
+OWNER_PID="${SYMONEURAL_OWNER_PID:-${PPID}}"
 
 CMD="${1:-}"
 SURFACE="${2:-}"
@@ -34,7 +35,7 @@ if [[ "${CMD}" == "acquire" ]]; then
         sleep 0.25
     done
     printf '%s\n' "${SURFACE}" > "${HOLDER_FILE}"
-    printf '%s\n' "$$" > "${PID_FILE}"
+    printf '%s\n' "${OWNER_PID}" > "${PID_FILE}"
     exit 0
 fi
 

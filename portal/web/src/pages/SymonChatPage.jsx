@@ -2373,7 +2373,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                                     title={feedbackMap[i] === "up" ? "Helpful" : "Helpful"}
                                     onClick={() => setFeedbackMap((prev) => ({ ...prev, [i]: prev[i] === "up" ? "" : "up" }))}
                                   >
-                                    <IconThumbUp filled={feedbackMap[i] === "up"} />
+                                    <IconThumbUp active={feedbackMap[i] === "up"} />
                                   </button>
                                   <button
                                     type="button"

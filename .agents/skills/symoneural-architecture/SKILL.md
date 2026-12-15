@@ -22,7 +22,7 @@ Apply top-down decomposition, single ownership, and clean interfaces inside **ev
 | **1. Root Entry Points & Init** | `Makefile`, `systemd/*.service`, `scripts/start_stack.sh`, `engine/api/app.py`, `portal/flask_app.py`, `portal/web/src/main.jsx`, native `@main` / `MainActivity` | Composition roots wire dependencies, config, middleware, and routers declaratively; zero buried business logic or ad-hoc side effects at import time. |
 | **2. Config & Dependencies** | `requirements.txt`, `portal/web/package.json`, `Cargo.toml`, `Package.swift`, `training/*/recipe.json`, `docs/CAPABILITY-REGISTRY.json`, `.agents/` | One canonical dependency manifest per runtime; declarative schemas over scattered magic constants; secrets live solely outside Git (`~/.config/`). |
 | **3. APIs, Interfaces & Contracts** | `/v1/*`, `/api/*`, `stdio` NDJSON, `0600` UDS, Open MCP JSON-RPC, Webhooks | Explicit versioned request/response models; auth, rate-limit, idempotency, and metering separated cleanly from domain handlers; preserve wire compatibility during refactors. |
-| **4. Engines, Runtimes & Inference** | `engine/cpp/symon_stdio.cpp`, `hooks/cpp_openweight.py`, `hooks/cpp_stdio_client.py`, `hooks/gpu_changer.py`, `training/engines/*` | Native CUDA/PyTorch/diffusion/TTS/symbolic runtimes sit behind narrow internal interfaces; never mix inference IPC or VRAM leasing into route handlers. |
+| **4. Engines, Runtimes & Inference** | `engine/cpp/symon_stdio.cpp`, `engine/api/hooks/cpp_openweight.py`, `engine/api/hooks/cpp_stdio_client.py`, `engine/api/hooks/gpu_changer.py`, `engine/training/*` | Native CUDA/PyTorch/diffusion/TTS/symbolic runtimes sit behind narrow internal interfaces; never mix inference IPC or VRAM leasing into route handlers. |
 | **5. Apps, Services & Shared Libs** | `engine/app/{ravencalc,sigils,streamer,live,mining,remix,voice}/`, `engine/app/first_party_registry.py`, `bridges/{mcp-inputs,mcp-outputs,sdks}/`, `SymonKit` | First-party subsystems own their domain logic and publish router/tool contracts; cross-app reuse flows through shared registries/SDKs, never sibling cross-imports. |
 | **6. Classes, Functions, Imports & Data** | Every `.py`, `.js`, `.jsx`, `.ts`, `.rs`, `.swift`, `.kt`, `.cpp` module | One cohesive responsibility per file/class/function; acyclic imports; shallow nesting + early returns; isolate external libraries (`sympy`, `torch`, `llama.cpp`, `stripe`) behind adapters. |
 | **7. Frontend & Native Applications** | `portal/web/src/{apps,components,nav,pages,styles,utils}/`, `portal/app/apple/*`, `portal/app/android/SymonTV`, `portal/design/symon-design-tokens.json` | Separate routing/shells, reusable primitives, domain cards/widgets, network clients, and shared design tokens; keep mobile parity (`390px`+) and token coherence across React & SwiftUI/Kotlin. |
@@ -42,7 +42,7 @@ Orchestration & Use-Cases (open_mcp_orchestrator, first_party_registry, workflow
         |
         v
 Domain & Compute Engines  (engine/app/{ravencalc,sigils,streamer,voice,live,mining,remix},
-        |                  training/engines/*, SymonKit/bridges/sdks/ UI models)
+        |                  engine/training/*, SymonKit/bridges/sdks/ UI models)
         v
 Adapters & Persistence    (auth_hook, billing_hook, backup_hook, cpp_stdio_client, symoncloud_storage)
         |
@@ -54,7 +54,7 @@ External & Upstream       (engine/cpp/src/llama.cpp, SQLite WAL, MinIO S3, Strip
 1. **`engine/` NEVER imports `portal/` or `bridges/`.** *(Keep cross-zone transport IPC in [`shared/ipc/`](../../../shared/ipc/) below both zones rather than introducing backward imports like legacy `webhook_edge.py -> portal.stdio_bridge`.)*
 2. **`portal/` NEVER imports `engine/` Python internals.** Local engine calls cross `symon-api.sock` (`0600`), `stdio`, or HTTPS cleanly.
 3. **`bridges/` communicate over documented SDK/IPC/HTTP contracts.** MCP servers (`bridges/mcp-inputs/`, `bridges/mcp-outputs/`) wrap external/local capabilities without pulling internal business logic out of `engine/` (keep internal engineering MCPs in `platform/mcp/` strictly separated from customer Open MCP).
-4. **Canonical Source of Truth:** Never duplicate config or model definitions across zones (e.g., eliminate copies like `engine/api/{config_322m,transformer_322m}.py` vs `training/engines/transformer_torch/` rather than letting two versions drift).
+4. **Canonical Source of Truth:** Never duplicate config or model definitions across zones (e.g., eliminate copies like `engine/api/{config_322m,transformer_322m}.py` vs `engine/training/transformer_torch/` rather than letting two versions drift).
 5. **Upstream Preservation:** Never arbitrarily restructure or edit third-party/upstream trees (`engine/cpp/src/llama.cpp`, `.venv/`, `node_modules/`, Gradle caches). Wrap them with thin first-party adapters (`apply_symon_arch.py`, `symon_stdio.cpp`, `symbolic.py`).
 
 ---
@@ -68,7 +68,7 @@ External & Upstream       (engine/cpp/src/llama.cpp, SQLite WAL, MinIO S3, Strip
    - Cross-zone IPC transport primitive -> shared transport layer (do not bury UI-independent IPC inside `portal/`)
    - FastAPI HTTP route group -> cohesive `APIRouter` module mounted in `engine/api/app.py` (never append new feature endpoints directly into multi-thousand-line monoliths)
    - React feature card/panel -> `portal/web/src/components/` + `portal/web/src/apps/registry.js` (keep `pages/*` thin containers)
-   - Training architecture vs run script -> `training/engines/<arch>/` vs `training/<model>/`
+   - Training architecture vs run script -> `engine/training/<arch>/` vs `training/<model>/`
    - Verification -> scoped test module in `tests/` or subsystem `test_*.py`
 3. **Verify Contract Impact:** Confirm whether external routes, payloads, SSE event frames, CLI flags, or SDK types remain 100% backward-compatible.
 

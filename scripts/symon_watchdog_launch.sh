@@ -4,10 +4,18 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PY_BIN="${REPO_ROOT}/.venv/bin/python"
+if [[ -n "${SYMON_PYTHON:-}" && -x "${SYMON_PYTHON}" ]]; then
+    PY_BIN="${SYMON_PYTHON}"
+elif [[ -x "${REPO_ROOT}/.venv/bin/python" ]]; then
+    PY_BIN="${REPO_ROOT}/.venv/bin/python"
+elif [[ -x "/home/google/SymonStack/.venv/bin/python" ]]; then
+    PY_BIN="/home/google/SymonStack/.venv/bin/python"
+else
+    PY_BIN="$(command -v python3)"
+fi
 WATCHDOG_PY="${REPO_ROOT}/scripts/symon_watchdog.py"
-LOCK_FILE="${REPO_ROOT}/training/watchdog.pid"
-OUT_LOG="${REPO_ROOT}/training/watchdog.console.log"
+LOCK_FILE="${SYMON_WATCHDOG_LOCK_FILE:-${REPO_ROOT}/training/watchdog.pid}"
+OUT_LOG="${SYMON_WATCHDOG_OUT_LOG:-${REPO_ROOT}/training/watchdog.console.log}"
 
 mkdir -p "${REPO_ROOT}/training"
 

@@ -82,13 +82,13 @@ SKILLS = [
     ("native-mobile-dev",
      "Develop and maintain native iOS (Swift 6.4 / xtool) and Android/TV (Kotlin / Jetpack Compose / Gradle) clients.",
      "Class A (Swift/xtool & Android SDK)",
-     [".worktrees/dev-apps/portal/app/apple/SymonKit", "portal/app/android/SymonTV", "scripts/install_ios_portfolio.sh"],
+     ["portal/app/apple/SymonKit", "portal/app/android/SymonTV", "scripts/install_ios_portfolio.sh"],
      [
          "Share networking, streaming SSE, auth, and model descriptors cleanly through `SymonKit` and `SymonInference`.",
          "Ensure iOS payloads match FastAPI schema (`studio_mode`, `reasoning`, `privacy_mode`, `open_mcp_enabled`) and run `swift test`.",
          "Keep build intermediates in `/home/google/SymonBuilds/` and never alter `/home/google/SymonBuilds/SymonControl.ipa` baseline.",
      ],
-     "PATH=\"/home/google/.local/share/swiftly/toolchains/6.4.0/usr/bin:$PATH\" swift test --package-path /home/google/SymonStack/.worktrees/dev-apps/portal/app/apple/SymonKit --scratch-path /home/google/SymonBuilds/symonkit-test-build"),
+     "PATH=\"/home/google/.local/share/swiftly/toolchains/6.4.0/usr/bin:$PATH\" swift test --package-path /home/google/SymonStack/portal/app/apple/SymonKit --scratch-path /home/google/SymonBuilds/symonkit-test-build"),
 
     ("database-and-persistence",
      "Design SQLite WAL, PostgreSQL 17, and DuckDB schemas with isolated fixtures and verified WAL hot backups.",

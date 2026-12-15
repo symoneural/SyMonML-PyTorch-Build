@@ -44,11 +44,19 @@ def artist_matches(expected: str, candidates: list[str]) -> bool:
     return False
 
 
-def pick_track(expected_artist: str, items: list[dict]) -> dict | None:
-    """First search result (Spotify's relevance order) whose credited artists
+def pick_track(expected_artist: str, items: list) -> object | None:
+    """First search result (relevance order) whose credited artists
     fuzzy-match the artist the model asked for. None means drop the track."""
     for item in items:
-        names = [a.get("name", "") for a in item.get("artists", []) if isinstance(a, dict)]
+        if isinstance(item, dict):
+            names = [a.get("name", "") for a in item.get("artists", []) if isinstance(a, dict)]
+        else:
+            raw = getattr(item, "raw", None)
+            if isinstance(raw, dict) and isinstance(raw.get("artists"), list):
+                names = [a.get("name", "") for a in raw["artists"] if isinstance(a, dict)]
+            else:
+                artist_str = str(getattr(item, "artist", "") or "")
+                names = [p.strip() for p in artist_str.split(",") if p.strip()]
         if artist_matches(expected_artist, names):
             return item
     return None

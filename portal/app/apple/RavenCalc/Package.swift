@@ -21,7 +21,8 @@ let package = Package(
             dependencies: [
                 .product(name: "SymonKit", package: "SymonKit"),
             ],
-            path: "Sources/RavenCalc"
+            path: "Sources/RavenCalc",
+            exclude: ["Resources"]
         ),
     ]
 )

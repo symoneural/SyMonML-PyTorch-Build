@@ -993,8 +993,8 @@ def main() -> int:
     )
     ap.add_argument(
         "--zip-path",
-        type=Path,
-        default=Path.home() / "Downloads" / f"agy-chatgpt-export-{default_stamp}.zip",
+        type=str,
+        default=str(Path.home() / "Downloads" / f"agy-chatgpt-export-{default_stamp}.zip"),
         help="Optional portable zip archive path (pass empty string to skip zip).",
     )
     ap.add_argument("--max-part-bytes", type=int, default=DEFAULT_MAX_PART_BYTES, help="Max bytes per Markdown chunk (<10MB).")
@@ -1002,7 +1002,7 @@ def main() -> int:
 
     sessions, empty_ids = load_all_sessions(args.gemini_dir)
     ordered = deduplicate_and_order(sessions)
-    zpath = args.zip_path if str(args.zip_path).strip() else None
+    zpath = Path(args.zip_path.strip()) if args.zip_path and args.zip_path.strip() else None
     manifest = write_export(ordered, empty_ids, args.out_dir, zip_path=zpath, max_part_bytes=args.max_part_bytes)
     print(json.dumps(manifest, indent=2))
     return 0

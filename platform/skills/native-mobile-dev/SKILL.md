@@ -11,7 +11,7 @@ license: SymonSaysLLC Proprietary License 1.0
 - **Classification:** Class A (Swift/xtool & Android SDK)
 
 ## Verified SymonStack References
-- `.worktrees/dev-apps/portal/app/apple/SymonKit`
+- `portal/app/apple/SymonKit`
 - `portal/app/android/SymonTV`
 - `scripts/install_ios_portfolio.sh`
 
@@ -22,5 +22,5 @@ license: SymonSaysLLC Proprietary License 1.0
 
 ## Verification Step
 ```bash
-PATH="/home/google/.local/share/swiftly/toolchains/6.4.0/usr/bin:$PATH" swift test --package-path /home/google/SymonStack/.worktrees/dev-apps/portal/app/apple/SymonKit --scratch-path /home/google/SymonBuilds/symonkit-test-build
+PATH="/home/google/.local/share/swiftly/toolchains/6.4.0/usr/bin:$PATH" swift test --package-path /home/google/SymonStack/portal/app/apple/SymonKit --scratch-path /home/google/SymonBuilds/symonkit-test-build
 ```

@@ -98,7 +98,7 @@ Measured live on your headless RTX 5070 Ti (`16,303 MiB`, `15.54 GB` PyTorch):
 
 ## 6. Inside Every `*.pt` Checkpoint File (Summary)
 
-Full deep-dive in [`checkpoints/README.md`](../checkpoints/README.md):
+Full deep-dive in [`CHECKPOINTS_PT_GUIDE.md`](CHECKPOINTS_PT_GUIDE.md):
 
 | Checkpoint | Precision | SSD Size | Loaded GPU VRAM | Purpose & Key Contents |
 | :--- | :---: | ---: | ---: | :--- |

@@ -16,7 +16,7 @@ object SymonTvJsonParser {
         } else if (trimmed.startsWith("127.") ||
             trimmed.startsWith("192.168.") ||
             trimmed.startsWith("10.") ||
-            trimmed.startsWith("localhost")
+            trimmed.startsWith("localhost", ignoreCase = true)
         ) {
             "http://$trimmed"
         } else {
@@ -282,7 +282,7 @@ object SymonTvJsonParser {
         val choices = obj.optJSONArray("choices") ?: return ""
         if (choices.length() == 0) return ""
         val first = choices.getJSONObject(0)
-        return first.optJSONObject("message")?.optString("content")
-            ?: first.optString("text", "")
+        val msgContent = first.optJSONObject("message")?.optString("content", "")?.takeIf { it.isNotEmpty() }
+        return msgContent ?: first.optString("text", "")
     }
 }

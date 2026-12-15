@@ -39,7 +39,9 @@ ensure_env() {
     export TRITON_DEFAULT_FP_FUSION="${TRITON_DEFAULT_FP_FUSION:-1}"
 
     local venv_dir="$here/.venv"
-    if [[ ! -x "$venv_dir/bin/python" && -x "$here/../.venv/bin/python" ]]; then
+    if [[ -n "${SYMON_PYTHON:-}" && -x "${SYMON_PYTHON}" && -f "$(dirname "${SYMON_PYTHON}")/activate" ]]; then
+        venv_dir="$(cd "$(dirname "${SYMON_PYTHON}")/.." && pwd)"
+    elif [[ ! -x "$venv_dir/bin/python" && -x "$here/../.venv/bin/python" ]]; then
         venv_dir="$(cd "$here/.." && pwd)/.venv"
     elif [[ ! -x "$venv_dir/bin/python" && -x "$here/../../.venv/bin/python" ]]; then
         venv_dir="$(cd "$here/../.." && pwd)/.venv"
@@ -47,6 +49,15 @@ ensure_env() {
         venv_dir="$(cd "$here/../../.." && pwd)/.venv"
     elif [[ ! -x "$venv_dir/bin/python" && -x "$here/../../../training/.venv/bin/python" ]]; then
         venv_dir="$(cd "$here/../../.." && pwd)/training/.venv"
+    elif [[ ! -x "$venv_dir/bin/python" ]]; then
+        local common_git common_root
+        common_git="$(git -C "$here" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+        if [[ -n "$common_git" ]]; then
+            common_root="$(cd "$common_git/.." && pwd)"
+            if [[ -x "$common_root/.venv/bin/python" ]]; then
+                venv_dir="$common_root/.venv"
+            fi
+        fi
     fi
 
     if [[ ! -x "$venv_dir/bin/python" ]]; then
