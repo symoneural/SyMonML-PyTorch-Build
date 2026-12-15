@@ -595,6 +595,8 @@ class SymonOAuthBroker:
             return
 
         if op == "shred":
+            self._stop_event.set()
+            self.vault.shred_all()
             self._send(conn, {"ok": True, "shredded": True})
             threading.Thread(target=self.shred_and_stop, daemon=True).start()
             return
@@ -621,6 +623,7 @@ class SymonOAuthBroker:
     def shred_and_stop(self) -> None:
         with self._shred_lock:
             self._stop_event.set()
+            self.vault.shred_all()
             sock = self._server_sock
             self._server_sock = None
             if sock is not None:
@@ -633,7 +636,6 @@ class SymonOAuthBroker:
                     self.socket_path.unlink()
             except OSError:
                 pass
-            self.vault.shred_all()
             self._done_event.set()
 
 
