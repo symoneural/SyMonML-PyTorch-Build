@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from engine.api.hooks.custom_mcp_oauth import client_metadata_document
 from engine.api.hooks.custom_mcp_service import CustomMcpError
-from engine.api.schemas import CustomMcpServerCreateRequest, CustomMcpServerUpdateRequest
+from engine.api.schemas import CustomMcpPreviewRequest, CustomMcpServerCreateRequest, CustomMcpServerUpdateRequest
 
 CHAT_RETURN_PATH = "/symonchat/"
 
@@ -49,6 +49,13 @@ def build_router(rt: Any) -> APIRouter:
             client_metadata_document(_svc().base),
             headers={"Cache-Control": "public, max-age=3600"},
         )
+
+    @router.post("/api/chat/custom-mcp/preview")
+    def custom_mcp_preview(
+        req: CustomMcpPreviewRequest, user: dict[str, Any] = Depends(rt.require_logged_in_user)
+    ) -> dict[str, Any]:
+        """The '+' on a connector: find it and return the provider's own words as a connect card."""
+        return _user_errors(lambda: {"ok": True, **_svc().preview_service(service=req.service, url=req.url)})
 
     @router.get("/api/chat/custom-mcp/servers")
     def custom_mcp_list(user: dict[str, Any] = Depends(rt.require_logged_in_user)) -> dict[str, Any]:

@@ -13,7 +13,7 @@ import CreditsDialog from "../components/CreditsDialog.jsx";
 import HistoryDialog from "../components/HistoryDialog.jsx";
 import ApiKeysDialog from "../components/ApiKeysDialog.jsx";
 import SymonDotDialog from "../components/SymonDotDialog.jsx";
-import PluginPickerDialog from "../components/PluginPickerDialog.jsx";
+import ToolsPage from "../components/ToolsPage.jsx";
 import {
   IconBrandGlyph,
   IconChat,
@@ -1512,7 +1512,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
           </div>
         </AppShell>
 
-        <PluginPickerDialog
+        <ToolsPage
           open={pluginsOpen}
           onClose={() => setPluginsOpen(false)}
           authenticated={false}
@@ -2481,7 +2481,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         onBalanceChange={(bal) => setWallet((prev) => ({ ...prev, balance_tokens: bal }))}
       />
 
-      <PluginPickerDialog
+      <ToolsPage
         open={pluginsOpen}
         onClose={() => setPluginsOpen(false)}
         authenticated={Boolean(user)}

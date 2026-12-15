@@ -3,7 +3,7 @@ import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
 import SiteDrawerNav, { PublicBottomBar, PublicTopRight } from "../components/SiteDrawerNav.jsx";
 import ChatComposer from "../components/ChatComposer.jsx";
 import CreditsDialog, { DEFAULT_PURCHASE_OPTIONS } from "../components/CreditsDialog.jsx";
-import PluginPickerDialog from "../components/PluginPickerDialog.jsx";
+import ToolsPage from "../components/ToolsPage.jsx";
 import { IconBrandGlyph } from "../components/Icons.jsx";
 import { handleLinkClick, navigateTo } from "../nav/destinations.js";
 import { reqJson } from "../utils/api.js";
@@ -302,7 +302,7 @@ export default function LandingPage({ view = "overview" }) {
             </div>
           </div>
 
-          <PluginPickerDialog
+          <ToolsPage
             open={pluginsOpen}
             onClose={() => setPluginsOpen(false)}
             authenticated={Boolean(user)}

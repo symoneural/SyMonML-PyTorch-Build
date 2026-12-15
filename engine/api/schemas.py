@@ -269,6 +269,11 @@ class CustomMcpServerUpdateRequest(BaseModel):
     enabled: bool
 
 
+class CustomMcpPreviewRequest(BaseModel):
+    service: str = Field(default="", max_length=80)
+    url: str = Field(default="", max_length=500)
+
+
 class OpenMcpBudgetUpdateRequest(BaseModel):
     max_calls_per_turn: int | None = Field(default=None, ge=1, le=12)
     max_exposed_tools: int | None = Field(default=None, ge=1, le=20)
