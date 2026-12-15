@@ -31,7 +31,7 @@
 
 ## 3. Promotion Criteria for Future Model Upgrades
 
-Before swapping `Symon 27B` out of production, any candidate model or quantization must be benchmarked against [measure_baselines.py] and satisfy:
+Before swapping `Symon 27B` out of production, any candidate model or quantization must be benchmarked against the baseline (`training/symon-27b/production_baseline.json` via `training/symon-27b/benchmark_symon27b.py` and `tests/benchmarks/stress_test_commercial.py`) and satisfy:
 1. **Direct TTFT & Throughput:** `p50 TTFT <= 0.30s` and sustained decode `>= 40 tok/s` on single-GPU serving without starving `SSD-1B` disc handoffs.
 2. **Reasoning & Tool Fidelity:** `12/12` pass on [benchmark_symon27b.py](file:///home/google/SymonStack/training/symon-27b/benchmark_symon27b.py), verified Open MCP structured tool invocation, and accurate `Direct` / `Moderate` / `High` / `Ultra` separation.
 3. **Concurrency & Billing Parity:** `100%` HTTP 200 under 3-user concurrent load and zero atomic reservation drift across partial streams and GPU swaps.

@@ -15,6 +15,7 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -28,9 +29,26 @@ OUT_CHECKLIST = DOCS_DIR / "TOOL-AUTHORIZATION-CHECKLIST.md"
 _TOKEN_RE = re.compile(r"\$\{([^}]+)\}")
 
 
+def _runtime_roots() -> list[Path]:
+    roots = [REPO_ROOT]
+    if REPO_ROOT.parent.name == ".worktrees":
+        roots.append(REPO_ROOT.parent.parent)
+    return roots
+
+
+def _find_runtime(rel_path: str) -> Path | None:
+    for base in _runtime_roots():
+        cand = base / rel_path
+        if cand.exists():
+            return cand
+    return None
+
+
 def _probe_cmd(cmd: list[str], pat: str = r"([^\n]+)") -> tuple[bool, str]:
-    exe = shutil.which(cmd[0])
-    if not exe and not os.path.isabs(cmd[0]):
+    if os.path.isabs(cmd[0]):
+        if not (os.path.isfile(cmd[0]) and os.access(cmd[0], os.X_OK)):
+            return False, "not_installed"
+    elif not shutil.which(cmd[0]):
         return False, "not_installed"
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
@@ -38,12 +56,14 @@ def _probe_cmd(cmd: list[str], pat: str = r"([^\n]+)") -> tuple[bool, str]:
         m = re.search(pat, txt)
         ver = m.group(1).strip() if m else (txt.splitlines()[0].strip() if txt else "installed")
         return True, ver[:120]
+    except FileNotFoundError:
+        return False, "not_installed"
     except Exception:
         return True, "installed (version probe timeout)"
 
 
 def _pip_versions() -> dict[str, str]:
-    py = REPO_ROOT / ".venv" / "bin" / "python"
+    py = _find_runtime(".venv/bin/python") or Path(sys.executable)
     if not py.is_file():
         return {}
     try:
@@ -92,7 +112,9 @@ def _collect_host_probes() -> tuple[dict[str, tuple[bool, str]], dict[str, str],
 
     swift_bin = str(Path.home() / ".local/share/swiftly/toolchains/6.4.0/usr/bin/swift")
     node_bin = "/usr/local/bin/node"
-    vite_bin = str(REPO_ROOT / "portal/web/node_modules/.bin/vite")
+    vite_path = _find_runtime("portal/web/node_modules/.bin/vite")
+    llama_server_path = _find_runtime("engine/cpp/build/bin/llama-server")
+    pytest_path = _find_runtime(".venv/bin/pytest") or Path(sys.executable).with_name("pytest")
 
     probes = {
         "git": _probe_cmd(["git", "--version"]),
@@ -138,7 +160,7 @@ def _collect_host_probes() -> tuple[dict[str, tuple[bool, str]], dict[str, str],
         "agy": _probe_cmd([str(Path.home() / ".local/bin/agy"), "--version"]),
         "claude": _probe_cmd([str(Path.home() / ".local/bin/claude"), "--version"]),
         "codex": _probe_cmd([str(Path.home() / ".local/bin/codex"), "--version"]),
-        "llama_server": (Path(REPO_ROOT / "engine/cpp/build/bin/llama-server").exists(), "llama.cpp native sm_120a (b12909-lineage / built local)"),
+        "llama_server": (llama_server_path is not None, "llama.cpp native sm_120a (b12909-lineage / built local)"),
         "debootstrap": _probe_cmd(["debootstrap", "--version"]),
         "lb": _probe_cmd(["lb", "--version"]),
         "bitbake": _probe_cmd(["bitbake", "--version"]),
@@ -151,8 +173,8 @@ def _collect_host_probes() -> tuple[dict[str, tuple[bool, str]], dict[str, str],
         "cosign": _probe_cmd(["cosign", "version"]),
         "scorecard": _probe_cmd(["scorecard", "version"]),
         "k6": _probe_cmd(["k6", "version"]),
-        "vite": _probe_cmd([vite_bin, "--version"]) if Path(vite_bin).exists() else (False, "not_installed"),
-        "pytest": _probe_cmd([str(REPO_ROOT / ".venv/bin/pytest"), "--version"]),
+        "vite": _probe_cmd([str(vite_path), "--version"]) if vite_path is not None else (False, "not_installed"),
+        "pytest": _probe_cmd([str(pytest_path), "--version"]),
         "playwright_cli": _probe_cmd(["playwright", "--version"]),
         "xcodebuild": (False, "not_installed (macOS required)"),
     }

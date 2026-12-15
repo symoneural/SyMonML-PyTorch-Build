@@ -7,7 +7,7 @@
 
 ## 1. Separated Application Architecture
 
-All shared networking, SSE streaming, customer wallet/auth/feedback types, and admin telemetry models live in `portal/app/apple/SymonKit` and `portal/app/apple/SymonInference`.
+All shared networking, SSE streaming, customer wallet/auth/feedback types, and admin telemetry models live in `portal/app/apple/SymonKit` (`Sources/SymonKit` and `Sources/SymonInference`).
 
 | App | Source Directory | Bundle ID | Audience | Build Output (`scripts/build_apple_apps.sh`) |
 | --- | --- | --- | --- | --- |
@@ -67,7 +67,7 @@ All shared networking, SSE streaming, customer wallet/auth/feedback types, and a
 On the Symon host (`Linux x86_64`), both IPAs build cleanly via Swift 6.4 + `xtool`:
 
 ```bash
-bash /home/google/SymonStack/.worktrees/dev-apps/scripts/build_apple_apps.sh
+bash /home/google/SymonStack/scripts/build_apple_apps.sh
 ```
 
 Note that Linux `xtool` bundles `iPhoneOS27.2.sdk` without the `_PhotosUI_SwiftUI` cross-import overlay (`PhotosPicker`), so `PublicToolsAndSuggestViews.swift` intentionally wraps UIKit/PhotosUI `PHPickerViewController` (`SigilPhotoPicker`) for cross-compilation compatibility on both Xcode (macOS) and `xtool` (Linux). For signed TestFlight / App Store uploads (`.xcarchive` + notarized upload via `xcrun altool` / `Transporter`), run final Release archiving on macOS Xcode or Apple-signed `xtool` profile.

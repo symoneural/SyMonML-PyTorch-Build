@@ -33,7 +33,7 @@ Retrieved directly via public `itunes.apple.com/us/rss/` JSON endpoints:
 
 | Internal Asset / Reference | Source Location | Reused In |
 | :--- | :--- | :--- |
-| **`SymonKit` + `SymonInference` + `SymonPalette`** | `.worktrees/app-factory/portal/app/apple/SymonKit/` | All App Factory iOS/iPadOS targets (editorial charcoal palette, TLS/loopback endpoint normalization, customer auth, SSE streaming, `/api/ravencalc`, `/api/sigils`, `/api/feedback`). |
+| **`SymonKit` + `SymonInference` + `SymonPalette`** | `portal/app/apple/SymonKit/` | All App Factory iOS/iPadOS targets (editorial charcoal palette, TLS/loopback endpoint normalization, customer auth, SSE streaming, `/api/ravencalc`, `/api/sigils`, `/api/feedback`). |
 | **Sigils Matte Algorithm (`engine/app/sigils/matte.py`)** | Flood-fill border connectivity + 1px edge choke + straight-color despill + near/far feather + `subject_fraction` check | Ported directly into pure Swift `SigilMatteEngine` inside **SigilCraft** (100% offline capable + optional `/api/sigils/*` cloud render). |
 | **RavenCalc Symbolic Engine (`engine/app/ravencalc/`)** | SymPy symbolic differentiation/integration/limits/series/solving + derivation steps | Paired with pure Swift local solver inside **SpecBench** + **RavenCalc** upgrades (`PrivacyInfo.xcprivacy`). |
 | **Google Drive / `SymonCloud/KEEP/` References** | `APIREVSwift62`, `ComfySwiftSDK`, `symon-old-SyMobile-main`, `Streamer` clean-room EPG/HLS design (excluding GPL `symon-tv-scripts` & `SymonRemix` GPL files) | Informs clean-room networking patterns, media guide metadata organizer concepts, and creator export tools without copying any copyleft code. |

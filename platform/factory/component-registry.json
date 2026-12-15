@@ -10,10 +10,10 @@
         "portal/web/src/components/RichMessageRenderer.jsx"
       ],
       "apple_sources": [
-        ".worktrees/dev-apps/portal/app/apple/SymonKit/Sources/SymonInference/SymonInference.swift"
+        "portal/app/apple/SymonKit/Sources/SymonInference/SymonInference.swift"
       ],
       "android_sources": [
-        "portal/app/android/SymonTV/app/src/main/java"
+        "portal/app/android/SymonTV/app/src/main/kotlin"
       ]
     },
     {
@@ -31,7 +31,7 @@
         "bridges/sdks/python/",
         "bridges/sdks/ts/",
         "bridges/sdks/rs/",
-        ".worktrees/dev-apps/portal/app/apple/SymonKit/"
+        "portal/app/apple/SymonKit/"
       ]
     },
     {
@@ -92,6 +92,24 @@
         "scripts/deploy-react-flask.sh",
         "scripts/install_ios_portfolio.sh",
         "scripts/symoncloud_storage.sh"
+      ]
+    },
+    {
+      "id": "linux_distro_build",
+      "name": "Isolated Debian Live-Build & Yocto Scarthgap Distribution Assets",
+      "sources": [
+        "platform/linux/workstation-packages.list",
+        "platform/linux/server-packages.list",
+        "platform/linux/meta-symoneural-layer.conf"
+      ]
+    },
+    {
+      "id": "docs_and_reproducibility",
+      "name": "Authoritative Architecture Ledger, Capability Catalog & Reproducible Spec Tooling",
+      "sources": [
+        "docs/ARCHITECTURAL-COVERAGE-REGISTER.md",
+        "platform/registry/build_platform_catalog.py",
+        "platform/registry/capabilities_seed.json"
       ]
     }
   ]
