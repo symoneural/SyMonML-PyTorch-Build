@@ -196,6 +196,8 @@ class ArchitectureGovernanceTests(unittest.TestCase):
             for fname in ("CLAUDE.md", "GEMINI.md")
             for p in REPO_ROOT.rglob(fname)
             if ".git" not in p.parts
+            and ".worktrees" not in p.parts
+            and ".venv" not in p.parts
             and "node_modules" not in p.parts
             and "engine/cpp/src" not in p.as_posix()
         ]
