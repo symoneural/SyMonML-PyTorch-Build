@@ -267,6 +267,46 @@ async def audit_signed_in(audit: SiteAudit, email: str, password: str) -> None:
             await audit.goto(cdp, "/symonchat/")
             await audit.check(cdp, f"chat empty [{vp}]")
 
+            if vp == "phone":
+                # The phone menu: the GPU card must not squeeze the navigation out of view. Checked at the height
+                # Safari leaves with its toolbars showing (~664 px on a 6.1" iPhone), where the squeeze showed up.
+                # The squeeze happens with the model loaded (full meters), so the card is fed a loaded reading.
+                loaded = await cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": """
+                  (() => {
+                    const real = window.fetch.bind(window);
+                    window.fetch = (url, opts) => String(url).includes('/api/public/gpu-status')
+                      ? Promise.resolve(new Response(JSON.stringify({ok: true, name: 'RTX 5070 Ti', vram_used_mib: 14950,
+                          vram_total_mib: 16303, util_pct: 97, temp_c: 61, power_w: 280, power_limit_w: 330}),
+                          {headers: {'Content-Type': 'application/json'}}))
+                      : real(url, opts);
+                  })();"""})
+                await cdp.call("Emulation.setDeviceMetricsOverride",
+                               {"width": 390, "height": 664, "deviceScaleFactor": 2, "mobile": True})
+                await audit.goto(cdp, "/symonchat/", settle=1.5)
+                await cdp.eval("document.getElementById('btn-mobile-rail')?.click()")
+                await asyncio.sleep(0.6)
+                room = await cdp.eval("""(() => {
+                  const drawer = document.querySelector('.side-drawer');
+                  const body = drawer?.querySelector('.drawer-body');
+                  const calc = drawer?.querySelector('[data-nav-id="ravencalc"]');
+                  if (!drawer || !body || !calc) return null;
+                  const b = body.getBoundingClientRect(), c = calc.getBoundingClientRect();
+                  return { bodyShare: b.height / drawer.getBoundingClientRect().height,
+                           calcVisible: c.top >= b.top && c.bottom <= b.bottom };
+                })()""")
+                if not room:
+                    audit._add("phone menu [phone]", "flow_failed", ".side-drawer", "menu or its RavenCalc link did not render")
+                elif room["bodyShare"] < 0.6 or not room["calcVisible"]:
+                    audit._add("phone menu [phone]", "content_clipped", ".drawer-body",
+                               f"navigation gets {room['bodyShare']:.0%} of the menu; RavenCalc visible without scrolling: {room['calcVisible']}")
+                await audit.check(cdp, "phone menu open [phone]")
+                await cdp.eval("document.querySelector('.drawer-close-btn')?.click()")
+                await cdp.call("Page.removeScriptToEvaluateOnNewDocument", {"identifier": loaded["identifier"]})
+                w, h, mobile = VIEWPORTS["phone"]
+                await cdp.call("Emulation.setDeviceMetricsOverride",
+                               {"width": w, "height": h, "deviceScaleFactor": 2, "mobile": mobile})
+                await asyncio.sleep(0.3)
+
             # Seed a conversation with the content that breaks narrow screens, then audit it.
             conv = [{"id": "c_audit", "title": "audit", "messages": [
                 {"role": "user", "content": "What's a good integral to test the calculator?"},

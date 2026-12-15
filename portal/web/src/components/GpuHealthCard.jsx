@@ -93,6 +93,11 @@ export default function GpuHealthCard() {
 
   const vramUsedGiB = gpu.vram_used_mib != null ? (gpu.vram_used_mib / 1024).toFixed(1) : null;
   const vramTotalGiB = gpu.vram_total_mib != null ? (gpu.vram_total_mib / 1024).toFixed(1) : null;
+  // Under 1 GiB in use means the model is not on the GPU: it loads with the first message.
+  const standby = gpu.vram_used_mib != null && gpu.vram_used_mib < 1024;
+  const summary = standby
+    ? `Loads on first message · ${gpu.temp_c != null ? `${gpu.temp_c}°C` : "—"}`
+    : `${vramUsedGiB ?? "—"} / ${vramTotalGiB ?? "—"} GiB · ${gpu.util_pct ?? "—"}% · ${gpu.temp_c ?? "—"}°C`;
   const power = gpu.power_w != null ? Math.round(gpu.power_w) : null;
   const powerLimit = gpu.power_limit_w != null ? Math.round(gpu.power_limit_w) : null;
 
@@ -100,16 +105,25 @@ export default function GpuHealthCard() {
     <button
       type="button"
       className="gpu-card"
-      data-gpu-state="live"
+      data-gpu-state={standby ? "standby" : "live"}
       aria-expanded={String(expanded)}
-      title="Live telemetry from the physical GPU running Symon. Click for details."
+      title={
+        standby
+          ? "Symon is on standby: the model loads onto this GPU with the first message. Click for details."
+          : "Live telemetry from the physical GPU running Symon. Click for details."
+      }
       onClick={() => setExpanded((v) => !v)}
     >
       <div className="gpu-card-head">
-        <span className="gpu-dot gpu-dot-live" />
+        <span className={`gpu-dot ${standby ? "gpu-dot-standby" : "gpu-dot-live"}`} />
         <span className="gpu-card-title">{gpu.name}</span>
-        <span className="gpu-card-live mono">LIVE</span>
+        <span className={`gpu-card-live mono ${standby ? "is-standby" : ""}`}>{standby ? "STANDBY" : "LIVE"}</span>
       </div>
+      <div className="gpu-card-summary mono">{summary}</div>
+      {standby && !expanded ? (
+        <div className="gpu-card-note">Symon loads on the first message.</div>
+      ) : (
+      <>
       <Meter
         label="VRAM"
         value={vramUsedGiB != null ? Number(vramUsedGiB) : null}
@@ -121,6 +135,8 @@ export default function GpuHealthCard() {
       />
       <Meter label="Load" value={gpu.util_pct} max={100} unit="%" warnAt={101} hotAt={101} />
       <Meter label="Temp" value={gpu.temp_c} max={90} unit="°C" warnAt={75} hotAt={84} toneValue={gpu.temp_c} />
+      </>
+      )}
       {expanded && (
         <dl className="gpu-card-details mono">
           <div>
