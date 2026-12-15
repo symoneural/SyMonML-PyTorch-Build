@@ -90,7 +90,7 @@ class PortalTests(unittest.TestCase):
         self.assertNotIn("private.example.test", str(data))
         self.assertNotIn(REMOTE["upstream"], str(data))
         self.assertNotIn("target_url", self.client.get("/api/auth/me").text)
-        self.assertEqual(self.launch("ravencalc").json(), {"url": "/ravencalc/"})
+        self.assertEqual(self.launch("ravencalc").json(), {"url": "/calculate/"})
         self.assertEqual(self.launch("symonchat").json(), {"url": "/symonchat/"})
         other, _ = self.auth.register_customer("other@example.test", "fixture-pass")
         self.client.cookies.set(SESSION_COOKIE_NAME, other)
@@ -188,8 +188,8 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(self.launch("symonchat").status_code, 404)
 
     def test_staged_local_grant_enforcement_for_ravencalc_api(self):
-        from hooks.billing_hook import BillingLedgerHook
-        from engine.app import ravencalc as rc_mod, register_app_routers
+        from engine.api.hooks.billing_hook import BillingLedgerHook
+        from engine.api.routes.apps import build_router as build_apps_router
 
         with tempfile.TemporaryDirectory() as td:
             billing = BillingLedgerHook(Path(td) / "billing.sqlite")
@@ -200,15 +200,14 @@ class PortalTests(unittest.TestCase):
                 ADMIN_TOKEN="test-only",
                 REQUIRE_AUTH_ENV=True,
                 _customer_chat_enabled=lambda: True,
+                apps_status=lambda: {},
             )
             rt._extract_session_user = partial(dependencies.extract_session_user, rt)
             vars(rt).update(dependencies.make_auth_dependencies(rt))
             rc_app = FastAPI()
-            register_app_routers(rc_app)
-            rc_mod.set_request_guard(dependencies.make_ravencalc_guard(rt))
+            rc_app.include_router(build_apps_router(rt))
             client = TestClient(rc_app)
             self.addCleanup(client.close)
-            self.addCleanup(rc_mod.set_request_guard, None)
             client.cookies.set(SESSION_COOKIE_NAME, self.token)
             body = {"operation": "differentiate", "expression": "x**3", "variable": "x"}
 

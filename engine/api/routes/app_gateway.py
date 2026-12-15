@@ -5,8 +5,8 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
-from hooks.app_hosts import is_hosted
-from hooks.auth_hook import SESSION_COOKIE_NAME
+from engine.api.hooks.app_hosts import is_hosted
+from engine.api.hooks.auth_hook import SESSION_COOKIE_NAME
 
 
 def build_router(rt: Any) -> APIRouter:

@@ -70,7 +70,7 @@ def active_context_window(cpp_state: dict[str, Any] | None = None) -> int:
     KV pool across 2 slots (8,192 guaranteed per concurrent slot). Never over-advertise
     the raw pool total as per-slot capacity when parallel slots > 1.
     """
-    from hooks.cpp_stdio_client import DEFAULT_CPP_CTX_SIZE, DEFAULT_CPP_PARALLEL
+    from engine.api.hooks.cpp_stdio_client import DEFAULT_CPP_CTX_SIZE, DEFAULT_CPP_PARALLEL
 
     if isinstance(cpp_state, dict):
         try:
@@ -269,9 +269,13 @@ def make_ravencalc_guard(rt: Any):
                 raise HTTPException(status_code=503, detail=CUSTOMER_CHAT_OFF_MESSAGE)
             if not is_admin and os.environ.get("SYMON_PORTAL_ENFORCE_LOCAL_GRANTS", "0") == "1":
                 if user.get("session_id"):
-                    allowed = "/ravencalc" in rt.auth_hook.account_app_grants(user["id"], user["session_id"])
+                    grants = rt.auth_hook.account_app_grants(user["id"], user["session_id"])
+                    allowed = bool({"/ravencalc", "/calculate"} & grants)
                 else:
-                    allowed = bool(rt.auth_hook.check_route_access("/ravencalc", user).get("allowed"))
+                    allowed = bool(
+                        rt.auth_hook.check_route_access("/ravencalc", user).get("allowed")
+                        or rt.auth_hook.check_route_access("/calculate", user).get("allowed")
+                    )
                 if not allowed:
                     raise HTTPException(status_code=403, detail="RavenCalc is not enabled for this account.")
         rl_key = f"u:{user['id']}" if user else f"ip:{client_ip}"

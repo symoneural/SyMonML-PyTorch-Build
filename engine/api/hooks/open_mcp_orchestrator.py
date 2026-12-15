@@ -117,7 +117,7 @@ def run_model_controlled_mcp(
             }
         )
 
-    from hooks.cpp_openweight import _normalize_reasoning, classify_adaptive_reasoning
+    from engine.api.hooks.cpp_openweight import _normalize_reasoning, classify_adaptive_reasoning
 
     r_on, _, _ = _normalize_reasoning(req_payload)
     if r_on is True:

@@ -221,7 +221,7 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
 
         # 90 req/min rate limit -> 429 with zero debit
         import time as _time
-        import dependencies as api_deps
+        import engine.api.dependencies as api_deps
         rl_key = f"u:{cust['id']}"
         now_m = _time.monotonic()
         with api_deps._RAVEN_RL_LOCK:
@@ -238,23 +238,23 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
                 api_deps._RAVEN_RATE_HITS[rl_key].extend(orig_hits)
 
     def test_02b_ravencalc_and_calculate_redirects_exact_location_encoded_repeated_params(self) -> None:
-        """Canonical /ravencalc/ with 301 aliases /ravencalc, /calculate, /calculate/ preserving encoded & repeated query params."""
+        """Canonical /calculate/ with 301 aliases /calculate, /ravencalc, /ravencalc/ preserving encoded & repeated query params."""
         import portal.flask_app as pf
 
         fc = pf.app.test_client()
         qs = "expr=x%2B1&tag=a&tag=b&note=hello%20world"
-        for src in ("/ravencalc", "/calculate", "/calculate/"):
+        for src in ("/calculate", "/ravencalc", "/ravencalc/"):
             r_bare = fc.get(src, follow_redirects=False)
             self.assertEqual(r_bare.status_code, 301, f"{src} should 301")
-            self.assertEqual(r_bare.headers.get("Location"), "/ravencalc/")
+            self.assertEqual(r_bare.headers.get("Location"), "/calculate/")
 
             r_qs = fc.get(f"{src}?{qs}", follow_redirects=False)
             self.assertEqual(r_qs.status_code, 301, f"{src}?{qs} should 301")
-            self.assertEqual(r_qs.headers.get("Location"), f"/ravencalc/?{qs}")
+            self.assertEqual(r_qs.headers.get("Location"), f"/calculate/?{qs}")
 
-        # Canonical /ravencalc/ serves directly with 200 (zero redirect loop) when dist is present
+        # Canonical /calculate/ serves directly with 200 (zero redirect loop) when dist is present
         if (pf.WEB_DIST_DIR / "index.html").is_file():
-            r_final = fc.get(f"/ravencalc/?{qs}", follow_redirects=False)
+            r_final = fc.get(f"/calculate/?{qs}", follow_redirects=False)
             self.assertEqual(r_final.status_code, 200)
             self.assertIn(b'id="root"', r_final.data)
 

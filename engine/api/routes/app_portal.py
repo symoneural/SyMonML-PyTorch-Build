@@ -10,8 +10,8 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from engine.app.first_party_registry import list_first_party_apps
-from hooks.app_hosts import launch_remote, remote_apps
-from hooks.auth_schema import INITIAL_ROUTES
+from engine.api.hooks.app_hosts import launch_remote, remote_apps
+from engine.api.hooks.auth_schema import INITIAL_ROUTES
 from shared.app_ids import APP_ID, LOCAL_IDS
 
 
@@ -68,7 +68,10 @@ def _catalog(rt: Any, user: dict[str, Any]) -> list[dict[str, Any]]:
         })
     for spec in list_first_party_apps():
         app_id = spec["app_id"]
-        if app_id in _LOCAL_PATHS and _LOCAL_PATHS[app_id].rstrip("/") in private:
+        if app_id in _LOCAL_PATHS:
+            grant_slugs = {_LOCAL_PATHS[app_id].rstrip("/"), f"/{app_id}"}
+            if not (grant_slugs & private):
+                continue
             caps = list(spec.get("capabilities") or ["algebra", "calculus", "steps", "graphing"])
             apps.append({
                 "id": app_id,

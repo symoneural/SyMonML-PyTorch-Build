@@ -383,6 +383,148 @@ class MemoryRagAndMcpControlledFixtureTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build_uds_chat_payload(prompt="Hi", model="symon-27b", reasoning_effort="unsupported_tier")
 
+    def test_08_auto_vram_fit_argv_sse_error_surfacing_and_backup_overrides(self) -> None:
+        from engine.api.hooks import backup_hook, cpp_stdio_client
+        from engine.api.routes.chat_backends import handle_cpp_backend
+        from engine.api.schemas import ChatCompletionRequest
+
+        fake_bin = self.tmp / "symon-stdio"
+        fake_bin.write_bytes(b"#!/bin/sh\n")
+        fake_model = self.tmp / "Symon-27B-IQ4_XS.gguf"
+        fake_model.write_bytes(b"GGUF")
+        client = cpp_stdio_client.StdioEngineClient(bin_path=fake_bin)
+
+        # 1. Default / legacy 999 / auto -> enables --fit on (avoids NORMAL-mode desktop OOM)
+        for ngl_val in (None, "auto", "999"):
+            with _EnvGuard(
+                {
+                    "SYMON_GGUF_MODEL": str(fake_model),
+                    "SYMON_DISABLE_MMPROJ": "1",
+                    "CPP_GPU_LAYERS": ngl_val,
+                    "CPP_AUTO_FIT": "1",
+                    "CPP_FIT_TARGET_MIB": "384",
+                    "CPP_CTX_SIZE": "16384",
+                }
+            ):
+                argv = client._build_argv(fake_model)
+                self.assertIn("--fit", argv)
+                self.assertEqual(argv[argv.index("--fit") + 1], "on")
+                self.assertEqual(argv[argv.index("--fit-target") + 1], "384")
+                self.assertEqual(argv[argv.index("--fit-ctx") + 1], "8192")
+                self.assertNotIn("--n-gpu-layers", argv)
+
+        # 2. Explicit manual layer count & CPU-only mode keep --fit off + exact --n-gpu-layers
+        with _EnvGuard({"SYMON_DISABLE_MMPROJ": "1", "CPP_GPU_LAYERS": "48", "CPP_AUTO_FIT": "1"}):
+            argv = client._build_argv(fake_model)
+            self.assertEqual(argv[argv.index("--fit") + 1], "off")
+            self.assertEqual(argv[argv.index("--n-gpu-layers") + 1], "48")
+
+        with _EnvGuard({"SYMON_DISABLE_MMPROJ": "1", "CPP_GPU_LAYERS": "0"}):
+            argv = client._build_argv(fake_model)
+            self.assertEqual(argv[argv.index("--fit") + 1], "off")
+            self.assertEqual(argv[argv.index("--n-gpu-layers") + 1], "0")
+            self.assertIn("--no-kv-offload", argv)
+
+        with _EnvGuard({"SYMON_DISABLE_MMPROJ": "1", "CPP_GPU_LAYERS": "999", "CPP_AUTO_FIT": "0"}):
+            argv = client._build_argv(fake_model)
+            self.assertEqual(argv[argv.index("--fit") + 1], "off")
+            self.assertEqual(argv[argv.index("--n-gpu-layers") + 1], "999")
+
+        with _EnvGuard({"CPP_AUTO_FIT": "maybe"}):
+            with self.assertRaises(cpp_stdio_client.StdioEngineError):
+                client.resolve_runtime_config(fake_model, strict=True)
+
+        # 3. SSE stream error surfaces structured error chunk + [DONE] and releases ticket & billing
+        released: dict[str, Any] = {"q": False, "billing": None}
+
+        class _FakeTicket:
+            granted = True
+            def wait_slice(self, timeout_sec: float = 1.0) -> bool:
+                return True
+            def release(self) -> None:
+                released["q"] = True
+            def snapshot(self) -> dict[str, Any]:
+                return {}
+
+        class _FakeGuard:
+            def enter(self, *args: Any, **kwargs: Any) -> _FakeTicket:
+                return _FakeTicket()
+
+        class _FakeBilling:
+            debited = False
+            meter_user = None
+            def settle(self, *args: Any, **kwargs: Any) -> None:
+                return None
+            def release(self, reason: str = "") -> None:
+                released["billing"] = reason
+
+        class _FakeRt:
+            chat_queue_guard = _FakeGuard()
+            @staticmethod
+            def run_model_controlled_mcp(*args: Any, **kwargs: Any) -> dict[str, Any]:
+                raise cpp_stdio_client.StdioEngineError("cudaMalloc failed: out of memory")
+            @staticmethod
+            def cpp_chat_completion(*args: Any, **kwargs: Any) -> dict[str, Any]:
+                raise AssertionError("not called")
+            @staticmethod
+            def cpp_chat_completion_stream(*args: Any, **kwargs: Any) -> Any:
+                raise AssertionError("not called")
+
+        req = ChatCompletionRequest(messages=[{"role": "user", "content": "hey test"}], stream=True)
+        resp = handle_cpp_backend(
+            _FakeRt(),
+            req=req,
+            user=None,
+            is_admin_caller=True,
+            billing=_FakeBilling(),
+            cpp_label="Symon 27B",
+            prompt_est=10,
+            last_user_raw="hey test",
+            open_mcp_active=True,
+            open_mcp_gw=None,
+            mcp_privacy="standard",
+        )
+
+        async def _collect() -> list[str]:
+            out: list[str] = []
+            async for part in resp.body_iterator:
+                out.append(part.decode("utf-8") if isinstance(part, (bytes, bytearray)) else str(part))
+            return out
+
+        import asyncio
+        events = asyncio.run(_collect())
+        joined = "".join(events)
+        self.assertIn('"status": 503', joined)
+        self.assertIn("GPU memory", joined)
+        self.assertIn("data: [DONE]", joined)
+        self.assertTrue(released["q"])
+        self.assertEqual(released["billing"], "stream_aborted_empty")
+
+        # 4. backup_hook.discover_databases() honors all 8 DB env overrides
+        db_dir = self.tmp / "custom_dbs"
+        db_dir.mkdir(exist_ok=True)
+        env_map: dict[str, str] = {}
+        expected_paths: set[Path] = set()
+        for key in (
+            "SYMON_AUTH_DB",
+            "SYMON_BILLING_DB",
+            "SYMON_FEEDBACK_DB",
+            "SYMON_DOT_DB",
+            "SYMON_IDE_DB",
+            "SYMON_MEMORY_DB",
+            "SYMON_USER_MEMORY_DB",
+            "SYMON_OPEN_MCP_CACHE_DB",
+        ):
+            p = (db_dir / f"{key.lower()}.sqlite3").resolve()
+            p.write_bytes(b"")
+            env_map[key] = str(p)
+            expected_paths.add(p)
+        empty_data = self.tmp / "empty_data"
+        empty_data.mkdir(exist_ok=True)
+        with _EnvGuard(env_map):
+            found = set(backup_hook.discover_databases(empty_data))
+        self.assertEqual(found, expected_paths)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

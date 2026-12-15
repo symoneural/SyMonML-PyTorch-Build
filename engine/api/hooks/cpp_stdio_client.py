@@ -20,7 +20,16 @@ DEFAULT_MODEL = Path("/home/google/.cache/symon-preview-models/Symon-27B-IQ4_XS.
 DEFAULT_MMPROJ = Path("/home/google/.cache/symon-preview-models/mmproj-BF16.gguf")
 
 
-<<<<<<< HEAD
+DEFAULT_CPP_CTX_SIZE = 16384
+DEFAULT_CPP_CACHE_RAM_MB = 4096
+MAX_CPP_CACHE_RAM_MB = 32768
+DEFAULT_CPP_PARALLEL = 2
+DEFAULT_CPP_THREADS = 10
+DEFAULT_CPP_THREADS_BATCH = 10
+DEFAULT_CPP_FIT_TARGET_MIB = 384
+MAX_CPP_FIT_TARGET_MIB = 8192
+
+
 def _should_mlock(mode: str | None = None) -> bool:
     """Return True when host DDR4 tensor pinning (`mmap+mlock`) is enabled and permitted."""
     raw = (os.environ.get("CPP_MLOCK", "auto") if mode is None else mode).strip().lower()
@@ -33,14 +42,6 @@ def _should_mlock(mode: str | None = None) -> bool:
     except Exception:
         return False
     return soft == resource.RLIM_INFINITY or soft >= 2 * 1024 * 1024 * 1024
-=======
-DEFAULT_CPP_CTX_SIZE = 16384
-DEFAULT_CPP_CACHE_RAM_MB = 4096
-MAX_CPP_CACHE_RAM_MB = 32768
-DEFAULT_CPP_PARALLEL = 2
-DEFAULT_CPP_THREADS = 10
-DEFAULT_CPP_THREADS_BATCH = 10
->>>>>>> exp/serving-reliability-20261213
 
 
 class StdioEngineError(RuntimeError):
@@ -89,12 +90,31 @@ class StdioEngineClient:
 
     def resolve_runtime_config(self, model_path: Path | None = None, *, strict: bool = True) -> dict[str, Any]:
         """Resolve and validate inference runtime parameters without silent fallbacks."""
-        ngl = _parse_bounded_int("CPP_GPU_LAYERS", 999, min_val=0, max_val=9999)
+        raw_ngl = os.environ.get("CPP_GPU_LAYERS", "").strip().lower()
+        if raw_ngl in ("", "auto"):
+            ngl = 999
+        else:
+            ngl = _parse_bounded_int("CPP_GPU_LAYERS", 999, min_val=0, max_val=9999)
+        auto_fit_raw = os.environ.get("CPP_AUTO_FIT", "1").strip().lower()
+        if auto_fit_raw not in ("0", "1", "true", "false", "on", "off", "yes", "no"):
+            raise StdioEngineError(f"Invalid CPP_AUTO_FIT={auto_fit_raw!r} (expected 0|1|on|off)")
+        auto_fit_enabled = auto_fit_raw in ("1", "true", "on", "yes")
+        # Treat unset / 'auto' / >=999 ("all layers that fit") as dynamic VRAM fit so
+        # desktop NORMAL mode (~1 GiB VRAM used by Xorg/KDE) never OOM-crashes symon-stdio,
+        # while COMPUTE mode automatically offloads 100% of layers onto CUDA.
+        use_auto_fit = auto_fit_enabled and (raw_ngl in ("", "auto") or ngl >= 999)
+        fit_target_mib = _parse_bounded_int(
+            "CPP_FIT_TARGET_MIB",
+            DEFAULT_CPP_FIT_TARGET_MIB,
+            min_val=64,
+            max_val=MAX_CPP_FIT_TARGET_MIB,
+        )
         ctx = _parse_bounded_int("CPP_CTX_SIZE", DEFAULT_CPP_CTX_SIZE, min_val=512, max_val=262144)
         cache_ram = _parse_bounded_int("CPP_CACHE_RAM_MB", DEFAULT_CPP_CACHE_RAM_MB, min_val=0, max_val=MAX_CPP_CACHE_RAM_MB)
         parallel = _parse_bounded_int("CPP_PARALLEL", DEFAULT_CPP_PARALLEL, min_val=1, max_val=16)
         threads = _parse_bounded_int("CPP_THREADS", DEFAULT_CPP_THREADS, min_val=1, max_val=128)
         threads_batch = _parse_bounded_int("CPP_THREADS_BATCH", DEFAULT_CPP_THREADS_BATCH, min_val=1, max_val=128)
+        no_kv_offload = os.environ.get("CPP_NO_KV_OFFLOAD", "0").strip().lower() in ("1", "true", "on", "yes")
         kv_k = os.environ.get("CPP_CACHE_TYPE_K", "q8_0").strip() or "q8_0"
         kv_v = os.environ.get("CPP_CACHE_TYPE_V", "q8_0").strip() or "q8_0"
         flash_attn = os.environ.get("CPP_FLASH_ATTN", "on").strip().lower() or "on"
@@ -119,9 +139,14 @@ class StdioEngineClient:
 
         img_max_tokens = _parse_bounded_int("SYMON_IMAGE_MAX_TOKENS", 1024, min_val=64, max_val=8192)
         slot_n_ctx = max(512, ctx // parallel)
+        fit_ctx = min(ctx, 8192)
         return {
             "model_path": str(model_path) if model_path is not None else "",
             "n_gpu_layers": ngl,
+            "auto_fit": use_auto_fit,
+            "fit_target_mib": fit_target_mib,
+            "fit_ctx": fit_ctx,
+            "no_kv_offload": no_kv_offload or ngl == 0,
             "total_n_ctx": ctx,
             "parallel_slots": parallel,
             "slot_n_ctx": slot_n_ctx,
@@ -143,7 +168,6 @@ class StdioEngineClient:
             str(self.bin_path),
             "--model", str(model_path),
             "--ctx-size", str(cfg["total_n_ctx"]),
-            "--n-gpu-layers", str(cfg["n_gpu_layers"]),
             "--cache-ram", str(cfg["cache_ram_mb"]),
             "--cache-type-k", str(cfg["cache_type_k"]),
             "--cache-type-v", str(cfg["cache_type_v"]),
@@ -154,7 +178,15 @@ class StdioEngineClient:
             "--kv-unified",
             "--jinja",
         ]
-        if cfg["n_gpu_layers"] == 0:
+        if cfg["auto_fit"]:
+            argv.extend([
+                "--fit", "on",
+                "--fit-target", str(cfg["fit_target_mib"]),
+                "--fit-ctx", str(cfg["fit_ctx"]),
+            ])
+        else:
+            argv.extend(["--fit", "off", "--n-gpu-layers", str(cfg["n_gpu_layers"])])
+        if cfg["no_kv_offload"]:
             argv.append("--no-kv-offload")
         if _should_mlock():
             argv.extend(["--load-mode", "mmap+mlock"])

@@ -227,6 +227,16 @@ def handle_cpp_backend(
                             reported_usage["remaining_tokens"] = rem
                         chunk["usage"] = reported_usage
                     yield f"data: {json.dumps(chunk)}\n\n"
+            except Exception as exc:
+                raw_detail = str(exc).strip() or exc.__class__.__name__
+                if "out of memory" in raw_detail.lower() or "cudamalloc" in raw_detail.lower():
+                    safe_detail = "Symon 27B ran out of GPU memory while loading. Please retry in a moment."
+                elif "timed out" in raw_detail.lower():
+                    safe_detail = "Symon 27B timed out while warming up. Please retry."
+                else:
+                    safe_detail = f"Inference engine error: {raw_detail[:240]}"
+                yield f"data: {json.dumps({'error': {'status': 503, 'detail': safe_detail}})}\n\n"
+                yield "data: [DONE]\n\n"
             finally:
                 if not billing.debited and billing.meter_user is not None and generated_chunks > 0:
                     est_comp = max(1, generated_chunks, generated_chars // 4)
