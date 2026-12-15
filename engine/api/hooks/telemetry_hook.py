@@ -13,7 +13,10 @@ import socket
 import subprocess
 from pathlib import Path
 
-import torch
+try:
+    import torch
+except ImportError:
+    torch = None  # type: ignore[assignment]
 
 STACK_ROOT = Path(__file__).resolve().parents[3]
 TRAINING_ROOT = Path(os.environ.get("SYMON_TRAINING_ROOT", str(STACK_ROOT / "training")))
@@ -36,14 +39,15 @@ def _parse_int(val: str) -> int | None:
 
 
 def gpu_telemetry() -> dict:
+    cuda_avail = bool(torch is not None and torch.cuda.is_available())
     info: dict = {
         "hostname": socket.gethostname(),
-        "cuda_available": torch.cuda.is_available(),
-        "torch_version": torch.__version__,
-        "cuda_version": getattr(torch.version, "cuda", None),
+        "cuda_available": cuda_avail,
+        "torch_version": torch.__version__ if torch is not None else None,
+        "cuda_version": getattr(torch.version, "cuda", None) if torch is not None else None,
         "compute_processes": [],
     }
-    if torch.cuda.is_available():
+    if cuda_avail and torch is not None:
         props = torch.cuda.get_device_properties(0)
         info["gpu_name"] = props.name
         info["sm_count"] = getattr(props, "multi_processor_count", None)

@@ -11,11 +11,16 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Iterator
 
 import tiktoken
-import torch
-import torch.nn.functional as F
+
+try:
+    import torch
+    import torch.nn.functional as F
+except ImportError:
+    torch = None  # type: ignore[assignment]
+    F = None  # type: ignore[assignment]
 
 from engine.api.hooks.chat_guard import (
     NATIVE_STOP_SEQUENCES,
@@ -28,8 +33,25 @@ STACK_ROOT = Path(__file__).resolve().parents[3]
 if str(STACK_ROOT) not in sys.path:
     sys.path.insert(0, str(STACK_ROOT))
 
-from engine.training.transformer_torch.config_322m import ModelConfig  # noqa: E402
-from engine.training.transformer_torch.transformer_322m import ModernTransformerLM  # noqa: E402
+if torch is not None:
+    from engine.training.transformer_torch.config_322m import ModelConfig  # noqa: E402
+    from engine.training.transformer_torch.transformer_322m import ModernTransformerLM  # noqa: E402
+else:
+    ModelConfig = None  # type: ignore[assignment,misc]
+    ModernTransformerLM = None  # type: ignore[assignment,misc]
+
+
+class _FallbackCpuDevice:
+    """Minimal device stand-in when optional PyTorch runtime is not installed."""
+
+    type = "cpu"
+
+    def __str__(self) -> str:
+        return "cpu"
+
+
+def _no_grad_decorator(fn):
+    return torch.no_grad()(fn) if torch is not None else fn
 
 
 DEFAULT_TRAINING_ROOT = Path(os.environ.get("SYMON_TRAINING_ROOT", str(STACK_ROOT / "training")))
@@ -46,9 +68,9 @@ class ModelRuntimeHook:
 
     def __init__(self, checkpoint_path: Path | None = None, autoload: bool = True) -> None:
         self._lock = threading.RLock()
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.device: Any = torch.device("cuda" if torch.cuda.is_available() else "cpu") if torch is not None else _FallbackCpuDevice()
         self.enc = tiktoken.get_encoding("gpt2")
-        self.model: ModernTransformerLM | None = None
+        self.model: Any = None
         self.model_id: str = "unloaded"
         self.checkpoint_path: Path | None = None
         self.loaded_at: float | None = None
@@ -81,6 +103,8 @@ class ModelRuntimeHook:
 
     def load_checkpoint(self, path: str | Path) -> dict:
         """Hot-swap active checkpoint on GPU cleanly."""
+        if torch is None or ModelConfig is None or ModernTransformerLM is None:
+            raise RuntimeError("PyTorch runtime (torch) is not installed in this environment.")
         ckpt_path = Path(path).expanduser()
         if not ckpt_path.is_absolute():
             ckpt_path = (DEFAULT_TRAINING_ROOT / ckpt_path).resolve()
@@ -92,7 +116,7 @@ class ModelRuntimeHook:
                 del self.model
                 self.model = None
                 gc.collect()
-                if self.device.type == "cuda":
+                if self.device.type == "cuda" and torch is not None:
                     torch.cuda.empty_cache()
 
             ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
@@ -121,7 +145,7 @@ class ModelRuntimeHook:
                 del self.model
                 self.model = None
                 gc.collect()
-                if self.device.type == "cuda":
+                if self.device.type == "cuda" and torch is not None:
                     torch.cuda.empty_cache()
             self.checkpoint_path = None
             self.model_id = "unloaded"
@@ -129,7 +153,11 @@ class ModelRuntimeHook:
             return self.status()
 
     def status(self) -> dict:
-        vram_mb = round(torch.cuda.memory_allocated() / (1024**2), 1) if self.device.type == "cuda" else 0.0
+        vram_mb = (
+            round(torch.cuda.memory_allocated() / (1024**2), 1)
+            if (torch is not None and self.device.type == "cuda")
+            else 0.0
+        )
         return {
             "loaded": self.model is not None,
             "model_id": self.model_id,
@@ -169,7 +197,7 @@ class ModelRuntimeHook:
             nl = torch.empty_like(nl).scatter_(-1, s_idx, s_logits)
         return torch.multinomial(F.softmax(nl, dim=-1), num_samples=1)
 
-    @torch.no_grad()
+    @_no_grad_decorator
     def generate_stream(
         self,
         prompt: str,
@@ -178,6 +206,8 @@ class ModelRuntimeHook:
         top_p: float = 0.9,
     ) -> Iterator[dict]:
         """Yield token deltas for SSE streaming, finishing with a final usage event."""
+        if torch is None:
+            raise RuntimeError("PyTorch runtime (torch) is not installed in this environment.")
         with self._lock:
             if self.model is None:
                 raise RuntimeError("No checkpoint loaded. Call POST /api/models/load first.")
@@ -273,6 +303,8 @@ class ModelRuntimeHook:
         steps: int = 2,
     ) -> dict:
         """Apply bounded assistant-only masked BF16 AdamW micro-updates on the active model."""
+        if torch is None or F is None:
+            raise RuntimeError("PyTorch runtime (torch) is not installed in this environment.")
         with self._lock:
             if self.model is None:
                 raise RuntimeError("No checkpoint loaded.")

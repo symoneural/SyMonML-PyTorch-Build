@@ -148,7 +148,7 @@ def _configure_gpu_changer_callbacks() -> None:
                 except Exception:
                     pass
                 try:
-                    model_hook.unload()
+                    model_hook.unload_checkpoint()
                 except Exception:
                     pass
 
