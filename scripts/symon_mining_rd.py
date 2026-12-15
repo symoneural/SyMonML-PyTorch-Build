@@ -34,7 +34,13 @@ if str(STACK_ROOT) not in sys.path:
 
 from engine.app.mining import devfee, fleet, profitability  # noqa: E402
 
-WORKTREE_ROOT = Path(os.environ.get("SYMON_MINING_WORKTREE", str(STACK_ROOT / ".worktrees" / "mining-systems")))
+_DEFAULT_WORKTREE = STACK_ROOT / ".worktrees" / "mining-systems"
+if os.environ.get("SYMON_MINING_WORKTREE"):
+    WORKTREE_ROOT = Path(os.environ["SYMON_MINING_WORKTREE"])
+elif (_DEFAULT_WORKTREE / "firmware" / "symon-mining-os" / "build_all.sh").is_file():
+    WORKTREE_ROOT = _DEFAULT_WORKTREE
+else:
+    WORKTREE_ROOT = STACK_ROOT
 FIRMWARE_SRC_ROOT = WORKTREE_ROOT / "firmware" / "symon-mining-os"
 BUILD_SCRIPT = FIRMWARE_SRC_ROOT / "build_all.sh"
 
@@ -338,7 +344,7 @@ def update_live_deliverables(
         "qemu_verified": build_info.get("qemu_verified", False),
         "physical_hardware_verified": False,
         "cloud_archived": cloud_ok,
-        "cloud_archive_ref": "symoncloud:SymonDev/firmware/asic-mining/symon-mining-os/v1.0.0/symon-mining-os-v1.0.0.tar.gz",
+        "cloud_archive_ref": "symoncloud:SymonDev/firmware/asic-mining/symon-mining-os/1.0.0/symon-mining-os-v1.0.0.tar.gz",
         "cloud_status": cloud_msg,
         "artifacts": build_info.get("artifacts", []),
         "builds": build_info.get("artifacts", []),

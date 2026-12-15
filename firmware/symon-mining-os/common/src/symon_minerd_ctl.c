@@ -196,7 +196,8 @@ int symon_emit_status_json(const symon_miner_profile_t *prof,
 int main(int argc, char **argv) {
     symon_profile_mode_t mode = SYMON_PROFILE_LOW_POWER;
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--balanced") == 0) mode = SYMON_PROFILE_BALANCED;
+        if (strcmp(argv[i], "--low-power") == 0) mode = SYMON_PROFILE_LOW_POWER;
+        else if (strcmp(argv[i], "--balanced") == 0) mode = SYMON_PROFILE_BALANCED;
         else if (strcmp(argv[i], "--stock-cap") == 0) mode = SYMON_PROFILE_STOCK_CAP;
         else if (strcmp(argv[i], "--version") == 0) {
             printf("symon-minerd-ctl %s\n", SYMON_MINERD_VERSION);

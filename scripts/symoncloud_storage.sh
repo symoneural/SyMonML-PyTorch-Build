@@ -383,7 +383,8 @@ cmd_verify() {
   local tmp_cat
   tmp_cat="$(mktemp)"
   rclone copyto "${REMOTE}:${DEV_ROOT}/_catalog/catalog.json" "${tmp_cat}"
-  python3 - "${tmp_cat}" "${REMOTE}" "${sub}" <<'PY'
+  local rc=0
+  python3 - "${tmp_cat}" "${REMOTE}" "${sub}" <<'PY' || rc=$?
 import json, subprocess, sys
 from pathlib import Path
 
@@ -407,7 +408,6 @@ for a in items:
         failed += 1
 sys.exit(1 if failed else 0)
 PY
-  local rc=$?
   rm -f "${tmp_cat}"
   return "${rc}"
 }

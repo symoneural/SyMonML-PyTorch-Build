@@ -30,8 +30,8 @@ fi
 
 BUILD_ROOT="${SYMON_APPLE_BUILD_ROOT:-/home/google/SymonBuilds/apple-split-src}"
 SIGNED_DIR="${SYMON_SIGNED_IPA_DIR:-/home/google/SymonBuilds/signed}"
-BASELINE_CONTROL_IPA="/home/google/SymonBuilds/SymonControl.ipa"
-XDG_OVERLAY="${HOME}/.cache/symon-xtool-xdg"
+BASELINE_CONTROL_IPA="${SYMON_BASELINE_CONTROL_IPA:-/home/google/SymonBuilds/SymonControl.ipa}"
+XDG_OVERLAY="${SYMON_XTOOL_XDG_OVERLAY:-${HOME}/.cache/symon-xtool-xdg}"
 SWIFT_BIN="${HOME}/.local/share/swiftly/toolchains/6.4.0/usr/bin"
 CLANG_INC_DIR="${HOME}/.local/share/swiftly/toolchains/6.4.0/usr/lib/clang/21/include"
 DARWIN_SDK="${HOME}/.config/swiftpm/swift-sdks/darwin.artifactbundle"
@@ -198,7 +198,9 @@ build_and_sign_app() {
   mkdir -p "${BUILD_ROOT}" "${SIGNED_DIR}"
   local out_ipa="${SIGNED_DIR}/${signed_name}"
 
-  if needs_rebuild "${pkg_dir}" "${out_ipa}"; then
+  if [[ "${CHECK_ONLY}" -eq 1 && "${FORCE_REBUILD}" -eq 0 ]]; then
+    echo "--- Checking staged signed IPA (offline --check): ${out_ipa} ---"
+  elif needs_rebuild "${pkg_dir}" "${out_ipa}"; then
     echo "--- Syncing & building ${pkg_dir} -> ${signed_name} ---"
     if [[ -x "${SCRIPT_DIR}/symoncloud_storage.sh" ]]; then
       bash "${SCRIPT_DIR}/symoncloud_storage.sh" guard --needed-gb 1 || return 1
