@@ -88,7 +88,18 @@ export const DESTINATIONS = [
     spa: true,
   },
 
-  // Admin (only User Management shown in UI drawer; direct routes remain auth-gated)
+  {
+    id: "apps",
+    group: "apps",
+    label: "Symon Portal",
+    shortLabel: "Apps",
+    href: "/apps/",
+    icon: "grid",
+    roles: "public",
+    spa: true,
+  },
+
+  // Administration remains role-gated.
   {
     id: "administration",
     group: "admin",
@@ -103,6 +114,7 @@ export const DESTINATIONS = [
 
 export const ADMIN_TABS = [
   { id: "users", label: "Users", href: "/administration/users/", icon: "users" },
+  { id: "routes", label: "Routes", href: "/administration/routes/", icon: "route" },
 ];
 
 export const PORTAL_TABS = [
@@ -118,6 +130,7 @@ const BUILTIN_SLUGS = new Set([
   "/architecture",
   "/gallery",
   "/pricing",
+  "/apps",
   "/calculate",
   "/ravencalc",
   "/suggest",
@@ -149,7 +162,7 @@ export function getVisibleGroups(user, { includeAdmin = false } = {}) {
   if (user && Array.isArray(user.accessible_routes)) {
     for (const r of user.accessible_routes) {
       const slug = normalizePath(r.slug);
-      if (BUILTIN_SLUGS.has(slug)) continue;
+      if (BUILTIN_SLUGS.has(slug) || slug.startsWith("/apps/")) continue;
       if (!admin && isAdminOnlyPath(slug)) continue;
       customAccess.push({
         id: `custom:${slug}`,
@@ -181,6 +194,13 @@ export function parseRoute(rawPathname) {
   }
   if (norm === "/pricing") {
     return { page: "landing", view: "pricing", activeId: "pricing" };
+  }
+  if (norm === "/apps") return { page: "apps", activeId: "apps", deepLinkAppId: "" };
+  if (norm.startsWith("/apps/")) {
+    const seg = norm.slice("/apps/".length);
+    if (/^[a-z][a-z0-9-]{0,47}$/.test(seg)) {
+      return { page: "apps", activeId: "apps", deepLinkAppId: seg };
+    }
   }
   if (norm === "/calculate" || norm === "/ravencalc") {
     return { page: "ravencalc", view: "calc", activeId: "ravencalc" };

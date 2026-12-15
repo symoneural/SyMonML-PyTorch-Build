@@ -127,6 +127,9 @@ export default function RavenCalcPage() {
                 <span className={`status-dot ${wallet.unlimited || wallet.balance_tokens > 0 ? "ok" : "warn"}`} />
                 <span>{wallet.unlimited ? "UNLIMITED" : `${Number(wallet.balance_tokens || 0).toLocaleString()} tok`}</span>
               </button>
+              <a className="btn btn-sm" href="/apps/" onClick={(e) => handleLinkClick(e, "/apps/", true)} data-nav-id="back-to-apps">
+                Symon Portal
+              </a>
               <a className="btn btn-primary btn-sm" href="/" onClick={(e) => handleLinkClick(e, "/", true)}>
                 Back to Chat
               </a>

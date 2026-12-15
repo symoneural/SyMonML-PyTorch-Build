@@ -267,6 +267,13 @@ def make_ravencalc_guard(rt: Any):
             is_admin = bool(user.get("role") in ("owner", "admin"))
             if not is_admin and not rt._customer_chat_enabled():
                 raise HTTPException(status_code=503, detail=CUSTOMER_CHAT_OFF_MESSAGE)
+            if not is_admin and os.environ.get("SYMON_PORTAL_ENFORCE_LOCAL_GRANTS", "0") == "1":
+                if user.get("session_id"):
+                    allowed = "/ravencalc" in rt.auth_hook.account_app_grants(user["id"], user["session_id"])
+                else:
+                    allowed = bool(rt.auth_hook.check_route_access("/ravencalc", user).get("allowed"))
+                if not allowed:
+                    raise HTTPException(status_code=403, detail="RavenCalc is not enabled for this account.")
         rl_key = f"u:{user['id']}" if user else f"ip:{client_ip}"
         now = time.monotonic()
         with _RAVEN_RL_LOCK:

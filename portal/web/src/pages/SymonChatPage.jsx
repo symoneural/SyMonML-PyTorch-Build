@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
+import { IconGrid as PortalGrid } from "../components/Icons.jsx";
 import SiteDrawerNav, { PublicBottomBar, PublicTopRight } from "../components/SiteDrawerNav.jsx";
 import { Toolbar } from "../components/TopBar.jsx";
 import ChatComposer from "../components/ChatComposer.jsx";
@@ -38,6 +39,15 @@ import {
   loadConvs,
   saveConvs,
 } from "../utils/chatStorage.js";
+
+function PortalButton() {
+  return (
+    <a className="sp-home-link" href="/apps/" title="Symon Portal" aria-label="Symon Portal"
+      onClick={(event) => handleLinkClick(event, "/apps/", true)}>
+      <PortalGrid /><span>Symon Portal</span>
+    </a>
+  );
+}
 
 export default function SymonChatPage({ homeMode = false, initialSuggest = false }) {
   const [authReady, setAuthReady] = useState(false);
@@ -1352,7 +1362,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
             />
           }
           sidebarFooter={<DrawerSessionFooter user={null} />}
-          topRight={<PublicTopRight user={null} />}
+          topRight={<><PortalButton /><PublicTopRight user={null} /></>}
           bottomBar={
             <ChatComposer
               value={inputText}
@@ -1497,6 +1507,10 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
 
   // Signed-out state on /symonchat/: clear sign-in card inside shared AppShell (ZERO guest trial)
   if (!user) {
+    const signInParams = new URLSearchParams(window.location.search);
+    const nextParam = signInParams.get("next") || "";
+    const forApps = nextParam === "/apps/" || nextParam.startsWith("/apps/") || nextParam.startsWith("/apps?");
+    const sessionExpired = signInParams.get("reason") === "expired";
     const publicSignInUi = deriveChatUiState(chatStatus, {
       isAdmin: false,
       modelsLoaded,
@@ -1507,8 +1521,8 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
       <div ref={viewportRef} className="chat-viewport">
         <AppShell
           id="sc-auth-shell"
-          title="SymonChat"
-          subtitle={publicSignInUi.subtitleSuffix ? `Sign in · ${publicSignInUi.subtitleSuffix}` : "Sign in to chat"}
+          title={forApps ? "Symon Portal" : "SymonChat"}
+          subtitle={forApps ? "Sign in" : publicSignInUi.subtitleSuffix ? `Sign in · ${publicSignInUi.subtitleSuffix}` : "Sign in to chat"}
           drawerOpen={railOpen}
           onToggleDrawer={() => setRailOpen((v) => !v)}
           onCloseDrawer={() => setRailOpen(false)}
@@ -1542,18 +1556,29 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                 className="modal-card"
                 style={{ maxWidth: 420, margin: "0 auto" }}
                 role="region"
-                aria-label="Sign in to SymonChat"
+                aria-label={forApps ? "Sign in to Symon Portal" : "Sign in to SymonChat"}
               >
                 <div className="modal-head">
                   <div>
-                    <h2>Sign in to SymonChat</h2>
+                    <h2>{forApps ? "Sign in to Symon Portal" : "Sign in to SymonChat"}</h2>
                     <span className="modal-sub">
-                      Sign in or create an account to chat with Symon on dedicated local compute.
+                      {forApps ? "Use your SyMoNeuRaL account to open your apps." : "Sign in or create an account to chat with Symon on dedicated local compute."}
                     </span>
                   </div>
                 </div>
 
-                {publicSignInUi.bannerTitle && (
+                {sessionExpired && (
+                  <div
+                    className="notice warn"
+                    data-session-expired="1"
+                    style={{ marginTop: 0, marginBottom: 12 }}
+                    role="alert"
+                  >
+                    <strong>Session expired.</strong> Please sign in again to return to your apps.
+                  </div>
+                )}
+
+                {!forApps && publicSignInUi.bannerTitle && (
                   <div
                     className={`notice ${publicSignInUi.tone}`}
                     data-chat-status-banner="1"
@@ -2017,6 +2042,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         }
         topRight={
           <>
+            <PortalButton />
             <button
               id="btn-new-chat"
               type="button"
