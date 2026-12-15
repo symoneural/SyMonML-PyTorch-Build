@@ -534,9 +534,102 @@ def select_candidate_tools(
             if score >= 4 or (force_check and score >= 2):
                 scored.append((score, item))
 
+        scored.extend(
+            _discovered_tool_candidates(
+                enabled_servers, low, priv=priv, category=category, unified_scope=unified_scope, force_check=force_check
+            )
+        )
+
     scored.sort(key=lambda pair: (-pair[0], pair[1]["server_id"], pair[1]["tool_name"]))
     max_tools = int(reg["budgets"].get("max_exposed_tools") or 6)
     return [pair[1] for pair in scored[:max_tools]]
+
+
+_STATIC_TOOL_PAIRS = {(d["server_id"], d["tool_name"]) for d in _TOOL_CATALOG_DEFS}
+_DISCOVERY_WORD_RE = re.compile(r"[a-z0-9]{3,}")
+_DISCOVERY_STOPWORDS = {
+    "the", "and", "for", "with", "you", "your", "are", "what", "whats", "how", "can", "get", "use", "this", "that",
+    "from", "show", "tell", "please", "about", "any", "all", "has", "have", "into", "when", "will", "does", "not",
+    "returns", "return", "using", "used", "tool", "tools", "data", "result", "results", "query", "given", "one",
+}
+
+
+_GENERIC_TOOL_WORDS = {
+    "search", "page", "list", "read", "fetch", "info", "find", "lookup", "guide", "article", "doc", "docs",
+    "sample", "code", "detail", "item", "status", "summary", "content", "url", "web", "public", "mcp",
+}
+_SERVER_NOISE_WORDS = {"stdio", "ref", "symon", "server", "open", "hosted", "official", "tier", "auth"}
+
+
+def _discovery_words(text: str) -> set[str]:
+    words = set()
+    for w in _DISCOVERY_WORD_RE.findall(str(text or "").lower().replace("_", " ").replace("-", " ")):
+        if w in _DISCOVERY_STOPWORDS:
+            continue
+        words.add(w[:-1] if len(w) > 4 and w.endswith("s") else w)
+    return words
+
+
+def _discovered_tool_candidates(
+    enabled_servers: dict[str, dict[str, Any]],
+    low_text: str,
+    *,
+    priv: str,
+    category: str,
+    unified_scope: bool,
+    force_check: bool,
+) -> list[tuple[int, dict[str, Any]]]:
+    """Route healthy, enabled, read-only tools that the hand-written catalog doesn't cover yet.
+
+    Uses each server's own discovered tool list (name, description, params from its last probe), so a newly
+    probed public server becomes usable without editing `_TOOL_CATALOG_DEFS`.
+    """
+    msg_words = _discovery_words(low_text)
+    if not msg_words:
+        return []
+    out: list[tuple[int, dict[str, Any]]] = []
+    server_words = {
+        sid: _discovery_words(f"{sid} {srv.get('name') or ''}") - _GENERIC_TOOL_WORDS - _SERVER_NOISE_WORDS
+        for sid, srv in enabled_servers.items()
+    }
+    for sid, srv in enabled_servers.items():
+        if srv.get("requires_user_approval") or not srv.get("read_only", True):
+            continue
+        allowed = set(srv.get("allowed_tools") or [])
+        in_scope = unified_scope or category in (srv.get("categories") or [])
+        for tool in srv.get("discovered_tools") or []:
+            tname = str(tool.get("name") or "")
+            if not tname or (sid, tname) in _STATIC_TOOL_PAIRS or (allowed and tname not in allowed):
+                continue
+            egress = tool_network_egress(sid, tname, str(srv.get("transport") or ""))
+            if priv == "zero_egress" and egress != "none":
+                continue
+            if priv == "direct_web" and egress == "remote_mcp":
+                continue
+            name_words = _discovery_words(tname) & msg_words
+            strong = len(name_words - _GENERIC_TOOL_WORDS)
+            desc_hits = min(4, len(_discovery_words(str(tool.get("description") or "")) & msg_words))
+            score = 4 * strong + len(name_words & _GENERIC_TOOL_WORDS) + desc_hits + (1 if in_scope else 0)
+            if server_words.get(sid, set()) & msg_words:
+                score += 4
+            if score < 6 and not (force_check and score >= 4):
+                continue
+            required = set(tool.get("required") or [])
+            out.append(
+                (
+                    score,
+                    {
+                        "server_id": sid,
+                        "tool_name": tname,
+                        "categories": list(srv.get("categories") or []),
+                        "desc": str(tool.get("description") or tname),
+                        "args_hint": {p: "required" if p in required else "optional" for p in tool.get("params") or []},
+                        "tags": [],
+                        "discovered": True,
+                    },
+                )
+            )
+    return out
 
 
 def parse_model_tool_calls(reply_text: str) -> list[dict[str, Any]]:
