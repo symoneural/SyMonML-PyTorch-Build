@@ -63,7 +63,7 @@ for arg in "$@"; do
 done
 
 READY_APPS=(
-  "Symoneural|SyMoNeuRaL.ipa|Symoneural.ipa|com.symonsays.symoneural|SyMoNeuRaL|v2.0-b1"
+  "Symoneural|SyMoNeuRaL.ipa|Symoneural.ipa|com.symonsays.symoneural|SyMoNeuRaL|v3.0-b1"
   "RavenCalc|RavenCalc.ipa|RavenCalc.ipa|com.symonsays.ravencalc|RavenCalc|v1.0-b1"
 )
 INSTALL_QUEUE_JSON="${STACK_ROOT}/platform/factory/ios-install-queue.json"

@@ -7,18 +7,17 @@
 	<key>CFBundleName</key>
 	<string>SyMoNeuRaL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.0</string>
+	<string>3.0</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>SyMoNeuRaL optionally connects to your local or private SymonStack compute host when configured.</string>
+	<string>3</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo to attach to your message to Symon.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Select an image to generate transparent Sigils / Symoji stickers.</string>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
-	</dict>
+	<string>Choose an image to attach to your message to Symon.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save images and stickers Symon makes to your photo library.</string>
+	<key>UIUserInterfaceStyle</key>
+	<string>Dark</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 </dict>
