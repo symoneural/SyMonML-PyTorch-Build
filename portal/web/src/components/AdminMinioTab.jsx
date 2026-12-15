@@ -41,7 +41,7 @@ export default function AdminMinioTab({
           <div
             className="admin-row-meta"
             data-minio-storage-tiers="1"
-            style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--border-subtle)" }}
+            style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--hairline)" }}
           >
             {disk?.free_gb != null && (
               <span className="badge">

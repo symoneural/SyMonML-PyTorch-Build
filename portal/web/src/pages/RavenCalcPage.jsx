@@ -26,6 +26,7 @@ export default function RavenCalcPage() {
   const [packsData, setPacksData] = useState({ packs: [], stripe: { mode: "unconfigured" } });
   const [packsOpen, setPacksOpen] = useState(false);
   const [buyingPack, setBuyingPack] = useState("");
+  const [manageBusy, setManageBusy] = useState(false);
   const [packsMsg, setPacksMsg] = useState({ text: "", kind: "" });
   const [activeArtifact, setActiveArtifact] = useState(null);
   const [activeSeed, setActiveSeed] = useState({
@@ -61,7 +62,9 @@ export default function RavenCalcPage() {
     };
   }, []);
 
-  async function handleBuyPack(packId) {
+  async function handleBuyPack(pack) {
+    const packId = typeof pack === "string" ? pack : pack?.id || "";
+    if (!packId) return;
     setBuyingPack(packId);
     setPacksMsg({ text: "", kind: "" });
     try {
@@ -76,6 +79,20 @@ export default function RavenCalcPage() {
       setPacksMsg({ text: err.message, kind: "err" });
     } finally {
       setBuyingPack("");
+    }
+  }
+
+  async function handleManageSubscription() {
+    setPacksMsg({ text: "", kind: "" });
+    setManageBusy(true);
+    try {
+      const res = await reqJson("/api/billing/portal", { method: "POST" });
+      if (res.portal_url) {
+        window.location.assign(res.portal_url);
+      }
+    } catch (err) {
+      setPacksMsg({ text: err.message, kind: "err" });
+      setManageBusy(false);
     }
   }
 
@@ -258,9 +275,11 @@ export default function RavenCalcPage() {
         packs={packsData.packs || []}
         stripeMode={packsData.stripe?.mode || "unconfigured"}
         buyingPackId={buyingPack}
+        manageBusy={manageBusy}
         subscription={wallet.subscription || null}
         message={packsMsg}
         onSelectPack={handleBuyPack}
+        onManageSubscription={handleManageSubscription}
       />
     </div>
   );
