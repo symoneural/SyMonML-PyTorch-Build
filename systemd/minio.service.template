@@ -5,8 +5,7 @@
 [Unit]
 Description=MinIO Self-Hosted S3 Object Storage (Fail-Closed Mount Identity Guarded)
 After=network-online.target
-ConditionPathIsMountPoint=/MinIO
-ConditionPathIsDirectory=/MinIO/minio-data
+StartLimitIntervalSec=0
 
 [Service]
 EnvironmentFile=%h/.config/minio/env
