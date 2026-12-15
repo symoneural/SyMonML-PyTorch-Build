@@ -25,7 +25,7 @@ export default function LandingPage({ view = "overview" }) {
   const [commissionedModels, setCommissionedModels] = useState([]);
   const [attachedImage, setAttachedImage] = useState(null);
   const [attachedFiles, setAttachedFiles] = useState([]);
-  const [mcpPrivacyMode, setMcpPrivacyMode] = useState("standard");
+  const [mcpPrivacyMode] = useState("standard"); // Tools always run in Web + MCP mode (privacy switch removed)
   const [pluginsOpen, setPluginsOpen] = useState(false);
 
   useEffect(() => {
@@ -307,7 +307,6 @@ export default function LandingPage({ view = "overview" }) {
             onClose={() => setPluginsOpen(false)}
             authenticated={Boolean(user)}
             mcpPrivacyMode={mcpPrivacyMode}
-            onPrivacyModeChange={setMcpPrivacyMode}
             onOpenRavenCalc={() => navigateTo("/calculate/", { spa: true })}
             onStartSuggest={() =>
               navigateTo(

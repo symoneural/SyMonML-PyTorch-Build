@@ -133,7 +133,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [maxTokens, setMaxTokens] = useState(2560);
   const [temperature, setTemperature] = useState(0.45);
-  const [mcpPrivacyMode, setMcpPrivacyMode] = useState("standard");
+  const [mcpPrivacyMode] = useState("standard"); // Tools always run in Web + MCP mode (privacy switch removed)
   const [activeArtifact, setActiveArtifact] = useState(null);
   const [attachedImage, setAttachedImage] = useState(null);
   const [attachedFiles, setAttachedFiles] = useState([]);
@@ -305,7 +305,6 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         if (hd.selectedModel) setSelectedModel(hd.selectedModel);
         if (hd.attachedImage) setAttachedImage(hd.attachedImage);
         if (Array.isArray(hd.attachedFiles)) setAttachedFiles(hd.attachedFiles);
-        if (hd.mcpPrivacyMode) setMcpPrivacyMode(hd.mcpPrivacyMode);
         if (hd.text) setInputText(hd.text);
       } catch {
         // ignore handoff parse issues
@@ -1519,7 +1518,6 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
           authenticated={false}
           notice={customMcpNotice}
           mcpPrivacyMode={mcpPrivacyMode}
-          onPrivacyModeChange={setMcpPrivacyMode}
           onStartSuggest={() => {
             setInputText("/suggest ");
             submitGuestPrompt("/suggest");
@@ -2489,7 +2487,6 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         authenticated={Boolean(user)}
         notice={customMcpNotice}
         mcpPrivacyMode={mcpPrivacyMode}
-        onPrivacyModeChange={setMcpPrivacyMode}
         onOpenDot={() => setDotOpen(true)}
         onOpenRavenCalc={openRavenCalcInline}
         onStartSuggest={() => startSuggestFlow("")}
