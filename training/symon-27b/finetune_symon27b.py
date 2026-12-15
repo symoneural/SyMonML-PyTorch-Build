@@ -14,13 +14,20 @@ import math
 import os
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
-import torch
-from accelerate.hooks import remove_hook_from_module
-from peft import LoraConfig, PeftModel, get_peft_model, load_peft_weights, set_peft_model_state_dict
-from transformers import AutoTokenizer, BitsAndBytesConfig, Qwen3_5ForConditionalGeneration
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from shared.storage.artifact_guard import (  # noqa: E402
+    DEFAULT_PROTECTED_ROOTS,
+    ArtifactOutputGuardError,
+    safe_publish_isolated_artifact,
+    validate_isolated_model_output,
+)
 
 BASE_HF_DIR = Path("/home/google/.cache/qwen38-27b-hf")
 DATA_PATH = Path("/home/google/SymonStack/training/symon-27b/data/symon_27b_sft.jsonl")
@@ -28,7 +35,7 @@ OUT_ROOT = Path("/home/google/SymonStack/training/symon-27b")
 LORA_DIR = OUT_ROOT / "checkpoints" / "symon_27b_lora"
 MERGED_HF_DIR = OUT_ROOT / "exports" / "Symon-27B-HF"
 IMATRIX_PATH = OUT_ROOT / "exports" / "symon_27b.imatrix"
-TARGET_GGUF = Path("/home/google/.cache/symon-preview-models/Symon-27B-IQ4_XS.gguf")
+PRODUCTION_SERVING_GGUF_FORBIDDEN = Path("/home/google/.cache/symon-preview-models/Symon-27B-IQ4_XS.gguf")
 TMP_BF16_GGUF = OUT_ROOT / "exports" / "symon-27b-bf16.gguf"
 
 LLAMA_CONVERT = Path("/home/google/SymonStack/engine/cpp/src/llama.cpp/convert_hf_to_gguf.py")
@@ -37,8 +44,54 @@ LLAMA_QUANTIZE = Path("/home/google/SymonStack/engine/cpp/build/bin/llama-quanti
 LLAMA_LIB = "/home/google/SymonStack/engine/cpp/build/bin"
 
 
-def encode_sft_rows(tokenizer, rows_path: Path, max_seq_len: int) -> list[tuple[torch.Tensor, torch.Tensor]]:
-    samples: list[tuple[torch.Tensor, torch.Tensor]] = []
+def resolve_isolated_target_gguf(
+    output_gguf: str | Path | None,
+    *,
+    output_dir: str | Path | None = None,
+    allow_existing_overwrite: bool = False,
+) -> Path:
+    """Resolve and strictly validate an isolated GGUF output path (NEVER live production cache)."""
+    if output_gguf:
+        candidate = Path(output_gguf)
+    elif output_dir:
+        candidate = Path(output_dir) / "Symon-27B-IQ4_XS.candidate.gguf"
+    else:
+        raise ArtifactOutputGuardError(
+            "Explicit --output-dir or --output-gguf is required; writing directly to "
+            f"production serving cache ({PRODUCTION_SERVING_GGUF_FORBIDDEN}) is forbidden."
+        )
+    return validate_isolated_model_output(
+        candidate,
+        protected_roots=DEFAULT_PROTECTED_ROOTS,
+        protected_serving_aliases=(PRODUCTION_SERVING_GGUF_FORBIDDEN,),
+        allow_existing_overwrite=allow_existing_overwrite,
+    )
+
+
+def _import_training_stack():
+    import torch
+    from accelerate.hooks import remove_hook_from_module
+    from peft import LoraConfig, PeftModel, get_peft_model, load_peft_weights, set_peft_model_state_dict
+    from transformers import AutoTokenizer, BitsAndBytesConfig, Qwen3_5ForConditionalGeneration
+
+    return (
+        torch,
+        remove_hook_from_module,
+        LoraConfig,
+        PeftModel,
+        get_peft_model,
+        load_peft_weights,
+        set_peft_model_state_dict,
+        AutoTokenizer,
+        BitsAndBytesConfig,
+        Qwen3_5ForConditionalGeneration,
+    )
+
+
+def encode_sft_rows(tokenizer, rows_path: Path, max_seq_len: int) -> list[tuple]:
+    import torch
+
+    samples: list[tuple] = []
     raw_lines = rows_path.read_text(encoding="utf-8").splitlines()
     for line in raw_lines:
         if not line.strip():
@@ -72,6 +125,18 @@ def encode_sft_rows(tokenizer, rows_path: Path, max_seq_len: int) -> list[tuple[
 
 
 def train_qlora(args) -> dict:
+    (
+        torch,
+        remove_hook_from_module,
+        LoraConfig,
+        PeftModel,
+        get_peft_model,
+        load_peft_weights,
+        set_peft_model_state_dict,
+        AutoTokenizer,
+        BitsAndBytesConfig,
+        Qwen3_5ForConditionalGeneration,
+    ) = _import_training_stack()
     run_dir = OUT_ROOT / "runs" / "latest"
     run_dir.mkdir(parents=True, exist_ok=True)
     log_fp = (run_dir / "training.log").open("w", encoding="utf-8")
@@ -277,7 +342,18 @@ def train_qlora(args) -> dict:
     return result
 
 
-def merge_and_quantize() -> None:
+def merge_and_quantize(
+    target_gguf: Path,
+    *,
+    allow_existing_overwrite: bool = False,
+) -> None:
+    validated_target = validate_isolated_model_output(
+        target_gguf,
+        protected_roots=DEFAULT_PROTECTED_ROOTS,
+        protected_serving_aliases=(PRODUCTION_SERVING_GGUF_FORBIDDEN,),
+        allow_existing_overwrite=allow_existing_overwrite,
+    )
+    torch, _, _, PeftModel, _, _, _, AutoTokenizer, _, Qwen3_5ForConditionalGeneration = _import_training_stack()
     print("\n=== STEP 2: CPU BF16 LoRA Merge ===", flush=True)
     if MERGED_HF_DIR.exists():
         shutil.rmtree(MERGED_HF_DIR)
@@ -358,11 +434,11 @@ def merge_and_quantize() -> None:
         check=True,
     )
 
-    print("\n=== STEP 5: Quantize Symon-27B-IQ4_XS.gguf with SyMoNeuRaL Metadata ===", flush=True)
-    tmp_quant = TARGET_GGUF.with_suffix(".gguf.tmp")
+    print("\n=== STEP 5: Quantize Isolated Candidate GGUF with SyMoNeuRaL Metadata ===", flush=True)
+    tmp_quant = validated_target.with_suffix(".gguf.tmp")
     if tmp_quant.exists():
         tmp_quant.unlink()
-    TARGET_GGUF.parent.mkdir(parents=True, exist_ok=True)
+    validated_target.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         [
             str(LLAMA_QUANTIZE),
@@ -386,11 +462,17 @@ def merge_and_quantize() -> None:
         env=env,
         check=True,
     )
-    shutil.move(str(tmp_quant), str(TARGET_GGUF))
+    published = safe_publish_isolated_artifact(
+        tmp_quant,
+        validated_target,
+        protected_roots=DEFAULT_PROTECTED_ROOTS,
+        protected_serving_aliases=(PRODUCTION_SERVING_GGUF_FORBIDDEN,),
+        allow_existing_overwrite=allow_existing_overwrite,
+    )
     if TMP_BF16_GGUF.exists():
         TMP_BF16_GGUF.unlink()
     shutil.rmtree(MERGED_HF_DIR, ignore_errors=True)
-    print(f"SYMON_27B_GGUF_READY: {TARGET_GGUF} ({TARGET_GGUF.stat().st_size / (1024**3):.2f} GiB)", flush=True)
+    print(f"SYMON_27B_GGUF_READY: {published} ({published.stat().st_size / (1024**3):.2f} GiB)", flush=True)
 
 
 def main() -> None:
@@ -405,12 +487,36 @@ def main() -> None:
     ap.add_argument("--resume-lora", action="store_true")
     ap.add_argument("--skip-train", action="store_true")
     ap.add_argument("--skip-merge", action="store_true")
+    ap.add_argument(
+        "--output-dir",
+        default="",
+        help="Required isolated output directory for candidate GGUF export (production cache forbidden).",
+    )
+    ap.add_argument(
+        "--output-gguf",
+        default="",
+        help="Explicit isolated output GGUF path (production cache/aliases forbidden).",
+    )
+    ap.add_argument(
+        "--allow-overwrite-isolated",
+        action="store_true",
+        help="Allow overwriting an existing file inside an already-validated isolated directory.",
+    )
     args = ap.parse_args()
+
+    target_gguf: Path | None = None
+    if not args.skip_merge:
+        target_gguf = resolve_isolated_target_gguf(
+            args.output_gguf or None,
+            output_dir=args.output_dir or None,
+            allow_existing_overwrite=bool(args.allow_overwrite_isolated),
+        )
 
     if not args.skip_train:
         train_qlora(args)
     if not args.skip_merge:
-        merge_and_quantize()
+        assert target_gguf is not None
+        merge_and_quantize(target_gguf, allow_existing_overwrite=bool(args.allow_overwrite_isolated))
 
 
 if __name__ == "__main__":

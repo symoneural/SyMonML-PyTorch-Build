@@ -64,7 +64,14 @@ def caller_is_admin(
 
 
 def active_context_window(cpp_state: dict[str, Any] | None = None) -> int:
-    """Resolve the active inference context window from live runtime state or env."""
+    """Resolve the active per-slot inference context window from live runtime state or env.
+
+    With `CPP_CTX_SIZE=16384` and `CPP_PARALLEL=2`, llama.cpp allocates a 16,384-token
+    KV pool across 2 slots (8,192 guaranteed per concurrent slot). Never over-advertise
+    the raw pool total as per-slot capacity when parallel slots > 1.
+    """
+    from hooks.cpp_stdio_client import DEFAULT_CPP_CTX_SIZE, DEFAULT_CPP_PARALLEL
+
     if isinstance(cpp_state, dict):
         try:
             slot_ctx = int(cpp_state.get("slot_n_ctx") or 0)
@@ -73,12 +80,13 @@ def active_context_window(cpp_state: dict[str, Any] | None = None) -> int:
         except (TypeError, ValueError):
             pass
     try:
-        env_ctx = int(os.environ.get("CPP_CTX_SIZE", "8192") or 8192)
+        env_ctx = int(os.environ.get("CPP_CTX_SIZE", str(DEFAULT_CPP_CTX_SIZE)) or DEFAULT_CPP_CTX_SIZE)
+        env_par = max(1, int(os.environ.get("CPP_PARALLEL", str(DEFAULT_CPP_PARALLEL)) or DEFAULT_CPP_PARALLEL))
         if env_ctx > 0:
-            return env_ctx
+            return max(512, env_ctx // env_par)
     except (TypeError, ValueError):
         pass
-    return 8192
+    return max(512, DEFAULT_CPP_CTX_SIZE // DEFAULT_CPP_PARALLEL)
 
 
 def resolve_chat_or_admin_caller(

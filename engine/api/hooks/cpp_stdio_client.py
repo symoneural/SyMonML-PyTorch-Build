@@ -20,6 +20,7 @@ DEFAULT_MODEL = Path("/home/google/.cache/symon-preview-models/Symon-27B-IQ4_XS.
 DEFAULT_MMPROJ = Path("/home/google/.cache/symon-preview-models/mmproj-BF16.gguf")
 
 
+<<<<<<< HEAD
 def _should_mlock(mode: str | None = None) -> bool:
     """Return True when host DDR4 tensor pinning (`mmap+mlock`) is enabled and permitted."""
     raw = (os.environ.get("CPP_MLOCK", "auto") if mode is None else mode).strip().lower()
@@ -32,10 +33,33 @@ def _should_mlock(mode: str | None = None) -> bool:
     except Exception:
         return False
     return soft == resource.RLIM_INFINITY or soft >= 2 * 1024 * 1024 * 1024
+=======
+DEFAULT_CPP_CTX_SIZE = 16384
+DEFAULT_CPP_CACHE_RAM_MB = 4096
+MAX_CPP_CACHE_RAM_MB = 32768
+DEFAULT_CPP_PARALLEL = 2
+DEFAULT_CPP_THREADS = 10
+DEFAULT_CPP_THREADS_BATCH = 10
+>>>>>>> exp/serving-reliability-20261213
 
 
 class StdioEngineError(RuntimeError):
     pass
+
+
+def _parse_bounded_int(env_key: str, default: int, *, min_val: int, max_val: int) -> int:
+    raw = os.environ.get(env_key, "").strip()
+    if not raw:
+        return default
+    try:
+        val = int(raw)
+    except ValueError as exc:
+        raise StdioEngineError(f"Invalid integer for {env_key}: {raw!r} (silent fallback refused)") from exc
+    if val < min_val or val > max_val:
+        raise StdioEngineError(
+            f"Out-of-bounds {env_key}={val} (allowed range {min_val}..{max_val}; silent fallback refused)"
+        )
+    return val
 
 
 class StdioEngineClient:
@@ -52,50 +76,93 @@ class StdioEngineClient:
         self._last_err: str = ""
         self._started_at: float | None = None
 
-    def _resolve_model(self) -> Path | None:
+    def _resolve_model(self, *, strict: bool = False) -> Path | None:
         raw = os.environ.get("SYMON_GGUF_MODEL", "").strip()
         if raw:
             p = Path(raw)
-            return p if p.is_file() else None
+            if p.is_file():
+                return p
+            if strict:
+                raise StdioEngineError(f"Configured SYMON_GGUF_MODEL does not exist: {p} (silent fallback refused)")
+            return None
         return DEFAULT_MODEL if DEFAULT_MODEL.is_file() else None
 
-    def _build_argv(self, model_path: Path) -> list[str]:
-        ngl = os.environ.get("CPP_GPU_LAYERS", "999").strip() or "999"
-        ctx = os.environ.get("CPP_CTX_SIZE", "10240").strip() or "10240"
-        cache_ram = os.environ.get("CPP_CACHE_RAM_MB", "16384").strip() or "16384"
-        parallel = os.environ.get("CPP_PARALLEL", "2").strip() or "2"
-        threads = os.environ.get("CPP_THREADS", "12").strip() or "12"
-        threads_batch = os.environ.get("CPP_THREADS_BATCH", "16").strip() or "16"
+    def resolve_runtime_config(self, model_path: Path | None = None, *, strict: bool = True) -> dict[str, Any]:
+        """Resolve and validate inference runtime parameters without silent fallbacks."""
+        ngl = _parse_bounded_int("CPP_GPU_LAYERS", 999, min_val=0, max_val=9999)
+        ctx = _parse_bounded_int("CPP_CTX_SIZE", DEFAULT_CPP_CTX_SIZE, min_val=512, max_val=262144)
+        cache_ram = _parse_bounded_int("CPP_CACHE_RAM_MB", DEFAULT_CPP_CACHE_RAM_MB, min_val=0, max_val=MAX_CPP_CACHE_RAM_MB)
+        parallel = _parse_bounded_int("CPP_PARALLEL", DEFAULT_CPP_PARALLEL, min_val=1, max_val=16)
+        threads = _parse_bounded_int("CPP_THREADS", DEFAULT_CPP_THREADS, min_val=1, max_val=128)
+        threads_batch = _parse_bounded_int("CPP_THREADS_BATCH", DEFAULT_CPP_THREADS_BATCH, min_val=1, max_val=128)
         kv_k = os.environ.get("CPP_CACHE_TYPE_K", "q8_0").strip() or "q8_0"
         kv_v = os.environ.get("CPP_CACHE_TYPE_V", "q8_0").strip() or "q8_0"
-        flash_attn = os.environ.get("CPP_FLASH_ATTN", "on").strip() or "on"
+        flash_attn = os.environ.get("CPP_FLASH_ATTN", "on").strip().lower() or "on"
+        if flash_attn not in ("on", "off", "auto"):
+            raise StdioEngineError(f"Invalid CPP_FLASH_ATTN={flash_attn!r} (expected on|off|auto)")
+        allowed_kv = {"f16", "bf16", "f32", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1"}
+        if kv_k not in allowed_kv or kv_v not in allowed_kv:
+            raise StdioEngineError(f"Invalid KV cache type K={kv_k!r}, V={kv_v!r}")
 
+        disable_mmproj = os.environ.get("SYMON_DISABLE_MMPROJ", "0").strip() == "1"
+        mmproj_raw = os.environ.get("SYMON_MMPROJ_GGUF", "").strip()
+        mmproj_path: Path | None = None
+        if not disable_mmproj:
+            if mmproj_raw:
+                cand = Path(mmproj_raw)
+                if cand.is_file():
+                    mmproj_path = cand
+                elif strict:
+                    raise StdioEngineError(f"Configured SYMON_MMPROJ_GGUF does not exist: {cand} (silent vision drop refused)")
+            elif DEFAULT_MMPROJ.is_file():
+                mmproj_path = DEFAULT_MMPROJ
+
+        img_max_tokens = _parse_bounded_int("SYMON_IMAGE_MAX_TOKENS", 1024, min_val=64, max_val=8192)
+        slot_n_ctx = max(512, ctx // parallel)
+        return {
+            "model_path": str(model_path) if model_path is not None else "",
+            "n_gpu_layers": ngl,
+            "total_n_ctx": ctx,
+            "parallel_slots": parallel,
+            "slot_n_ctx": slot_n_ctx,
+            "kv_unified": True,
+            "cache_ram_mb": cache_ram,
+            "threads": threads,
+            "threads_batch": threads_batch,
+            "cache_type_k": kv_k,
+            "cache_type_v": kv_v,
+            "flash_attn": flash_attn,
+            "has_mtmd": mmproj_path is not None,
+            "mmproj_path": str(mmproj_path) if mmproj_path is not None else None,
+            "image_max_tokens": img_max_tokens,
+        }
+
+    def _build_argv(self, model_path: Path) -> list[str]:
+        cfg = self.resolve_runtime_config(model_path, strict=True)
         argv = [
             str(self.bin_path),
             "--model", str(model_path),
-            "--ctx-size", str(ctx),
-            "--n-gpu-layers", str(ngl),
-            "--cache-ram", str(cache_ram),
-            "--cache-type-k", str(kv_k),
-            "--cache-type-v", str(kv_v),
-            "--flash-attn", str(flash_attn),
-            "--parallel", str(parallel),
-            "--threads", str(threads),
-            "--threads-batch", str(threads_batch),
+            "--ctx-size", str(cfg["total_n_ctx"]),
+            "--n-gpu-layers", str(cfg["n_gpu_layers"]),
+            "--cache-ram", str(cfg["cache_ram_mb"]),
+            "--cache-type-k", str(cfg["cache_type_k"]),
+            "--cache-type-v", str(cfg["cache_type_v"]),
+            "--flash-attn", str(cfg["flash_attn"]),
+            "--parallel", str(cfg["parallel_slots"]),
+            "--threads", str(cfg["threads"]),
+            "--threads-batch", str(cfg["threads_batch"]),
             "--kv-unified",
             "--jinja",
         ]
-        if ngl == "0":
+        if cfg["n_gpu_layers"] == 0:
             argv.append("--no-kv-offload")
         if _should_mlock():
             argv.extend(["--load-mode", "mmap+mlock"])
-        mmproj_raw = os.environ.get("SYMON_MMPROJ_GGUF", "").strip()
-        mmproj_p = Path(mmproj_raw) if mmproj_raw else DEFAULT_MMPROJ
-        if os.environ.get("SYMON_DISABLE_MMPROJ", "0") != "1" and mmproj_p.is_file():
+        if cfg["mmproj_path"]:
             argv.extend([
-                "--mmproj", str(mmproj_p),
+                "--mmproj", str(cfg["mmproj_path"]),
                 "--no-mmproj-offload",
-                "--image-max-tokens", os.environ.get("SYMON_IMAGE_MAX_TOKENS", "1024"),
+                "--image-max-tokens", str(cfg["image_max_tokens"]),
             ])
         return argv
 
@@ -108,7 +175,7 @@ class StdioEngineClient:
                 return dict(self._ready_info)
             if not self.bin_path.is_file():
                 raise StdioEngineError(f"symon-stdio binary missing: {self.bin_path}")
-            model_path = self._resolve_model()
+            model_path = self._resolve_model(strict=True)
             if model_path is None:
                 raise StdioEngineError("No active GGUF model configured or present on disk.")
 
@@ -127,6 +194,7 @@ class StdioEngineClient:
                 stderr=subprocess.PIPE,
                 text=True,
                 bufsize=1,
+                start_new_session=True,
                 env=env,
             )
             assert proc.stdout is not None and proc.stdin is not None
@@ -203,17 +271,34 @@ class StdioEngineClient:
             if proc is None:
                 return
             if proc.poll() is None:
+                pgid: int | None = None
+                try:
+                    pgid = os.getpgid(proc.pid)
+                except OSError:
+                    pgid = None
                 try:
                     if proc.stdin is not None:
                         proc.stdin.write(json.dumps({"id": "shutdown", "op": "shutdown"}) + "\n")
                         proc.stdin.flush()
                     proc.wait(timeout=8.0)
                 except Exception:
-                    proc.terminate()
+                    try:
+                        if pgid is not None:
+                            os.killpg(pgid, 15)
+                        else:
+                            proc.terminate()
+                    except OSError:
+                        pass
                     try:
                         proc.wait(timeout=4.0)
                     except Exception:
-                        proc.kill()
+                        try:
+                            if pgid is not None:
+                                os.killpg(pgid, 9)
+                            else:
+                                proc.kill()
+                        except OSError:
+                            pass
                         proc.wait(timeout=3.0)
             for pipe in (proc.stdin, proc.stdout, proc.stderr):
                 try:
@@ -276,13 +361,21 @@ class StdioEngineClient:
         if model_path is None:
             return {"up": False, "transport": "stdio", "detail": "model paused or absent"}
         if not self.is_running():
-            # Warm standby (avoid blocking /health with multi-second cold GPU load until requested or explicit health probe)
+            # Warm standby (avoid blocking /health with multi-second cold GPU load until requested)
+            try:
+                cfg = self.resolve_runtime_config(model_path, strict=False)
+            except StdioEngineError as exc:
+                return {"up": False, "transport": "stdio", "detail": str(exc)}
             return {
                 "up": True,
                 "transport": "stdio",
                 "standby": True,
                 "model_path": str(model_path),
-                "has_mtmd": DEFAULT_MMPROJ.is_file(),
+                "has_mtmd": bool(cfg["has_mtmd"]),
+                "total_n_ctx": int(cfg["total_n_ctx"]),
+                "parallel_slots": int(cfg["parallel_slots"]),
+                "slot_n_ctx": int(cfg["slot_n_ctx"]),
+                "cache_ram_mb": int(cfg["cache_ram_mb"]),
             }
         try:
             status, body = self.request_json("health", timeout=2.0)
@@ -295,7 +388,8 @@ class StdioEngineClient:
         if model_path is None:
             return {"data": []}
         if not self.is_running():
-            return {"data": [{"id": "symon-27b", "model_path": str(model_path), "transport": "stdio"}]}
+            mid = "symon-27b" if model_path.name == DEFAULT_MODEL.name else model_path.stem.lower()
+            return {"data": [{"id": mid, "model_path": str(model_path), "transport": "stdio"}]}
         try:
             _st, body = self.request_json("models", timeout=2.0)
             return body if isinstance(body, dict) else {"data": []}
