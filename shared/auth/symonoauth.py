@@ -347,7 +347,11 @@ def authenticate_symon_session(
     timeout_sec: float = 15.0,
 ) -> tuple[SecretBuffer, dict[str, Any]]:
     """Authenticate against SymonStack `/api/auth/login` and IMMEDIATELY shred `password_buf`."""
-    base = _validate_http_url(api_url)
+    try:
+        base = _validate_http_url(api_url)
+    except Exception:
+        password_buf.shred()
+        raise
     clean_email = email.strip()
     if not clean_email:
         password_buf.shred()
@@ -473,6 +477,8 @@ class SymonOAuthBroker:
         self.socket_path = Path(socket_path or default_broker_socket_path())
         self.ttl_sec = max(MIN_BROKER_TTL_SEC, min(int(ttl_sec), MAX_BROKER_TTL_SEC))
         self._stop_event = threading.Event()
+        self._done_event = threading.Event()
+        self._shred_lock = threading.Lock()
         self._server_sock: socket.socket | None = None
         self._serve_thread: threading.Thread | None = None
         self._watchdog_thread: threading.Thread | None = None
@@ -485,14 +491,18 @@ class SymonOAuthBroker:
             self.socket_path.unlink()
 
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        old_umask = os.umask(0o177)
         try:
-            sock.bind(str(self.socket_path))
-        finally:
-            os.umask(old_umask)
-        os.chmod(self.socket_path, 0o600)
-        sock.listen(16)
-        sock.settimeout(0.5)
+            old_umask = os.umask(0o177)
+            try:
+                sock.bind(str(self.socket_path))
+            finally:
+                os.umask(old_umask)
+            os.chmod(self.socket_path, 0o600)
+            sock.listen(16)
+            sock.settimeout(0.5)
+        except Exception:
+            sock.close()
+            raise
         self._server_sock = sock
 
         self._serve_thread = threading.Thread(
@@ -606,25 +616,25 @@ class SymonOAuthBroker:
             if self.vault.is_expired():
                 self.shred_and_stop()
                 break
+        self._done_event.wait(timeout=10.0)
 
     def shred_and_stop(self) -> None:
-        if self._stop_event.is_set() and self._server_sock is None:
-            self.vault.shred_all()
-            return
-        self._stop_event.set()
-        sock = self._server_sock
-        self._server_sock = None
-        if sock is not None:
+        with self._shred_lock:
+            self._stop_event.set()
+            sock = self._server_sock
+            self._server_sock = None
+            if sock is not None:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
             try:
-                sock.close()
+                if self.socket_path.exists():
+                    self.socket_path.unlink()
             except OSError:
                 pass
-        try:
-            if self.socket_path.exists():
-                self.socket_path.unlink()
-        except OSError:
-            pass
-        self.vault.shred_all()
+            self.vault.shred_all()
+            self._done_event.set()
 
 
 def _broker_rpc(

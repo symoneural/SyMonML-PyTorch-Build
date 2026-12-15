@@ -103,7 +103,9 @@ class UdsAsgiProxyClient:
                 deadline = time.monotonic() + timeout
                 while time.monotonic() < deadline:
                     if self._proc.poll() is not None:
-                        raise RuntimeError(f"engine/api uvicorn --uds exited early ({self._proc.returncode})")
+                        rc = self._proc.returncode
+                        self.close()
+                        raise RuntimeError(f"engine/api uvicorn --uds exited early ({rc})")
                     if _uds_listening(sock_path, timeout=0.25):
                         try:
                             os.chmod(sock_path, 0o600)
@@ -111,6 +113,7 @@ class UdsAsgiProxyClient:
                             pass
                         return
                     time.sleep(0.12)
+                self.close()
                 raise RuntimeError(f"engine/api UDS startup timeout waiting for {sock_path}")
 
     def request_stream(
