@@ -13,6 +13,10 @@ from typing import Any
 Expr = sympy.Expr
 Symbol = sympy.Symbol
 Integral = sympy.Integral
+Sum = sympy.Sum
+Product = sympy.Product
+nan = sympy.nan
+zoo = sympy.zoo
 Rational = sympy.Rational
 Integer = sympy.Integer
 Eq = sympy.Eq

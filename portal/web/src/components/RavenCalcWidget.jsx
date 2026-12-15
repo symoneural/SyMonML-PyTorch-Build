@@ -225,16 +225,20 @@ export default function RavenCalcWidget({
       if (data.usage?.remaining_tokens !== undefined) {
         onBalanceUpdate?.(data.usage.remaining_tokens);
       }
+      // A result for a different expression must not sit above this graph as if it belonged to it.
+      const squash = (t) => String(t || "").replace(/\s+/g, "");
+      const keptCompute = computeDoc && squash(computeDoc.request?.expression) === squash(expr) ? computeDoc : null;
+      if (!keptCompute && computeDoc) setComputeDoc(null);
       setPlotDoc(data);
       setXMin(data.x_min);
       setXMax(data.x_max);
       setIncludeDeriv(Boolean(deriv));
       onCardUpdate?.({
         app_id: "ravencalc",
-        kind: computeDoc ? "compute" : "plot",
+        kind: keptCompute ? "compute" : "plot",
         title: `RavenCalc · ${expr}`,
         standalone_href: "/calculate/",
-        ...(computeDoc || {}),
+        ...(keptCompute || {}),
         plot: data,
       });
     } catch (exc) {
@@ -522,6 +526,11 @@ export default function RavenCalcWidget({
             <code className="rc-plain-code">{computeDoc.result.text}</code>
             {computeDoc.exact && <span className="badge up">Exact</span>}
           </div>
+          {computeDoc.approx && (
+            <div className="rc-plain-row">
+              <code className="rc-plain-code rc-approx" title="Decimal approximation (15 significant digits)">≈ {computeDoc.approx}</code>
+            </div>
+          )}
           {computeDoc.note && <div className="rc-note">{computeDoc.note}</div>}
           {derivRounds.length > 0 && (
             <details className="rc-steps" open={!standalone && derivRounds[0]?.steps?.length <= 6}>

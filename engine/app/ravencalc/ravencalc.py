@@ -633,10 +633,29 @@ def run_request(doc: Any) -> dict[str, Any]:
         else True,
         "check": check,
         "note": note,
+        **_approximation(result),
         "assumed": _assumed(symbols),
         "engine": f"RavenCalc (symbolic core {symbolic.version()})",
         **({"derivation": derivation} if derivation is not None else {}),
     }
+
+
+def _approximation(result: Any) -> dict[str, Any]:
+    """A 15-significant-digit decimal beside an exact number that is not already plain to read.
+
+    `4*log(2) + 4` and an 80-digit fraction are exact and right, and still not what a person
+    checking an answer wants to see; `approx` is that check. Integers and floats get none.
+    """
+    try:
+        if not isinstance(result, symbolic.Expr) or not result.is_number or result.is_Integer or result.is_Float:
+            return {}
+        value = symbolic.evalf(result, 15)
+        if not value.is_number or value.has(symbolic.nan, symbolic.zoo):
+            return {}
+        text = symbolic.sstr(value)
+        return {"approx": text} if text != symbolic.sstr(result) else {}
+    except Exception:  # an approximation is a convenience; never let it fail the answer
+        return {}
 
 
 def _assumed(symbols: dict[str, symbolic.Symbol]) -> dict[str, list[str]]:
@@ -688,6 +707,9 @@ def _compute(
             return _solve(expression, variable)
 
         if operation == "simplify":
+            if isinstance(expression, symbolic.Expr) and expression.has(symbolic.Sum, symbolic.Product):
+                # `Sum(1/n**2, (n, 1, 1000))` means the sum, not the unevaluated object.
+                expression = expression.doit()
             result = symbolic.simplify(expression)
             # The one check that is free: simplify must not change what the expression means.
             same = _zero(symbolic.expand(expression - result)) if isinstance(result, symbolic.Expr) else None

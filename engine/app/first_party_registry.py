@@ -191,6 +191,8 @@ def _exec_ravencalc_compute(args: dict[str, Any]) -> dict[str, Any]:
         f"result_latex: {res['result']['latex']}",
         f"exact: {bool(res.get('exact', True))}",
     ]
+    if res.get("approx"):
+        ev_lines.append(f"approx_decimal: {res['approx']}")
     chk = res.get("check") or {}
     if chk.get("performed"):
         ev_lines.append(f"verified: {chk.get('passed')} ({chk.get('how', '')})")
@@ -215,6 +217,7 @@ def _exec_ravencalc_compute(args: dict[str, Any]) -> dict[str, Any]:
         "exact": bool(res.get("exact", True)),
         "check": chk,
         "note": res.get("note") or "",
+        "approx": res.get("approx") or "",
         "assumed": res.get("assumed") or {},
         "derivation": deriv,
         "engine": res.get("engine") or "RavenCalc",
