@@ -1,3 +1,4 @@
+import McpConnectCard from "../components/McpConnectCard.jsx";
 import RavenCalcWidget from "../components/RavenCalcWidget.jsx";
 
 /**
@@ -12,6 +13,13 @@ export const FIRST_PARTY_APP_CARDS = {
     tagline: "Exact math, calculus & interactive graphs",
     standaloneHref: "/calculate/",
     Component: RavenCalcWidget,
+  },
+  mcp_connect: {
+    id: "mcp_connect",
+    name: "Connect a service",
+    tagline: "Preview an outside service in its own words, then add & sign in",
+    standaloneHref: "",
+    Component: McpConnectCard,
   },
 };
 

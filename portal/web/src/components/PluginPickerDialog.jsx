@@ -1,6 +1,27 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
-const STORAGE_KEY = "symonchat.plugin-directory.v1";
+const CUSTOM_MCP_API = "/api/chat/custom-mcp/servers";
+
+const SERVER_STATUS = {
+  connected: { label: "Connected", tone: "up" },
+  ready: { label: "Ready (no sign-in)", tone: "up" },
+  needs_sign_in: { label: "Sign-in needed", tone: "warn" },
+  error: { label: "Error", tone: "err" },
+};
+
+async function apiJson(url, options = {}) {
+  const res = await fetch(url, {
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = typeof data.detail === "string" ? data.detail : `HTTP ${res.status}`;
+    throw new Error(detail);
+  }
+  return data;
+}
 
 const TOOL_TYPE_FILTERS = [
   { id: "all", label: "All Tools" },
@@ -38,24 +59,6 @@ const WORKSPACE_PLUGINS = [
   },
 ];
 
-function loadSavedPlugins() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(
-        (item) =>
-          item &&
-          typeof item.name === "string" &&
-          typeof item.url === "string" &&
-          typeof item.description === "string"
-      )
-      .slice(0, 50);
-  } catch {
-    return [];
-  }
-}
-
 function formatTypeTag(rawType) {
   const t = String(rawType || "plugin").toLowerCase();
   if (t === "mcp") return "MCP";
@@ -74,18 +77,20 @@ export default function PluginPickerDialog({
   onStartSuggest,
   mcpPrivacyMode = "standard",
   onPrivacyModeChange = null,
+  notice = "",
 }) {
   const dialogRef = useRef(null);
   const [customMode, setCustomMode] = useState(false);
   const [scope, setScope] = useState("workspace");
   const [typeFilter, setTypeFilter] = useState("all");
   const [query, setQuery] = useState("");
-  const [saved, setSaved] = useState(loadSavedPlugins);
   const [status, setStatus] = useState("");
   const [name, setName] = useState("");
-  const [toolType, setToolType] = useState("plugin");
   const [description, setDescription] = useState("");
   const [urlInput, setUrlInput] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [myServers, setMyServers] = useState({ loading: false, items: [], error: "" });
   const [serverConnectors, setServerConnectors] = useState({
     loaded: false,
     loading: false,
@@ -101,7 +106,8 @@ export default function PluginPickerDialog({
     if (!dlg) return;
     if (open && !dlg.open) {
       setCustomMode(false);
-      setStatus("");
+      setStatus(notice || "");
+      if (notice) setScope("personal");
       dlg.showModal();
     } else if (!open && dlg.open) {
       dlg.close();
@@ -171,73 +177,110 @@ export default function PluginPickerDialog({
     };
   }, [open, authenticated]);
 
-  function persist(next) {
+  const loadMyServers = useCallback(async () => {
+    if (!authenticated) {
+      setMyServers({ loading: false, items: [], error: "" });
+      return;
+    }
+    setMyServers((prev) => ({ ...prev, loading: true, error: "" }));
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      setSaved(next);
-      return true;
-    } catch {
-      setStatus("This browser did not allow saving.");
-      return false;
+      const data = await apiJson(CUSTOM_MCP_API);
+      setMyServers({ loading: false, items: Array.isArray(data.servers) ? data.servers : [], error: "" });
+    } catch (err) {
+      setMyServers({ loading: false, items: [], error: err.message });
+    }
+  }, [authenticated]);
+
+  useEffect(() => {
+    if (open) loadMyServers();
+  }, [open, loadMyServers]);
+
+  function replaceServer(server) {
+    setMyServers((prev) => ({ ...prev, items: prev.items.map((s) => (s.id === server.id ? server : s)) }));
+  }
+
+  async function runServerAction(server, action) {
+    setBusy(`${action}:${server.id}`);
+    setStatus("");
+    try {
+      if (action === "connect") {
+        const data = await apiJson(`${CUSTOM_MCP_API}/${server.id}/oauth/start`, { method: "POST" });
+        window.location.assign(data.authorization_url);
+        return;
+      }
+      if (action === "remove") {
+        await apiJson(`${CUSTOM_MCP_API}/${server.id}`, { method: "DELETE" });
+        setMyServers((prev) => ({ ...prev, items: prev.items.filter((s) => s.id !== server.id) }));
+        setStatus(`Removed ${server.name}.`);
+        return;
+      }
+      if (action === "toggle") {
+        const data = await apiJson(`${CUSTOM_MCP_API}/${server.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ enabled: !server.enabled }),
+        });
+        replaceServer(data.server);
+        setStatus(`${server.name} turned ${data.server.enabled ? "on" : "off"}.`);
+        return;
+      }
+      const data = await apiJson(`${CUSTOM_MCP_API}/${server.id}/${action}`, { method: "POST" });
+      replaceServer(data.server);
+      setStatus(
+        action === "disconnect"
+          ? `Disconnected ${server.name}. Its sign-in was revoked.`
+          : data.server.last_error
+          ? `Could not refresh ${server.name}: ${data.server.last_error}`
+          : `${server.name}: ${data.server.tools_count} tools.`
+      );
+    } catch (err) {
+      setStatus(err.message);
+    } finally {
+      setBusy("");
     }
   }
 
-  function handleRemove(target) {
-    if (!persist(saved.filter((item) => item !== target))) return;
-    setStatus("Tool bookmark removed.");
-  }
-
-  function handleSave(e) {
+  async function handleAddServer(e) {
     e.preventDefault();
-    const cleanName = name.trim();
-    const cleanDesc = description.trim();
-    let parsedUrl;
+    if (!authenticated) {
+      setStatus("Sign in to add MCP servers to your account.");
+      return;
+    }
+    if (!consent) {
+      setStatus("Confirm that you trust this server before adding it.");
+      return;
+    }
+    setBusy("add");
+    setStatus("Checking the server…");
     try {
-      parsedUrl = new URL(urlInput.trim());
-    } catch {
-      setStatus("Enter a valid HTTPS URL.");
-      return;
+      const data = await apiJson(CUSTOM_MCP_API, {
+        method: "POST",
+        body: JSON.stringify({
+          name: name.trim(),
+          description: description.trim(),
+          url: urlInput.trim(),
+          consent: true,
+        }),
+      });
+      const server = data.server;
+      setMyServers((prev) => ({ ...prev, items: [...prev.items, server] }));
+      setName("");
+      setDescription("");
+      setUrlInput("");
+      setConsent(false);
+      setQuery("");
+      setScope("personal");
+      setTypeFilter("all");
+      setCustomMode(false);
+      setStatus(
+        server.auth_mode === "oauth"
+          ? `Added ${server.name}. Select “Sign in” to connect your account.`
+          : `Added ${server.name} with ${server.tools_count} tools. No sign-in needed.`
+      );
+    } catch (err) {
+      setStatus(err.message);
+    } finally {
+      setBusy("");
     }
-    if (
-      !cleanName ||
-      parsedUrl.protocol !== "https:" ||
-      parsedUrl.username ||
-      parsedUrl.password ||
-      parsedUrl.search ||
-      parsedUrl.hash
-    ) {
-      setStatus("Enter a name and an HTTPS URL without credentials, query parameters, or a fragment.");
-      return;
-    }
-    if (saved.some((item) => item.url === parsedUrl.href)) {
-      setStatus("This tool endpoint is already saved.");
-      return;
-    }
-    if (saved.length >= 50) {
-      setStatus("Remove a saved tool before adding another.");
-      return;
-    }
-    if (
-      !persist([
-        ...saved,
-        {
-          name: cleanName,
-          tool_type: toolType,
-          description: cleanDesc,
-          url: parsedUrl.href,
-        },
-      ])
-    ) {
-      return;
-    }
-    setName("");
-    setDescription("");
-    setUrlInput("");
-    setQuery("");
-    setScope("personal");
-    setTypeFilter("all");
-    setCustomMode(false);
-    setStatus("Tool saved. Not connected to chat.");
   }
 
   const q = query.trim().toLowerCase();
@@ -259,7 +302,15 @@ export default function PluginPickerDialog({
       url: s.license || s.transport,
     }));
 
-  const items = scope === "workspace" ? WORKSPACE_PLUGINS : scope === "personal" ? saved : publicCatalogItems;
+  const myServerItems = myServers.items.map((s) => ({
+    name: s.name,
+    tool_type: "mcp",
+    description: s.description,
+    url: s.url,
+    server: s,
+  }));
+  const items =
+    scope === "workspace" ? WORKSPACE_PLUGINS : scope === "personal" ? myServerItems : publicCatalogItems;
   const matches = items.filter(
     (item) =>
       matchesType(item.tool_type || "plugin") &&
@@ -270,7 +321,13 @@ export default function PluginPickerDialog({
       ? "No matching tools."
       : scope === "public"
       ? "No public tool catalog configured yet."
-      : "No saved browser tools in this filter.";
+      : scope === "personal"
+      ? authenticated
+        ? myServers.loading
+          ? "Loading your MCP servers…"
+          : myServers.error || "No MCP servers yet. Use “+ Add MCP server” to connect one."
+        : "Sign in to add your own MCP servers."
+      : "No tools in this filter.";
 
   return (
     <dialog
@@ -491,7 +548,7 @@ export default function PluginPickerDialog({
               setStatus("");
             }}
           >
-            + Custom
+            + Add MCP server
           </button>
         </div>
 
@@ -500,7 +557,7 @@ export default function PluginPickerDialog({
             {[
               { id: "public", label: "Public" },
               { id: "workspace", label: "Built-in" },
-              { id: "personal", label: "Saved" },
+              { id: "personal", label: "My servers" },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -538,16 +595,60 @@ export default function PluginPickerDialog({
                 </div>
                 {item.description && <p>{item.description}</p>}
                 {item.url && <p className="mono">{item.url}</p>}
-                {scope === "personal" && (
-                  <button
-                    type="button"
-                    className="code-card-btn"
-                    aria-label={`Remove ${item.name}`}
-                    onClick={() => handleRemove(item)}
-                  >
-                    Remove
-                  </button>
-                )}
+                {item.server && (() => {
+                  const s = item.server;
+                  const st = SERVER_STATUS[s.status] || { label: s.status, tone: "" };
+                  const isBusy = busy.endsWith(`:${s.id}`);
+                  const canSignIn = s.auth_mode === "oauth" && !s.connected;
+                  return (
+                    <div data-custom-mcp-id={s.id} data-custom-mcp-status={s.status}>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 4 }}>
+                        <span className={`badge ${st.tone}`}>{st.label}</span>
+                        {!s.enabled && <span className="badge">Off</span>}
+                        <span className="plugin-help" style={{ margin: 0 }}>
+                          {s.tools_count} tools · {s.auth_mode === "oauth" ? "OAuth" : "No sign-in"}
+                        </span>
+                      </div>
+                      {s.last_error && (
+                        <p className="plugin-help" style={{ margin: "4px 0 0", color: "var(--red)" }}>
+                          {s.last_error}
+                        </p>
+                      )}
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                        {canSignIn && (
+                          <button
+                            type="button"
+                            className="code-card-btn accent"
+                            disabled={isBusy}
+                            onClick={() => runServerAction(s, "connect")}
+                          >
+                            {s.status === "error" ? "Reconnect" : `Sign in to ${s.name}`}
+                          </button>
+                        )}
+                        <button type="button" className="code-card-btn" disabled={isBusy} onClick={() => runServerAction(s, "refresh")}>
+                          Refresh tools
+                        </button>
+                        {s.connected && (
+                          <button type="button" className="code-card-btn" disabled={isBusy} onClick={() => runServerAction(s, "disconnect")}>
+                            Disconnect
+                          </button>
+                        )}
+                        <button type="button" className="code-card-btn" disabled={isBusy} onClick={() => runServerAction(s, "toggle")}>
+                          {s.enabled ? "Turn off" : "Turn on"}
+                        </button>
+                        <button
+                          type="button"
+                          className="code-card-btn"
+                          disabled={isBusy}
+                          aria-label={`Remove ${s.name}`}
+                          onClick={() => runServerAction(s, "remove")}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </li>
             ))}
           </ul>
@@ -558,31 +659,23 @@ export default function PluginPickerDialog({
           )}
         </section>
       ) : (
-        <form id="sc-plugins-form" onSubmit={handleSave}>
+        <form id="sc-plugins-form" onSubmit={handleAddServer}>
+          <h3 style={{ margin: "0 0 8px", fontSize: 15 }}>Add custom MCP server</h3>
+          {!authenticated && (
+            <p className="plugin-help" style={{ color: "var(--red)" }}>
+              Sign in to add MCP servers to your account.
+            </p>
+          )}
           <label className="field">
             <span>Name</span>
             <input
               id="sc-plugin-name"
               required
               maxLength={80}
-              placeholder="Custom Tool"
+              placeholder="Kalshi"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
-          </label>
-          <label className="field">
-            <span>Tool Type</span>
-            <select
-              id="sc-plugin-type"
-              className="select-field"
-              value={toolType}
-              onChange={(e) => setToolType(e.target.value)}
-            >
-              <option value="plugin">Plugin</option>
-              <option value="mcp">MCP Endpoint</option>
-              <option value="connector">Connector</option>
-              <option value="agent">Agent</option>
-            </select>
           </label>
           <label className="field">
             <span>Description (optional)</span>
@@ -594,7 +687,7 @@ export default function PluginPickerDialog({
             />
           </label>
           <label className="field">
-            <span>Tool HTTPS URL</span>
+            <span>Server URL</span>
             <input
               id="sc-plugin-url"
               type="url"
@@ -603,16 +696,37 @@ export default function PluginPickerDialog({
               spellCheck={false}
               maxLength={500}
               required
-              placeholder="https://example.com/mcp"
+              placeholder="https://api.example.com/mcp"
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
             />
           </label>
           <p className="plugin-help">
-            Saved in this browser only. This does not connect the tool to chat. Do not enter credentials or tokens.
+            Streamable HTTP. Authentication is detected automatically: if the server uses OAuth, you’ll sign in on its
+            own page next. Never put API keys or tokens in the URL.
           </p>
-          <button className="btn btn-primary" type="submit">
-            Save tool
+          <div
+            className="connector-status-box"
+            role="note"
+            style={{ borderColor: "var(--red)", margin: "8px 0" }}
+          >
+            <p className="plugin-help" style={{ margin: 0 }}>
+              <strong>Custom MCP servers introduce risk.</strong> An untrusted server can see what you send its tools,
+              return misleading data, or try to trick Symon into misusing tools. Symon only runs tools that change
+              something after you approve them.
+            </p>
+            <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 8 }}>
+              <input
+                id="sc-plugin-consent"
+                type="checkbox"
+                checked={consent}
+                onChange={(e) => setConsent(e.target.checked)}
+              />
+              <span>I trust this server and want to continue</span>
+            </label>
+          </div>
+          <button className="btn btn-primary" type="submit" disabled={!authenticated || !consent || busy === "add"}>
+            {busy === "add" ? "Checking server…" : "Add server"}
           </button>
         </form>
       )}

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
+import GpuHealthCard from "../components/GpuHealthCard.jsx";
 import { IconGrid as PortalGrid } from "../components/Icons.jsx";
 import SiteDrawerNav, { PublicBottomBar, PublicTopRight } from "../components/SiteDrawerNav.jsx";
 import { Toolbar } from "../components/TopBar.jsx";
@@ -103,6 +104,28 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     }
   });
   const [pluginsOpen, setPluginsOpen] = useState(false);
+  const [customMcpNotice, setCustomMcpNotice] = useState("");
+
+  // Returning from a custom MCP server's OAuth sign-in: show the result in the Tools dialog,
+  // then remove the one-time query parameters from the address bar.
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const result = params.get("custom_mcp");
+      if (!result) return;
+      setCustomMcpNotice(
+        result === "connected"
+          ? `Connected ${params.get("server") || "your MCP server"}. Its tools are available in chat in Web + MCP mode.`
+          : `MCP sign-in did not finish: ${params.get("reason") || "unknown error"}`
+      );
+      ["custom_mcp", "server", "reason"].forEach((k) => params.delete(k));
+      const qs = params.toString();
+      window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`);
+      setPluginsOpen(true);
+    } catch {
+      /* URL APIs unavailable: nothing to show */
+    }
+  }, []);
 
   const [convs, setConvs] = useState([]);
   const [activeConvId, setActiveConvId] = useState(null);
@@ -1361,6 +1384,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
               }}
             />
           }
+          sidebarStatus={<GpuHealthCard />}
           sidebarFooter={<DrawerSessionFooter user={null} />}
           topRight={<><PortalButton /><PublicTopRight user={null} /></>}
           bottomBar={
@@ -1493,6 +1517,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
           open={pluginsOpen}
           onClose={() => setPluginsOpen(false)}
           authenticated={false}
+          notice={customMcpNotice}
           mcpPrivacyMode={mcpPrivacyMode}
           onPrivacyModeChange={setMcpPrivacyMode}
           onStartSuggest={() => {
@@ -1539,6 +1564,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
               }}
             />
           }
+          sidebarStatus={<GpuHealthCard />}
           sidebarFooter={<DrawerSessionFooter user={null} />}
           bottomBar={<PublicBottomBar activeId="symonchat" onSelect={() => setRailOpen(false)} />}
         >
@@ -2032,6 +2058,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
             showSuggest={false}
           />
         }
+        sidebarStatus={<GpuHealthCard />}
         sidebarFooter={
           <DrawerSessionFooter
             user={user}
@@ -2460,6 +2487,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         open={pluginsOpen}
         onClose={() => setPluginsOpen(false)}
         authenticated={Boolean(user)}
+        notice={customMcpNotice}
         mcpPrivacyMode={mcpPrivacyMode}
         onPrivacyModeChange={setMcpPrivacyMode}
         onOpenDot={() => setDotOpen(true)}

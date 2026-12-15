@@ -92,6 +92,7 @@ export default function AppShell({
   subBar = null,
   sidebarHeader = null,
   sidebarBody = null,
+  sidebarStatus = null,
   sidebarFooter = null,
   bottomBar = null,
   viewportRef = null,
@@ -137,6 +138,7 @@ export default function AppShell({
 
         <div className="drawer-body">{sidebarBody}</div>
 
+        {sidebarStatus ? <div className="drawer-status">{sidebarStatus}</div> : null}
         {sidebarFooter ? <div className="drawer-foot">{sidebarFooter}</div> : null}
       </aside>
 

@@ -173,6 +173,11 @@ def customer_chat_status_payload(rt: Any) -> dict[str, Any]:
 def build_router(rt: Any) -> APIRouter:
     router = APIRouter()
 
+    @router.get("/api/public/gpu-status")
+    def public_gpu_status() -> JSONResponse:
+        """Live, display-safe GPU readout (VRAM, temp, load, power, clocks) shown in the chat sidebar."""
+        return JSONResponse(rt.public_gpu_snapshot(), headers={"Cache-Control": "no-store"})
+
     @router.get("/api/apps/integrations")
     def api_first_party_integrations() -> dict[str, Any]:
         """List native SyMoNeuRaL application capabilities integrated with SymonChat."""

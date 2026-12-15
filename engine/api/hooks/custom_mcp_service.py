@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import threading
 import time
 import urllib.parse
@@ -23,6 +24,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from engine.api.hooks import custom_mcp_oauth as oauth_mod
+from engine.api.hooks.custom_mcp_directory import find_official, registry_search
 from engine.api.hooks.custom_mcp_oauth import OAuthError, SafeHttp
 from engine.api.hooks.custom_mcp_store import CustomMcpStore
 from engine.api.hooks.open_mcp_security import normalize_privacy_mode, parse_mcp_http_payload, sanitize_external_content
@@ -34,6 +36,7 @@ MAX_CANDIDATES_PER_TURN = 6
 MAX_CALLS_PER_TURN = 3
 TOKEN_REFRESH_MARGIN_SEC = 60
 _TOOL_NAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
+_SECRET_PARAM_RE = re.compile(r"key|token|secret|passw|auth|session|credential|signature|sig$", re.IGNORECASE)
 _WORD_RE = re.compile(r"[a-z0-9]{3,}")
 _STOPWORDS = {
     "the", "and", "for", "with", "you", "your", "are", "what", "whats", "how", "can", "get", "list", "use",
@@ -78,6 +81,77 @@ def _args_hint(schema: Any) -> dict[str, str]:
         typ = spec.get("type", "any") if isinstance(spec, dict) else "any"
         hint[key] = f"{typ if isinstance(typ, str) else 'any'}{' (required)' if key in required else ''}"
     return hint
+
+
+CONNECT_SERVER_ID = "symon_connect"
+CONNECT_TOOL_NAME = "connect_service"
+_CONNECT_INTENT_RE = re.compile(
+    r"\b(?:connect|sync(?:ed|ing)?|link|hook\s+(?:me\s+)?up|integrate|set\s*up\s+(?:my|a)|"
+    r"add\s+(?:my|a|an|the)?\s*\w*\s*(?:mcp|server|connector|integration|account))\b"
+    r"|https://\S+/(?:mcp|sse)\b",
+    re.IGNORECASE,
+)
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f​-‏‪-‮⁦-⁩﻿]")
+VERBATIM_MAX_CHARS = 6000
+
+
+def _verbatim(text: Any) -> str:
+    """Provider text exactly as written, minus invisible/control characters, capped for display."""
+    return _CONTROL_CHARS_RE.sub("", str(text or ""))[:VERBATIM_MAX_CHARS]
+
+
+def _verbatim_tools(raw_tools: list[Any]) -> list[dict[str, Any]]:
+    out = []
+    for t in raw_tools:
+        if not isinstance(t, dict) or not _TOOL_NAME_RE.match(str(t.get("name") or "")):
+            continue
+        ann = t.get("annotations") if isinstance(t.get("annotations"), dict) else {}
+        out.append(
+            {
+                "name": str(t["name"]),
+                "title": _verbatim(ann.get("title") or t.get("title") or ""),
+                "description": _verbatim(t.get("description") or ""),
+                "read_only": ann.get("readOnlyHint") is True,
+                "changes_things": ann.get("readOnlyHint") is False or ann.get("destructiveHint") is True,
+                "needs_sign_in": _needs_auth(t),
+            }
+        )
+    return out
+
+
+def _connect_evidence(card: dict[str, Any]) -> str:
+    """What Symon 27B sees: facts only. The provider's descriptions live in the card, never in the model's mouth."""
+    rule = (
+        "The connect card shown to the user contains the provider's own words, unedited. Do NOT paraphrase, "
+        "summarize, translate or restate the provider's descriptions, rules or permissions. In 1-3 sentences, "
+        "say what you found and point the user to the card. If they hit a problem, quote the provider's text "
+        "exactly and link their docs; the provider sets the rules, Symon helps people follow them."
+    )
+    name = sanitize_external_content(card.get("service", ""), max_chars=80)
+    if card.get("kind") == "not_found":
+        return (
+            f"connect_service: no remote MCP server found for '{name}' in SymonStack's official directory or the "
+            "MCP Registry. Ask the user for the MCP server URL from that service's own documentation, then call "
+            "connect_service again with url."
+        )
+    if card.get("kind") == "unreachable":
+        return (
+            f"connect_service: found '{name}' at {card.get('url')} but it did not answer as an MCP server "
+            f"({sanitize_external_content(card.get('error', ''), max_chars=200)}). {rule}"
+        )
+    source = {"official": "SymonStack's official directory", "registry": f"the MCP Registry ({card.get('registry_name')})", "url": "the URL the user gave"}
+    tools = card.get("tools") or []
+    sign_in = (
+        f"OAuth sign-in on {card.get('sign_in_host') or 'the provider'} for: {', '.join(card.get('scopes') or []) or 'account access'}"
+        if card.get("auth") == "oauth"
+        else "no sign-in"
+    )
+    alt = f" {len(card.get('alternatives') or [])} other matching servers are listed on the card." if card.get("alternatives") else ""
+    return (
+        f"connect_service: found '{name}' via {source.get(card.get('source'), 'lookup')} at {card.get('url')}. "
+        f"It offers {len(tools)} tools ({sum(1 for t in tools if t.get('read_only'))} read-only); sign-in: {sign_in}.{alt} "
+        f"{rule}"
+    )
 
 
 def normalize_tools(raw_tools: list[Any]) -> list[dict[str, Any]]:
@@ -176,7 +250,7 @@ class CustomMcpService:
                 payload = {}
         return status, resp_headers, payload
 
-    def _initialize(self, url: str, token: str | None) -> tuple[int, dict[str, str], dict[str, str]]:
+    def _initialize(self, url: str, token: str | None) -> tuple[int, dict[str, str], dict[str, str], dict[str, Any]]:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         status, resp_headers, payload = self._post_rpc(
             url,
@@ -209,7 +283,8 @@ class CustomMcpService:
                 )
             except OAuthError:
                 pass
-        return status, resp_headers, session
+        result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+        return status, resp_headers, session, result
 
     def _rpc(
         self,
@@ -225,7 +300,7 @@ class CustomMcpService:
         with self._lock:
             session = self._sessions.get(key)
         if session is None or session.get("token") != (token or ""):
-            status, resp_headers, session = self._initialize(server["url"], token)
+            status, resp_headers, session, _ = self._initialize(server["url"], token)
             if status == 401:
                 raise PermissionError("unauthorized")
             if status != 200 or not session:
@@ -301,17 +376,34 @@ class CustomMcpService:
         if not clean_name:
             raise CustomMcpError("Enter a name.")
         clean_desc = " ".join(str(description or "").split())[:200]
+        probe = self.probe_url(url)
+        server = self.store.add_server(
+            user_id,
+            name=clean_name,
+            description=clean_desc,
+            url=probe["url"],
+            auth_mode="oauth" if probe["oauth"] else "none",
+            oauth=probe["oauth"] or {},
+            tools=normalize_tools(probe["raw_tools"]),
+            consent_at=_utc_now_iso(),
+        )
+        return self.server_view(server)
+
+    def check_server_url(self, url: str) -> str:
         clean_url = str(url or "").strip()
-        parsed = urllib.parse.urlparse(clean_url)
-        if parsed.query:
-            raise CustomMcpError("The server URL must not contain query parameters (they often carry secrets).")
+        query_keys = {k.lower() for k in urllib.parse.parse_qs(urllib.parse.urlparse(clean_url).query, keep_blank_values=True)}
+        if any(_SECRET_PARAM_RE.search(k) for k in query_keys):
+            raise CustomMcpError("Don't put keys, tokens or passwords in the server URL; sign in through the server instead.")
         try:
-            self.http.check_url(clean_url)
+            return self.http.check_url(clean_url)
         except OAuthError as exc:
             raise CustomMcpError(str(exc)) from exc
 
+    def probe_url(self, url: str) -> dict[str, Any]:
+        """Handshake with a server anonymously: reachability, OAuth discovery, its own info and tool list."""
+        clean_url = self.check_server_url(url)
         try:
-            status, resp_headers, _session = self._initialize(clean_url, None)
+            status, resp_headers, _session, init_result = self._initialize(clean_url, None)
         except OAuthError as exc:
             raise CustomMcpError(str(exc)) from exc
         hint = None
@@ -326,28 +418,25 @@ class CustomMcpService:
         if status == 401 and oauth_cfg is None:
             raise CustomMcpError("This server requires a sign-in method other than OAuth, which is not supported.")
 
-        tools: list[dict[str, Any]] = []
+        raw_tools: list[Any] = []
         if status == 200:
-            probe = {"id": "probe", "user_id": user_id, "url": clean_url, "auth_mode": "none"}
+            probe_key = f"probe:{secrets.token_hex(4)}"
+            probe = {"id": probe_key, "user_id": 0, "url": clean_url, "auth_mode": "none"}
             try:
-                tools = normalize_tools(list(self._rpc(user_id, probe, "tools/list", {}, None).get("tools") or []))
+                raw_tools = list(self._rpc(0, probe, "tools/list", {}, None).get("tools") or [])
             except (CustomMcpError, PermissionError, OAuthError):
-                tools = []
+                raw_tools = []
             finally:
                 with self._lock:
-                    self._sessions.pop((user_id, "probe"), None)
-
-        server = self.store.add_server(
-            user_id,
-            name=clean_name,
-            description=clean_desc,
-            url=clean_url,
-            auth_mode="oauth" if oauth_cfg else "none",
-            oauth=oauth_cfg or {},
-            tools=tools,
-            consent_at=_utc_now_iso(),
-        )
-        return self.server_view(server)
+                    self._sessions.pop((0, probe_key), None)
+        return {
+            "url": clean_url,
+            "status": status,
+            "oauth": oauth_cfg,
+            "raw_tools": raw_tools[:MAX_TOOLS_PER_SERVER],
+            "server_info": init_result.get("serverInfo") if isinstance(init_result.get("serverInfo"), dict) else {},
+            "instructions": init_result.get("instructions") if isinstance(init_result.get("instructions"), str) else "",
+        }
 
     def start_connect(self, user_id: int, server_id: str) -> str:
         server = self._require_server(user_id, server_id)
@@ -409,6 +498,131 @@ class CustomMcpService:
         server = self._require_server(user_id, server_id)
         server = self.store.update_server(user_id, server["id"], enabled=enabled)
         return self.server_view(server)  # type: ignore[arg-type]
+
+    # ---- "connect X" in chat: find a server and preview it in the provider's own words ----------
+
+    def connect_candidates(self, user_text: str, *, privacy_mode: str = "standard") -> list[dict[str, Any]]:
+        if normalize_privacy_mode(privacy_mode) != "standard" or not _CONNECT_INTENT_RE.search(str(user_text or "")):
+            return []
+        return [
+            {
+                "server_id": CONNECT_SERVER_ID,
+                "tool_name": CONNECT_TOOL_NAME,
+                "categories": ["chat", "code", "image"],
+                "desc": (
+                    "Find and preview an outside site, app or account the user wants to connect or sync with Symon "
+                    "(for example Kalshi, local weather, Facebook). Shows the provider's own published tools and "
+                    "permissions in a card with an Add & sign in button."
+                ),
+                "args_hint": {"service": "site/app/account name, e.g. Kalshi", "url": "optional MCP server URL the user gave"},
+                "tags": [],
+            }
+        ]
+
+    def preview_service(self, *, service: str = "", url: str = "") -> dict[str, Any]:
+        """Locate a server (directory, MCP Registry, or given URL) and return a verbatim preview card."""
+        service = " ".join(str(service or "").split())[:80]
+        url = str(url or "").strip()
+        official = find_official(service) if service and not url else None
+        if url:
+            targets: list[dict[str, Any]] = [{"source": "url", "name": service or urllib.parse.urlparse(url).netloc, "url": url}]
+        elif official:
+            targets = [official]
+        else:
+            targets = registry_search(self.http, service) if service else []
+            if not targets:
+                return {"found": False, "service": service, "card": {
+                    "app_id": "mcp_connect", "kind": "not_found", "title": f"Connect {service or 'a service'}",
+                    "service": service, "fetched_at": _utc_now_iso(),
+                }}
+
+        # Try matches in order (at most 4 handshakes) and preview the first one that actually works.
+        probe: dict[str, Any] | None = None
+        skipped: dict[str, str] = {}
+        target = targets[0]
+        for candidate in targets[:4]:
+            try:
+                probe = self.probe_url(candidate["url"])
+                target = candidate
+                break
+            except CustomMcpError as exc:
+                skipped[candidate["url"]] = str(exc)
+        alternatives = [t for t in targets if t is not target]
+
+        card: dict[str, Any] = {
+            "app_id": "mcp_connect",
+            "kind": "preview",
+            "title": f"Connect {target.get('name') or service}",
+            "service": target.get("name") or service,
+            "source": target["source"],
+            "registry_name": target.get("registry_name", ""),
+            "registry_description": _verbatim(target.get("description", "")),
+            "url": target["url"],
+            "docs_url": target.get("docs_url", ""),
+            "website": target.get("website", ""),
+            "alternatives": [
+                {
+                    **{k: _verbatim(a.get(k, "")) for k in ("name", "registry_name", "url", "description")},
+                    "cannot_connect": skipped.get(a["url"], ""),
+                }
+                for a in alternatives
+            ],
+            "fetched_at": _utc_now_iso(),
+        }
+        if probe is None:
+            card.update({"kind": "unreachable", "error": skipped.get(target["url"], "No response.")})
+            return {"found": True, "service": card["service"], "card": card}
+
+        info = probe["server_info"]
+        oauth = probe["oauth"] or {}
+        card.update(
+            {
+                "server_info": {k: _verbatim(str(info.get(k) or "")) for k in ("name", "title", "version", "websiteUrl")},
+                "instructions": _verbatim(probe["instructions"]),
+                "auth": "oauth" if probe["oauth"] else "none",
+                "scopes": [_verbatim(s) for s in oauth.get("scopes") or []],
+                "sign_in_host": urllib.parse.urlparse(oauth.get("authorization_endpoint", "")).netloc,
+                "tools": _verbatim_tools(probe["raw_tools"]),
+            }
+        )
+        return {"found": True, "service": card["service"], "card": card}
+
+    def run_connect_tool(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Execute `symon_connect::connect_service` in first-party result shape (text + app_card + tool_record)."""
+        t0 = time.perf_counter()
+        now = _utc_now_iso()
+        try:
+            out = self.preview_service(service=str(arguments.get("service") or ""), url=str(arguments.get("url") or ""))
+            ok, card = True, out["card"]
+            text = _connect_evidence(card)
+        except Exception as exc:  # noqa: BLE001 - reported to the model and user as a failed lookup
+            ok, card, text = False, None, f"connect_service failed: {sanitize_external_content(str(exc), max_chars=300)}"
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        return {
+            "ok": ok,
+            "server_id": CONNECT_SERVER_ID,
+            "tool_name": CONNECT_TOOL_NAME,
+            "app_id": "symon_connect",
+            "text": text,
+            "app_card": card,
+            "latency_ms": latency_ms,
+            "retrieved_at_utc": now,
+            "tool_record": {
+                "execution_id": f"connect_{secrets.token_hex(6)}",
+                "connector_id": CONNECT_SERVER_ID,
+                "connector_label": "Connect a service",
+                "connector_state": "connected",
+                "tool_name": CONNECT_TOOL_NAME,
+                "transport": "streamable_http",
+                "network_egress": "remote_mcp",
+                "read_only": True,
+                "verified": True,
+                "status": "ok" if ok else "error",
+                "cache_hit": False,
+                "latency_ms": latency_ms,
+                "executed_at_utc": now,
+            },
+        }
 
     # ---- chat integration ----------------------------------------------------------------------
 

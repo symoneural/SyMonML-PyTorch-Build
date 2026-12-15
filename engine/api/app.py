@@ -54,7 +54,13 @@ from engine.api.hooks.model_hook import ModelRuntimeHook
 from engine.api.hooks.swarms_runner import SwarmsAgentRunner, SwarmsService
 from engine.api.hooks.swarms_store import SwarmsRunStore
 from engine.api.hooks.teach_hook import TeachMemoryHook
-from engine.api.hooks.telemetry_hook import gpu_telemetry, host_compute_telemetry, read_advisories, scan_stack_ports
+from engine.api.hooks.telemetry_hook import (
+    gpu_telemetry,
+    host_compute_telemetry,
+    public_gpu_snapshot,
+    read_advisories,
+    scan_stack_ports,
+)
 from engine.api.hooks.training_hook import TrainingControlHook
 from engine.api.hooks.backup_hook import get_backup_manager
 from engine.api.inputs.registry import ApiInputRegistry

@@ -339,6 +339,128 @@
   font-size: 11px;
 }
 
+/* Sidebar status slot (live GPU telemetry card), pinned above the footer */
+.drawer-status {
+  flex: none;
+  padding: 6px 6px 8px;
+}
+
+.gpu-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  padding: 10px 11px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gpu-card[data-gpu-state="loading"],
+.gpu-card[data-gpu-state="offline"] {
+  cursor: default;
+}
+
+.gpu-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--hairline));
+}
+
+.gpu-card-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+}
+
+.gpu-card-title {
+  font-weight: 600;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gpu-card-live {
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+
+.gpu-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.gpu-dot-live {
+  background: var(--accent);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent);
+  animation: gpu-pulse 2s ease-out infinite;
+}
+
+@keyframes gpu-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+  70% { box-shadow: 0 0 0 6px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gpu-dot-live { animation: none; }
+}
+
+.gpu-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+}
+
+.gpu-meter-head {
+  display: flex;
+  justify-content: space-between;
+  color: var(--fg-secondary);
+}
+
+.gpu-meter-detail {
+  color: var(--fg-tertiary);
+}
+
+.gpu-meter-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.gpu-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.6s ease, background 0.6s ease;
+}
+
+.gpu-card-details {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px 10px;
+  margin: 2px 0 0;
+  font-size: 10.5px;
+}
+
+.gpu-card-details dt {
+  color: var(--fg-tertiary);
+}
+
+.gpu-card-details dd {
+  margin: 0;
+  color: var(--fg-secondary);
+}
+
 /* Main Stage Column */
 .shell-main {
   height: 100%;

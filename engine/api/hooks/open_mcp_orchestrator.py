@@ -101,8 +101,11 @@ def run_model_controlled_mcp(
         if custom_mcp is not None and user_id
         else []
     )
+    connect_candidates = (
+        custom_mcp.connect_candidates(user_text, privacy_mode=priv) if custom_mcp is not None else []
+    )
     max_pool = max(int(gw.get_budgets().get("max_exposed_tools") or 6), len(first_party_candidates))
-    candidates = [*first_party_candidates, *custom_candidates, *open_candidates][:max_pool]
+    candidates = [*first_party_candidates, *connect_candidates, *custom_candidates, *open_candidates][:max_pool]
     if not candidates:
         return {
             "handled_by_mcp": False,
@@ -232,16 +235,22 @@ def run_model_controlled_mcp(
 
     t_exec0 = time.perf_counter()
     custom_ids = {c["server_id"] for c in custom_candidates}
+    connect_ids = {c["server_id"] for c in connect_candidates}
     first_party_calls = [c for c in approved_calls if is_first_party_server(c["server_id"])]
+    connect_calls = [c for c in approved_calls if c["server_id"] in connect_ids][:2]
     custom_calls = [c for c in approved_calls if c["server_id"] in custom_ids]
     ext_calls = [
-        c for c in approved_calls if not is_first_party_server(c["server_id"]) and c["server_id"] not in custom_ids
+        c
+        for c in approved_calls
+        if not is_first_party_server(c["server_id"]) and c["server_id"] not in custom_ids | connect_ids
     ]
 
     first_party_results = [
         execute_first_party_tool(c["server_id"], c["tool_name"], c.get("arguments") or {})
         for c in first_party_calls
     ]
+    # "Connect X" previews are SymonStack's own lookups, so they ride the first-party path (card + trusted summary).
+    first_party_results += [custom_mcp.run_connect_tool(c.get("arguments") or {}) for c in connect_calls]
     results = (
         gw.call_tools_parallel(ext_calls, is_admin=is_admin, approved=approved, privacy_mode=priv)
         if ext_calls

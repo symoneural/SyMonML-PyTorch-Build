@@ -1,3 +1,6 @@
+export const WELCOME_PLACEHOLDER =
+  "Hi, Symon here. Want to connect tools like facebook, kalshi, local weather, etc? Just tell me what site/account you want me synced with and I will guide you all the way, once connected you can ask me anything such as whats my balance or much more!!! I will also be able to tell you prior to adding the server what all their api offers us!!!";
+
 /**
  * Shared live chat availability derivation used by LandingPage, SymonChatPage,
  * and AdministrationPage so every indicator reflects real server state.
@@ -112,7 +115,7 @@ export function deriveChatUiState(
       bannerTitle: null,
       bannerDetail: "",
       composerNote: "",
-      placeholder: "Message Symon…",
+      placeholder: WELCOME_PLACEHOLDER,
       adminFixHref: "",
       adminFixLabel: "",
     };
@@ -129,7 +132,7 @@ export function deriveChatUiState(
     bannerTitle: null,
     bannerDetail: "",
     composerNote: "",
-    placeholder: "Message Symon…",
+    placeholder: WELCOME_PLACEHOLDER,
     adminFixHref: "",
     adminFixLabel: "",
   };

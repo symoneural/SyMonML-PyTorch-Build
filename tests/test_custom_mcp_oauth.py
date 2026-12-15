@@ -392,6 +392,94 @@ class CustomMcpServiceTests(_Base):
         self.assertIn(f"{srv['server_id']}::get_balance", seen[0]["messages"][0]["content"])
 
 
+class ConnectPreviewTests(_Base):
+    """'Connect X' in chat: find a server and show the provider's own words, unedited."""
+
+    def test_intent_detection(self) -> None:
+        for msg in ("connect my kalshi account", "sync me with local weather", "hook me up to facebook",
+                    "add my weather mcp server", f"try {self.provider.base.replace('http', 'https')}/mcp"):
+            self.assertTrue(self.svc.connect_candidates(msg), msg)
+        for msg in ("what is 2+2", "write a haiku about rain"):
+            self.assertEqual(self.svc.connect_candidates(msg), [], msg)
+        self.assertEqual(self.svc.connect_candidates("connect kalshi", privacy_mode="direct_web"), [])
+
+    def test_preview_shows_provider_text_verbatim(self) -> None:
+        out = self.svc.preview_service(service="Fake", url=f"{self.provider.base}/mcp")
+        card = out["card"]
+        self.assertEqual((card["kind"], card["source"], card["auth"]), ("preview", "url", "oauth"))
+        self.assertEqual(card["scopes"], ["read::portfolio", "write::alerts"])
+        by_name = {t["name"]: t for t in card["tools"]}
+        for raw in FakeProvider.TOOLS:  # byte-for-byte: no paraphrase, no truncation, no sanitizer rewrites
+            self.assertEqual(by_name[raw["name"]]["description"], raw["description"])
+            self.assertEqual(by_name[raw["name"]]["title"], raw["annotations"]["title"])
+        self.assertTrue(by_name["search_markets"]["read_only"])
+        self.assertTrue(by_name["create_price_alert"]["changes_things"])
+        self.assertTrue(by_name["get_balance"]["needs_sign_in"])
+        self.assertIs(by_name["search_markets"]["needs_sign_in"], False)
+
+    def test_verbatim_strips_only_invisible_characters(self) -> None:
+        from engine.api.hooks.custom_mcp_service import _verbatim
+
+        self.assertEqual(_verbatim("Keep *this* <exactly> as-is!!!\nLine 2"), "Keep *this* <exactly> as-is!!!\nLine 2")
+        self.assertEqual(_verbatim("a‮b​c\x00d"), "abcd")
+
+    def test_model_evidence_never_carries_provider_descriptions(self) -> None:
+        res = self.svc.run_connect_tool({"service": "Fake", "url": f"{self.provider.base}/mcp"})
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["app_card"]["app_id"], "mcp_connect")
+        for raw in FakeProvider.TOOLS:
+            self.assertNotIn(raw["description"], res["text"])
+        self.assertIn("Do NOT paraphrase", res["text"])
+        self.assertEqual(res["tool_record"]["status"], "ok")
+
+    def test_registry_fallthrough_and_not_found(self) -> None:
+        from unittest import mock
+
+        import engine.api.hooks.custom_mcp_service as svc_mod
+
+        broken = {"source": "registry", "registry_name": "x/broken", "name": "Broken", "description": "d1", "url": "https://broken.invalid/mcp"}
+        good = {"source": "registry", "registry_name": "x/good", "name": "Good", "description": "Their own words.", "url": f"{self.provider.base}/mcp"}
+        with mock.patch.object(svc_mod, "registry_search", return_value=[broken, good]):
+            card = self.svc.preview_service(service="weather")["card"]
+        self.assertEqual((card["kind"], card["registry_name"], card["registry_description"]), ("preview", "x/good", "Their own words."))
+        self.assertEqual(card["alternatives"][0]["registry_name"], "x/broken")
+        self.assertTrue(card["alternatives"][0]["cannot_connect"])
+        with mock.patch.object(svc_mod, "registry_search", return_value=[]):
+            res = self.svc.run_connect_tool({"service": "nonexistent-service"})
+        self.assertEqual(res["app_card"]["kind"], "not_found")
+        self.assertIn("Ask the user for the MCP server URL", res["text"])
+
+    def test_query_strings_allowed_but_secret_params_refused(self) -> None:
+        self.assertTrue(self.svc.check_server_url(f"{self.provider.base}/mcp?apis=facebook"))
+        for bad in ("api_key=1", "token=x", "client_secret=y", "password=z", "sig=abc"):
+            with self.assertRaises(CustomMcpError):
+                self.svc.check_server_url(f"{self.provider.base}/mcp?{bad}")
+
+    def test_orchestrator_returns_connect_card(self) -> None:
+        gw = OpenMcpGateway(registry_path=self.tmp / "reg.json", cache_db_path=self.tmp / "cache.sqlite3")
+        url = f"{self.provider.base}/mcp"
+
+        def fake_llm(payload: dict) -> dict:
+            if "connect_service" in payload["messages"][0]["content"] and len(payload["messages"]) <= 2:
+                call = {"name": "symon_connect::connect_service", "arguments": {"service": "Fake", "url": url}}
+                return {"choices": [{"message": {"content": f"<tool_call>{json.dumps(call)}</tool_call>"}, "finish_reason": "stop"}]}
+            return {"choices": [{"message": {"content": "See the card."}, "finish_reason": "stop"}]}
+
+        try:
+            out = run_model_controlled_mcp(
+                {"messages": [{"role": "user", "content": f"connect my fake account {url}"}]},
+                llm_complete_fn=fake_llm,
+                gateway=gw,
+                user_id=None,
+                custom_mcp=self.svc,
+            )
+        finally:
+            gw.close()
+        self.assertTrue(out["handled_by_mcp"])
+        self.assertEqual(out["app_cards"][0]["app_id"], "mcp_connect")
+        self.assertEqual(out["tool_executions"][0]["connector_id"], "symon_connect")
+
+
 class CustomMcpApiTests(_Base):
     def setUp(self) -> None:
         super().setUp()

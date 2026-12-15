@@ -461,7 +461,7 @@ def format_first_party_evidence(results: list[dict[str, Any]]) -> str:
         status = "ok" if r.get("ok") else "error"
         body = str(r.get("text") or r.get("error") or "").strip()
         blocks.append(
-            f'<first_party_app_evidence app="ravencalc" server="{sid}" tool="{tname}" status="{status}">\n'
+            f'<first_party_app_evidence app="{r.get("app_id") or "ravencalc"}" server="{sid}" tool="{tname}" status="{status}">\n'
             f"{body}\n"
             f"</first_party_app_evidence>"
         )

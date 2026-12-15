@@ -11,6 +11,8 @@ import platform
 import shutil
 import socket
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 try:
@@ -142,6 +144,60 @@ def gpu_telemetry() -> dict:
         pass
 
     return _attach_mobile_gpu_aliases(info)
+
+
+_PUBLIC_GPU_FIELDS = (
+    "name,driver_version,memory.used,memory.total,utilization.gpu,temperature.gpu,"
+    "power.draw,power.limit,clocks.sm,clocks.mem,fan.speed,pcie.link.gen.current,pcie.link.width.current"
+)
+_PUBLIC_GPU_TTL_SEC = 2.0
+_public_gpu_cache: dict = {"at": 0.0, "data": None}
+_public_gpu_lock = threading.Lock()
+
+
+def public_gpu_snapshot() -> dict:
+    """Display-safe live GPU readout for public pages, cached for 2 s across all callers.
+
+    Uses `nvidia-smi` only, so polling never creates a CUDA context in the API process. It omits
+    identifying or internal data (GPU UUID, PCI bus id, hostname, process list).
+    """
+    with _public_gpu_lock:
+        now = time.monotonic()
+        if _public_gpu_cache["data"] is not None and now - _public_gpu_cache["at"] < _PUBLIC_GPU_TTL_SEC:
+            return _public_gpu_cache["data"]
+        data: dict = {"ok": False, "sampled_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        try:
+            proc = subprocess.run(
+                ["nvidia-smi", f"--query-gpu={_PUBLIC_GPU_FIELDS}", "--format=csv,noheader,nounits", "-i", "0"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+            parts = [p.strip() for p in proc.stdout.strip().splitlines()[0].split(",")] if proc.returncode == 0 and proc.stdout.strip() else []
+        except (OSError, subprocess.SubprocessError):
+            parts = []
+        if len(parts) >= 13:
+            data.update(
+                {
+                    "ok": True,
+                    "name": parts[0].replace("NVIDIA ", "").replace("GeForce ", ""),
+                    "driver": parts[1],
+                    "vram_used_mib": _parse_int(parts[2]),
+                    "vram_total_mib": _parse_int(parts[3]),
+                    "util_pct": _parse_int(parts[4]),
+                    "temp_c": _parse_int(parts[5]),
+                    "power_w": _parse_float(parts[6]),
+                    "power_limit_w": _parse_float(parts[7]),
+                    "sm_clock_mhz": _parse_int(parts[8]),
+                    "mem_clock_mhz": _parse_int(parts[9]),
+                    "fan_pct": _parse_int(parts[10]),
+                    "pcie_gen": _parse_int(parts[11]),
+                    "pcie_width": _parse_int(parts[12]),
+                }
+            )
+        _public_gpu_cache.update({"at": now, "data": data})
+        return data
 
 
 def _attach_mobile_gpu_aliases(info: dict) -> dict:
