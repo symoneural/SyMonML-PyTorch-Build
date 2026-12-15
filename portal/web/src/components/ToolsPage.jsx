@@ -42,9 +42,9 @@ function Avatar({ name }) {
   );
 }
 
-function Row({ name, description, action, actionLabel, onAction, onOpen }) {
+function Row({ name, description, action, actionLabel, onAction, onOpen, actionId, toolId }) {
   return (
-    <li className="tools-row">
+    <li className="tools-row" data-tool-id={toolId || undefined}>
       <button type="button" className="tools-row-main" onClick={onOpen || onAction} disabled={!onOpen && !onAction}>
         <Avatar name={name} />
         <span className="tools-row-text">
@@ -63,7 +63,7 @@ function Row({ name, description, action, actionLabel, onAction, onOpen }) {
         </span>
       )}
       {action === "open" && (
-        <button type="button" className="tools-row-action is-text" onClick={onAction}>
+        <button id={actionId} type="button" className="tools-row-action is-text" onClick={onAction}>
           {actionLabel || "Open"}
         </button>
       )}
@@ -212,7 +212,7 @@ export default function ToolsPage({
     : GUEST_SKILLS;
 
   return (
-    <div className="tools-page" role="region" aria-label="Tools">
+    <div id="sc-tools" className="tools-page" role="region" aria-label="Tools">
       <div className="tools-page-inner">
         <header className="tools-head">
           <h1>Tools</h1>
@@ -226,12 +226,13 @@ export default function ToolsPage({
               onChange={(e) => setQuery(e.target.value)}
             />
             <div className="tools-add-wrap">
-              <button type="button" className="tools-add-btn" aria-expanded={String(addMenu)} onClick={() => setAddMenu((v) => !v)}>
+              <button id="sc-tools-add" type="button" className="tools-add-btn" aria-expanded={String(addMenu)} onClick={() => setAddMenu((v) => !v)}>
                 Add ▾
               </button>
               {addMenu && (
                 <div className="tools-add-menu" role="menu">
                   <button
+                    id="sc-tools-add-custom"
                     type="button"
                     role="menuitem"
                     onClick={() => {
@@ -244,7 +245,7 @@ export default function ToolsPage({
                 </div>
               )}
             </div>
-            <button type="button" className="tools-close" aria-label="Close tools" onClick={onClose}>
+            <button id="sc-tools-close" type="button" className="tools-close" aria-label="Close tools" onClick={onClose}>
               ✕
             </button>
           </div>
@@ -254,6 +255,7 @@ export default function ToolsPage({
           {TABS.map((t) => (
             <button
               key={t.id}
+              id={`sc-tools-tab-${t.id}`}
               type="button"
               role="tab"
               aria-selected={String(tab === t.id)}
@@ -266,7 +268,7 @@ export default function ToolsPage({
         </div>
 
         {status && (
-          <p className="tools-status" role="status">
+          <p id="sc-tools-message" className="tools-status" role="status">
             {status}
           </p>
         )}
@@ -303,6 +305,8 @@ export default function ToolsPage({
                     description={s.detail}
                     action={fn ? "open" : "on"}
                     actionLabel={s.id === "symon_suggest" ? "Start" : "Open"}
+                    actionId={s.id === "symon_suggest" ? "btn-tools-start-suggest" : undefined}
+                    toolId={s.id}
                     onAction={runAndClose(fn)}
                   />
                 );
@@ -318,6 +322,7 @@ export default function ToolsPage({
                 .map((s) => (
                   <Row
                     key={s.id}
+                    toolId={s.server_id}
                     name={s.name}
                     description={s.description || `${s.tools_count} tools · ${new URL(s.url).host}`}
                     action="on"
@@ -336,7 +341,7 @@ export default function ToolsPage({
               </Section>
             )}
             {connected.length === 0 && !q && (
-              <p className="tools-empty">
+              <p id="sc-tools-empty" className="tools-empty">
                 {authenticated
                   ? "No connectors yet. Search for a service above, or use Add."
                   : "Sign in to add connectors."}
@@ -349,7 +354,7 @@ export default function ToolsPage({
       {modal && (
         <div className="tools-modal-backdrop" onClick={(e) => e.target === e.currentTarget && setModal(null)}>
           <div className="tools-modal" role="dialog" aria-modal="true">
-            <button type="button" className="tools-close tools-modal-close" aria-label="Close" onClick={() => setModal(null)}>
+            <button id="sc-tools-modal-close" type="button" className="tools-close tools-modal-close" aria-label="Close" onClick={() => setModal(null)}>
               ✕
             </button>
             {modal.type === "preview" && (
@@ -385,15 +390,16 @@ export default function ToolsPage({
               </div>
             )}
             {modal.type === "add" && (
-              <form className="tools-manage" onSubmit={addCustom}>
+              <form id="sc-tools-form" className="tools-manage" onSubmit={addCustom}>
                 <h3>Add custom MCP server</h3>
                 <label>
                   <span>Name</span>
-                  <input required maxLength={80} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                  <input id="sc-tool-name" required maxLength={80} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
                 </label>
                 <label>
                   <span>Server URL</span>
                   <input
+                    id="sc-tool-url"
                     required
                     type="url"
                     placeholder="https://…/mcp"
@@ -402,11 +408,11 @@ export default function ToolsPage({
                   />
                 </label>
                 <label className="tools-consent">
-                  <input type="checkbox" checked={form.consent} onChange={(e) => setForm({ ...form, consent: e.target.checked })} />
+                  <input id="sc-tool-consent" type="checkbox" checked={form.consent} onChange={(e) => setForm({ ...form, consent: e.target.checked })} />
                   <span>I trust this server and want to continue</span>
                 </label>
                 <div className="tools-manage-actions">
-                  <button type="submit" className="primary" disabled={busy || !form.consent || !authenticated}>
+                  <button id="sc-tool-submit" type="submit" className="primary" disabled={busy || !form.consent || !authenticated}>
                     {busy ? "Checking…" : "Add"}
                   </button>
                 </div>

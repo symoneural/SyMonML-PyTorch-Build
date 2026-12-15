@@ -302,29 +302,28 @@ class GraphiteBrowserChecks(unittest.TestCase):
                     await cdp.eval("document.getElementById('btn-sc-plugins').click()")
                     await cdp.wait_for("!!document.getElementById('plus-open-connectors')")
                     await cdp.eval("document.getElementById('plus-open-connectors').click()")
-                    await cdp.wait_for("!!document.getElementById('sc-plugins')?.open")
-                    await cdp.eval("document.getElementById('sc-plugins-custom').click()")
-                    await cdp.wait_for("!!document.getElementById('sc-plugin-name')")
+                    await cdp.wait_for("!!document.getElementById('sc-tools')")
+                    await cdp.eval("document.getElementById('sc-tools-add').click()")
+                    await cdp.wait_for("!!document.getElementById('sc-tools-add-custom')")
+                    await cdp.eval("document.getElementById('sc-tools-add-custom').click()")
+                    await cdp.wait_for("!!document.getElementById('sc-tool-name')")
                     await cdp.eval("""(() => {
                       const setVal = (el, val) => {
                         const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
                         s.call(el, val);
                         el.dispatchEvent(new Event('input', { bubbles: true }));
                       };
-                      setVal(document.getElementById('sc-plugin-name'), 'Fixture MCP');
-                      setVal(document.getElementById('sc-plugin-url'), 'https://example.com/mcp');
-                      document.getElementById('sc-plugins-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                      setVal(document.getElementById('sc-tool-name'), 'Fixture MCP');
+                      setVal(document.getElementById('sc-tool-url'), 'https://example.com/mcp');
+                      document.getElementById('sc-tools-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
                     })()""")
-                    await cdp.wait_for("JSON.parse(localStorage.getItem('symonchat.plugin-directory.v1') || '[]').length === 1")
-                    saved_count = await cdp.eval("JSON.parse(localStorage.getItem('symonchat.plugin-directory.v1') || '[]').length")
-                    await cdp.eval("document.querySelector('[data-plugin-scope=\"personal\"]')?.click()")
-                    await cdp.wait_for("!!document.querySelector('#sc-plugins-list li button')")
-                    await cdp.eval("""(() => {
-                      document.querySelector('#sc-plugins-list li button')?.click();
-                      document.getElementById('sc-plugins-close')?.click();
-                    })()""")
-                    await cdp.wait_for("JSON.parse(localStorage.getItem('symonchat.plugin-directory.v1') || '[]').length === 0")
-                    after_remove_count = await cdp.eval("JSON.parse(localStorage.getItem('symonchat.plugin-directory.v1') || '[]').length")
+                    await asyncio.sleep(0.3)
+                    # Without the trust checkbox nothing is submitted or contacted.
+                    add_blocked = await cdp.eval("document.getElementById('sc-tool-submit').disabled === true && !document.getElementById('sc-tool-consent').checked")
+                    await cdp.eval("document.getElementById('sc-tools-modal-close').click()")
+                    await cdp.eval("document.getElementById('sc-tools-close').click()")
+                    await cdp.wait_for("!document.getElementById('sc-tools')")
+                    tools_closed = await cdp.eval("!document.getElementById('sc-tools')")
                     await cdp.call("Network.clearBrowserCookies")
                     await asyncio.sleep(0.15)
                     plugin_reqs = [
@@ -337,8 +336,8 @@ class GraphiteBrowserChecks(unittest.TestCase):
                     self.assertEqual(chat["sendBg"], "rgb(236, 234, 228)")
                     self.assertEqual(chat["welcomeBgImg"], "none")
                     self.assertTrue(opened and closed_esc)
-                    self.assertEqual(saved_count, 1)
-                    self.assertEqual(after_remove_count, 0)
+                    self.assertTrue(add_blocked, "Add custom MCP server must require the trust checkbox")
+                    self.assertTrue(tools_closed)
                     self.assertEqual(plugin_reqs, [])
                     if mobile:
                         self.assertGreaterEqual(chat["sendH"], 44)

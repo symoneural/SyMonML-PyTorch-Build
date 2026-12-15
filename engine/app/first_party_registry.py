@@ -36,7 +36,7 @@ _MATH_INTENT_RE = re.compile(
     r"(?:"
     r"\b(?:differentiate|derivative|antiderivative|integrate|integral|limit|lim|taylor|maclaurin|"
     r"series|simplify|factor|factorize|expand|solve|quadratic|polynomial|roots?\s+of|"
-    r"evaluate|factorial|calculate|compute|algebra|calculus|equation|ravencalc|"
+    r"evaluate|factorial|calculate|compute|algebra|calculus|equation|ravencalc|calc|calculator|"
     r"graph(?:\s+(?:of|the))?|plot(?:\s+(?:of|the))?|parabola|asymptote|crit(?:ical)?\s+points?)\b"
     r"|d/d[a-z]"
     r"|\b(?:sin|cos|tan|sec|csc|cot|asin|acos|atan|sinh|cosh|tanh|sqrt|cbrt|log|ln|exp|abs)\s*\("

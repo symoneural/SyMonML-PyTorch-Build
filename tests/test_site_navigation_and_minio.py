@@ -795,28 +795,29 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                 })()""")
                 await cdp.wait_for("document.getElementById('sc-balance-pill')?.textContent?.trim() === '100 tok'")
 
-                # Open Plugins picker -> verify server reports Kalshi MCP not_configured even after saving a browser URL
+                # Open Tools -> a URL typed into Add (without consent) never creates or connects a server
                 await cdp.eval("document.querySelector('button.plugin-trigger').click()")
                 await cdp.wait_for("!!document.getElementById('plus-open-connectors')")
                 await cdp.eval("document.getElementById('plus-open-connectors').click()")
-                await cdp.wait_for("document.querySelector('[data-connector-id=\"kalshi_mcp\"][data-connector-state=\"not_configured\"]') !== null")
-                await cdp.eval("document.getElementById('sc-plugins-custom').click()")
-                await cdp.wait_for("!!document.getElementById('sc-plugin-url')")
+                await cdp.wait_for("!!document.getElementById('sc-tools-empty')")
+                await cdp.eval("document.getElementById('sc-tools-add').click()")
+                await cdp.eval("document.getElementById('sc-tools-add-custom').click()")
+                await cdp.wait_for("!!document.getElementById('sc-tool-url')")
                 await cdp.eval("""(() => {
                   const setVal = (el, val) => {
                     const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
                     s.call(el, val);
                     el.dispatchEvent(new Event('input', { bubbles: true }));
                   };
-                  setVal(document.getElementById('sc-plugin-name'), 'Kalshi MCP Bookmark');
-                  setVal(document.getElementById('sc-plugin-url'), 'https://api.elections.kalshi.com/mcp');
-                  document.getElementById('sc-plugins-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                  setVal(document.getElementById('sc-tool-name'), 'Kalshi');
+                  setVal(document.getElementById('sc-tool-url'), 'https://api.elections.kalshi.com/mcp');
+                  document.getElementById('sc-tools-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
                 })()""")
-                await cdp.wait_for("document.getElementById('sc-plugins-message')?.textContent?.includes('Not connected to chat')")
-                # Server connector status MUST still be not_configured!
-                still_unconf = await cdp.eval("document.querySelector('[data-connector-id=\"kalshi_mcp\"]')?.dataset?.connectorState")
-                self.assertEqual(still_unconf, "not_configured")
-                await cdp.eval("document.getElementById('sc-plugins-close').click()")
+                await asyncio.sleep(0.3)
+                self.assertTrue(await cdp.eval("document.getElementById('sc-tool-submit').disabled"))
+                await cdp.eval("document.getElementById('sc-tools-modal-close').click()")
+                self.assertTrue(await cdp.eval("!!document.getElementById('sc-tools-empty') && !document.querySelector('[data-tool-id^=\"custom_\"]')"))
+                await cdp.eval("document.getElementById('sc-tools-close').click()")
                 await asyncio.sleep(0.15)
 
                 async def send_prompt(text: str, expect_turns: int) -> None:

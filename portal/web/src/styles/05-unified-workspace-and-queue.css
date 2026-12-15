@@ -398,6 +398,12 @@
   margin: 0.2em 0;
 }
 
+/* Still wider than the column after shrink-to-fit: keep scrolling, and show an edge cue (iOS hides scrollbars) */
+.md-math-block.is-overflowing {
+  box-shadow: inset -16px 0 12px -12px rgba(236, 234, 228, 0.28);
+  scrollbar-width: thin;
+}
+
 .md-math-inline .katex {
   font-size: 1.03em;
   color: var(--fg-strong);

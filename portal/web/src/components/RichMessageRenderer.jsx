@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useLayoutEffect, useRef } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { StickerAttachmentCard, ThinkingTrace } from "./ChatMessageCards.jsx";
@@ -34,6 +34,40 @@ function isLikelyMathDollar(inner) {
   return true;
 }
 
+const MIN_MATH_SCALE = 0.62;
+
+/**
+ * Display math that shrinks to fit narrow screens (down to 62% so it stays readable). Anything still too
+ * wide keeps horizontal scrolling and gets the `is-overflowing` class, which draws an edge shadow: iOS
+ * Safari hides scrollbars, so without a cue a scrollable formula just looks cut off.
+ */
+function FitDisplayMath({ html }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return undefined;
+    const fit = () => {
+      const inner = box.querySelector(".katex-display") || box.firstElementChild;
+      if (!inner) return;
+      inner.style.fontSize = "";
+      for (let pass = 0; pass < 2; pass += 1) {
+        const avail = inner.clientWidth;
+        const natural = inner.scrollWidth;
+        if (!avail || natural <= avail + 1) break;
+        const current = parseFloat(inner.style.fontSize) || 1;
+        inner.style.fontSize = `${Math.max(MIN_MATH_SCALE, current * (avail / natural))}em`;
+      }
+      box.classList.toggle("is-overflowing", box.scrollWidth > box.clientWidth + 1);
+    };
+    fit();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
+    ro?.observe(box);
+    document.fonts?.ready?.then(fit).catch(() => {});
+    return () => ro?.disconnect();
+  }, [html]);
+  return <div ref={ref} className="md-math-block" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
 export function MathSpan({ tex, display = false }) {
   const html = renderLatexHtml(tex, display);
   if (!html) {
@@ -44,12 +78,7 @@ export function MathSpan({ tex, display = false }) {
     );
   }
   if (display) {
-    return (
-      <div
-        className="md-math-block"
-        dangerouslySetInnerHTML={{ __html: html }}
-      />
-    );
+    return <FitDisplayMath html={html} />;
   }
   return (
     <span

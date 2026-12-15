@@ -481,8 +481,10 @@ class TestSuggestBrowserFlow(unittest.TestCase):
                 await cdp.eval("document.getElementById('btn-sc-plugins').click()")
                 await cdp.wait_for("!!document.getElementById('plus-start-suggest') && !!document.getElementById('plus-open-connectors')")
                 await cdp.eval("document.getElementById('plus-open-connectors').click()")
+                await cdp.wait_for("!!document.getElementById('sc-tools-tab-skills')")
+                await cdp.eval("document.getElementById('sc-tools-tab-skills').click()")
                 await cdp.wait_for("!!document.getElementById('btn-tools-start-suggest')")
-                await cdp.eval("document.getElementById('sc-plugins-close').click()")
+                await cdp.eval("document.getElementById('sc-tools-close').click()")
 
                 # 2. Slash autocomplete pops when typing '/sug' & completes on click
                 await cdp.eval("""(() => {

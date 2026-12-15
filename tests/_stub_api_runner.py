@@ -87,6 +87,10 @@ class StubStreamingModelHook:
     def unload_checkpoint(self) -> dict[str, Any]:
         return self.status()
 
+    def discover_local_checkpoints(self) -> list[dict]:
+        """No local .pt checkpoints in the stub (the real hook scans the training root)."""
+        return []
+
 
 def main() -> None:
     port = int(os.environ["API_PORT"])
