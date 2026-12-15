@@ -52,6 +52,8 @@ from sympy.parsing.sympy_parser import (
     parse_expr,
     standard_transformations,
     convert_xor,
+    implicit_application,
+    implicit_multiplication,
 )
 
 REQUEST_SCHEMA_ID = "ravencalc/request/v1"
@@ -95,7 +97,34 @@ _ALLOWED = re.compile(r"^[0-9A-Za-z_+\-*/^%().,=<>!\s\[\]]*$")
 _ATTRIBUTE = re.compile(r"\.\s*[A-Za-z_]")
 _IDENT = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
-_TRANSFORMS = standard_transformations + (convert_xor,)
+# `2x`, `x sin(x)` and `sin x` mean what people write; multi-letter names like `xy` stay one symbol
+# (no split_symbols).
+_TRANSFORMS = standard_transformations + (convert_xor, implicit_multiplication, implicit_application)
+
+# Math as people paste it from a rendered answer: unicode operators, superscript powers, a leading `=`.
+_PASTE_REPLACEMENTS = (
+    ("\u2212", "-"), ("\u2013", "-"), ("\u2014", "-"), ("\u00d7", "*"), ("\u00b7", "*"), ("\u22c5", "*"),
+    ("\u00f7", "/"), ("\u03c0", "pi"), ("\u221a(", "sqrt("), ("\u221e", "oo"), ("\u222b", ""),
+)
+_SUPERSCRIPT_DIGITS = str.maketrans("\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079", "0123456789")
+_SUPERSCRIPT_RUN = re.compile("[\u2070\u00b9\u00b2\u00b3\u2074-\u2079]+")
+_INTEGRATION_CONSTANT = re.compile(r"\s*\+\s*C\s*$")
+_TRAILING_DIFFERENTIAL = re.compile(r"\s+d([A-Za-z])\s*$")
+_STUDENT_LIMIT = re.compile(
+    r"^\s*(?P<f>.+?)\s*,\s*(?P<var>[A-Za-z][A-Za-z0-9_]*)\s*(?:->|\u2192)\s*(?P<to>-?[^,+\-\s]+)\s*(?P<dir>[+-])?\s*$"
+)
+
+
+def friendly_input(text: str) -> str:
+    """Normalise pasted math (unicode operators, superscripts, leading `=`) to the syntax `parse` accepts.
+
+    Runs before the character whitelist, so it can only produce characters the whitelist already allows.
+    """
+    out = text.strip()
+    for old, new in _PASTE_REPLACEMENTS:
+        out = out.replace(old, new)
+    out = _SUPERSCRIPT_RUN.sub(lambda m: "**" + m.group(0).translate(_SUPERSCRIPT_DIGITS), out)
+    return re.sub(r"^=\s*", "", out.strip())
 
 
 class RavenCalcError(ValueError):
@@ -156,6 +185,7 @@ def parse(text: str, symbols: dict[str, symbolic.Symbol] | None = None) -> symbo
     """
     if not isinstance(text, str) or not text.strip():
         raise RavenCalcError("expression must be a non-empty string", [f"got: {text!r}"])
+    text = friendly_input(text)
     if len(text) > MAX_EXPRESSION:
         raise RavenCalcError(
             "expression is too long",
@@ -286,6 +316,35 @@ class Request:
         return record
 
 
+def _student_conveniences(doc: dict[str, Any], operation: Any) -> dict[str, Any]:
+    """Accept what students type: `f(x), x->0+` for limits; `\u222b f dx` and a trailing `+ C` for integrals."""
+    expression = doc.get("expression")
+    if not isinstance(expression, str):
+        return doc
+    doc = dict(doc)
+    text = friendly_input(expression)
+    if operation == "limit":
+        m = _STUDENT_LIMIT.match(text)
+        if m:
+            text = m.group("f")
+            if not str(doc.get("variable", "")).strip():
+                doc["variable"] = m.group("var")
+            if not str(doc.get("point", "")).strip() or "point" not in doc or doc.get("point") == "0":
+                doc["point"] = m.group("to")
+            if m.group("dir") and doc.get("direction", "+-") == "+-":
+                doc["direction"] = m.group("dir")
+    if operation == "integrate":
+        if "C" not in _INTEGRATION_CONSTANT.sub("", text):
+            text = _INTEGRATION_CONSTANT.sub("", text)
+        dm = _TRAILING_DIFFERENTIAL.search(text)
+        if dm:
+            text = text[: dm.start()]
+            if not str(doc.get("variable", "")).strip():
+                doc["variable"] = dm.group(1)
+    doc["expression"] = text
+    return doc
+
+
 def validate_request(doc: Any) -> Request:
     """Validate a request document whole, before sympy is asked anything.
 
@@ -310,6 +369,7 @@ def validate_request(doc: Any) -> Request:
             f"unknown operation {operation!r} -- known: {', '.join(sorted(OPERATIONS))}"
         )
 
+    doc = _student_conveniences(doc, operation)
     expression = doc.get("expression")
     if not isinstance(expression, str) or not expression.strip():
         problems.append(f"expression must be a non-empty string, got {expression!r}")

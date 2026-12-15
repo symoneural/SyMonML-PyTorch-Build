@@ -164,5 +164,34 @@ class TestTheContractHolds(unittest.TestCase):
                 self.assertTrue(row.get("ok", row.get("passed")), row)
 
 
+class TestStudentAndPasteConveniences(unittest.TestCase):
+    """Input the way people type or paste it (from Garrett's iPhone recording, 2026-12-15)."""
+
+    def run_doc(self, **doc):
+        return ravencalc.run_request({"schema": "ravencalc/request/v1", **doc})
+
+    def test_pasted_unicode_math_and_leading_equals(self):
+        self.assertEqual(ravencalc.friendly_input("=−x² cos(x) + 2x·y ÷ 3"), "-x**2 cos(x) + 2x*y / 3")
+
+    def test_integral_sign_differential_and_constant_are_understood(self):
+        out = self.run_doc(operation="integrate", expression="∫ x² sin(x) dx + C")
+        self.assertEqual(out["request"]["variable"], "x")
+        self.assertEqual(sympy.simplify(sympy.sympify(out["result"]["text"]) - sympy.sympify("-x**2*cos(x) + 2*x*sin(x) + 2*cos(x)")), 0)
+
+    def test_student_limits(self):
+        one_sided = self.run_doc(operation="limit", expression="sin(x)/x, x->0+")
+        self.assertEqual((one_sided["result"]["text"], one_sided["request"]["direction"]), ("1", "+"))
+        self.assertEqual(self.run_doc(operation="limit", expression="(1+1/n)**n, n→oo")["result"]["text"], "E")
+
+    def test_implicit_multiplication_without_splitting_names(self):
+        self.assertEqual(self.run_doc(operation="simplify", expression="2x·3x")["result"]["text"], "6*x**2")
+        self.assertEqual(self.run_doc(operation="simplify", expression="xy + 1")["result"]["text"], "xy + 1")
+
+    def test_conveniences_do_not_weaken_the_parser_guards(self):
+        for bad in ("x.__class__", "=−x.__dict__", "__import__(1)"):
+            with self.assertRaises(ravencalc.RavenCalcError):
+                ravencalc.parse(bad)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
