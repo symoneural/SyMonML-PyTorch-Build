@@ -53,15 +53,15 @@ export default function App() {
     } else if (route.page === "gallery") {
       document.title = "Gallery — SyMoNeuRaL";
       document.body.className = "public-page";
+    } else if (route.page === "ravencalc") {
+      document.title = "RavenCalc — SyMoNeuRaL";
+      document.body.className = "chat-page";
     } else if (route.page === "not-found") {
       document.title = "404 Not Found — SyMoNeuRaL";
       document.body.className = "public-page";
     } else if (route.view === "stack") {
       document.title = "Architecture — SyMoNeuRaL";
       document.body.className = "public-page";
-    } else if (route.page === "ravencalc") {
-      document.title = "RavenCalc — SyMoNeuRaL";
-      document.body.className = "chat-page";
     } else if (route.view === "pricing") {
       document.title = "Pricing — SyMoNeuRaL";
       document.body.className = "public-page";
