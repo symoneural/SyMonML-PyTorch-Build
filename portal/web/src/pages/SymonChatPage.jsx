@@ -714,7 +714,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     return res;
   }
 
-  function openRavenCalcInline() {
+  function openRavenCalcInline(seedRequest = null) {
     if (!user) {
       navigateTo("/calculate/", { spa: true });
       return;
@@ -735,7 +735,10 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
           kind: "interactive",
           title: "RavenCalc",
           standalone_href: "/calculate/",
-          request: { operation: "differentiate", expression: "x**3 * sin(x)", variable: "x" },
+          request:
+            seedRequest && typeof seedRequest === "object" && seedRequest.expression
+              ? seedRequest
+              : { operation: "differentiate", expression: "x**3 * sin(x)", variable: "x" },
         },
       ],
     };
@@ -752,6 +755,38 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     });
     setActiveConvId(convId);
     setTimeout(() => scrollToBottom(true), 30);
+  }
+
+  /** Confirm or decline Symon's offer to open the RavenCalc Workbench (an inferred math turn). */
+  function resolveAppOffer(msgIndex, accepted, typedReply = "") {
+    const conv = activeConv;
+    const offer = conv?.messages?.[msgIndex]?.appOffer;
+    if (!conv || !offer || offer.state !== "pending") return;
+    setConvs((prev) => {
+      const next = prev.map((c) => {
+        if (c.id !== conv.id) return c;
+        const msgs = c.messages.map((m, idx) =>
+          idx === msgIndex ? { ...m, appOffer: { ...offer, state: accepted ? "accepted" : "dismissed" } } : m
+        );
+        if (typedReply) {
+          msgs.push({ role: "user", content: typedReply });
+          if (!accepted) {
+            msgs.push({
+              role: "assistant",
+              content: "Okay — staying in chat.",
+              reasoningEffort: "off",
+              meta: "0 tokens · cancelled",
+              streaming: false,
+            });
+          }
+        }
+        return { ...c, messages: msgs };
+      });
+      if (user) saveConvs(user.email, next);
+      return next;
+    });
+    if (accepted) openRavenCalcInline(offer.request || null);
+    else setTimeout(() => scrollToBottom(true), 25);
   }
 
   function startSuggestFlow(categoryHint = "") {
@@ -969,6 +1004,22 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
       return;
     }
 
+    const pendingOfferIndex =
+      activeLastMsg?.appOffer?.state === "pending" ? activeConv.messages.length - 1 : -1;
+    if (pendingOfferIndex >= 0 && !imgUpload && fileUploads.length === 0) {
+      if (/^(?:yes|yep|yeah|sure|ok(?:ay)?|confirm|do\s+it|open(?:\s+it)?|open\s+(?:the\s+)?(?:workbench|calculator|ravencalc))[.!]?$/i.test(text)) {
+        setInputText("");
+        resolveAppOffer(pendingOfferIndex, true, text);
+        return;
+      }
+      if (/^(?:no|nope|cancel|not\s+now|no\s+thanks|never\s*mind)[.!]?$/i.test(text)) {
+        setInputText("");
+        resolveAppOffer(pendingOfferIndex, false, text);
+        return;
+      }
+      resolveAppOffer(pendingOfferIndex, false); // anything else: keep chatting, the offer lapses
+    }
+
     if (chatUi.composerDisabled) {
       await refreshAvailability();
       return;
@@ -1110,6 +1161,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     let usage = null;
     let toolExecutions = [];
     let appCards = [];
+    let appOffer = null;
     let stickers = [];
     let streamError = null;
     const reqMaxTokens = Math.min(4096, Math.max(Number(maxTokens || 2560), 2560));
@@ -1186,6 +1238,10 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
             if (Array.isArray(chunk.stickers) && chunk.stickers.length > 0) {
               stickers = chunk.stickers;
               updateLastAssistant({ stickers, streaming: true });
+            }
+            if (Array.isArray(chunk.app_offers) && chunk.app_offers.length > 0) {
+              appOffer = { ...chunk.app_offers[0], state: "pending" };
+              updateLastAssistant({ appOffer, streaming: true });
             }
             if (Array.isArray(chunk.app_cards) && chunk.app_cards.length > 0) {
               appCards = chunk.app_cards;
@@ -1271,6 +1327,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         streaming: false,
         ...(toolExecutions.length > 0 ? { toolExecutions } : {}),
         ...(appCards.length > 0 ? { appCards } : {}),
+        ...(appOffer ? { appOffer } : {}),
         ...(stickers.length > 0 ? { stickers } : {}),
       });
       refreshBalance().catch(() => {});
@@ -2380,6 +2437,23 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                             </div>
                           )}
                           <RichMarkdown content={m.content} streaming={Boolean(m.streaming)} onOpenArtifact={setActiveArtifact} />
+                          {m.appOffer?.state === "pending" && !m.streaming && (
+                            <div className="app-offer" role="group" aria-label="RavenCalc offer" data-app-offer={m.appOffer.app_id}>
+                              <span className="app-offer-icon"><IconCalculator /></span>
+                              <span className="app-offer-text">
+                                <strong>Work this in the RavenCalc Workbench?</strong>
+                                {m.appOffer.request?.expression && <code>{m.appOffer.request.expression}</code>}
+                              </span>
+                              <span className="app-offer-actions">
+                                <button type="button" className="btn btn-sm btn-primary" data-offer-accept onClick={() => resolveAppOffer(i, true)}>
+                                  Open Workbench
+                                </button>
+                                <button type="button" className="btn btn-sm" data-offer-dismiss onClick={() => resolveAppOffer(i, false)}>
+                                  Not now
+                                </button>
+                              </span>
+                            </div>
+                          )}
                         </div>
                         <div className="asst-meta">
                           <span>{m.meta || ""}</span>

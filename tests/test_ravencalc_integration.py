@@ -13,6 +13,7 @@ Covers:
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import sys
@@ -337,26 +338,38 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
             text_out = "".join((c.get("choices") or [{}])[0].get("delta", {}).get("content", "") for c in chunks)
             self.assertIn("product rule", text_out)
 
-    def test_03b_offline_privacy_mode_blocks_ravencalc_end_to_end(self) -> None:
-        """privacy_mode="offline": an arithmetic prompt selects no first-party tool and yields no RavenCalc card.
+    def test_03b_requested_vs_inferred_across_privacy_modes(self) -> None:
+        """Requested vs inferred, not on vs off (Garrett, 2026-12-15).
 
-        Checked at the orchestrator and through the real streaming /v1/chat/completions route, with the
-        same prompt shown to trigger RavenCalc in standard mode so the negative result is meaningful.
-        The dummy model's tool-selection pass is booby-trapped: if it is ever consulted it asks for
-        ravencalc_compute, so any leak shows up as a card or a tool execution.
+        - Inferred math ("What is 12*(3+4)?") never runs RavenCalc on its own. In standard mode it carries an
+          offer the user can confirm; under "offline" there is no tool pass and no offer at all.
+        - A request for the calculator is honoured in every mode, "offline" included, with nothing but
+          first-party tools in play there.
+        Every case goes through the real streaming /v1/chat/completions route. The dummy model's
+        tool-selection pass always asks for ravencalc_compute, so a leak shows up as a card or execution.
         """
-        from engine.app.first_party_registry import select_first_party_tools
+        from engine.app.first_party_registry import ravencalc_intent, ravencalc_offer, select_first_party_tools
         from engine.api.hooks.open_mcp_orchestrator import run_model_controlled_mcp
 
-        prompt = "What is 12*(3+4)?"
-        self.assertTrue(select_first_party_tools(prompt), "control: arithmetic must route to RavenCalc in standard mode")
-        self.assertEqual(select_first_party_tools(prompt, privacy_mode="offline"), [])
-        self.assertEqual(select_first_party_tools(prompt, privacy_mode="offline", force_check=True), [])
+        inferred = "What is 12*(3+4)?"
+        requested = "Open the calculator and work out 12*(3+4)"
+        self.assertEqual(ravencalc_intent(inferred), "inferred")
+        self.assertEqual(ravencalc_intent(requested), "requested")
+        for mode in ("standard", "offline"):
+            self.assertEqual(select_first_party_tools(inferred, privacy_mode=mode), [], mode)
+            self.assertEqual({t["tool_name"] for t in select_first_party_tools(requested, privacy_mode=mode)},
+                             {"ravencalc_compute", "ravencalc_plot"}, mode)
+        self.assertEqual(select_first_party_tools(inferred, privacy_mode="offline", force_check=True), [])
+        self.assertEqual(ravencalc_offer(inferred)["request"], {"operation": "simplify", "expression": "12*(3+4)"})
+        self.assertIsNone(ravencalc_offer(inferred, privacy_mode="offline"))
+        self.assertIsNone(ravencalc_offer(requested))
+        for chatter in ("explain graph databases", "I rated it 5/10", "Good morning!"):
+            self.assertIsNone(ravencalc_offer(chatter), chatter)
 
-        trap_calls: list[dict] = []
+        phase1_calls: list[dict] = []
 
-        def trap_phase1(payload: dict):
-            trap_calls.append(payload)
+        def phase1_asks_for_ravencalc(payload: dict):
+            phase1_calls.append(payload)
             return {
                 "choices": [{"message": {"role": "assistant", "content": (
                     '<tool_call>{"name":"symon_app_ravencalc::ravencalc_compute",'
@@ -366,49 +379,70 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
             }
 
         res = run_model_controlled_mcp(
-            {"messages": [{"role": "user", "content": prompt}]},
-            llm_complete_fn=trap_phase1,
-            gateway=self.gw,
-            force_check=True,
-            privacy_mode="offline",
+            {"messages": [{"role": "user", "content": inferred}]},
+            llm_complete_fn=phase1_asks_for_ravencalc, gateway=self.gw, force_check=True, privacy_mode="offline",
         )
         self.assertFalse(res.get("tool_executions"), res)
         self.assertFalse(res.get("app_cards"), res)
+        self.assertFalse(res.get("app_offers"), res)
 
         cust = self.auth_hook.create_user("offline-math@example.test", role="customer", password="MathPass!123")
         tok = self.auth_hook.create_customer_api_token(cust["id"], "offline-key")["token"]
-        self.billing_hook.credit_tokens(user_id=cust["id"], email=cust["email"], tokens=600, kind="admin_grant", note="offline-test")
+        self.billing_hook.credit_tokens(user_id=cust["id"], email=cust["email"], tokens=2000, kind="admin_grant", note="privacy-test")
         client = TestClient(self.api_app.app)
-        trap_calls.clear()
+        evidence_seen: list[bool] = []
 
-        def plain_stream(payload: dict):
-            last_user = payload["messages"][-1]["content"]
-            assert "first_party_app_evidence" not in last_user, "RavenCalc evidence reached the model under offline"
+        def stream(payload: dict):
+            evidence_seen.append("first_party_app_evidence" in payload["messages"][-1]["content"])
             yield f"data: {json.dumps({'choices': [{'index': 0, 'delta': {'content': '12*(3+4) = 84.'}, 'finish_reason': 'stop'}], 'usage': {'prompt_tokens': 12, 'completion_tokens': 6, 'total_tokens': 18}})}\n\n"
             yield "data: [DONE]\n\n"
 
-        with (
-            patch.object(self.api_app, "_enforce_model_activation", return_value=None),
-            patch.object(self.api_app, "cpp_chat_completion", side_effect=trap_phase1),
-            patch.object(self.api_app, "cpp_chat_completion_stream", side_effect=plain_stream),
-        ):
-            r = client.post(
-                "/v1/chat/completions",
-                headers={"Authorization": f"Bearer {tok}"},
-                json={
-                    "messages": [{"role": "user", "content": prompt}],
-                    "stream": True,
-                    "use_open_mcp": True,
-                    "mcp_privacy_mode": "offline",
-                },
-            )
-        self.assertEqual(r.status_code, 200, r.text)
-        chunks = [json.loads(ln[6:]) for ln in r.text.splitlines() if ln.startswith("data: ") and not ln.endswith("[DONE]")]
-        self.assertFalse([c for c in chunks if c.get("app_cards")], f"offline produced app cards: {chunks}")
-        self.assertFalse([c for c in chunks if c.get("tool_executions")], f"offline executed tools: {chunks}")
-        self.assertEqual(trap_calls, [], "the tool-selection pass ran under offline")
-        text_out = "".join((c.get("choices") or [{}])[0].get("delta", {}).get("content", "") for c in chunks)
-        self.assertIn("84", text_out)
+        def turn(text: str, mode: str) -> dict:
+            phase1_calls.clear()
+            evidence_seen.clear()
+            with (
+                patch.object(self.api_app, "_enforce_model_activation", return_value=None),
+                patch.object(self.api_app, "cpp_chat_completion", side_effect=phase1_asks_for_ravencalc),
+                patch.object(self.api_app, "cpp_chat_completion_stream", side_effect=stream),
+            ):
+                r = client.post(
+                    "/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {tok}"},
+                    json={"messages": [{"role": "user", "content": text}], "stream": True,
+                          "use_open_mcp": True, "mcp_privacy_mode": mode},
+                )
+            self.assertEqual(r.status_code, 200, r.text)
+            chunks = [json.loads(ln[6:]) for ln in r.text.splitlines() if ln.startswith("data: ") and not ln.endswith("[DONE]")]
+            pick = lambda key: [x for c in chunks for x in (c.get(key) or [])]
+            text_out = "".join((c.get("choices") or [{}])[0].get("delta", {}).get("content", "") for c in chunks)
+            candidates = [n for c in chunks for n in ((c.get("mcp_status") or {}).get("candidates") or [])]
+            return {"cards": pick("app_cards"), "offers": pick("app_offers"), "runs": pick("tool_executions"),
+                    "phase1": len(phase1_calls), "evidence": any(evidence_seen), "text": text_out, "candidates": candidates}
+
+        # Inferred + offline: no tool pass, no card, no offer.
+        t = turn(inferred, "offline")
+        self.assertEqual((t["phase1"], t["cards"], t["runs"], t["offers"], t["evidence"]), (0, [], [], [], False), t)
+        self.assertIn("84", t["text"])
+
+        # Inferred + standard: RavenCalc does not run; the Workbench is offered for the user to confirm.
+        t = turn(inferred, "standard")
+        self.assertEqual(t["cards"], [], t)
+        self.assertFalse([r for r in t["runs"] if r.get("connector_id") == "symon_app_ravencalc"], t)
+        self.assertEqual([o["request"]["expression"] for o in t["offers"]], ["12*(3+4)"], t)
+        self.assertFalse(t["evidence"], t)
+
+        # Requested + offline: honoured, with only first-party tools in play and no offer.
+        t = turn(requested, "offline")
+        self.assertEqual([c["result"]["text"] for c in t["cards"]], ["84"], t)
+        self.assertEqual({r["network_egress"] for r in t["runs"]}, {"none"}, t)
+        self.assertTrue(t["candidates"] and all(n.startswith("symon_app_ravencalc::") for n in t["candidates"]), t)
+        self.assertEqual(t["offers"], [], t)
+        self.assertTrue(t["evidence"], t)
+
+        # Requested + standard: same calculator.
+        t = turn(requested, "standard")
+        self.assertEqual([c["result"]["text"] for c in t["cards"]], ["84"], t)
+        self.assertEqual(t["offers"], [], t)
 
     def test_04_cpp_hook_stdio_completions_and_native_shape_fallback(self) -> None:
         from engine.api.hooks import cpp_hook
@@ -505,6 +539,108 @@ class RavenCalcBrowserUxTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls) -> None:
         cls._harness_cls.tearDownClass()
+
+    def test_workbench_offer_waits_for_consent_cancel_keeps_chat_and_tools_stay_reachable(self) -> None:
+        """Garrett's three Workbench fixes, on a seeded chat whose last answer carries a pending offer.
+
+        1. Nothing switches before consent: header, cards and conversation are unchanged while it is pending.
+        2. Declining (the "Not now" button, or typing "cancel") leaves the normal chat: no card, same title.
+        3. Confirming opens the Workbench in the same chat, and the + menu and sidebar Tools still open.
+        """
+        email = "qa-wallet@example.test"
+        conv = {
+            "id": "c_offer_audit", "title": "Arithmetic",
+            "messages": [
+                {"role": "user", "content": "What is 12*(3+4)?"},
+                {"role": "assistant", "content": "12*(3+4) = 84.", "meta": "", "streaming": False,
+                 "appOffer": {"app_id": "ravencalc", "kind": "offer", "intent": "inferred", "title": "RavenCalc Workbench",
+                              "request": {"operation": "simplify", "expression": "12*(3+4)"}, "state": "pending"}},
+            ],
+        }
+        seed_js = (
+            f"localStorage.setItem('symonchat_convs_v2_{email}', {json.dumps(json.dumps([conv]))}); location.reload();"
+        )
+        state_js = """(() => ({
+          title: document.getElementById('active-conv-title')?.textContent,
+          offers: document.querySelectorAll('[data-app-offer]').length,
+          cards: document.querySelectorAll('.rc-card').length,
+          convs: JSON.parse(localStorage.getItem('symonchat_convs_v2_EMAIL') || '[]').length,
+          last: [...document.querySelectorAll('.turn')].pop()?.textContent || '',
+        }))()""".replace("EMAIL", email)
+
+        async def run() -> None:
+            ws, cdp, tid = await self.base._open_page(f"{self.base.portal_base}/symonchat/", 1280, 860, False)
+            try:
+                await cdp.wait_for("!!document.getElementById('sc-in-email') || !!document.getElementById('sc-chat-view')")
+                if not await cdp.eval("!!document.getElementById('sc-chat-view')"):
+                    await cdp.eval("""(() => {
+                      const setVal = (el, val) => {
+                        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, val);
+                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                      };
+                      setVal(document.getElementById('sc-in-email'), 'qa-wallet@example.test');
+                      setVal(document.getElementById('sc-in-pw'), 'QaWalletPass!123');
+                      document.getElementById('sc-signin-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                    })()""")
+                    await cdp.wait_for("!!document.getElementById('sc-chat-view')")
+
+                async def seed() -> dict:
+                    await cdp.eval(seed_js)
+                    await cdp.wait_for("!!document.querySelector('[data-app-offer=\"ravencalc\"]')", timeout=12.0)
+                    return await cdp.eval(state_js)
+
+                # 1. Pending: nothing has switched.
+                st = await seed()
+                self.assertEqual((st["title"], st["offers"], st["cards"], st["convs"]), ("Arithmetic", 1, 0, 1), st)
+                shots_env = os.environ.get("SYMON_TEST_SHOTS_DIR", "").strip()
+                if shots_env:
+                    for name, width, height, mobile in (("desktop", 1280, 860, False), ("phone", 390, 844, True)):
+                        await cdp.call("Emulation.setDeviceMetricsOverride",
+                                       {"width": width, "height": height, "deviceScaleFactor": 2, "mobile": mobile})
+                        await asyncio.sleep(0.4)
+                        self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0)
+                        Path(shots_env, f"workbench_offer_{name}.png").write_bytes(
+                            base64.b64decode((await cdp.call("Page.captureScreenshot", {"format": "png"}))["data"]))
+                    await cdp.call("Emulation.setDeviceMetricsOverride",
+                                   {"width": 1280, "height": 860, "deviceScaleFactor": 1, "mobile": False})
+
+                # 2a. "Not now": offer gone, still the normal chat.
+                await cdp.eval("document.querySelector('[data-offer-dismiss]').click()")
+                await cdp.wait_for("!document.querySelector('[data-app-offer]')")
+                st = await cdp.eval(state_js)
+                self.assertEqual((st["title"], st["cards"], st["convs"]), ("Arithmetic", 0, 1), st)
+
+                # 2b. Typing "cancel": answered locally, still the normal chat.
+                await seed()
+                await cdp.eval("""(() => {
+                  const ta = document.getElementById('sc-input');
+                  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'cancel');
+                  ta.dispatchEvent(new Event('input', { bubbles: true }));
+                  document.getElementById('btn-sc-send').click();
+                })()""")
+                await cdp.wait_for("!document.querySelector('[data-app-offer]') && document.body.textContent.includes('staying in chat')")
+                st = await cdp.eval(state_js)
+                self.assertEqual((st["title"], st["cards"], st["convs"]), ("Arithmetic", 0, 1), st)
+
+                # 3. Confirm: the Workbench opens in this chat with the offered expression; the title stays.
+                await seed()
+                await cdp.eval("document.querySelector('[data-offer-accept]').click()")
+                await cdp.wait_for("!!document.querySelector('.rc-card .rc-expr-input')")
+                st = await cdp.eval(state_js)
+                self.assertEqual((st["title"], st["offers"], st["convs"]), ("Arithmetic", 0, 1), st)
+                self.assertEqual(await cdp.eval("document.querySelector('.rc-card .rc-expr-input').value"), "12*(3+4)")
+
+                # ...and the way out stays reachable: the + menu and the sidebar Tools page both open.
+                await cdp.eval("document.getElementById('btn-sc-plugins').click()")
+                await cdp.wait_for("!!document.getElementById('plus-open-connectors')")
+                await cdp.eval("document.getElementById('btn-sc-plugins').click()")
+                await cdp.eval("document.getElementById('btn-toggle-dot').click()")
+                await cdp.wait_for("!!document.getElementById('sc-tools')")
+                await cdp.eval("document.getElementById('sc-tools-close').click()")
+            finally:
+                await self.base._close_page(ws, cdp, tid)
+
+        asyncio.run(run())
 
     def test_ravencalc_plus_menu_inline_interactive_plot_standalone_and_mobile(self) -> None:
         shots_env = os.environ.get("SYMON_TEST_SHOTS_DIR", "").strip()

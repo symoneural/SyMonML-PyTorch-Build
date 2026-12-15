@@ -191,7 +191,7 @@ class RuntimeParamsContextVisionTests(unittest.TestCase):
 
         # Prompt triggers calculator/math candidates so Phase 1 runs, but model emits no tool call
         res_explicit_high = run_model_controlled_mcp(
-            {"messages": [{"role": "user", "content": "Differentiate x^2"}], "reasoning_effort": "high"},
+            {"messages": [{"role": "user", "content": "Differentiate x^2 in the calculator"}], "reasoning_effort": "high"},
             llm_complete_fn=fake_llm,
             gateway=gw,
             privacy_mode="zero_egress",
@@ -458,6 +458,9 @@ class MemoryRagAndMcpControlledFixtureTests(unittest.TestCase):
 
         class _FakeRt:
             chat_queue_guard = _FakeGuard()
+            @staticmethod
+            def get_custom_mcp_service() -> None:
+                return None  # no user MCP servers in this fixture
             @staticmethod
             def run_model_controlled_mcp(*args: Any, **kwargs: Any) -> dict[str, Any]:
                 raise cpp_stdio_client.StdioEngineError("cudaMalloc failed: out of memory")

@@ -1261,3 +1261,44 @@
   gap: 7px;
   font-size: 12.5px;
 }
+
+/* Offer to open the RavenCalc Workbench for an inferred math turn: one quiet row, confirm or decline. */
+.app-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(74, 222, 128, 0.24);
+  border-radius: 12px;
+  background: rgba(74, 222, 128, 0.05);
+}
+.app-offer-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(74, 222, 128, 0.14);
+  color: #4ade80;
+  flex: 0 0 auto;
+}
+.app-offer-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 180px;
+  font-size: 13px;
+}
+.app-offer-text code {
+  font-size: 12px;
+  color: var(--text-muted, #a8a49c);
+  overflow-wrap: anywhere;
+}
+.app-offer-actions {
+  display: inline-flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}

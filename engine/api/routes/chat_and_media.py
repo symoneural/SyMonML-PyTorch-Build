@@ -12,6 +12,7 @@ from fastapi import APIRouter, Cookie, Header, HTTPException, Request
 from engine.api.dependencies import CUSTOMER_CHAT_OFF_MESSAGE
 from engine.api.hooks.billing_hook import InsufficientTokensError, image_token_cost
 from engine.api.hooks.open_mcp_gateway import normalize_privacy_mode
+from engine.app.first_party_registry import ravencalc_intent
 from engine.api.schemas import ChatCompletionRequest, ImageGenerateRequest
 
 from .chat_backends import handle_cpp_backend, handle_pytorch_backend
@@ -153,15 +154,19 @@ def build_router(rt: Any) -> APIRouter:
 
         open_mcp_gw = rt.get_open_mcp_gateway()
         mcp_privacy = normalize_privacy_mode(req.mcp_privacy_mode or os.environ.get("SYMON_MCP_PRIVACY_DEFAULT", "standard"))
+        # Under "offline" the tool pass runs only when the user explicitly asks for the calculator: a request,
+        # not an inference. Public, custom and connector tools all return nothing in that mode.
+        calculator_requested = ravencalc_intent(last_user_raw) == "requested"
         open_mcp_active = (
             backend == "cpp"
-            and mcp_privacy != "offline"
+            and (mcp_privacy != "offline" or calculator_requested)
             and req.use_open_mcp is not False
             and os.environ.get("SYMON_OPEN_MCP_ENABLED", "1") != "0"
             and (req.use_open_mcp is True or rt.should_use_openweight_chat(requested_model=req.model))
         )
         open_mcp_web_ready = bool(
             open_mcp_active
+            and mcp_privacy != "offline"
             and any(
                 s.get("enabled") and s.get("visibility", "public") == "public"
                 for s in open_mcp_gw.list_registry(include_admin=False)["servers"]

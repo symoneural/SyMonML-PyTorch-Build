@@ -24,6 +24,7 @@ from engine.app.first_party_registry import (
     execute_first_party_tool,
     format_first_party_evidence,
     is_first_party_server,
+    ravencalc_offer,
     select_first_party_tools,
 )
 from engine.api.hooks.open_mcp_gateway import (
@@ -48,7 +49,20 @@ from engine.api.hooks.open_mcp_selection import (
 )
 
 
-def run_model_controlled_mcp(
+def run_model_controlled_mcp(req_payload: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+    """Run the tool workflow; an inferred math turn that produced no RavenCalc card also gets an `app_offers` entry."""
+    res = _run_model_controlled_mcp(req_payload, **kwargs)
+    if not res.get("app_cards"):
+        offer = ravencalc_offer(
+            _extract_last_user_text(list(req_payload.get("messages") or [])),
+            privacy_mode=normalize_privacy_mode(kwargs.get("privacy_mode", "standard")),
+        )
+        if offer:
+            res["app_offers"] = [offer]
+    return res
+
+
+def _run_model_controlled_mcp(
     req_payload: dict[str, Any],
     *,
     llm_complete_fn: Callable[[dict[str, Any]], dict[str, Any]],

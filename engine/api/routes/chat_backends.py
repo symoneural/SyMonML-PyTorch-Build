@@ -118,7 +118,7 @@ def handle_cpp_backend(
                         perf["mcp_ms"] = round((time.perf_counter() - stream_t0) * 1000.0, 1)
                         for sev in mcp_events:
                             yield f"data: {json.dumps({'id': f'mcp-{uuid.uuid4().hex[:8]}', 'object': 'chat.completion.chunk', 'created': int(time.time()), 'model': cpp_label, 'mcp_status': sev, 'choices': [{'index': 0, 'delta': {}, 'finish_reason': None}]})}\n\n"
-                        if mcp_res.get("tool_executions") or mcp_res.get("app_cards") or tele:
+                        if mcp_res.get("tool_executions") or mcp_res.get("app_cards") or mcp_res.get("app_offers") or tele:
                             chunk_meta: dict[str, Any] = {
                                 "id": f"mcp-{uuid.uuid4().hex[:8]}",
                                 "object": "chat.completion.chunk",
@@ -130,6 +130,8 @@ def handle_cpp_backend(
                             }
                             if mcp_res.get("app_cards"):
                                 chunk_meta["app_cards"] = mcp_res["app_cards"]
+                            if mcp_res.get("app_offers"):
+                                chunk_meta["app_offers"] = mcp_res["app_offers"]
                             yield f"data: {json.dumps(chunk_meta)}\n\n"
                         if mcp_res.get("media_action") is not None:
                             try:
@@ -351,6 +353,8 @@ def handle_cpp_backend(
                 res["tool_executions"] = mcp_res["tool_executions"]
             if mcp_res.get("app_cards"):
                 res["app_cards"] = mcp_res["app_cards"]
+            if mcp_res.get("app_offers"):
+                res["app_offers"] = mcp_res["app_offers"]
             if mcp_res.get("telemetry"):
                 res["open_mcp_telemetry"] = mcp_res["telemetry"]
         return res

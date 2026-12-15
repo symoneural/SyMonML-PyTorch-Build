@@ -107,6 +107,93 @@ def _infer_variable(expr: str, explicit_var: str | None) -> str:
     return "x"
 
 
+# Requested vs inferred (Garrett, 2026-12-15): naming the calculator, or asking for a graph of an actual
+# expression, is a request and is honoured in every privacy mode. Text that merely looks like math is an
+# inference: the calculator is offered for the user to confirm, never run on its own, and never offered
+# under "offline".
+_CALCULATOR_NAMED_RE = re.compile(r"\b(?:ravencalc|calculator|calc|workbench)\b", re.IGNORECASE)
+_PLOT_ASK_RE = re.compile(r"\b(?:plot|graph)\b", re.IGNORECASE)
+_EXPRESSION_EVIDENCE_RE = re.compile(
+    r"(?:[A-Za-z0-9)]\s*(?:\*\*|\^)\s*[A-Za-z0-9(]"
+    r"|\b(?:sin|cos|tan|sec|csc|cot|asin|acos|atan|sinh|cosh|tanh|sqrt|cbrt|log|ln|exp|abs)\s*\("
+    r"|\b[a-z]\s*\(\s*[a-z]\s*\)\s*="
+    r"|\by\s*="
+    r"|\d\s*[\+\-\*/×÷]\s*[\dA-Za-z(]"
+    r"|[A-Za-z)]\s*[\+\*/×÷]\s*\d)",
+    re.IGNORECASE,
+)
+_MATH_RUN_RE = re.compile(
+    r"(?:\b[A-Za-z]{1,6}\s*\()?[\w.()√π]+(?:\s*(?:\*\*|[-+*/^×÷=])\s*(?:\b[A-Za-z]{1,6}\s*\()?[\w.()√π]+)+"
+)
+_FUNCTION_CALL_RE = re.compile(
+    r"\b(?:sin|cos|tan|sec|csc|cot|asin|acos|atan|sinh|cosh|tanh|sqrt|cbrt|log|ln|exp|abs)\s*\([^()]*\)",
+    re.IGNORECASE,
+)
+_MATH_VERB_RE = re.compile(
+    r"\b(?:calculate|compute|evaluate|differentiate|derivative|antiderivative|integrate|integral|limit|series|"
+    r"taylor|solve|roots?|simplify|factor|factorize|expand)\b|d/d[a-z]",
+    re.IGNORECASE,
+)
+_OFFER_OPERATION_WORDS = (
+    ("differentiate", "differentiate"), ("derivative", "differentiate"), ("d/d", "differentiate"),
+    ("antiderivative", "integrate"), ("integral", "integrate"), ("integrate", "integrate"),
+    ("limit", "limit"), ("series", "series"), ("taylor", "series"), ("solve", "solve"), ("roots", "solve"),
+    ("factor", "factor"), ("expand", "expand"),
+)
+
+
+def ravencalc_intent(txt: str) -> str | None:
+    """`"requested"` when the user asks for the calculator, `"inferred"` when the text only looks like math."""
+    if not _matches_ravencalc_intent(txt):
+        return None
+    cleaned = re.sub(r"https?://\S+", " ", txt or "")
+    if _CALCULATOR_NAMED_RE.search(cleaned):
+        return "requested"
+    if _PLOT_ASK_RE.search(cleaned) and _EXPRESSION_EVIDENCE_RE.search(cleaned):
+        return "requested"
+    return "inferred"
+
+
+def _extract_offer_expression(txt: str) -> str:
+    cleaned = re.sub(r"https?://\S+", " ", txt or "")
+    runs = [m.group(0).strip(" .,;:?!") for m in _MATH_RUN_RE.finditer(cleaned)]
+    runs = [r for r in runs if re.search(r"[\d(]|\*\*|\^", r)]
+    if runs:
+        return _normalize_math_expr(max(runs, key=len))
+    call = _FUNCTION_CALL_RE.search(cleaned)
+    return _normalize_math_expr(call.group(0)) if call else ""
+
+
+def ravencalc_offer(user_text: str, *, privacy_mode: str = "standard") -> dict[str, Any] | None:
+    """An offer to open the RavenCalc Workbench for an inferred math turn; nothing runs until the user confirms.
+
+    Never made under "offline" (that mode does not offer the Workbench unprompted) and never for a turn
+    that already requested the calculator (that turn got the calculator itself).
+    """
+    if str(privacy_mode or "").strip().lower() == "offline" or ravencalc_intent(user_text) != "inferred":
+        return None
+    low = (user_text or "").lower()
+    expression = _extract_offer_expression(user_text)
+    if not expression:
+        return None  # nothing to put in the calculator: no offer (no clutter on "explain graph databases")
+    asked_for_math = bool(_MATH_VERB_RE.search(low))
+    mostly_math = len(re.sub(r"\s", "", expression)) >= 0.4 * len(re.sub(r"[\s?.!,]", "", user_text or ""))
+    if not (asked_for_math or mostly_math):
+        return None  # "I rated it 5/10" is not a math question
+    operation = next((op for word, op in _OFFER_OPERATION_WORDS if word in low), "simplify")
+    request: dict[str, Any] = {"operation": operation, "expression": expression}
+    if operation in {"differentiate", "integrate", "limit", "series", "solve"}:
+        request["variable"] = _infer_variable(expression, None) if expression else "x"
+    return {
+        "app_id": "ravencalc",
+        "kind": "offer",
+        "intent": "inferred",
+        "title": "RavenCalc Workbench",
+        "standalone_href": "/calculate/",
+        "request": request,
+    }
+
+
 def _matches_ravencalc_intent(txt: str) -> bool:
     s = (txt or "").strip()
     if not s or _DATE_OR_RESOLUTION_RE.match(s):
@@ -372,12 +459,17 @@ def select_first_party_tools(
     privacy_mode: str = "standard",
     force_check: bool = False,
 ) -> list[dict[str, Any]]:
-    """Select native SyMoNeuRaL application tools relevant to this turn (0 on unrelated turns)."""
+    """Select native SyMoNeuRaL application tools for this turn.
+
+    A *request* for the calculator selects its tools in every privacy mode, "offline" included. An
+    *inferred* math turn selects nothing: `ravencalc_offer` lets the user confirm instead. `force_check`
+    is a caller's explicit ask and is honoured outside "offline".
+    """
+    if ravencalc_intent(user_text) == "requested":
+        return list(_FIRST_PARTY_APPS["ravencalc"].tools)
     if str(privacy_mode or "").strip().lower() == "offline":
         return []
-    if not force_check and not _matches_ravencalc_intent(user_text):
-        return []
-    return list(_FIRST_PARTY_APPS["ravencalc"].tools)
+    return list(_FIRST_PARTY_APPS["ravencalc"].tools) if force_check else []
 
 
 def execute_first_party_tool(
