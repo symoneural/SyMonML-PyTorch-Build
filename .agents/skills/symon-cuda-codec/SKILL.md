@@ -4,8 +4,12 @@ description: >-
   Design, implement, compile, and verify custom Symon 1-byte FP8 E4M3 weight encoders,
   warp-friendly CUDA sm_120a decoders, and dedicated RTX 5070 Ti 15.92 GiB VRAM partitions
   (Encoder, LLM Decoder, Diffusers Decoder, Auxiliary/Tools) referencing pinned NVIDIA
-  CUTLASS, CUDA Samples, CCCL, TransformerEngine, and bitsandbytes source trees.
+  CUTLASS, CUDA Samples, CCCL, TransformerEngine, and bitsandbytes source trees. Use when
+  working on custom quantization formats, Blackwell sm_120a CUDA kernels, CuTe layouts, or
+  VRAM arena allocation.
 license: SymonSaysLLC Proprietary License 1.0
+compatibility: Designed for Linux x86_64 with NVIDIA RTX 5070 Ti (sm_120a, 15.92 GiB VRAM), CUDA 13.4, and pinned reference trees under /home/google/nvidia-refs/.
+allowed-tools: Bash, Read, Glob, Grep, Edit, Write
 ---
 
 # symon-cuda-codec
@@ -16,13 +20,17 @@ Use this skill when designing, writing, profiling, or verifying custom Symon qua
 
 Always reason strictly in **VRAM (`GiB` / `MiB` matching `nvidia-smi`)** — never confuse storage file sizes with GPU VRAM budgets.
 
+- **One decision at a time:** Keep design discussions paced and explicit; do not jump ahead or bundle unrelated architecture changes.
+- **First-principles decisions:** Evaluate layout, scaling, outlier handling, and kernel trade-offs from GPU math and Blackwell hardware physics rather than copying generic presets.
+
 1. **Hardware Target:** NVIDIA GeForce RTX 5070 Ti (`16,303 MiB` = `15.92 GiB` usable VRAM, Blackwell `sm_120a`, CUDA Toolkit `13.4`, 32-thread warps, 128-byte GDDR7 cache lines).
 2. **Minimum Storage Unit:** **`1 byte` (`uint8_t`)** — no sub-byte bit-shifting unless explicitly requested for an optional compressed mode.
 3. **Locked Block & Scale Spec:**
    - **Weight format:** `FP8 E4M3` (`1` sign + `4` exponent + `3` mantissa = `8` bits) for `1 weight/byte` components *(optional `1-byte` Pair-LUT `2 weights/byte` when fitting >11.5B LLM decoders alongside co-resident partitions)*.
    - **Block geometry:** **`1` high × `32` wide** horizontal blocks along the inner dot-product axis (`K`), rescaling once every 32 parameters.
-   - **Scale format:** Symmetric **`FP8 E4M3`** (1 byte per 32 parameters, `+3.125%` VRAM), **not nested**.
-   - **Memory placement:** **Separate parallel arrays** (`weights[]` + `scales[]`), 128-byte aligned for coalesced GDDR7 warp loads (never broken `33`/`34`-byte inline structs).
+   - **Scale format:** Symmetric **`E8M0`** (OCP MX `UE8M0`; 1 byte per 32 parameters, `+3.125%` VRAM), **not nested** (single level, no per-tensor multiplier). Byte `e` encodes `2^(e − 127)` for `e ∈ 0..254`; `0xFF` is NaN and is never emitted. Encoder: `e = 127 + ⌈log₂(blockmax / 448)⌉`, clamped to `0..254` (round up, as `cvt.rp.satfinite.ue8m0x2.f32`), so `|w| / scale ≤ 448` and no element saturates; an all-zero block stores `e = 0x00`. Elements: `q = RNE_E4M3(w / scale)`; dequant `w' = q · 2^(e − 127)`. With the weight format above this is **MXFP8** (E4M3 elements, 32-element `K` blocks, `UE8M0` scales). *Changed 2026-12-15 from `FP8 E4M3` scale = `blockmax / 448`, which underflowed to zero for 99.998%+ of real weight blocks; evidence in `tests/benchmarks/codec_scale_survey/` (commit `698d9b9`).*
+   - **K padding:** Pad `K` to `K_pad = 32 · ⌈K / 32⌉` with zero weights (E4M3 `0x00`) in columns `K..K_pad − 1`; the padded zeros enter the last block's `blockmax` as `0`. Row strides become `K_pad` bytes in `weights[]` and `K_pad / 32` bytes in `scales[]`. **Activation-tail requirement:** the activation elements `x[K..K_pad − 1]` that meet the padded columns must be zero (or at least finite), never NaN, Inf or uninitialized memory, because `0 × NaN` and `0 × Inf` are NaN. Kernels read them from a zero-filled tail or mask them. *(Example: ViT `mlp.linear_fc2`, `K = 4304 → K_pad = 4320`.)*
+   - **Memory placement (PROVISIONAL for `scales[]`):** **Separate parallel arrays** (`weights[]` + `scales[]`), 128-byte aligned for coalesced GDDR7 warp loads (never broken `33`/`34`-byte inline structs). *Provisional:* the `sm_120` block-scaled Tensor Core path (`mma.sync…kind::mxf8f6f4.block_scale…ue8m0`) expects CUTLASS's interleaved scale-factor layout (`Sm1xxBlockScaledBasicChunk`: 128 rows × 4 scale bytes per atom), not a row-major `scales[]` (same bytes, different order). See Open Next Design Steps in [references/symon-vram-spec.md](./references/symon-vram-spec.md).
    - **Sparse outlier lane:** Strictly inside an individual weight matrix (never for component routing); default **dense** (`0%` extra VRAM), or optional 2-stage row-grouped `BF16` side-pass (`+1–2%` VRAM) so the main dense kernel remains branchless.
 4. **4-Partition Co-Resident VRAM Budget (`15.92 GiB`):**
    - **Standalone Encoder:** `1.50 GiB` (`FP8 E4M3`, `1×32`, `~1.5B` params)
