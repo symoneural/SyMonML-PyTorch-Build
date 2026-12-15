@@ -44,7 +44,8 @@ import urllib.request
 from collections.abc import Callable
 from http.cookies import SimpleCookie
 from pathlib import Path
-from typing import Any
+from types import TracebackType
+from typing import Any, Self
 
 logger = logging.getLogger("symon.oauth.runtime")
 
@@ -74,6 +75,7 @@ def _zero_bytearray(buf: bytearray) -> None:
     if size > 0:
         raw = (ctypes.c_char * size).from_buffer(buf)
         ctypes.memset(raw, 0, size)
+        del raw
     buf.clear()
 
 
@@ -106,9 +108,7 @@ class SecretBuffer:
         if isinstance(initial, str):
             raw = initial.encode("utf-8")
             self._buf = bytearray(raw)
-        elif isinstance(initial, bytearray):
-            self._buf = bytearray(initial)
-        elif isinstance(initial, bytes):
+        elif isinstance(initial, (bytes, bytearray)):
             self._buf = bytearray(initial)
         else:
             raise TypeError("SecretBuffer requires str, bytes, or bytearray.")
@@ -137,16 +137,21 @@ class SecretBuffer:
             self._shredded = True
         gc.collect()
 
-    def __enter__(self) -> SecretBuffer:
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
         self.shred()
 
     def __del__(self) -> None:
         try:
             self.shred()
-        except Exception:  # noqa: BLE001 — finalizer must never raise
+        except Exception:  # noqa: BLE001, S110 — finalizer must never raise
             pass
 
     def __repr__(self) -> str:
@@ -298,6 +303,7 @@ def write_payload_pipe(secrets: dict[str, str]) -> int:
     os.set_inheritable(read_fd, True)
     os.set_inheritable(write_fd, False)
     payload_buf = bytearray(json.dumps(secrets, ensure_ascii=False).encode("utf-8"))
+    view: memoryview | None = None
     try:
         view = memoryview(payload_buf)
         sent = 0
@@ -313,6 +319,9 @@ def write_payload_pipe(secrets: dict[str, str]) -> int:
             pass
         raise
     finally:
+        if view is not None:
+            view.release()
+            del view
         try:
             os.close(write_fd)
         except OSError:
@@ -384,8 +393,22 @@ def authenticate_symon_session(
         meta = json.loads(raw_resp)
     except json.JSONDecodeError:
         meta = {}
-    user_info = meta.get("user") if isinstance(meta, dict) and isinstance(meta.get("user"), dict) else {}
+    raw_user = meta.get("user") if isinstance(meta, dict) else None
+    user_info: dict[str, Any] = dict(raw_user) if isinstance(raw_user, dict) else {}
     return SecretBuffer(session_token), user_info
+
+
+def make_session_revoker(api_url: str, session_buf: SecretBuffer) -> Callable[[], None]:
+    """Create a zero-arg callback that logs out `session_buf` and shreds its copy."""
+    revoke_copy = SecretBuffer(session_buf.reveal_bytes())
+
+    def _revoke() -> None:
+        try:
+            revoke_symon_session(api_url, revoke_copy.reveal_str())
+        finally:
+            revoke_copy.shred()
+
+    return _revoke
 
 
 def revoke_symon_session(

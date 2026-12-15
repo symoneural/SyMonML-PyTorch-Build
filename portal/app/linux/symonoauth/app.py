@@ -55,7 +55,7 @@ from shared.auth.symonoauth import (
     broker_shred,
     broker_status,
     harden_process_memory,
-    revoke_symon_session,
+    make_session_revoker,
 )
 
 DEFAULT_API_URL = "http://127.0.0.1:8000"
@@ -400,14 +400,8 @@ class SymonOAuthOverlay(QWidget):
         vault = SymonOAuthVault(ttl_sec=ttl)
         try:
             session_buf, user_info = authenticate_symon_session(api_url, email, pw_buf)
-            revoke_copy = SecretBuffer(session_buf.reveal_bytes())
+            vault.add_revoke_callback(make_session_revoker(api_url, session_buf))
             vault.set_secret("SYMON_SESSION_COOKIE", session_buf)
-            vault.add_revoke_callback(
-                lambda: (
-                    revoke_symon_session(api_url, revoke_copy.reveal_str()),
-                    revoke_copy.shred(),
-                )
-            )
             if db_buf is not None:
                 if db_buf.reveal_bytes():
                     vault.set_secret("DATABASE_URL", db_buf)

@@ -36,6 +36,7 @@ from shared.auth.symonoauth import (
     broker_shred,
     broker_status,
     harden_process_memory,
+    make_session_revoker,
     revoke_symon_session,
     write_payload_pipe,
 )
@@ -69,14 +70,8 @@ def _cmd_session(args: argparse.Namespace) -> int:
             pw_buf = _prompt_secret_buffer("SymonStack password (masked, shredded after auth): ")
             session_buf, user_info = authenticate_symon_session(args.api_url, email, pw_buf)
             # Raw password buffer is already zeroized inside authenticate_symon_session().
-            session_copy_for_revoke = SecretBuffer(session_buf.reveal_bytes())
+            vault.add_revoke_callback(make_session_revoker(args.api_url, session_buf))
             vault.set_secret("SYMON_SESSION_COOKIE", session_buf)
-            vault.add_revoke_callback(
-                lambda: (
-                    revoke_symon_session(args.api_url, session_copy_for_revoke.reveal_str()),
-                    session_copy_for_revoke.shred(),
-                )
-            )
             who = user_info.get("email") or email
             print(f"[symonoauth] Authenticated {who}; raw password shredded from RAM.")
 
