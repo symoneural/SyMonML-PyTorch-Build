@@ -5,6 +5,7 @@ Shared ONLY inside bridges/mcp-outputs/symon-mcp/ by both stdio_server.py and ht
 
 from __future__ import annotations
 
+import html
 import json
 import sys
 from pathlib import Path
@@ -229,14 +230,15 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
         return {"ok": True, "valid": True, "type": type(parsed).__name__}
     if name == "generate_sigil":
         title = str(args.get("title") or "Symon 27B").strip()[:36] or "Symon 27B"
+        safe_title = html.escape(title, quote=True)
         svg = (
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="{title} Sigil">\n'
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="{safe_title} Sigil">\n'
             '  <rect width="240" height="240" rx="28" fill="#0b0d12"/>\n'
             '  <circle cx="120" cy="120" r="88" fill="none" stroke="#30d158" stroke-width="2" stroke-opacity="0.45"/>\n'
             '  <polygon points="120,38 191,79 191,161 120,202 49,161 49,79" fill="none" stroke="#f5f5f7" stroke-width="2.5"/>\n'
             '  <circle cx="120" cy="120" r="46" fill="none" stroke="#64d2ff" stroke-width="1.75" stroke-dasharray="6 4"/>\n'
             '  <path d="M96 102 L120 88 L144 102 L120 120 L96 138 L120 152 L144 138" fill="none" stroke="#30d158" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>\n'
-            f'  <text x="120" y="224" text-anchor="middle" fill="#a1a1aa" font-family="monospace" font-size="11">{title.upper()}</text>\n'
+            f'  <text x="120" y="224" text-anchor="middle" fill="#a1a1aa" font-family="monospace" font-size="11">{safe_title.upper()}</text>\n'
             '</svg>'
         )
         return {"ok": True, "title": title, "svg": svg}
@@ -245,9 +247,15 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
 
 def handle_jsonrpc(req: dict[str, Any]) -> dict[str, Any] | None:
     """Process one JSON-RPC 2.0 MCP message and return response dict (or None for notifications)."""
+    if not isinstance(req, dict):
+        return {
+            "jsonrpc": "2.0",
+            "id": None,
+            "error": {"code": -32600, "message": "Invalid Request: expected JSON object."},
+        }
     msg_id = req.get("id")
-    method = req.get("method", "")
-    params = req.get("params") or {}
+    method = str(req.get("method") or "")
+    params = req.get("params") if isinstance(req.get("params"), dict) else {}
 
     # Notifications have no id and expect no reply
     if msg_id is None and method.startswith("notifications/"):

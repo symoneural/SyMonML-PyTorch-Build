@@ -10,7 +10,11 @@ from math import isfinite
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from mcp.shared.exceptions import McpError
+
+try:
+    from mcp.shared.exceptions import MCPError as McpError
+except ImportError:  # pragma: no cover - mcp 1.x fallback
+    from mcp.shared.exceptions import McpError  # type: ignore[no-redef]
 
 
 TOOLS = {"current_conditions", "daily_forecast", "resolve_place"}
@@ -110,10 +114,11 @@ async def check_live_tool(session, tool, arguments, summarize):
     except (McpError, TimeoutError):
         print(f"Live {tool} failed. MCP did not complete the call.", file=sys.stderr)
         return False
-    if result.isError:
+    is_err = getattr(result, "is_error", getattr(result, "isError", False))
+    if is_err:
         print(f"Live {tool} failed. {safe_tool_error(result)}", file=sys.stderr)
         return False
-    payload = result.structuredContent or {}
+    payload = getattr(result, "structured_content", getattr(result, "structuredContent", None)) or {}
     summary = summarize(payload) if payload.get("source") == "Xweather" else None
     if summary is None:
         print(f"Live {tool} failed. Xweather returned no usable result for this tool.", file=sys.stderr)
@@ -128,12 +133,17 @@ async def check(location: str, live: bool) -> int:
     if live and not all(v.strip() for v in env.values()):
         print("Live check not run: configure both Xweather variables in this process environment.", file=sys.stderr)
         return 2
+    pythonpath = os.environ.get("PYTHONPATH")
+    if pythonpath:
+        env["PYTHONPATH"] = pythonpath
     params = StdioServerParameters(command=sys.executable, args=["-m", "symon_weather"], env=env)
     async with asyncio.timeout(70), stdio_client(params) as (read, write), ClientSession(read, write) as session:
         async with asyncio.timeout(15):
             identity = await session.initialize()
             catalog = await session.list_tools()
-        if identity.serverInfo.name != "Symon Weather" or {tool.name for tool in catalog.tools} != TOOLS:
+        server_info = getattr(identity, "server_info", getattr(identity, "serverInfo", None))
+        server_name = getattr(server_info, "name", None)
+        if server_name != "Symon Weather" or {tool.name for tool in catalog.tools} != TOOLS:
             print("MCP returned an unexpected server identity or tool catalog.", file=sys.stderr)
             return 1
         print("MCP initialized: Symon Weather")

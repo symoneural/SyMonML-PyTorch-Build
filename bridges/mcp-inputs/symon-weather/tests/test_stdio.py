@@ -20,10 +20,18 @@ class StdioTests(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(20), stdio_client(
             StdioServerParameters(command=sys.executable, args=args)
         ) as (read, write), ClientSession(read, write) as session:
-            self.assertEqual((await session.initialize()).serverInfo.name, "Symon Weather")
+            init_res = await session.initialize()
+            server_info = getattr(init_res, "server_info", getattr(init_res, "serverInfo", None))
+            self.assertEqual(server_info.name, "Symon Weather")
             catalog = await session.list_tools()
             self.assertEqual({tool.name for tool in catalog.tools}, TOOLS)
-            self.assertTrue(all(tool.annotations and tool.annotations.readOnlyHint for tool in catalog.tools))
+            self.assertTrue(
+                all(
+                    tool.annotations
+                    and getattr(tool.annotations, "read_only_hint", getattr(tool.annotations, "readOnlyHint", False))
+                    for tool in catalog.tools
+                )
+            )
             cases = {
                 "resolve_place": ("place", "name", "Raleigh"),
                 "current_conditions": ("observation", "tempF", 42),
@@ -35,8 +43,8 @@ class StdioTests(unittest.IsolatedAsyncioTestCase):
                     if name == "daily_forecast":
                         arguments["days"] = 2
                     result = await session.call_tool(name, arguments)
-                    self.assertFalse(result.isError, result.content)
-                    payload = result.structuredContent
+                    self.assertFalse(getattr(result, "is_error", getattr(result, "isError", False)), result.content)
+                    payload = getattr(result, "structured_content", getattr(result, "structuredContent", None))
                     self.assertIsNotNone(payload)
                     self.assertEqual(payload["source"], "Xweather")
                     if name == "daily_forecast":
@@ -50,14 +58,15 @@ class StdioTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("fixture-secret", str(result))
 
     async def test_real_entry_point_reports_missing_credentials_without_network(self):
+        src_dir = str(Path(__file__).resolve().parents[1] / "src")
         async with asyncio.timeout(20), stdio_client(StdioServerParameters(
             command=sys.executable, args=["-m", "symon_weather"],
-            env={"XWEATHER_CLIENT_ID": "", "XWEATHER_CLIENT_SECRET": ""},
+            env={"XWEATHER_CLIENT_ID": "", "XWEATHER_CLIENT_SECRET": "", "PYTHONPATH": src_dir},
         )) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
             self.assertEqual({tool.name for tool in (await session.list_tools()).tools}, TOOLS)
             result = await session.call_tool("current_conditions", {"location": "Raleigh,NC"})
-            self.assertTrue(result.isError)
+            self.assertTrue(getattr(result, "is_error", getattr(result, "isError", False)))
             self.assertIn("Configure XWEATHER_CLIENT_ID", result.content[0].text)
 
     async def test_live_smoke_validates_all_tools_with_independent_outcomes(self):

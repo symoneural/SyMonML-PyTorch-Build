@@ -1,7 +1,13 @@
 """Test-only stdio MCP process with synthetic Xweather responses."""
 
 import json
+import sys
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
+
+_SRC = str(Path(__file__).resolve().parents[1] / "src")
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
 
 from symon_weather.server import make_server
 from symon_weather.xweather import XweatherClient

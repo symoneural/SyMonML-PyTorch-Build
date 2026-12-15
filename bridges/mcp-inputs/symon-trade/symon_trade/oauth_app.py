@@ -97,7 +97,11 @@ def run_login_flow(
     verifier = _b64url(os.urandom(64))
     challenge = _b64url(hashlib.sha256(verifier.encode()).digest())
     state = _b64url(os.urandom(16))
-    redirect_uri = f"http://127.0.0.1:{redirect_port}/callback"
+
+    _CallbackHandler.captured = {}
+    server = HTTPServer(("127.0.0.1", redirect_port), _CallbackHandler)
+    actual_port = server.server_port
+    redirect_uri = f"http://127.0.0.1:{actual_port}/callback"
 
     params = {
         "response_type": "code",
@@ -111,8 +115,6 @@ def run_login_flow(
         params["scope"] = scopes
     auth_target = f"{authorize_url}?{urlencode(params)}"
 
-    _CallbackHandler.captured = {}
-    server = HTTPServer(("127.0.0.1", redirect_port), _CallbackHandler)
     server.timeout = 1.0
     thread = threading.Thread(target=_serve_until_code, args=(server, timeout_s), daemon=True)
     thread.start()
