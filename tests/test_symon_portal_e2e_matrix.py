@@ -261,9 +261,9 @@ class SymonPortalE2EMatrix(unittest.TestCase):
                 await cdp.eval("document.querySelector('#sc-signin-form').requestSubmit()")
                 await cdp.wait_for("location.pathname === '/calculate/' && !!document.querySelector('#rc-standalone-shell')", timeout=12.0)
 
-                # Verify RavenCalc way-back button to Symon Portal works
-                await cdp.wait_for("!!document.querySelector('[data-nav-id=back-to-apps]')")
-                await cdp.eval("document.querySelector('[data-nav-id=back-to-apps]').click()")
+                # Verify the sidebar takes RavenCalc back to Symon Portal (the top-bar duplicate was removed)
+                await cdp.wait_for("!!document.querySelector('.drawer-item[data-nav-id=apps]')")
+                await cdp.eval("document.querySelector('.drawer-item[data-nav-id=apps]').click()")
                 await cdp.wait_for(f"location.pathname === '/apps/' && {CARDS_JS}.length === 3")
                 self.assertCountEqual(await cdp.eval(CARDS_JS), ["symonchat", "ravencalc", "notes"])
 

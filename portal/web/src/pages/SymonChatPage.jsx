@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
 import GpuHealthCard from "../components/GpuHealthCard.jsx";
-import { IconGrid as PortalGrid } from "../components/Icons.jsx";
+import { IconCalculator } from "../components/Icons.jsx";
 import SiteDrawerNav, { PublicBottomBar, PublicTopRight } from "../components/SiteDrawerNav.jsx";
 import { Toolbar } from "../components/TopBar.jsx";
 import ChatComposer from "../components/ChatComposer.jsx";
@@ -41,12 +41,25 @@ import {
   saveConvs,
 } from "../utils/chatStorage.js";
 
-function PortalButton() {
+const RAVENCALC_TRY_PROMPT = "Integrate x^2 sin(x), show the steps, then put it in the calculator and graph it.";
+
+/** One compact front-page feature: RavenCalc, Garrett's exact-math calculator that Symon can drive. */
+function RavenCalcFeature({ onTry = null }) {
   return (
-    <a className="sp-home-link" href="/apps/" title="Symon Portal" aria-label="Symon Portal"
-      onClick={(event) => handleLinkClick(event, "/apps/", true)}>
-      <PortalGrid /><span>Symon Portal</span>
-    </a>
+    <div className="welcome-feature" id="sc-ravencalc-feature">
+      <a className="welcome-feature-main" href="/calculate/" onClick={(e) => handleLinkClick(e, "/calculate/", true)}>
+        <span className="welcome-feature-icon"><IconCalculator /></span>
+        <span className="welcome-feature-text">
+          <strong>RavenCalc</strong>
+          <span>Exact calculus with every step and live graphs. Symon can work any problem in it with you.</span>
+        </span>
+      </a>
+      {onTry && (
+        <button type="button" id="btn-ravencalc-try" className="welcome-feature-try" onClick={onTry}>
+          Try: ∫ x² sin(x) dx, then graph it
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -1385,7 +1398,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
           }
           sidebarStatus={<GpuHealthCard />}
           sidebarFooter={<DrawerSessionFooter user={null} />}
-          topRight={<><PortalButton /><PublicTopRight user={null} /></>}
+          topRight={<PublicTopRight user={null} />}
           bottomBar={
             <ChatComposer
               value={inputText}
@@ -1429,6 +1442,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                   </div>
                   <h2>Symon 27B</h2>
                   <p className="welcome-onboarding">{WELCOME_MESSAGE}</p>
+                  <RavenCalcFeature />
                   {showAdminPauseBanner ? (
                     <span className={`status-pill tone-${guestUi.tone}`} data-public-chat-state={publicChatState}>
                       <span className={`status-dot ${guestUi.tone}`} />
@@ -2068,7 +2082,6 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         }
         topRight={
           <>
-            <PortalButton />
             <button
               id="btn-new-chat"
               type="button"
@@ -2164,7 +2177,8 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                   <IconBrandGlyph size={52} />
                 </div>
                 <h2>Symon 27B</h2>
-                  <p className="welcome-onboarding">{WELCOME_MESSAGE}</p>
+                <p className="welcome-onboarding">{WELCOME_MESSAGE}</p>
+                <RavenCalcFeature onTry={() => setInputText(RAVENCALC_TRY_PROMPT)} />
                 {chatUi.bannerTitle && (
                   <div className={`notice ${chatUi.tone}`} style={{ maxWidth: 440, marginTop: 12 }} role="status">
                     <strong>{chatUi.bannerTitle}</strong> {chatUi.bannerDetail}

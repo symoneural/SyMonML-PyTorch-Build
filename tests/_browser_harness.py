@@ -113,7 +113,13 @@ def build_vite_bundle(repo_root: Path, out_dir: Path, timeout: float = 60.0) -> 
 
 
 def ensure_test_web_dist(repo_root: Path, fallback_out_dir: Path, timeout: float = 60.0) -> Path:
-    """Return an existing dist bundle or build into `fallback_out_dir` without touching live dist."""
+    """Return an existing dist bundle or build into `fallback_out_dir` without touching live dist.
+
+    SYMON_TEST_WEB_DIST points the browser suites at a pre-deploy build instead of the live bundle.
+    """
+    override = os.environ.get("SYMON_TEST_WEB_DIST", "").strip()
+    if override and (Path(override) / "index.html").is_file():
+        return Path(override)
     live_dist = repo_root / "portal" / "web" / "dist"
     if (live_dist / "index.html").is_file():
         return live_dist

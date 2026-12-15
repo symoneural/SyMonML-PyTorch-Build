@@ -341,7 +341,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                         hasGuestTrialCopy: /3 free|three-message|3-message/i.test(bodyText),
                       };
                     })()""")
-                    self.assertEqual(guest_nav["ids"], ["overview", "gallery", "pricing", "apps"])
+                    self.assertEqual(guest_nav["ids"], ["overview", "ravencalc", "gallery", "pricing", "apps"])
                     self.assertNotIn("architecture", guest_nav["ids"])
                     self.assertNotIn("symonchat", guest_nav["ids"])
                     self.assertNotIn("design-preview", guest_nav["ids"])
@@ -486,7 +486,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                 await cdp.eval("document.getElementById('btn-mobile-rail').click()")
                 await asyncio.sleep(0.15)
                 cust_nav = await cdp.eval("[...document.querySelectorAll('.side-drawer a[data-nav-id]')].map(a => a.dataset.navId)")
-                self.assertEqual(cust_nav, ["overview", "gallery", "pricing", "apps"])
+                self.assertEqual(cust_nav, ["overview", "ravencalc", "gallery", "pricing", "apps"])
 
                 # Visiting /administration/ as customer shows honest Access Restricted UI
                 await cdp.call("Page.navigate", {"url": f"{self.site_base}/administration/"})

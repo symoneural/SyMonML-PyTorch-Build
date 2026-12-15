@@ -144,18 +144,12 @@ export default function RavenCalcPage() {
                 <span className={`status-dot ${wallet.unlimited || wallet.balance_tokens > 0 ? "ok" : "warn"}`} />
                 <span>{wallet.unlimited ? "UNLIMITED" : `${Number(wallet.balance_tokens || 0).toLocaleString()} tok`}</span>
               </button>
-              <a className="btn btn-sm" href="/apps/" onClick={(e) => handleLinkClick(e, "/apps/", true)} data-nav-id="back-to-apps">
-                Symon Portal
-              </a>
-              <a className="btn btn-primary btn-sm" href="/" onClick={(e) => handleLinkClick(e, "/", true)}>
-                Back to Chat
-              </a>
             </div>
           ) : (
             <PublicTopRight user={user} />
           )
         }
-        bottomBar={!user ? <PublicBottomBar activeId="overview" /> : null}
+        bottomBar={!user ? <PublicBottomBar activeId="ravencalc" /> : null}
       >
         <div className="chat-workspace-row">
           <div className="thread-scroll">
@@ -187,9 +181,6 @@ export default function RavenCalcPage() {
                       onClick={(e) => handleLinkClick(e, "/symonchat/?auth=signin&next=/calculate/", true)}
                     >
                       Sign in / Sign up
-                    </a>
-                    <a className="btn" href="/" onClick={(e) => handleLinkClick(e, "/", true)}>
-                      Open SymonChat
                     </a>
                   </div>
                 </section>

@@ -68,6 +68,16 @@ export const DESTINATIONS = [
     spa: true,
   },
   {
+    id: "ravencalc",
+    group: "explore",
+    label: "RavenCalc",
+    shortLabel: "Calc",
+    href: "/calculate/",
+    icon: "calculator",
+    roles: "public",
+    spa: true,
+  },
+  {
     id: "gallery",
     group: "explore",
     label: "Gallery",

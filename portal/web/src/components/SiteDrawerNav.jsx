@@ -1,6 +1,7 @@
 import React from "react";
 import {
   IconBook,
+  IconCalculator,
   IconCard,
   IconChat,
   IconCheck,
@@ -24,6 +25,7 @@ const ICON_MAP = {
   home: <IconHome />,
   layers: <IconLayers />,
   image: <IconImage />,
+  calculator: <IconCalculator />,
   card: <IconCard />,
   chat: <IconChat />,
   check: <IconCheck />,
@@ -43,7 +45,7 @@ export function NavIcon({ name }) {
   return ICON_MAP[name] || <IconRoute />;
 }
 
-const PUBLIC_BAR_ORDER = ["overview", "apps", "gallery", "pricing"];
+const PUBLIC_BAR_ORDER = ["overview", "ravencalc", "apps", "pricing"];
 
 /**
  * Shared mobile-only BottomTabBar for public/normal-site routes.
@@ -67,30 +69,16 @@ export function PublicBottomBar({ activeId = "", onSelect }) {
  * Shared top-right action button across public landing & gallery routes.
  */
 export function PublicTopRight({ user = null }) {
-  if (user) {
-    return (
-      <a className="btn btn-primary btn-sm" href="/" onClick={(e) => handleLinkClick(e, "/", true)}>
-        Chat with Symon
-      </a>
-    );
-  }
+  // Navigation lives in the sidebar (drawer on phones); the top bar only carries the sign-in action.
+  if (user) return null;
   return (
-    <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-      <a
-        className="btn btn-sm hide-xs"
-        href="/pricing/"
-        onClick={(e) => handleLinkClick(e, "/pricing/", true)}
-      >
-        Tokens
-      </a>
-      <a
-        className="btn btn-primary btn-sm"
-        href="/symonchat/?auth=signin&next=/"
-        onClick={(e) => handleLinkClick(e, "/symonchat/?auth=signin&next=/", true)}
-      >
-        Sign in / Sign up
-      </a>
-    </div>
+    <a
+      className="btn btn-primary btn-sm"
+      href="/symonchat/?auth=signin&next=/"
+      onClick={(e) => handleLinkClick(e, "/symonchat/?auth=signin&next=/", true)}
+    >
+      Sign in / Sign up
+    </a>
   );
 }
 
