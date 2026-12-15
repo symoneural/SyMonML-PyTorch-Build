@@ -19,7 +19,7 @@ $SYMON_AUDIT_OUT, or a temp dir printed at the end.
 
 Modes:
   python -m unittest tests.test_site_visual_audit
-      Disposable local stack: temp SQLite DBs, CPU stub model (tests/_stub_api_runner.py),
+      Disposable local stack: temp SQLite DBs, CPU dummy model (tests/_stub_api_runner.py),
       SYMON_AUTOLOAD=0, CUDA_VISIBLE_DEVICES="" -- never touches live data, wallets or the GPU.
   python tests/test_site_visual_audit.py --live https://symoneural.com
       Read-only pass over the live site's public pages (no sign-in, no form submissions).

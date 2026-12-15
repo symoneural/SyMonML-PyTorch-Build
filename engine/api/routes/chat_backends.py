@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 
 from engine.api.hooks.billing_hook import apply_reasoning_multiplier
+from engine.api.hooks.chat_perf_log import mcp_summary, record_turn, user_tag
 from engine.api.hooks.queue_guard import QueueBusyError
 from engine.api.schemas import ChatCompletionRequest
 
@@ -71,6 +72,15 @@ def handle_cpp_backend(
             stream_t0 = time.perf_counter()
             p1_prompt_tok = 0
             p1_comp_tok = 0
+            t_request = time.perf_counter()
+            perf: dict[str, Any] = {
+                "user": user_tag(user),
+                "model": cpp_label,
+                "reasoning": str(req.reasoning_effort or "auto"),
+                "privacy": mcp_privacy,
+                "open_mcp": bool(open_mcp_active),
+                "path": "stream",
+            }
 
             try:
                 raw_stream = preopened_stream
@@ -87,6 +97,7 @@ def handle_cpp_backend(
                         }
                         yield f"data: {json.dumps(q_ev)}\n\n"
                     stream_t0 = time.perf_counter()
+                    perf["queue_wait_ms"] = round((stream_t0 - t_request) * 1000.0, 1)
                     active_payload = req.model_dump()
                     if open_mcp_active:
                         mcp_events: list[dict[str, Any]] = []
@@ -103,6 +114,8 @@ def handle_cpp_backend(
                             custom_mcp=rt.get_custom_mcp_service(),
                         )
                         tele = mcp_res.get("telemetry") or {}
+                        perf["mcp"] = mcp_summary(mcp_res)
+                        perf["mcp_ms"] = round((time.perf_counter() - stream_t0) * 1000.0, 1)
                         for sev in mcp_events:
                             yield f"data: {json.dumps({'id': f'mcp-{uuid.uuid4().hex[:8]}', 'object': 'chat.completion.chunk', 'created': int(time.time()), 'model': cpp_label, 'mcp_status': sev, 'choices': [{'index': 0, 'delta': {}, 'finish_reason': None}]})}\n\n"
                         if mcp_res.get("tool_executions") or mcp_res.get("app_cards") or tele:
@@ -134,6 +147,7 @@ def handle_cpp_backend(
                                 yield "data: [DONE]\n\n"
                                 return
                             u_out = studio_usage_from_media(m_out, int(tele.get("phase1_prompt_tokens") or 0))
+                            perf["path"] = "media"
                             yield f"data: {json.dumps({'id': f'studio-{uuid.uuid4().hex[:10]}', 'object': 'chat.completion.chunk', 'created': int(time.time()), 'model': cpp_label, 'tool_executions': [m_out['tool_record']], 'stickers': [m_out['sticker']], 'choices': [{'index': 0, 'delta': {'content': m_out['caption']}, 'finish_reason': 'stop'}], 'usage': u_out})}\n\n"
                             yield "data: [DONE]\n\n"
                             return
@@ -149,6 +163,8 @@ def handle_cpp_backend(
                                 u_out["tok_per_sec"] = round(c_tok / max(time.perf_counter() - stream_t0, 1e-3), 1)
                             if rem is not None:
                                 u_out["remaining_tokens"] = rem
+                            perf.update(path="mcp_direct", prompt_tokens=u_out.get("prompt_tokens"),
+                                        completion_tokens=u_out.get("completion_tokens"), tok_per_sec=u_out.get("tok_per_sec"))
                             yield f"data: {json.dumps({'id': dr.get('id', f'chatcmpl-{uuid.uuid4().hex[:10]}'), 'object': 'chat.completion.chunk', 'created': int(time.time()), 'model': cpp_label, 'choices': [{'index': 0, 'delta': {'content': dr_txt}, 'finish_reason': 'stop'}], 'usage': u_out})}\n\n"
                             yield "data: [DONE]\n\n"
                             return
@@ -183,6 +199,7 @@ def handle_cpp_backend(
                                 "reasoning_multiplier": r_mult,
                                 "tok_per_sec": tps,
                             }
+                            perf.update(prompt_tokens=p_tok, completion_tokens=c_tok, tok_per_sec=tps)
                             if rem is not None:
                                 usage_out["remaining_tokens"] = rem
                             synthetic = {
@@ -210,6 +227,8 @@ def handle_cpp_backend(
                         delta = choices[0].get("delta") or {}
                         txt = (delta.get("content") or "") or (delta.get("reasoning_content") or "")
                         if txt:
+                            if "ttft_ms" not in perf:
+                                perf["ttft_ms"] = round((time.perf_counter() - stream_t0) * 1000.0, 1)
                             generated_chunks += 1
                             generated_chars += len(txt)
                     if chunk.get("usage"):
@@ -222,6 +241,7 @@ def handle_cpp_backend(
                         reported_usage["completion_tokens"] = c_tok
                         reported_usage["total_tokens"] = tot
                         reported_usage.setdefault("tok_per_sec", round(c_tok / elapsed, 1))
+                        perf.update(prompt_tokens=p_tok, completion_tokens=c_tok, tok_per_sec=reported_usage["tok_per_sec"])
                         rem, billed_tok, r_mult = _debit_cpp(tot, last_model_id)
                         reported_usage["billed_tokens"] = billed_tok
                         reported_usage["reasoning_multiplier"] = r_mult
@@ -237,12 +257,17 @@ def handle_cpp_backend(
                     safe_detail = "Symon 27B timed out while warming up. Please retry."
                 else:
                     safe_detail = f"Inference engine error: {raw_detail[:240]}"
+                perf.update(path="error", error=safe_detail[:160])
                 yield f"data: {json.dumps({'error': {'status': 503, 'detail': safe_detail}})}\n\n"
                 yield "data: [DONE]\n\n"
             finally:
                 if not billing.debited and billing.meter_user is not None and generated_chunks > 0:
                     est_comp = max(1, generated_chunks, generated_chars // 4)
                     _debit_cpp(prompt_est + p1_prompt_tok + est_comp + p1_comp_tok, f"{last_model_id}:partial")
+                    perf["path"] = "aborted"
+                perf["total_ms"] = round((time.perf_counter() - t_request) * 1000.0, 1)
+                perf["output_chars"] = generated_chars
+                record_turn(perf)
                 q_ticket.release()
                 billing.release("" if billing.debited else "stream_aborted_empty")
 
