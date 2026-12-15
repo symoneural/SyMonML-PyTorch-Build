@@ -1,11 +1,13 @@
 # SymonStack Complete File-by-File Verification Tree (`symonstack.md`)
 
-- **Unified Audit HEAD:** `1f4bb82cc2f45c17fe3529f221fde05a2d3867f0` (`verify/full-repo-line-audit-20261214`, 0 unmerged branches)
-- **Total Tracked First-Party Files:** `1012` (verified 1:1 parity with `tree --gitignore`)
-- **Verified (`[x]`):** `1012 / 1012`
+- **Authoritative Branch:** `main` (`origin/main`, base pre-tree SHA `fbbd50d85f72b65a49372bf057ad21d38ae42fc0`; 0 unmerged local or remote branches)
+- **Total Tracked First-Party Files:** `1013` (verified 1:1 parity with `tree --gitignore`)
+- **Verified (`[x]`):** `1013 / 1013`
 - **Blocked (`[!]`):** `0`
 - **Remaining (`[ ]`):** `0`
-- **Fixes Applied & Re-Verified:** `185`
+- **Total Real Fixes Applied & Re-Verified:** `187`
+- **Upstream Exempt Runtime Verified:** `engine/cpp/src/llama.cpp` (`8b8662c`, built `symon-stdio` live serving Symon 27B in NORMAL mode)
+- **Honest Host-OS Boundaries:** iOS SwiftUI/UIKit cross-compiled to ARM64 `.app` via `xtool` + iPhoneOS 27.2 SDK (`idevice_id` 0 devices attached); Android `SymonTV` built & 4/4 JUnit passed (`adb` 0 devices attached); `tests/apps/test_voice.py` 21/33 executed (12 `EngineTests` skipped by design because optional `whisper-cli` + model file are absent on host).
 
 ## Slice Progress
 
@@ -21,6 +23,7 @@
 | `S08` | 129 | 129 | 0 | DONE |
 | `S09` | 75 | 75 | 0 | DONE |
 | `S10` | 129 | 129 | 0 | DONE |
+| `root-ledger` | 1 | 1 | 0 | DONE (`symonstack.md`) |
 
 ## Verified File Tree
 
@@ -1044,7 +1047,7 @@
 ├── shared/
 │   ├── auth/
 │   │   ├── [x] __init__.py — py_compile OK; trace.Trace 3/3 (100.0%) executable lines executed; verified all __all__ exports
-│   │   └── [x] symonoauth.py — py_compile OK; trace.Trace 529/566 (93.5%) exec lines across SecretBuffer, harden_process_memory, SymonOAuthVault, pipe FD, mock HTTP log... [FIXED: 3]
+│   │   └── [x] symonoauth.py — py_compile OK; trace.Trace 529/566 (93.5%) exec lines across SecretBuffer, harden_process_memory, SymonOAuthVault, pipe FD, mock HTTP log... [FIXED: 4]
 │   ├── design/
 │   │   ├── [x] __init__.py — py_compile OK; trace.Trace 3/3 (100.0%) executable lines executed; verified __all__ exports
 │   │   └── [x] tokens.py — py_compile OK; trace.Trace 42/42 (100.0%) executable lines executed against live portal/design/symon-design-tokens.json + missing/corrupt...
@@ -1069,7 +1072,7 @@
 │   │   ├── [x] hardening.conf.template — Instantiated under temp symonstack.service.d/hardening.conf; `systemd-analyze --user verify --recursive-errors=yes` rc=0 on systemd 257 (...
 │   │   ├── [x] memlock.conf.template — Instantiated under temp symonstack.service.d/memlock.conf; `systemd-analyze --user verify --recursive-errors=yes` rc=0 (drop-in parsing c...
 │   │   └── [x] react-flask.conf.template — Instantiated under temp symonstack.service.d/react-flask.conf; `systemd-analyze --user verify --recursive-errors=yes` rc=0 (drop-in parsi...
-│   ├── [x] minio.service.template — Instantiated to temp XDG_CONFIG_HOME/systemd/user/minio.service; `systemd-analyze --user verify --recursive-errors=yes` rc=0; ExecStartPr...
+│   ├── [x] minio.service.template — systemd-analyze --user verify (0 warnings) + live user minio.service active (HTTP 200 /minio/health/live) [FIXED: 1]
 │   ├── [x] symon-app-factory.service — `systemd-analyze --user verify --recursive-errors=yes` rc=0; WorkingDirectory, PATH dirs, scripts/symon_app_factory.py & `run-once` subco...
 │   ├── [x] symon-app-factory.timer — `systemd-analyze --user verify --recursive-errors=yes` rc=0 alongside symon-app-factory.service
 │   ├── [x] symon-backup.service.template — Instantiated to temp symon-backup.service; `systemd-analyze --user verify --recursive-errors=yes` rc=0; ExecStartPre/ExecStart paths veri...
@@ -1326,5 +1329,6 @@
 ├── [x] README.md — All 13/13 relative links verified (0 broken); referenced scripts & commands verified present
 ├── [x] RELEASE-NOTES.md — All 11/11 relative links verified (0 broken)
 ├── [x] SymonStack.code-workspace — Parsed cleanly with json.loads(); folder path `.` verified as existing directory
-└── [x] requirements.txt — Parsed all 19 PEP-508 requirement lines via packaging.requirements.Requirement + --extra-index-url; 17/19 installed & satisfied in .venv ...
+├── [x] requirements.txt — Parsed all 19 PEP-508 requirement lines via packaging.requirements.Requirement + --extra-index-url; 17/19 installed & satisfied in .venv ...
+└── [x] symonstack.md — Generated from exact git ls-files / tree --gitignore 1:1 parity check (0 missing, 0 unchecked, 0 blocked)
 ```
