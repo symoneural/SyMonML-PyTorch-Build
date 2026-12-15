@@ -280,6 +280,107 @@ class SyncArtifactsContentVerifyTests(unittest.TestCase):
         self.assertEqual(r_ok.returncode, 0, f"\n{r_ok.stdout}\n{r_ok.stderr}")
         self.assertIn("[OK:SHA]", r_ok.stdout)
 
+    def _setup_declared_active_model(
+        self, gguf_bytes: bytes | None, *, expected_size: int | None = None
+    ) -> tuple[Path, dict]:
+        """Create an external (out-of-scan-root) production GGUF declared via registry.json."""
+        ext_cache = self.tmp / "external-cache"
+        ext_cache.mkdir(exist_ok=True)
+        gguf_path = ext_cache / "Symon-27B-IQ4_XS.gguf"
+        if gguf_bytes is not None:
+            gguf_path.write_bytes(gguf_bytes)
+        comm_dir = self.repo / "symon-27b"
+        comm_dir.mkdir(parents=True, exist_ok=True)
+        comm_path = comm_dir / "commissioning_report.json"
+        comm_doc = {
+            "model_id": "symon-27b",
+            "gguf_path": str(gguf_path),
+        }
+        if expected_size is not None:
+            comm_doc["gguf_size_bytes"] = expected_size
+        comm_path.write_text(json.dumps(comm_doc), encoding="utf-8")
+        reg_doc = {
+            "schema": 2,
+            "models": [
+                {
+                    "id": "symon-27b",
+                    "status": "active_local",
+                    "local_paths": {
+                        "commissioning_report": "symon-27b/commissioning_report.json",
+                    },
+                }
+            ],
+        }
+        (self.repo / "registry.json").write_text(json.dumps(reg_doc), encoding="utf-8")
+        local_bytes = b"synced-local-checkpoint"
+        self.local_file.write_bytes(local_bytes)
+        base_state = {
+            "learn_by_bin/test_run/checkpoints/latest.pt": {
+                "size": len(local_bytes),
+                "sha256_b64": _sha256_b64(local_bytes),
+                "bytes_b64": base64.b64encode(local_bytes).decode("ascii"),
+            }
+        }
+        return gguf_path, base_state
+
+    # ---- T7 ------------------------------------------------------------
+    def test_7_verify_fails_loudly_when_declared_out_of_scope_artifact_missing_from_minio(self) -> None:
+        gguf_bytes = b"GGUF-SYMON-27B-PAYLOAD" * 64
+        _, state = self._setup_declared_active_model(gguf_bytes, expected_size=len(gguf_bytes))
+        # Remote has the in-scope checkpoint, but NOT symon-27b/exports/Symon-27B-IQ4_XS.gguf
+        r = self._run("verify", state)
+        self.assertNotEqual(r.returncode, 0, f"expected loud failure for missing declared model\n{r.stdout}\n{r.stderr}")
+        self.assertIn("[MISSING:REMOTE]", r.stdout)
+        self.assertIn("symon-27b/exports/Symon-27B-IQ4_XS.gguf", r.stdout)
+        self.assertIn("in_scan_root=no", r.stdout)
+        self.assertIn("Declared: 0/1 matched, 1 failed", r.stdout)
+
+    # ---- T8 ------------------------------------------------------------
+    def test_8_verify_fails_loudly_when_declared_artifact_missing_locally(self) -> None:
+        _, state = self._setup_declared_active_model(None)
+        r = self._run("verify", state)
+        self.assertNotEqual(r.returncode, 0, f"expected loud failure for missing local artifact\n{r.stdout}\n{r.stderr}")
+        self.assertIn("[MISSING:LOCAL]", r.stdout)
+        self.assertIn("symon-27b/exports/Symon-27B-IQ4_XS.gguf", r.stdout)
+
+    # ---- T9 ------------------------------------------------------------
+    def test_9_verify_passes_when_declared_out_of_scope_artifact_matches_minio(self) -> None:
+        gguf_bytes = b"GGUF-SYMON-27B-MATCHED" * 64
+        _, state = self._setup_declared_active_model(gguf_bytes, expected_size=len(gguf_bytes))
+        state["symon-27b/exports/Symon-27B-IQ4_XS.gguf"] = {
+            "size": len(gguf_bytes),
+            "sha256_b64": _sha256_b64(gguf_bytes),
+            "bytes_b64": base64.b64encode(gguf_bytes).decode("ascii"),
+        }
+        r = self._run("verify", state)
+        self.assertEqual(r.returncode, 0, f"expected pass when declared artifact matches\n{r.stdout}\n{r.stderr}")
+        self.assertIn("[OK:DECLARED:SHA]", r.stdout)
+        self.assertIn("Declared: 1/1 matched, 0 failed", r.stdout)
+
+    # ---- T10 -----------------------------------------------------------
+    def test_10_verify_fails_when_declared_artifact_corrupt_in_minio(self) -> None:
+        local_gguf = b"GGUF-SYMON-27B-LOCAL!!" * 32
+        remote_gguf = b"GGUF-SYMON-27B-CORRUPT" * 32
+        self.assertEqual(len(local_gguf), len(remote_gguf))
+        _, state = self._setup_declared_active_model(local_gguf, expected_size=len(local_gguf))
+        state["symon-27b/exports/Symon-27B-IQ4_XS.gguf"] = {
+            "size": len(remote_gguf),
+            "sha256_b64": _sha256_b64(remote_gguf),
+            "bytes_b64": base64.b64encode(remote_gguf).decode("ascii"),
+        }
+        r = self._run("verify", state)
+        self.assertNotEqual(r.returncode, 0, f"expected failure on corrupt declared artifact\n{r.stdout}\n{r.stderr}")
+        self.assertIn("[CORRUPT:DECLARED]", r.stdout)
+
+    # ---- T11 -----------------------------------------------------------
+    def test_11_verify_fails_closed_when_active_model_commissioning_report_missing(self) -> None:
+        _, state = self._setup_declared_active_model(b"irrelevant")
+        (self.repo / "symon-27b" / "commissioning_report.json").unlink()
+        r = self._run("verify", state)
+        self.assertNotEqual(r.returncode, 0, f"expected fail-closed on missing commissioning report\n{r.stdout}\n{r.stderr}")
+        self.assertIn("[DECLARED:ERROR]", r.stderr)
+        self.assertIn("1 declaration error(s)", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

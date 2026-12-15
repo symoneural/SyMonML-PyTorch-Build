@@ -23,6 +23,9 @@ MINIO_ALIAS="${MINIO_ALIAS:-local}"
 MINIO_BUCKET="${MINIO_BUCKET:-symon-model-training}"
 FORCE="${FORCE:-0}"
 BUCKET_URI="${MINIO_ALIAS}/${MINIO_BUCKET}"
+DECLARED_REGISTRY_EXPLICIT="${DECLARED_REGISTRY+1}"
+DECLARED_REGISTRY="${DECLARED_REGISTRY:-${REPO_ROOT}/registry.json}"
+DECLARED_ARTIFACTS_FILE="${DECLARED_ARTIFACTS_FILE:-}"
 
 # Locate native MinIO Client (mc) without requiring PATH edits
 find_mc() {
@@ -288,6 +291,207 @@ for line in sys.stdin:
     fi
 }
 
+# Resolve declared production / required artifacts from registry.json (and optional
+# DECLARED_ARTIFACTS_FILE). Emits tab-separated lines:
+#   <model_id>\t<bucket_key>\t<local_path>\t<expected_size_or_-1>\t<in_scan_root:yes|no>
+# Exits non-zero with a loud [DECLARED:ERROR] line on stderr if a registry/manifest
+# is malformed or an active_local/active/production model lacks a verifiable artifact.
+list_declared_artifacts() {
+    python3 - "${REPO_ROOT}" "${DECLARED_REGISTRY}" "${DECLARED_REGISTRY_EXPLICIT:-0}" "${DECLARED_ARTIFACTS_FILE}" <<'PY'
+import json
+import os
+import sys
+from pathlib import Path
+
+repo_root = Path(sys.argv[1]).resolve()
+stack_root = repo_root.parent
+reg_raw = sys.argv[2]
+reg_explicit = sys.argv[3] == "1"
+extra_raw = sys.argv[4]
+
+ACTIVE_STATUSES = {"active_local", "active", "production"}
+errors = []
+entries = []
+
+
+def resolve_ref(raw_path: str) -> Path:
+    p = Path(raw_path).expanduser()
+    if p.is_absolute():
+        return p
+    cand_repo = repo_root / p
+    if cand_repo.exists():
+        return cand_repo
+    cand_stack = stack_root / p
+    if cand_stack.exists():
+        return cand_stack
+    return cand_stack
+
+
+def is_in_scan_root(p: Path) -> bool:
+    try:
+        p.resolve().relative_to(repo_root)
+        return True
+    except Exception:
+        return False
+
+
+def derive_bucket_key(model_id: str, local_path: Path, explicit_key: str | None) -> str:
+    if explicit_key:
+        return explicit_key.lstrip("/")
+    try:
+        return local_path.resolve().relative_to(repo_root).as_posix()
+    except Exception:
+        return f"{model_id}/exports/{local_path.name}"
+
+
+def add_item(model_id: str, item: dict) -> None:
+    raw_local = item.get("local_path") or item.get("gguf_path") or item.get("path")
+    if not isinstance(raw_local, str) or not raw_local.strip():
+        errors.append(f"[DECLARED:ERROR] model={model_id}: declared artifact missing local_path")
+        return
+    local_path = resolve_ref(raw_local.strip())
+    explicit_key = item.get("bucket_key")
+    if explicit_key is not None and not isinstance(explicit_key, str):
+        errors.append(f"[DECLARED:ERROR] model={model_id}: invalid bucket_key for {raw_local}")
+        return
+    bucket_key = derive_bucket_key(model_id, local_path, explicit_key.strip() if explicit_key else None)
+    exp_raw = item.get("expected_size_bytes")
+    if exp_raw is None:
+        exp_raw = item.get("gguf_size_bytes")
+    try:
+        exp_size = int(exp_raw) if exp_raw is not None else -1
+    except Exception:
+        errors.append(f"[DECLARED:ERROR] model={model_id}: invalid expected_size_bytes={exp_raw!r}")
+        return
+    in_root = "yes" if is_in_scan_root(local_path) else "no"
+    entries.append((model_id, bucket_key, str(local_path), exp_size, in_root))
+
+
+def process_registry(reg_path: Path) -> None:
+    try:
+        doc = json.loads(reg_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        errors.append(f"[DECLARED:ERROR] failed to parse registry {reg_path}: {exc}")
+        return
+    if not isinstance(doc, dict):
+        errors.append(f"[DECLARED:ERROR] registry {reg_path} must be a JSON object")
+        return
+
+    top_declared = doc.get("declared_artifacts")
+    if isinstance(top_declared, list):
+        for item in top_declared:
+            if isinstance(item, dict):
+                add_item(str(item.get("id") or item.get("model_id") or "declared"), item)
+            else:
+                errors.append(f"[DECLARED:ERROR] non-object entry in declared_artifacts of {reg_path}")
+
+    models = doc.get("models")
+    if models is None:
+        return
+    if not isinstance(models, list):
+        errors.append(f"[DECLARED:ERROR] registry {reg_path} 'models' must be a list")
+        return
+
+    for m in models:
+        if not isinstance(m, dict):
+            continue
+        mid = str(m.get("id") or m.get("name") or "unknown")
+        status = str(m.get("status") or "").strip().lower()
+        req = m.get("required_artifacts")
+        found_for_model = 0
+
+        if isinstance(req, list):
+            for item in req:
+                if isinstance(item, dict):
+                    add_item(mid, item)
+                    found_for_model += 1
+                else:
+                    errors.append(f"[DECLARED:ERROR] model={mid}: non-object required_artifacts entry")
+
+        if status in ACTIVE_STATUSES:
+            local_paths = m.get("local_paths") or {}
+            if not isinstance(local_paths, dict):
+                errors.append(f"[DECLARED:ERROR] model={mid}: active model has invalid local_paths")
+                continue
+            comm_raw = local_paths.get("commissioning_report")
+            if isinstance(comm_raw, str) and comm_raw.strip():
+                comm_path = resolve_ref(comm_raw.strip())
+                if not comm_path.is_file():
+                    errors.append(
+                        f"[DECLARED:ERROR] model={mid}: commissioning_report missing: {comm_path}"
+                    )
+                else:
+                    try:
+                        comm = json.loads(comm_path.read_text(encoding="utf-8"))
+                    except Exception as exc:
+                        errors.append(
+                            f"[DECLARED:ERROR] model={mid}: failed to parse {comm_path}: {exc}"
+                        )
+                    else:
+                        gguf_path = comm.get("gguf_path") if isinstance(comm, dict) else None
+                        if isinstance(gguf_path, str) and gguf_path.strip():
+                            add_item(
+                                mid,
+                                {
+                                    "local_path": gguf_path,
+                                    "bucket_key": comm.get("bucket_key"),
+                                    "expected_size_bytes": comm.get("gguf_size_bytes"),
+                                },
+                            )
+                            found_for_model += 1
+                        else:
+                            errors.append(
+                                f"[DECLARED:ERROR] model={mid}: {comm_path} missing gguf_path"
+                            )
+            if found_for_model == 0:
+                errors.append(
+                    f"[DECLARED:ERROR] model={mid} (status={status}): active model declares no verifiable artifact"
+                )
+
+
+if reg_raw:
+    reg_p = Path(reg_raw)
+    if reg_p.is_file():
+        process_registry(reg_p)
+    elif reg_explicit:
+        errors.append(f"[DECLARED:ERROR] DECLARED_REGISTRY not found: {reg_p}")
+
+if extra_raw:
+    extra_p = Path(extra_raw)
+    if not extra_p.is_file():
+        errors.append(f"[DECLARED:ERROR] DECLARED_ARTIFACTS_FILE not found: {extra_p}")
+    else:
+        try:
+            extra_doc = json.loads(extra_p.read_text(encoding="utf-8"))
+        except Exception as exc:
+            errors.append(f"[DECLARED:ERROR] failed to parse {extra_p}: {exc}")
+        else:
+            items = extra_doc.get("declared_artifacts") if isinstance(extra_doc, dict) else extra_doc
+            if not isinstance(items, list):
+                errors.append(f"[DECLARED:ERROR] {extra_p} must contain a JSON list or 'declared_artifacts' list")
+            else:
+                for item in items:
+                    if isinstance(item, dict):
+                        add_item(str(item.get("id") or item.get("model_id") or "declared"), item)
+                    else:
+                        errors.append(f"[DECLARED:ERROR] non-object entry in {extra_p}")
+
+for err in errors:
+    sys.stderr.write(err + "\n")
+
+seen = set()
+for mid, bkey, lpath, exp_size, in_root in entries:
+    sig = (bkey, lpath)
+    if sig in seen:
+        continue
+    seen.add(sig)
+    print(f"{mid}\t{bkey}\t{lpath}\t{exp_size}\t{in_root}")
+
+if errors:
+    sys.exit(1)
+PY
+}
+
 cmd_verify() {
     check_bucket
     mapfile -t files < <(list_local_artifacts)
@@ -336,11 +540,85 @@ cmd_verify() {
         fi
     done
 
+    local decl_ok=0 decl_fail=0 decl_total=0 decl_err=0
+    local decl_output=""
+    if decl_output="$(list_declared_artifacts)"; then
+        :
+    else
+        decl_err=1
+    fi
+
+    if [[ -n "${decl_output}" || ${decl_err} -ne 0 ]]; then
+        echo "=== Verifying declared production/required artifacts against ${BUCKET_URI} ==="
+    fi
+
+    while IFS=$'\t' read -r d_id d_key d_path d_exp d_in_root; do
+        [[ -z "${d_key}" ]] && continue
+        decl_total=$((decl_total + 1))
+        if [[ ! -f "${d_path}" ]]; then
+            printf "[MISSING:LOCAL]  %-55s model=%s path=%s (in_scan_root=%s)\n" \
+                "${d_key}" "${d_id}" "${d_path}" "${d_in_root}"
+            decl_fail=$((decl_fail + 1))
+            continue
+        fi
+        local dlsize drsize drmeta_sha dlhash
+        dlsize="$(stat -c%s "${d_path}")"
+        if [[ "${d_exp}" != "-1" && "${dlsize}" != "${d_exp}" ]]; then
+            printf "[MISMATCH:LOCAL] %-55s local=%s expected=%s model=%s path=%s\n" \
+                "${d_key}" "${dlsize}" "${d_exp}" "${d_id}" "${d_path}"
+            decl_fail=$((decl_fail + 1))
+            continue
+        fi
+        drsize="$(remote_size "${d_key}")"
+        if [[ "${drsize}" == "-1" ]]; then
+            printf "[MISSING:REMOTE] %-55s local=%s bytes model=%s path=%s (in_scan_root=%s)\n" \
+                "${d_key}" "${dlsize}" "${d_id}" "${d_path}" "${d_in_root}"
+            decl_fail=$((decl_fail + 1))
+        elif [[ "${drsize}" != "${dlsize}" ]]; then
+            printf "[MISMATCH:REMOTE] %-54s local=%s remote=%s model=%s path=%s\n" \
+                "${d_key}" "${dlsize}" "${drsize}" "${d_id}" "${d_path}"
+            decl_fail=$((decl_fail + 1))
+        else
+            drmeta_sha="$(remote_metadata_sha256 "${d_key}")"
+            if [[ -n "${drmeta_sha}" ]]; then
+                dlhash="$(local_content_hash "${d_path}")"
+                if [[ "${dlhash}" == "${drmeta_sha}" ]]; then
+                    printf "[OK:DECLARED:SHA] %-54s %12s bytes model=%s (in_scan_root=%s)\n" \
+                        "${d_key}" "${dlsize}" "${d_id}" "${d_in_root}"
+                    decl_ok=$((decl_ok + 1))
+                else
+                    printf "[CORRUPT:DECLARED] %-53s local=%s remote=%s model=%s\n" \
+                        "${d_key}" "${dlhash:0:12}" "${drmeta_sha:0:12}" "${d_id}"
+                    decl_fail=$((decl_fail + 1))
+                fi
+            elif [[ "${verify_sha}" == "1" ]]; then
+                dlhash="$(local_content_hash "${d_path}")"
+                drmeta_sha="$(remote_content_hash "${d_key}")"
+                if [[ -n "${drmeta_sha}" && "${dlhash}" == "${drmeta_sha}" ]]; then
+                    printf "[OK:DECLARED:SHA] %-54s %12s bytes model=%s (in_scan_root=%s)\n" \
+                        "${d_key}" "${dlsize}" "${d_id}" "${d_in_root}"
+                    decl_ok=$((decl_ok + 1))
+                else
+                    printf "[CORRUPT:DECLARED] %-53s local=%s remote=%s model=%s\n" \
+                        "${d_key}" "${dlhash:0:12}" "${drmeta_sha:0:12}" "${d_id}"
+                    decl_fail=$((decl_fail + 1))
+                fi
+            else
+                printf "[OK:DECLARED]     %-54s %12s bytes model=%s (in_scan_root=%s)\n" \
+                    "${d_key}" "${dlsize}" "${d_id}" "${d_in_root}"
+                decl_ok=$((decl_ok + 1))
+            fi
+        fi
+    done <<< "${decl_output}"
+
     local total_gb
     total_gb="$(python3 -c 'import sys; print(f"{int(sys.argv[1]) / (1024**3):.2f}")' "${total_bytes}")"
     echo "--------------------------------------------------------------------------"
     echo "Verified: ${ok}/${#files[@]} matched (${total_gb} GiB total), ${fail} failed."
-    if [[ ${fail} -ne 0 ]]; then
+    if [[ ${decl_total} -gt 0 || ${decl_err} -ne 0 ]]; then
+        echo "Declared: ${decl_ok}/${decl_total} matched, ${decl_fail} failed, ${decl_err} declaration error(s)."
+    fi
+    if [[ ${fail} -ne 0 || ${decl_fail} -ne 0 || ${decl_err} -ne 0 ]]; then
         exit 1
     fi
 }
