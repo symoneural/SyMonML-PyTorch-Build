@@ -3,7 +3,7 @@
 # =============================================================================
 SHELL := /usr/bin/env bash
 
-ENGINE := engines/transformer_torch
+ENGINE := ../engine/training/transformer_torch
 M322   := symon-322m-instruct
 
 .PHONY: help preflight test test-all pdfs tensorboard \

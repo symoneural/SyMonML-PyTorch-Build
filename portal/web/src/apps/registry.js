@@ -10,7 +10,7 @@ export const FIRST_PARTY_APP_CARDS = {
     id: "ravencalc",
     name: "RavenCalc",
     tagline: "Exact math, calculus & interactive graphs",
-    standaloneHref: "/ravencalc/",
+    standaloneHref: "/calculate/",
     Component: RavenCalcWidget,
   },
 };

@@ -23,14 +23,14 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 API_DIR = REPO_ROOT / "engine" / "api"
-for p in (str(REPO_ROOT), str(API_DIR)):
+for p in (str(REPO_ROOT),):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from hooks.cpp_openweight import cpp_chat_completion
-from hooks.cpp_stdio_client import get_stdio_engine
-from hooks.open_mcp_gateway import OpenMcpGateway
-from hooks.open_mcp_orchestrator import (
+from engine.api.hooks.cpp_openweight import cpp_chat_completion
+from engine.api.hooks.cpp_stdio_client import get_stdio_engine
+from engine.api.hooks.open_mcp_gateway import OpenMcpGateway
+from engine.api.hooks.open_mcp_orchestrator import (
     _format_tool_selection_system_block,
     _merge_leading_system,
     _strip_b64_for_tool_select,

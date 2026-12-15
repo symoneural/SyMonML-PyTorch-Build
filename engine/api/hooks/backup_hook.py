@@ -212,7 +212,7 @@ class SqliteBackupManager:
 
     @staticmethod
     def _mirror_to_minio(snap_dir: Path) -> dict[str, Any]:
-        from hooks.minio_hook import MINIO_ALIAS, MINIO_BUCKET, find_mc
+        from engine.api.hooks.minio_hook import MINIO_ALIAS, MINIO_BUCKET, find_mc
 
         mc = find_mc()
         if not mc:

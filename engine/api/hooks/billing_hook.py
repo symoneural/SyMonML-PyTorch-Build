@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from hooks.stripe_adapter import (
+from engine.api.hooks.stripe_adapter import (
     CHECKOUT_INTEGRATION_SHAPE,
     STRIPE_API_VERSION,
     STRIPE_DEFAULT_TAX_CODE,

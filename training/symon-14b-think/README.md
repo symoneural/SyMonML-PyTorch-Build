@@ -1,7 +1,7 @@
 # Symon-14B-Think (`symon-14b-think`)
 
 - **Status:** `engine_ready`
-- **Engine Family:** `training/engines/transformer_torch/`
+- **Engine Family:** `engine/training/transformer_torch/`
 - **Core Type:** Explicit <think> CoT reasoning dense LM
 - **Closest Reference Tier:** Symon First-Party CoT Reasoning Transformer (14B GRPO)
 - **Training Sources:** 14B base + verified <think> math/code CoT trajectories + synthetic trace distillation

@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from hooks.training_catalog import (
+from engine.api.hooks.training_catalog import (
     LOGS_DIR,
     RUNS_ROOT_REL,
     STACK_ROOT,
@@ -202,19 +202,19 @@ def discover_runs() -> list[dict[str, Any]]:
 
 
 def discover_engines() -> list[dict[str, Any]]:
-    """List shared training engines under training/engines/."""
-    engines_dir = TRAINING_ROOT / "engines"
+    """List shared training engines under engine/training/."""
+    engines_dir = STACK_ROOT / "engine" / "training"
     if not engines_dir.is_dir():
         return []
     out: list[dict[str, Any]] = []
     for sub in sorted(engines_dir.iterdir()):
-        if not sub.is_dir() or sub.name.startswith("."):
+        if not sub.is_dir() or sub.name.startswith(".") or sub.name == "__pycache__":
             continue
         scripts = sorted(p.name for p in sub.iterdir() if p.is_file() and p.suffix in (".py", ".sh", ".md"))
         out.append(
             {
                 "id": sub.name,
-                "rel_dir": f"training/engines/{sub.name}",
+                "rel_dir": f"engine/training/{sub.name}",
                 "has_readme": (sub / "README.md").is_file(),
                 "files": scripts,
             }

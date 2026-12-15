@@ -12,9 +12,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
-from hooks.telemetry_hook import storage_overview
-from hooks.transport_switch import get_local_transport, transport_status
-from schemas import BackupRunRequest, BackupVerifyRequest, StartTrainingJobRequest
+from engine.api.hooks.telemetry_hook import storage_overview
+from engine.api.hooks.transport_switch import get_local_transport, transport_status
+from engine.api.schemas import BackupRunRequest, BackupVerifyRequest, StartTrainingJobRequest
 
 
 def _classify_minio_artifact(key: str) -> tuple[str, str, str]:

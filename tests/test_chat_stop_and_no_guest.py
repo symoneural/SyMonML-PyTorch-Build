@@ -16,20 +16,20 @@ from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 API_DIR = REPO_ROOT / "engine" / "api"
-if str(API_DIR) not in sys.path:
-    sys.path.insert(0, str(API_DIR))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 TESTS_DIR = Path(__file__).resolve().parent
 if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
-from hooks.chat_guard import (  # noqa: E402
+from engine.api.hooks.chat_guard import (  # noqa: E402
     NATIVE_STOP_SEQUENCES,
     RAW_CONTROL_TAGS,
     StreamingStopGuard,
     format_symon_prompt,
     strip_at_stop,
 )
-from hooks import cpp_hook  # noqa: E402
+from engine.api.hooks import cpp_hook  # noqa: E402
 
 
 class FakeHttpStream:

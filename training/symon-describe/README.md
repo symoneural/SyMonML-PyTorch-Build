@@ -2,7 +2,7 @@
 
 - **Lineup / Group:** `vision` (`IMAGE -> TEXT` · Wave `C / LATER` · Priority #10)
 - **Status:** `engine_ready`
-- **Engine Family:** `training/engines/multimodal_omni/`
+- **Engine Family:** `engine/training/multimodal_omni/`
 - **Shared Symon Core:** `training/symon-322m-instruct/pretrain/checkpoints/best.pt (text trunk compatibility)`
 - **Job:** Explain what is visible (image -> grounded caption or Q&A + abstain)
 - **Architecture Target:** 120-360M total: vision encoder + compact text decoder; narrow first-party scope

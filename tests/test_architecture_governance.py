@@ -108,6 +108,8 @@ class ArchitectureGovernanceTests(unittest.TestCase):
         self.assertGreater(len(pfm.get("description", "")), 40)
         for token in (
             "Architecture must govern implementation",
+            "9-Step Progressive Development",
+            "Mariya's",
             "cross-language-examples.md",
             "Python",
             "C / C++",
@@ -164,7 +166,8 @@ class ArchitectureGovernanceTests(unittest.TestCase):
             "bridges/mcp-inputs/",
             "bridges/mcp-outputs/symon-mcp/",
             "bridges/sdks/",
-            "training/engines/",
+            "engine/training/",
+            "engine/learning/",
             "training/symon-27b/",
             "platform/skills/",
             "platform/agents/",
@@ -184,10 +187,23 @@ class ArchitectureGovernanceTests(unittest.TestCase):
         agents_md = REPO_ROOT / "AGENTS.md"
         gemini_md = REPO_ROOT / "GEMINI.md"
         claude_md = REPO_ROOT / "CLAUDE.md"
-        self.assertTrue(gemini_md.is_symlink())
-        self.assertTrue(claude_md.is_symlink())
-        self.assertEqual(agents_md.read_text(encoding="utf-8"), gemini_md.read_text(encoding="utf-8"))
-        self.assertEqual(agents_md.read_text(encoding="utf-8"), claude_md.read_text(encoding="utf-8"))
+        self.assertTrue(agents_md.is_file(), "Authoritative root AGENTS.md must exist")
+        self.assertFalse(gemini_md.exists() or gemini_md.is_symlink(), "Project-owned GEMINI.md must not exist")
+        self.assertFalse(claude_md.exists() or claude_md.is_symlink(), "Project-owned CLAUDE.md must not exist")
+        # Zero nested CLAUDE.md / GEMINI.md files anywhere outside vendored upstream/build trees
+        nested_override_mds = [
+            p
+            for fname in ("CLAUDE.md", "GEMINI.md")
+            for p in REPO_ROOT.rglob(fname)
+            if ".git" not in p.parts
+            and "node_modules" not in p.parts
+            and "engine/cpp/src" not in p.as_posix()
+        ]
+        self.assertEqual(nested_override_mds, [], f"Found disallowed project override markdown files: {nested_override_mds}")
+        self.assertFalse(
+            (REPO_ROOT / "training" / "engines").exists(),
+            "Legacy training/engines/ must remain consolidated into engine/training/ and engine/learning/",
+        )
         agents_txt = agents_md.read_text(encoding="utf-8")
         # Original Sections 1-4 preserved AND Section 5 reconciled
         self.assertIn("## 1. Executive Business Priorities", agents_txt)
@@ -239,7 +255,7 @@ class ArchitectureGovernanceTests(unittest.TestCase):
 
         reg_txt = (REPO_ROOT / "docs" / "ARCHITECTURAL-COVERAGE-REGISTER.md").read_text(encoding="utf-8")
         self.assertIn("Every tracked root-level directory (`12` total)", reg_txt)
-        self.assertIn("Resolved (`R12`–`R15`):**", reg_txt)
+        self.assertIn("Resolved (`R12`–`R21`):**", reg_txt)
         self.assertIn("scripts/symon_model_ops.sh", reg_txt)
 
         tracked = subprocess.run(
@@ -250,8 +266,6 @@ class ArchitectureGovernanceTests(unittest.TestCase):
                 "ls-files",
                 "--error-unmatch",
                 "AGENTS.md",
-                "CLAUDE.md",
-                "GEMINI.md",
                 ".agents/rules/architecture.md",
                 ".agents/rules/git-checkpoints.md",
                 ".agents/skills/symoneural-architecture/SKILL.md",
@@ -262,6 +276,66 @@ class ArchitectureGovernanceTests(unittest.TestCase):
             text=True,
         )
         self.assertEqual(tracked.returncode, 0, f"Governance files not tracked for worktree inheritance:\n{tracked.stderr}")
+
+    def test_06_canonical_entrypoint_and_clean_layer_boundaries(self) -> None:
+        import os
+        import sys
+        from unittest.mock import patch
+
+        # 1. Integrated engine/app modules have zero FastAPI router/HTTP files & centralized tests/apps
+        app_root = REPO_ROOT / "engine" / "app"
+        extra_routes = [
+            p.relative_to(REPO_ROOT).as_posix()
+            for p in app_root.rglob("routes.py")
+            if "remix/" not in p.as_posix()
+        ]
+        self.assertEqual(extra_routes, [], f"HTTP routers must live in engine/api/routes/, found: {extra_routes}")
+
+        stray_app_tests = [
+            p.relative_to(REPO_ROOT).as_posix()
+            for p in app_root.rglob("test_*.py")
+            if "remix/" not in p.as_posix()
+        ]
+        self.assertEqual(stray_app_tests, [], f"App unit tests belong in tests/apps/, found: {stray_app_tests}")
+
+        # 2. Integrated engine/app/ packages (excluding standalone remix/) contain zero FastAPI imports
+        for py in app_root.rglob("*.py"):
+            if "remix/" in py.as_posix():
+                continue
+            txt = py.read_text(encoding="utf-8")
+            self.assertNotIn("from fastapi", txt, f"Domain module {py} imports FastAPI")
+            self.assertNotIn("APIRouter", txt, f"Domain module {py} defines APIRouter")
+
+        # 3. Canonical engine.api.app entrypoint has no sys.modules['app'] aliasing
+        #    and uses explicit engine.api.* imports across engine/api/.
+        import re
+
+        api_root = REPO_ROOT / "engine" / "api"
+        app_src = (api_root / "app.py").read_text(encoding="utf-8")
+        self.assertNotIn('sys.modules.setdefault("app"', app_src)
+        bare_import_re = re.compile(
+            r"^\s*(?:from\s+(?:hooks|schemas|dependencies|inputs|outputs|routes|app)(?:\.|\s+import\b)|import\s+(?:hooks|schemas|dependencies)\b)",
+            re.MULTILINE,
+        )
+        for py in api_root.rglob("*.py"):
+            if "/data/" in py.as_posix():
+                continue
+            txt = py.read_text(encoding="utf-8")
+            self.assertIsNone(
+                bare_import_re.search(txt),
+                f"Bare non-canonical engine/api import found in {py.relative_to(REPO_ROOT)}",
+            )
+
+        with patch.dict(os.environ, {"SYMON_AUTOLOAD": "0"}, clear=False):
+            from engine.api import app as api_module
+
+            self.assertEqual(api_module.__name__, "engine.api.app")
+            self.assertNotIn("app", sys.modules, "sys.modules['app'] alias must not be populated")
+
+        # 4. Canonical /calculate route registered alongside /ravencalc 301 redirect
+        flask_src = (REPO_ROOT / "portal" / "flask_app.py").read_text(encoding="utf-8")
+        self.assertIn('"/calculate"', flask_src)
+        self.assertIn('"/ravencalc/": "/calculate/"', flask_src)
 
 
 if __name__ == "__main__":

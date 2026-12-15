@@ -2,8 +2,8 @@
 
 > **Model Status:** `engine_ready`  
 > **Lineup:** Visual Systems · `IMAGE -> IMAGE` · Wave `C / LATER · ASAP #4` (ASAP Priority #4)  
-> **Engine:** `training/engines/latent_diffusion/`  
-> **Shared Core Checkpoint:** `training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors`  
+> **Engine:** `engine/training/latent_diffusion/`  
+> **Shared Core Checkpoint:** `training/cores/latent_diffusion/symon_{vae,unet}_core.safetensors`  
 > **Live WebUI Monitor:** `/portal/models/symon-restyle/`  
 > **Admin Activation Tab:** `/administration/models/`
 
@@ -18,8 +18,8 @@
 | **Input -> Output** | `IMAGE -> IMAGE` |
 | **Architecture Target** | 150-350M total: image-conditioned latent diffusion; fixed style presets |
 | **Closest Reference** | Symon First-Party Edge-Conditioned Image Restyle Diffusion |
-| **Shared Engine** | `training/engines/latent_diffusion/` |
-| **Shared Core Weights** | `training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors` |
+| **Shared Engine** | `engine/training/latent_diffusion/` |
+| **Shared Core Weights** | `training/cores/latent_diffusion/symon_{vae,unet}_core.safetensors` |
 | **Build Wave & Priority** | `C / LATER · ASAP #4` · Priority #4 |
 | **RTX 5070 Ti Serve Budget** | 6-10 GiB VRAM (probe budget, not measured) |
 | **Weights on Disk (FP16/BF16)** | 300-700 MB FP16 / BF16 only |

@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from hooks.auth_crypto import (
+from engine.api.hooks.auth_crypto import (
     MIN_PASSWORD_LEN,
     hash_password,
     normalize_email,
@@ -30,7 +30,7 @@ from hooks.auth_crypto import (
     sha256_hex as _sha256_hex,
     verify_password,
 )
-from hooks.auth_schema import (
+from engine.api.hooks.auth_schema import (
     ADMIN_ONLY_SLUGS,
     INITIAL_ROUTES,
     INITIAL_USERS,

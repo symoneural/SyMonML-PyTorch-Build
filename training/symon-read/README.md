@@ -2,8 +2,8 @@
 
 - **Lineup / Group:** `vision` (`IMAGE -> TEXT` · Wave `A / FIRST` · Priority #6)
 - **Status:** `engine_ready`
-- **Engine Family:** `training/engines/vision_cnn/`
-- **Shared Symon Core:** `training/engines/vision_cnn/core/symon_vision_core.safetensors`
+- **Engine Family:** `engine/training/vision_cnn/`
+- **Shared Symon Core:** `training/cores/vision_cnn/symon_vision_core.safetensors`
 - **Job:** Read exact characters (nameplate/doc crop -> literal text, confidence & bbox)
 - **Architecture Target:** 10-60M OCR detector + recognizer; not an LLM
 - **Closest Reference Tier:** Symon First-Party Compact OCR Sequence CNN+BiGRU

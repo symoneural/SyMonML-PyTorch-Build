@@ -39,16 +39,16 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 API_DIR = REPO_ROOT / "engine" / "api"
-if str(API_DIR) not in sys.path:
-    sys.path.insert(0, str(API_DIR))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from hooks.auth_hook import (  # noqa: E402
+from engine.api.hooks.auth_hook import (  # noqa: E402
     AuthAccessHook,
     SETTING_CUSTOMER_CHAT_ENABLED,
 )
-from hooks.billing_hook import BillingLedgerHook  # noqa: E402
+from engine.api.hooks.billing_hook import BillingLedgerHook  # noqa: E402
 
 
 # --- Minimal fake llama-server used only on the re-enable path. ---------
@@ -126,7 +126,7 @@ class CustomerChatSwitchTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         os.environ["SYMON_AUTOLOAD"] = "0"
         os.environ["CUDA_VISIBLE_DEVICES"] = ""
-        import app as api_module  # noqa: E402
+        from engine.api import app as api_module  # noqa: E402
 
         cls.api_module = api_module
 

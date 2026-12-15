@@ -9,12 +9,12 @@ from typing import Any
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from dependencies import CUSTOMER_CHAT_OFF_MESSAGE
+from engine.api.dependencies import CUSTOMER_CHAT_OFF_MESSAGE
 from engine.app.first_party_registry import list_first_party_apps
-from hooks.auth_hook import SETTING_CUSTOMER_CHAT_ENABLED
-from hooks.context_json import concise_system_context, load_context_bundle
-from hooks.transport_switch import get_local_transport
-from schemas import LoadModelRequest, SyncRequest, TeachRequest
+from engine.api.hooks.auth_hook import SETTING_CUSTOMER_CHAT_ENABLED
+from engine.api.hooks.context_json import concise_system_context, load_context_bundle
+from engine.api.hooks.transport_switch import get_local_transport
+from engine.api.schemas import LoadModelRequest, SyncRequest, TeachRequest
 
 _GEN_FILE_RE = re.compile(r"^gen-\d{13}-\d{1,10}\.png$")
 

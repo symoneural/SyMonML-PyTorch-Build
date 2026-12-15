@@ -13,8 +13,8 @@ from fastapi import Cookie, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from hooks.auth_hook import SESSION_COOKIE_NAME
-from hooks.billing_hook import InsufficientTokensError, image_token_cost
+from engine.api.hooks.auth_hook import SESSION_COOKIE_NAME
+from engine.api.hooks.billing_hook import InsufficientTokensError, image_token_cost
 
 CUSTOMER_CHAT_OFF_MESSAGE = (
     "Chat is temporarily unavailable. An administrator has paused new chat generations. "

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import resource
 import subprocess
 import threading
 import time
@@ -17,6 +18,20 @@ DEFAULT_STDIO_BIN = STACK_ROOT / "engine" / "cpp" / "build" / "bin" / "symon-std
 DEFAULT_LLAMA_LIB = STACK_ROOT / "engine" / "cpp" / "build" / "bin"
 DEFAULT_MODEL = Path("/home/google/.cache/symon-preview-models/Symon-27B-IQ4_XS.gguf")
 DEFAULT_MMPROJ = Path("/home/google/.cache/symon-preview-models/mmproj-BF16.gguf")
+
+
+def _should_mlock(mode: str | None = None) -> bool:
+    """Return True when host DDR4 tensor pinning (`mmap+mlock`) is enabled and permitted."""
+    raw = (os.environ.get("CPP_MLOCK", "auto") if mode is None else mode).strip().lower()
+    if raw in ("0", "false", "no", "off", "never"):
+        return False
+    if raw in ("1", "true", "yes", "on", "always"):
+        return True
+    try:
+        soft, _hard = resource.getrlimit(resource.RLIMIT_MEMLOCK)
+    except Exception:
+        return False
+    return soft == resource.RLIM_INFINITY or soft >= 2 * 1024 * 1024 * 1024
 
 
 class StdioEngineError(RuntimeError):
@@ -72,6 +87,8 @@ class StdioEngineClient:
         ]
         if ngl == "0":
             argv.append("--no-kv-offload")
+        if _should_mlock():
+            argv.extend(["--load-mode", "mmap+mlock"])
         mmproj_raw = os.environ.get("SYMON_MMPROJ_GGUF", "").strip()
         mmproj_p = Path(mmproj_raw) if mmproj_raw else DEFAULT_MMPROJ
         if os.environ.get("SYMON_DISABLE_MMPROJ", "0") != "1" and mmproj_p.is_file():

@@ -2,8 +2,8 @@
 
 > **Model Status:** `engine_ready`  
 > **Lineup:** Visual Systems · `IMAGE -> IMAGE` · Wave `A / FIRST` (ASAP Priority #5)  
-> **Engine:** `training/engines/vision_cnn/`  
-> **Shared Core Checkpoint:** `training/engines/vision_cnn/core/symon_vision_core.safetensors`  
+> **Engine:** `engine/training/vision_cnn/`  
+> **Shared Core Checkpoint:** `training/cores/vision_cnn/symon_vision_core.safetensors`  
 > **Live WebUI Monitor:** `/portal/models/symon-restore/`  
 > **Admin Activation Tab:** `/administration/models/`
 
@@ -18,8 +18,8 @@
 | **Input -> Output** | `IMAGE -> IMAGE` |
 | **Architecture Target** | 20-40M residual CNN or image U-Net; one pass, no diffusion |
 | **Closest Reference** | Symon First-Party Direct Residual Image Restoration CNN |
-| **Shared Engine** | `training/engines/vision_cnn/` |
-| **Shared Core Weights** | `training/engines/vision_cnn/core/symon_vision_core.safetensors` |
+| **Shared Engine** | `engine/training/vision_cnn/` |
+| **Shared Core Weights** | `training/cores/vision_cnn/symon_vision_core.safetensors` |
 | **Build Wave & Priority** | `A / FIRST` · Priority #5 |
 | **RTX 5070 Ti Serve Budget** | 2-4 GiB VRAM (probe budget, not measured) |
 | **Weights on Disk (FP16/BF16)** | 40-80 MB FP16 / BF16 only |

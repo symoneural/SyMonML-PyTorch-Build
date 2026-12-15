@@ -38,7 +38,7 @@ Every training track writes two files with distinct purposes (details in [CHECKP
 | **Engine (`:9100`, `:9200`, `:9000`)** | `CURRENTLY SERVED` | [engine/api/app.py](engine/api/app.py) · [cpp_openweight.py](engine/api/hooks/cpp_openweight.py) · [chat_guard.py](engine/api/hooks/chat_guard.py) · [telemetry_hook.py](engine/api/hooks/telemetry_hook.py) · [training_hook.py](engine/api/hooks/training_hook.py) · [engine/cpp/run_llama_server.sh](engine/cpp/run_llama_server.sh) · [engine/storage/README.md](engine/storage/README.md) |
 | **MCP Outputs (`:9300`) & Inputs** | `CURRENTLY SERVED` | [bridges/mcp-outputs/symon-mcp/http_server.py](bridges/mcp-outputs/symon-mcp/http_server.py) · [tools.py](bridges/mcp-outputs/symon-mcp/tools.py) · [run_mcp_http.sh](bridges/mcp-outputs/symon-mcp/run_mcp_http.sh) · [bridges/mcp-inputs/clients.json](bridges/mcp-inputs/clients.json) |
 | **Web Portal (`:8000`) & Companion Apps** | `CURRENTLY SERVED` | [portal/flask_app.py](portal/flask_app.py) · [portal/web/src/](portal/web/src/) · [SymonControl iOS / SymonKit](portal/app/apple/SymonControl/Sources/SymonControl/SymonControlApp.swift) · [SymonTV Android/Fire TV](portal/app/android/SymonTV/app/src/main/kotlin/com/symonsays/tv/MainActivity.kt) |
-| **Training & Export Code** | `CURRENT` | [train_bin.py](training/engines/transformer_torch/train_bin.py) · [train_sft.py](training/symon-322m-instruct/sft/train_sft.py) · [run_coder_rung.py](training/symon-14b-coder/run_coder_rung.py) (`CPUOffloadedAdamW`, [ladder.json](training/symon-14b-coder/ladder.json)) · [export_hf_and_gguf.py](training/engines/transformer_torch/export_hf_and_gguf.py) |
+| **Training & Export Code** | `CURRENT` | [train_bin.py](engine/training/transformer_torch/train_bin.py) · [train_sft.py](training/symon-322m-instruct/sft/train_sft.py) · [run_coder_rung.py](training/symon-14b-coder/run_coder_rung.py) (`CPUOffloadedAdamW`, [ladder.json](training/symon-14b-coder/ladder.json)) · [export_hf_and_gguf.py](engine/training/transformer_torch/export_hf_and_gguf.py) |
 | **Visual Systems (Imager + Vision REV 03)** | `CURRENT · ENGINE READY` | [Symon_Imager_Vision_Roadmap_and_Plan.pdf](training/docs/Symon_Imager_Vision_Roadmap_and_Plan.pdf) · [training/registry.json](training/registry.json) (20 models: 10 LLM + 10 Visual) · [scripts/lib/model_ops.sh](scripts/lib/model_ops.sh) · `symon-sticker` (#1) &rarr; `symon-upscale` (#2) &rarr; `symon-generate` (#3) &rarr; `symon-restyle` (#4) sharing `.safetensors` Core weights |
 
 ### Checkpoints and Optimizer-State Map
@@ -92,7 +92,7 @@ Full evidence: [2026-12-09-sft-baseline-receipt.md](training/docs/receipts/2026-
 - **Start in:** `cd /home/google/SymonStack`
 - **Command:** `make install-deps` *(to recreate `.venv` from scratch: `python3 -m venv .venv && make install-deps`)*
 - **Outputs / Success:** `.venv/bin/python` imports `torch`, `fastapi`, `flask`, `waitress`, `safetensors`, `gguf`, `pyarrow`, `tiktoken` cleanly (`0` exit code).
-- **Common failure / recovery:** If `.venv` was moved and shebangs break, `source training/engines/transformer_torch/env.sh && ensure_env core` auto-repairs `.venv/bin/*` shebangs.
+- **Common failure / recovery:** If `.venv` was moved and shebangs break, `source engine/training/transformer_torch/env.sh && ensure_env core` auto-repairs `.venv/bin/*` shebangs.
 
 ### A2. React + Vite Web Portal Bundle (`portal/web/dist/`)
 - **What / When:** Compiles [portal/web/src/](portal/web/src/) into static production assets served by [portal/flask_app.py](portal/flask_app.py). Use after any frontend change and before deploying.
@@ -198,7 +198,7 @@ Full evidence: [2026-12-09-sft-baseline-receipt.md](training/docs/receipts/2026-
 - **What / When:** Continues an interrupted run using **both model weights and AdamW optimizer state** stored in `latest.pt` (never `best.pt`).
 - **Start in:** `cd /home/google/SymonStack`
 - **Commands:**
-  - Pretraining resume ([train_bin.py](training/engines/transformer_torch/train_bin.py), VRAM presets in [fineweb_322m/README.md](training/symon-322m-instruct/pretrain/README.md)): `bash training/symon-322m-instruct/pretrain/run_15k.sh` *(passes `--resume`, reads `fineweb_322m/checkpoints/latest.pt`, falls back automatically to `latest.pt.prev` if corrupted, fails closed rather than silently starting fresh, and exits `130` cleanly on `Ctrl+C` without writing partial optimizer state)*.
+  - Pretraining resume ([train_bin.py](engine/training/transformer_torch/train_bin.py), VRAM presets in [fineweb_322m/README.md](training/symon-322m-instruct/pretrain/README.md)): `bash training/symon-322m-instruct/pretrain/run_15k.sh` *(passes `--resume`, reads `fineweb_322m/checkpoints/latest.pt`, falls back automatically to `latest.pt.prev` if corrupted, fails closed rather than silently starting fresh, and exits `130` cleanly on `Ctrl+C` without writing partial optimizer state)*.
   - SFT resume: `.venv/bin/python training/symon-322m-instruct/sft/train_sft.py --resume ...`
 - **Outputs / Success:** Resumes at `step = ckpt["step"] + 1` with restored learning rate, optimizer moments, and RNG state; logs to `fineweb_322m/runs/fineweb_322m.log`.
 - **Common failure / recovery:** If `--resume` raises `no valid checkpoint found`, restore `latest.pt` from MinIO (`make sync-pull`) rather than omitting `--resume`.
@@ -208,16 +208,16 @@ Full evidence: [2026-12-09-sft-baseline-receipt.md](training/docs/receipts/2026-
 - **Start in:** `cd /home/google/SymonStack`
 - **Commands:**
   - Read-only inspect recorded Baseline A eval loss and fixed-prompt samples: `cat training/symon-322m-instruct/sft/runs/repro-36k/baseline-a/result.json && grep -E '\[EVAL|\[SAMPLE\]' training/symon-322m-instruct/sft/runs/repro-36k/baseline-a/training.log`
-  - Interactive sample from Baseline A `best.pt`: `.venv/bin/python training/engines/transformer_torch/sample_bin.py --checkpoint training/symon-322m-instruct/sft/runs/repro-36k/baseline-a/checkpoints/best.pt` *(calls [sample_bin.py](training/engines/transformer_torch/sample_bin.py))*
+  - Interactive sample from Baseline A `best.pt`: `.venv/bin/python engine/training/transformer_torch/sample_bin.py --checkpoint training/symon-322m-instruct/sft/runs/repro-36k/baseline-a/checkpoints/best.pt` *(calls [sample_bin.py](engine/training/transformer_torch/sample_bin.py))*
   - Interactive sample from 36k FineWeb base `best.pt`: `bash training/symon-322m-instruct/pretrain/sample.sh`
   - TinyStories / TinyShakespeare samples: [tinystories_322m/sample.sh](training/symon-322m-instruct/labs/tinystories/sample.sh) · [tiny_shakespeare/sample.sh](training/symon-322m-instruct/labs/tiny_shakespeare/sample.sh)
-  - Interactive live teaching (optional micro-updates): `make -C training live-teach` ([run_live_teach.sh](training/symon-322m-instruct/align/run_live_teach.sh) · [live_teach.py](training/engines/transformer_torch/live_teach.py) · [modalities/README.md](training/engines/multimodal_omni/modalities/README.md))
+  - Interactive live teaching (optional micro-updates): `make -C training live-teach` ([run_live_teach.sh](training/symon-322m-instruct/align/run_live_teach.sh) · [live_teach.py](engine/learning/live_teach.py) · [modalities/README.md](engine/learning/modalities/README.md))
 - **Success:** Prints eval metrics or sampled completions using ~0.65 GB VRAM and leaves all `.pt` hashes unchanged.
 
 ### C5. Shard Prep, TensorBoard and Planned Tracks
-- **Prepare `.bin` shards:** [prepare_shards.py](training/engines/transformer_torch/prepare_shards.py) · [learn_by_bin/README.md](training/engines/transformer_torch/README.md)
+- **Prepare `.bin` shards:** [prepare_shards.py](engine/training/transformer_torch/prepare_shards.py) · [learn_by_bin/README.md](engine/training/transformer_torch/README.md)
 - **TensorBoard:** `make -C training tensorboard`
-- **Planned tracks (`PLANNED`):** [ROADMAP_CHECKLIST.md](training/docs/ROADMAP_CHECKLIST.md) · [long_context_322m](training/engines/transformer_torch/long_context_322m/checklist.md) · [moe_sparse_600m](training/engines/transformer_torch/moe_sparse_600m/checklist.md) · [code_lora_322m](training/learn_by_code/code_lora_322m/checklist.md) · [reasoning_grpo_322m](training/learn_by_code/reasoning_grpo_322m/checklist.md) · [custom_docs_lora](training/learn_by_docs/custom_docs_lora/checklist.md) · [synthetic_textbooks](training/learn_by_docs/synthetic_textbooks/checklist.md) · [dpo_align_322m](training/symon-322m-instruct/align/dpo_align_322m/checklist.md).
+- **Planned tracks (`PLANNED`):** [ROADMAP_CHECKLIST.md](training/docs/ROADMAP_CHECKLIST.md) · [long_context_322m](engine/training/transformer_torch/long_context_322m/checklist.md) · [moe_sparse_600m](engine/training/transformer_torch/moe_sparse_600m/checklist.md) · [code_lora_322m](training/learn_by_code/code_lora_322m/checklist.md) · [reasoning_grpo_322m](training/learn_by_code/reasoning_grpo_322m/checklist.md) · [custom_docs_lora](training/learn_by_docs/custom_docs_lora/checklist.md) · [synthetic_textbooks](training/learn_by_docs/synthetic_textbooks/checklist.md) · [dpo_align_322m](training/symon-322m-instruct/align/dpo_align_322m/checklist.md).
 
 ---
 
@@ -225,9 +225,9 @@ Full evidence: [2026-12-09-sft-baseline-receipt.md](training/docs/receipts/2026-
 
 - **What / When:** Converts a Symon `best.pt` into HuggingFace (`SymonForCausalLM` tensor layout — 100% Symon scratch weights) + GGUF (`F16`, `Q8_0`, `Q4_K_M`) for `llama-server`. *(Not executed during this pass; existing exports in [exports/](training/symon-322m-instruct/deploy/exports/) are from the Dec 7 17k base.)*
 - **Start in:** `cd /home/google/SymonStack`
-- **Command:** `make export-gguf` *(runs [training/symon-322m-instruct/deploy/run.sh](training/symon-322m-instruct/deploy/run.sh) -> [run_export.sh](training/engines/transformer_torch/run_export.sh) -> [export_hf_and_gguf.py](training/engines/transformer_torch/export_hf_and_gguf.py))*
+- **Command:** `make export-gguf` *(runs [training/symon-322m-instruct/deploy/run.sh](training/symon-322m-instruct/deploy/run.sh) -> [run_export.sh](engine/training/transformer_torch/run_export.sh) -> [export_hf_and_gguf.py](engine/training/transformer_torch/export_hf_and_gguf.py))*
 - **Outputs / Success:** Writes `model.safetensors`, `config.json`, `tokenizer.json`, and `*.gguf` under `training/symon-322m-instruct/deploy/exports/`.
-- **Common failure / recovery:** If GGUF conversion reports missing `llama-quantize`, run `make build-cpp` (Runbook A3) first. To serve a `.pt` standalone without `engine/api`, run `bash training/symon-322m-instruct/deploy/run.sh serve` ([serve_api.py](training/engines/transformer_torch/serve_api.py)).
+- **Common failure / recovery:** If GGUF conversion reports missing `llama-quantize`, run `make build-cpp` (Runbook A3) first. To serve a `.pt` standalone without `engine/api`, run `bash training/symon-322m-instruct/deploy/run.sh serve` ([serve_api.py](engine/training/transformer_torch/serve_api.py)).
 
 ---
 

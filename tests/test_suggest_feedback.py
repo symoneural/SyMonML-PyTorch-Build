@@ -27,13 +27,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 API_DIR = REPO_ROOT / "engine" / "api"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-if str(API_DIR) not in sys.path:
-    sys.path.insert(0, str(API_DIR))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
-from hooks.auth_hook import AuthAccessHook  # noqa: E402
-from hooks.backup_hook import discover_databases  # noqa: E402
-from hooks.billing_hook import BillingLedgerHook  # noqa: E402
-from hooks.feedback_hook import FeedbackInboxHook  # noqa: E402
+from engine.api.hooks.auth_hook import AuthAccessHook  # noqa: E402
+from engine.api.hooks.backup_hook import discover_databases  # noqa: E402
+from engine.api.hooks.billing_hook import BillingLedgerHook  # noqa: E402
+from engine.api.hooks.feedback_hook import FeedbackInboxHook  # noqa: E402
 from tests._browser_harness import build_vite_bundle  # noqa: E402
 
 

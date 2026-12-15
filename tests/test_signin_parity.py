@@ -26,14 +26,14 @@ os.environ["SYMON_AUTH_DB"] = str(Path(_SIGNIN_PARITY_TMP.name) / "auth_bootstra
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 API_DIR = REPO_ROOT / "engine" / "api"
-if str(API_DIR) not in sys.path:
-    sys.path.insert(0, str(API_DIR))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME  # noqa: E402
-from hooks.billing_hook import BillingLedgerHook  # noqa: E402
-import app as api_module  # noqa: E402
+from engine.api.hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME  # noqa: E402
+from engine.api.hooks.billing_hook import BillingLedgerHook  # noqa: E402
+from engine.api import app as api_module  # noqa: E402
 
 
 LOGIN_URL = "/api/auth/login"

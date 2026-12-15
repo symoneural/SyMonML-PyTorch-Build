@@ -29,8 +29,8 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 API_DIR = REPO_ROOT / "engine" / "api"
-if str(API_DIR) not in sys.path:
-    sys.path.insert(0, str(API_DIR))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 os.environ.setdefault("SYMON_AUTOLOAD", "0")
 os.environ.setdefault("SYMON_REQUIRE_AUTH", "1")
@@ -40,10 +40,10 @@ os.environ.setdefault("SYMON_CHAT_MODEL_LABEL", "Symon 27B")
 os.environ.setdefault("SYMON_LOCAL_TRANSPORT", "stdio")
 os.environ.setdefault("SYMON_OPEN_MCP_ENABLED", "1")
 
-import app as api_module  # noqa: E402
+from engine.api import app as api_module  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from hooks.cpp_stdio_client import get_stdio_engine  # noqa: E402
-from hooks.open_mcp_gateway import get_open_mcp_gateway  # noqa: E402
+from engine.api.hooks.cpp_stdio_client import get_stdio_engine  # noqa: E402
+from engine.api.hooks.open_mcp_gateway import get_open_mcp_gateway  # noqa: E402
 
 
 def _vram_used_mib() -> int | None:

@@ -8,7 +8,7 @@ Covers:
   4. Real headless Chromium Desktop (1280x860) and Mobile (390x844) tests:
      - + menu -> RavenCalc manual insertion inside chat
      - Inline interactive KaTeX equation, step derivation toggle, interactive SVG graph & zoom/probe
-     - Standalone /ravencalc/ route + Ask Symon context handoff + auth gating
+     - Canonical standalone /calculate/ route (+ 301 from /ravencalc/) + Ask Symon context handoff + auth gating
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 API_DIR = REPO_ROOT / "engine" / "api"
-for p in (str(REPO_ROOT), str(API_DIR)):
+for p in (str(REPO_ROOT),):
     if p not in sys.path:
         sys.path.insert(0, p)
 
@@ -61,10 +61,10 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
         os.environ["SYMON_CHAT_DEFAULT_BACKEND"] = "cpp"
         os.environ["SYMON_CPP_CHAT_API"] = "chat"
 
-        import hooks.auth_hook as auth_hook
-        import hooks.billing_hook as billing_hook
-        import hooks.open_mcp_gateway as omg
-        import app as api_app
+        import engine.api.hooks.auth_hook as auth_hook
+        import engine.api.hooks.billing_hook as billing_hook
+        import engine.api.hooks.open_mcp_gateway as omg
+        from engine.api import app as api_app
 
         self.auth_hook = auth_hook.AuthAccessHook(tmp_path / "auth.sqlite3")
         self.billing_hook = billing_hook.BillingLedgerHook(tmp_path / "billing.sqlite3")
@@ -175,7 +175,7 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
         self.assertEqual(r_plot.json()["usage"]["remaining_tokens"], 2)
 
         # Admin chat switch OFF blocks customer direct API too (503) without debiting
-        from hooks.auth_hook import SETTING_CUSTOMER_CHAT_ENABLED
+        from engine.api.hooks.auth_hook import SETTING_CUSTOMER_CHAT_ENABLED
 
         self.auth_hook.set_setting(SETTING_CUSTOMER_CHAT_ENABLED, "0", actor_user_id=None, actor_email="test-admin")
         try:
@@ -187,7 +187,7 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
 
     def test_03_first_party_selection_orchestration_and_streaming_app_cards(self) -> None:
         from engine.app.first_party_registry import select_first_party_tools
-        from hooks.open_mcp_orchestrator import run_model_controlled_mcp
+        from engine.api.hooks.open_mcp_orchestrator import run_model_controlled_mcp
 
         # Zero bloat on casual chat; triggers accurately on math/calculus/graphing
         self.assertEqual(select_first_party_tools("Good morning!"), [])
@@ -252,8 +252,10 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
             cards = app_card_chunks[0]["app_cards"]
             self.assertEqual(len(cards), 2)
             self.assertEqual(cards[0]["kind"], "compute")
+            self.assertEqual(cards[0]["standalone_href"], "/calculate/")
             self.assertEqual(cards[0]["result"]["text"], "x**3*cos(x) + 3*x**2*sin(x)")
             self.assertEqual(cards[1]["kind"], "plot")
+            self.assertEqual(cards[1]["standalone_href"], "/calculate/")
             self.assertEqual(len(cards[1]["plot"]["series"]), 2)
             rec_chunks = [c for c in chunks if c.get("tool_executions")]
             self.assertEqual(rec_chunks[0]["tool_executions"][0]["connector_id"], "symon_app_ravencalc")
@@ -262,7 +264,7 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
             self.assertIn("product rule", text_out)
 
     def test_04_cpp_hook_stdio_completions_and_native_shape_fallback(self) -> None:
-        from hooks import cpp_hook
+        from engine.api.hooks import cpp_hook
 
         seen_ops: list[str] = []
 
@@ -321,6 +323,27 @@ class RavenCalcEngineAndOrchestrationTests(unittest.TestCase):
             res_oai = cpp_hook.cpp_chat_completion({"messages": [{"role": "user", "content": "solve x^2 - 1"}]})
             self.assertEqual(res_oai["choices"][0]["message"]["content"], "The roots are -1 and 1.")
             self.assertEqual(res_oai["usage"]["total_tokens"], 16)
+
+    def test_05_canonical_calculate_route_and_legacy_redirects(self) -> None:
+        from portal import flask_app as pf
+
+        fc = pf.app.test_client()
+        r_bare = fc.get("/calculate", follow_redirects=False)
+        self.assertEqual(r_bare.status_code, 301)
+        self.assertEqual(r_bare.headers.get("Location"), "/calculate/")
+
+        for legacy in ("/ravencalc", "/ravencalc/"):
+            r_old = fc.get(legacy, follow_redirects=False)
+            self.assertEqual(r_old.status_code, 301)
+            self.assertEqual(r_old.headers.get("Location"), "/calculate/")
+
+        r_old_qs = fc.get("/ravencalc/?expr=sin(x)", follow_redirects=False)
+        self.assertEqual(r_old_qs.status_code, 301)
+        self.assertEqual(r_old_qs.headers.get("Location"), "/calculate/?expr=sin(x)")
+
+        if (pf.WEB_DIST_DIR / "index.html").is_file():
+            r_calc = fc.get("/calculate/", follow_redirects=False)
+            self.assertEqual(r_calc.status_code, 200)
 
 
 class RavenCalcBrowserUxTests(unittest.TestCase):
@@ -418,13 +441,18 @@ class RavenCalcBrowserUxTests(unittest.TestCase):
                 await cdp.eval("document.querySelector('.rc-graph-svg')?.scrollIntoView({ block: 'center' })")
                 mob_ov = await cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
                 self.assertLessEqual(mob_ov, 0)
+                self.assertEqual(
+                    await cdp.eval("document.querySelector('.rc-card a[aria-label=\"Open standalone RavenCalc\"]')?.getAttribute('href')"),
+                    "/calculate/",
+                )
                 (shots_dir / "ravencalc_mobile_inline.png").write_bytes(
                     base64.b64decode((await cdp.call("Page.captureScreenshot", {"format": "png"}))["data"])
                 )
 
-                # 5. Navigate to standalone /ravencalc/ application -> compute Factor x^4 - 16 on mobile
+                # 5. Navigate to legacy /ravencalc/ -> redirects cleanly to canonical /calculate/, verify title + Factor x^4 - 16 on mobile
                 await cdp.call("Page.navigate", {"url": f"{self.base.portal_base}/ravencalc/"})
-                await cdp.wait_for("!!document.getElementById('rc-standalone-shell') && !!document.querySelector('.rc-card.is-standalone .rc-expr-input')")
+                await cdp.wait_for("window.location.pathname === '/calculate/' && !!document.getElementById('rc-standalone-shell') && !!document.querySelector('.rc-card.is-standalone .rc-expr-input')")
+                self.assertEqual(await cdp.eval("document.title"), "RavenCalc — SyMoNeuRaL")
                 await cdp.eval("""(() => {
                   const sel = document.querySelector('.rc-card select[aria-label="RavenCalc Operation"]');
                   Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, 'factor');

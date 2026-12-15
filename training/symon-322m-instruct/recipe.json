@@ -17,6 +17,6 @@
     "base_checkpoint": "training/symon-322m-instruct/pretrain/checkpoints/best.pt",
     "sft_manifest": "training/symon-322m-instruct/sft/data/commercial-7h/frozen/MANIFEST.json",
     "latest_sft_run": "training/symon-322m-instruct/sft/runs/commercial-7h/continue-3040-20261209-232515",
-    "exporter": "training/engines/transformer_torch/export_hf_and_gguf.py"
+    "exporter": "engine/training/transformer_torch/export_hf_and_gguf.py"
   }
 }

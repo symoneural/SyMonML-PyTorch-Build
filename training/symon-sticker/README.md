@@ -2,8 +2,8 @@
 
 - **Lineup / Group:** `imager` (`IMAGE -> PNG` · Wave `A / FIRST · ASAP #1` · Priority #1)
 - **Status:** `engine_ready`
-- **Engine Family:** `training/engines/vision_cnn/`
-- **Shared Symon Core:** `training/engines/vision_cnn/core/symon_vision_core.safetensors`
+- **Engine Family:** `engine/training/vision_cnn/`
+- **Shared Symon Core:** `training/cores/vision_cnn/symon_vision_core.safetensors`
 - **Job:** Cut out the subject (photo -> transparent RGBA PNG + optional outline)
 - **Architecture Target:** 20-120M segmentation and alpha matting; deterministic outline post-process
 - **Closest Reference Tier:** Symon First-Party Foreground Alpha Matting U-Net CNN

@@ -2,7 +2,7 @@
 # Full High-Quality Chat SFT (~3-4 hrs): 60,000 dialogues, 3,000 assistant-masked steps
 set -euo pipefail
 SFT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ENGINE_DIR="$(cd "${SFT_DIR}/../../engines/transformer_torch" && pwd)"
+ENGINE_DIR="$(cd "${SFT_DIR}/../../../engine/training/transformer_torch" && pwd)"
 source "${ENGINE_DIR}/env.sh"
 ensure_env prepare
 

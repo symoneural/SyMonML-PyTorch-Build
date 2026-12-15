@@ -924,3 +924,18 @@ def unit_state() -> tuple[str, str]:
     """
     return "ready", ("CPU/stdlib matching — no weights of its own, never takes the GPU lock; "
                      "the optional model pass borrows the chat surface")
+
+
+def status() -> dict:
+    """The rack unit summary (domain status; HTTP routes live under engine/api/routes/streamer_guide.py)."""
+    state_, detail = unit_state()
+    return {
+        "id": "guide",
+        "label": "SyMoNeuRaL Guide",
+        "slot": "1U",
+        "state": state_,
+        "bus": "cpu",
+        "href": "/streamer.html",
+        "spec": "question → channel filter · CPU",
+        "detail": detail,
+    }

@@ -2,8 +2,8 @@
 
 - **Lineup / Group:** `imager` (`IMAGE -> IMAGE` · Wave `A / FIRST` · Priority #5)
 - **Status:** `engine_ready`
-- **Engine Family:** `training/engines/vision_cnn/`
-- **Shared Symon Core:** `training/engines/vision_cnn/core/symon_vision_core.safetensors`
+- **Engine Family:** `engine/training/vision_cnn/`
+- **Shared Symon Core:** `training/cores/vision_cnn/symon_vision_core.safetensors`
 - **Job:** Recover real detail (noisy or blurred photo -> cleaner photo)
 - **Architecture Target:** 20-40M residual CNN or image U-Net; one pass, no diffusion
 - **Closest Reference Tier:** Symon First-Party Direct Residual Image Restoration CNN

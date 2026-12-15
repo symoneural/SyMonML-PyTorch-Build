@@ -1,7 +1,7 @@
 # Symon-2B-Bit (`symon-2b-bit`) — Build, Training & Commissioning Guide
 
 > **Model Status:** `engine_ready`  
-> **Engine:** `training/engines/bitnet_158/`  
+> **Engine:** `engine/training/bitnet_158/`  
 > **Live WebUI Monitor:** `/portal/models/symon-2b-bit/`  
 > **Admin Activation Tab:** `/administration/models/`
 
@@ -14,7 +14,7 @@
 | **Model ID** | `symon-2b-bit` |
 | **Core Architecture** | Native 1.58-bit ternary {-1, 0, +1} causal LM |
 | **Closest Reference** | Symon First-Party 1.58-Bit Ternary Transformer (BitLinear) |
-| **Shared Engine** | `training/engines/bitnet_158/` |
+| **Shared Engine** | `engine/training/bitnet_158/` |
 | **Context Stage** | 4k |
 | **Post-Training RL / Alignment** | DPO preference tuning |
 | **RTX 5070 Ti Serve Fit** | < 1 GB VRAM (1.58-bit packed) |
@@ -52,7 +52,7 @@ SymonStack/
 ## 3. Step-by-Step Build & Setup
 
 ### Step 1 — GPU, Engine & Environment Preflight
-Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `training/engines/bitnet_158/`:
+Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `engine/training/bitnet_158/`:
 
 ```bash
 bash scripts/symon_model_ops.sh symon-2b-bit preflight

@@ -209,7 +209,7 @@ def _exec_ravencalc_compute(args: dict[str, Any]) -> dict[str, Any]:
         "app_id": "ravencalc",
         "kind": "compute",
         "title": f"RavenCalc · {res['request']['operation'].capitalize()}",
-        "standalone_href": "/ravencalc/",
+        "standalone_href": "/calculate/",
         "request": res["request"],
         "input": res["input"],
         "result": res["result"],
@@ -271,7 +271,7 @@ def _exec_ravencalc_plot(args: dict[str, Any]) -> dict[str, Any]:
         "app_id": "ravencalc",
         "kind": "plot",
         "title": f"RavenCalc Graph · {primary.get('expression') or raw_list[0]}",
-        "standalone_href": "/ravencalc/",
+        "standalone_href": "/calculate/",
         "plot": plot_doc,
         "engine": plot_doc.get("engine") or "RavenCalc",
     }
@@ -284,7 +284,7 @@ _FIRST_PARTY_APPS: dict[str, FirstPartyAppSpec] = {
         server_id="symon_app_ravencalc",
         display_name="RavenCalc",
         tagline="Exact symbolic math, algebra, calculus steps, and interactive graphing",
-        standalone_route="/ravencalc/",
+        standalone_route="/calculate/",
         network_egress="none",
         tools=(
             {

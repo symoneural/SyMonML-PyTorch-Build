@@ -1,9 +1,23 @@
-"""RavenCalc symbolic calculus module (`engine/app/ravencalc`)."""
+"""RavenCalc symbolic calculus domain module (`engine/app/ravencalc`)."""
 from __future__ import annotations
+
+from typing import Any
 
 from .plotter import PLOT_SCHEMA_ID, run_plot
 from .ravencalc import OPERATIONS, REQUEST_SCHEMA_ID, RESULT_SCHEMA_ID, RavenCalcError, run_request
-from .routes import router, set_request_guard, status
+
+
+def status() -> dict[str, Any]:
+    """Capability descriptor consumed by `/api/apps` and `/api/ravencalc/state`."""
+    return {
+        "id": "ravencalc",
+        "name": "RavenCalc Symbolic Engine",
+        "ready": True,
+        "state": "ready",
+        "operations": sorted([*OPERATIONS.keys(), "plot"]),
+        "prefix": "/api/ravencalc",
+    }
+
 
 __all__ = [
     "OPERATIONS",
@@ -11,9 +25,7 @@ __all__ = [
     "REQUEST_SCHEMA_ID",
     "RESULT_SCHEMA_ID",
     "RavenCalcError",
-    "router",
     "run_plot",
     "run_request",
-    "set_request_guard",
     "status",
 ]

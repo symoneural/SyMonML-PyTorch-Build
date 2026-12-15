@@ -9,9 +9,9 @@ from typing import Any
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 
-from hooks.billing_hook import apply_reasoning_multiplier
-from hooks.queue_guard import QueueBusyError
-from schemas import ChatCompletionRequest
+from engine.api.hooks.billing_hook import apply_reasoning_multiplier
+from engine.api.hooks.queue_guard import QueueBusyError
+from engine.api.schemas import ChatCompletionRequest
 
 from .chat_helpers import ChatBillingSession, studio_usage_from_media
 from .chat_media_bridge import execute_unified_media_action

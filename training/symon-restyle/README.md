@@ -2,8 +2,8 @@
 
 - **Lineup / Group:** `imager` (`IMAGE -> IMAGE` · Wave `C / LATER · ASAP #4` · Priority #4)
 - **Status:** `engine_ready`
-- **Engine Family:** `training/engines/latent_diffusion/`
-- **Shared Symon Core:** `training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors`
+- **Engine Family:** `engine/training/latent_diffusion/`
+- **Shared Symon Core:** `training/cores/latent_diffusion/symon_{vae,unet}_core.safetensors`
 - **Job:** Redraw, not restore (source photo -> chosen style preset; no text needed in v1)
 - **Architecture Target:** 150-350M total: image-conditioned latent diffusion; fixed style presets
 - **Closest Reference Tier:** Symon First-Party Edge-Conditioned Image Restyle Diffusion

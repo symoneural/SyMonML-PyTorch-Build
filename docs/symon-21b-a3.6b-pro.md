@@ -1,7 +1,7 @@
 # Symon-21B-A3.6B-Pro (`symon-21b-a3.6b-pro`) — Build, Training & Commissioning Guide
 
 > **Model Status:** `engine_ready`  
-> **Engine:** `training/engines/transformer_torch/`  
+> **Engine:** `engine/training/transformer_torch/`  
 > **Live WebUI Monitor:** `/portal/models/symon-21b-a3.6b-pro/`  
 > **Admin Activation Tab:** `/administration/models/`
 
@@ -14,7 +14,7 @@
 | **Model ID** | `symon-21b-a3.6b-pro` |
 | **Core Architecture** | Sparse MoE + RLVR (32 experts, top-4 active, ~3.6B active) |
 | **Closest Reference** | Symon First-Party Sparse MoE Transformer (32 Experts, Top-4) |
-| **Shared Engine** | `training/engines/transformer_torch/` |
+| **Shared Engine** | `engine/training/transformer_torch/` |
 | **Context Stage** | 128k Context Parallel |
 | **Post-Training RL / Alignment** | Heavy GRPO/RLVR + configurable reasoning effort |
 | **RTX 5070 Ti Serve Fit** | ~15-16 GB VRAM (MXFP4) |
@@ -52,7 +52,7 @@ SymonStack/
 ## 3. Step-by-Step Build & Setup
 
 ### Step 1 — GPU, Engine & Environment Preflight
-Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `training/engines/transformer_torch/`:
+Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `engine/training/transformer_torch/`:
 
 ```bash
 bash scripts/symon_model_ops.sh symon-21b-a3.6b-pro preflight

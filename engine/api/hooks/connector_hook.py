@@ -28,9 +28,9 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from hooks.context_json import load_context_bundle
-from hooks.feedback_hook import organize_feedback
-from hooks.transport_switch import get_local_transport
+from engine.api.hooks.context_json import load_context_bundle
+from engine.api.hooks.feedback_hook import organize_feedback
+from engine.api.hooks.transport_switch import get_local_transport
 
 VALID_CONNECTOR_STATES: tuple[str, ...] = (
     "not_configured",

@@ -2,8 +2,8 @@
 
 > **Model Status:** `engine_ready`  
 > **Lineup:** Visual Systems · `IMAGE -> PNG` · Wave `A / FIRST · ASAP #1` (ASAP Priority #1)  
-> **Engine:** `training/engines/vision_cnn/`  
-> **Shared Core Checkpoint:** `training/engines/vision_cnn/core/symon_vision_core.safetensors`  
+> **Engine:** `engine/training/vision_cnn/`  
+> **Shared Core Checkpoint:** `training/cores/vision_cnn/symon_vision_core.safetensors`  
 > **Live WebUI Monitor:** `/portal/models/symon-sticker/`  
 > **Admin Activation Tab:** `/administration/models/`
 
@@ -18,8 +18,8 @@
 | **Input -> Output** | `IMAGE -> PNG` |
 | **Architecture Target** | 20-120M segmentation and alpha matting; deterministic outline post-process |
 | **Closest Reference** | Symon First-Party Foreground Alpha Matting U-Net CNN |
-| **Shared Engine** | `training/engines/vision_cnn/` |
-| **Shared Core Weights** | `training/engines/vision_cnn/core/symon_vision_core.safetensors` |
+| **Shared Engine** | `engine/training/vision_cnn/` |
+| **Shared Core Weights** | `training/cores/vision_cnn/symon_vision_core.safetensors` |
 | **Build Wave & Priority** | `A / FIRST · ASAP #1` · Priority #1 |
 | **RTX 5070 Ti Serve Budget** | 2-4 GiB VRAM (probe budget, not measured) |
 | **Weights on Disk (FP16/BF16)** | 40-240 MB FP16 / BF16 only |

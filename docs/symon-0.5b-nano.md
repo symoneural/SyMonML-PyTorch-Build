@@ -1,7 +1,7 @@
 # Symon-0.5B-Nano (`symon-0.5b-nano`) — Build, Training & Commissioning Guide
 
 > **Model Status:** `engine_ready`  
-> **Engine:** `training/engines/transformer_torch/`  
+> **Engine:** `engine/training/transformer_torch/`  
 > **Live WebUI Monitor:** `/portal/models/symon-0.5b-nano/`  
 > **Admin Activation Tab:** `/administration/models/`
 
@@ -14,7 +14,7 @@
 | **Model ID** | `symon-0.5b-nano` |
 | **Core Architecture** | Dense causal LM (edge chat tier) |
 | **Closest Reference** | Symon First-Party Edge Dense Transformer (GQA) |
-| **Shared Engine** | `training/engines/transformer_torch/` |
+| **Shared Engine** | `engine/training/transformer_torch/` |
 | **Context Stage** | 8k-32k RoPE |
 | **Post-Training RL / Alignment** | DPO / online preference |
 | **RTX 5070 Ti Serve Fit** | < 1 GB VRAM (BF16 or Q8) |
@@ -52,7 +52,7 @@ SymonStack/
 ## 3. Step-by-Step Build & Setup
 
 ### Step 1 — GPU, Engine & Environment Preflight
-Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `training/engines/transformer_torch/`:
+Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `engine/training/transformer_torch/`:
 
 ```bash
 bash scripts/symon_model_ops.sh symon-0.5b-nano preflight

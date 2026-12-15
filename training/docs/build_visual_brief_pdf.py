@@ -365,7 +365,7 @@ def _render_html() -> str:
   <div class="bot-cards">
     <div class="box">
       <h3>Unified Engine &amp; <code>.venv</code> Integration</h3>
-      <p><strong>3 Shared Visual Engines:</strong> <code>training/engines/vision_cnn/</code> (6 models), <code>training/engines/latent_diffusion/</code> (3 models), and <code>training/engines/multimodal_omni/vlm_describe.py</code> (Symon-Describe VLM) run natively in root <code>.venv</code>.</p>
+      <p><strong>3 Shared Visual Engines:</strong> <code>engine/training/vision_cnn/</code> (6 models), <code>engine/training/latent_diffusion/</code> (3 models), and <code>engine/training/multimodal_omni/vlm_describe.py</code> (Symon-Describe VLM) run natively in root <code>.venv</code>.</p>
       <p><strong>Registry &amp; UI:</strong> Registered in <code>training/registry.json</code> (20 models total), scannable via <code>/portal/advanced/</code>, <code>/administration/models/</code>, and per-model live monitors <code>/portal/models/symon-&lt;name&gt;/</code>.</p>
     </div>
     <div class="box">

@@ -22,7 +22,7 @@
   "trainability_5070ti": "ASAP #1 primary CNN trunk trainer (exports symon_vision_core.safetensors)",
   "est_train_time_commercial": "ASAP Priority #1 (~24-48h prototype; seeds shared symon_vision_core.safetensors)",
   "est_disk_size": "40-240 MB FP16 / BF16 only",
-  "shared_core": "training/engines/vision_cnn/core/symon_vision_core.safetensors",
+  "shared_core": "training/cores/vision_cnn/symon_vision_core.safetensors",
   "commercial_guard": "Owned photos & alpha masks only; hair/cables/clutter held out from training",
   "reference_weights_included": false
 }

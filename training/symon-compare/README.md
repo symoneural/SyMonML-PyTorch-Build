@@ -2,8 +2,8 @@
 
 - **Lineup / Group:** `vision` (`2 IMAGES -> MAP` · Wave `B / NEXT` · Priority #8)
 - **Status:** `engine_ready`
-- **Engine Family:** `training/engines/vision_cnn/`
-- **Shared Symon Core:** `training/engines/vision_cnn/core/symon_vision_core.safetensors`
+- **Engine Family:** `engine/training/vision_cnn/`
+- **Shared Symon Core:** `training/cores/vision_cnn/symon_vision_core.safetensors`
 - **Job:** Find what changed (reference + new view -> aligned change map & alignment status)
 - **Architecture Target:** 20-100M paired encoder and change head; align images before comparing
 - **Closest Reference Tier:** Symon First-Party Siamese Change-Detection CNN

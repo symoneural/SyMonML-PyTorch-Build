@@ -16,15 +16,13 @@ from fastapi.testclient import TestClient
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-if str(REPO_ROOT / "engine" / "api") not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT / "engine" / "api"))
 
 
 class MultiSdkAndTransportTests(unittest.TestCase):
     def test_01_transport_switch_api_and_context_profile_redaction(self) -> None:
-        from hooks.auth_hook import AuthAccessHook
-        from hooks.transport_switch import get_local_transport, set_local_transport
-        import app as api_module
+        from engine.api.hooks.auth_hook import AuthAccessHook
+        from engine.api.hooks.transport_switch import get_local_transport, set_local_transport
+        from engine.api import app as api_module
 
         prev = get_local_transport()
         tmp = tempfile.TemporaryDirectory()
@@ -75,9 +73,9 @@ class MultiSdkAndTransportTests(unittest.TestCase):
         self.assertEqual(r_stdio.json()["local_transport"], "stdio")
 
     def test_02_multimodal_chat_message_schema_and_connector_parsing(self) -> None:
-        from app import ChatMessage, _content_to_text
-        from hooks.connector_hook import ConnectorRegistry
-        from hooks.cpp_openweight import _normalize_reasoning
+        from engine.api.app import ChatMessage, _content_to_text
+        from engine.api.hooks.connector_hook import ConnectorRegistry
+        from engine.api.hooks.cpp_openweight import _normalize_reasoning
 
         self.assertEqual(_normalize_reasoning({"reasoning_enabled": False})[:2], (False, "none"))
         self.assertEqual(_normalize_reasoning({"reasoning_enabled": True, "reasoning_effort": "moderate"})[:2], (True, "low"))
@@ -171,8 +169,8 @@ class MultiSdkAndTransportTests(unittest.TestCase):
     def test_04_uds_hybrid_transport_and_zero_tcp_ports(self) -> None:
         import stat
         from bridges.sdks.python.symon_sdk import SymonPythonClient
-        from hooks.cpp_openweight import _use_stdio_inference
-        from hooks.transport_switch import get_local_transport, set_local_transport
+        from engine.api.hooks.cpp_openweight import _use_stdio_inference
+        from engine.api.hooks.transport_switch import get_local_transport, set_local_transport
 
         prev = get_local_transport()
         tmp = tempfile.TemporaryDirectory()
@@ -198,6 +196,46 @@ class MultiSdkAndTransportTests(unittest.TestCase):
         tools = client.mcp_tools()
         self.assertGreaterEqual(len(tools), 1)
         self.assertEqual(stat.S_IMODE(sock_path.stat().st_mode), 0o600)
+
+    def test_05_cpp_stdio_client_ddr4_mlock_and_cache_ram_flags(self) -> None:
+        import resource
+        from unittest import mock
+        from engine.api.hooks.cpp_stdio_client import StdioEngineClient
+
+        client = StdioEngineClient()
+        model = Path("/tmp/fake-symon.gguf")
+        keys = ("CPP_MLOCK", "CPP_CACHE_RAM_MB", "CPP_CTX_SIZE", "CPP_GPU_LAYERS", "SYMON_DISABLE_MMPROJ")
+        saved = {k: os.environ.get(k) for k in keys}
+        try:
+            os.environ["SYMON_DISABLE_MMPROJ"] = "1"
+            os.environ["CPP_CACHE_RAM_MB"] = "24576"
+            os.environ["CPP_CTX_SIZE"] = "8192"
+            os.environ["CPP_GPU_LAYERS"] = "999"
+
+            os.environ["CPP_MLOCK"] = "1"
+            argv_on = client._build_argv(model)
+            self.assertIn("--cache-ram", argv_on)
+            self.assertEqual(argv_on[argv_on.index("--cache-ram") + 1], "24576")
+            self.assertIn("--load-mode", argv_on)
+            self.assertEqual(argv_on[argv_on.index("--load-mode") + 1], "mmap+mlock")
+
+            os.environ["CPP_MLOCK"] = "0"
+            argv_off = client._build_argv(model)
+            self.assertNotIn("--load-mode", argv_off)
+
+            os.environ["CPP_MLOCK"] = "auto"
+            with mock.patch("engine.api.hooks.cpp_stdio_client.resource.getrlimit", return_value=(resource.RLIM_INFINITY, resource.RLIM_INFINITY)):
+                argv_auto_inf = client._build_argv(model)
+                self.assertIn("--load-mode", argv_auto_inf)
+            with mock.patch("engine.api.hooks.cpp_stdio_client.resource.getrlimit", return_value=(8 * 1024 * 1024, 8 * 1024 * 1024)):
+                argv_auto_low = client._build_argv(model)
+                self.assertNotIn("--load-mode", argv_auto_low)
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
 
 if __name__ == "__main__":
