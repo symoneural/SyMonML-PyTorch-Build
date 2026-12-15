@@ -90,6 +90,54 @@ def compile_numeric_fn(expression, variable):
             return complex(sympy.N(expression.subs(variable, x_val)))
         return _fallback, None
 
+def numeric_real_roots(expression, variable, lower, upper, samples=4000):
+    """Real roots of expression = 0 on [lower, upper], found by sign changes and refined by bisection.
+
+    For equations with no exact method (e.g. 20*t*exp(-t/3) = 4 + sin(t)). Roots that touch zero without
+    crossing it can be missed; callers say so.
+    """
+    f = sympy.lambdify(variable, expression, modules=["math"])
+
+    def val(x):
+        try:
+            y = f(x)
+            y = float(y.real) if isinstance(y, complex) and abs(y.imag) < 1e-12 else float(y)
+            return y if math.isfinite(y) else None
+        except (ValueError, ZeroDivisionError, OverflowError, TypeError):
+            return None
+
+    a, b = float(lower), float(upper)
+    step = (b - a) / samples
+    roots = []
+    x0, y0 = a, val(a)
+    for i in range(1, samples + 1):
+        x1 = a + i * step
+        y1 = val(x1)
+        if y0 is not None and y1 is not None:
+            if y0 == 0.0:
+                roots.append(x0)
+            elif y0 * y1 < 0:
+                lo, hi, ylo = x0, x1, y0
+                for _ in range(80):
+                    mid = 0.5 * (lo + hi)
+                    ym = val(mid)
+                    if ym is None:
+                        break
+                    if ylo * ym <= 0:
+                        hi = mid
+                    else:
+                        lo, ylo = mid, ym
+                roots.append(0.5 * (lo + hi))
+        x0, y0 = x1, y1
+    if y0 == 0.0:
+        roots.append(x0)
+    deduped = []
+    for r in roots:
+        if not deduped or abs(r - deduped[-1]) > 1e-9 * max(1.0, abs(r)):
+            deduped.append(r)
+    return [sympy.Float(r, 15) for r in deduped]
+
+
 # Formatting
 def sstr(expression):
     return sympy.sstr(expression)

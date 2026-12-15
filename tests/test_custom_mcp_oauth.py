@@ -403,6 +403,43 @@ class ConnectPreviewTests(_Base):
             self.assertEqual(self.svc.connect_candidates(msg), [], msg)
         self.assertEqual(self.svc.connect_candidates("connect kalshi", privacy_mode="direct_web"), [])
 
+    def test_naming_an_official_provider_offers_connect_until_added(self) -> None:
+        """'what's my Kalshi balance?' with Kalshi not added offers the Connect card; once added, it never does."""
+        ask = "what's my kalshi balance and what are the odds on the next Fed rate decision?"
+        self.assertEqual(self.svc.connect_candidates(ask), [], "no user: no per-user offer")
+        self.assertTrue(self.svc.connect_candidates(ask, user_id=7))
+        self.assertEqual(self.svc.connect_candidates("what is the weather", user_id=7), [])
+        self.add_provider(7)  # the user adds their Kalshi server (named "Kalshi")
+        self.assertEqual(self.svc.connect_candidates(ask, user_id=7), [])
+        self.assertTrue(self.svc.connect_candidates("connect my kalshi account", user_id=7), "an explicit ask still works")
+
+    def test_legacy_kalshi_stub_splits_trades_reads_and_status(self) -> None:
+        """Garrett's test, 2026-12-15: the old stub answered every Kalshi mention with a canned refusal, so a
+        signed-in user's own Kalshi connector (or the Connect card) was unreachable. Now:
+        trades are always refused; account reads go to the user's connector; status questions stay grounded by
+        the server unless the user added Kalshi, in which case their connector answers."""
+        from engine.api.hooks.connector_hook import ConnectorRegistry
+
+        hook = ConnectorRegistry()
+        me = {"id": 7, "email": "u@example.test"}
+
+        def ask(msg: str, **kw):
+            return hook.maybe_handle_chat_connector_request(
+                [{"role": "user", "content": msg}], user=me, authenticated=True, **kw)
+
+        for read in ("what's my kalshi balance?", "show my portfolio on kalshi", "my kalshi positions"):
+            self.assertIsNone(ask(read), read)
+        trade = ask("check my kalshi portfolio and buy 5 contracts")
+        self.assertEqual(trade["handled_kind"], "portfolio_or_trade_refused")
+        self.assertIn("doesn't place trades", trade["reply"])
+        self.assertIsNotNone(ask("can you see my kalshi mcp?"), "not added: the server answers truthfully")
+        listing = ask("can you see my kalshi mcp?", user_added_providers=frozenset({"kalshi"}))
+        self.assertIn("Kalshi (your connector)", listing["reply"])
+        self.assertNotIn("Kalshi MCP is not configured", listing["reply"])
+        self.assertEqual(self.svc.added_official_providers(7), frozenset())
+        self.add_provider(7)
+        self.assertEqual(self.svc.added_official_providers(7), frozenset({"kalshi"}))
+
     def test_preview_shows_provider_text_verbatim(self) -> None:
         out = self.svc.preview_service(service="Fake", url=f"{self.provider.base}/mcp")
         card = out["card"]

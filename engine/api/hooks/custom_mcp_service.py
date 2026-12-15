@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from engine.api.hooks import custom_mcp_oauth as oauth_mod
-from engine.api.hooks.custom_mcp_directory import find_official, registry_search
+from engine.api.hooks.custom_mcp_directory import OFFICIAL_SERVERS, find_official, registry_search
 from engine.api.hooks.custom_mcp_oauth import OAuthError, SafeHttp
 from engine.api.hooks.custom_mcp_store import CustomMcpStore
 from engine.api.hooks.open_mcp_security import normalize_privacy_mode, parse_mcp_http_payload, sanitize_external_content
@@ -501,8 +501,48 @@ class CustomMcpService:
 
     # ---- "connect X" in chat: find a server and preview it in the provider's own words ----------
 
-    def connect_candidates(self, user_text: str, *, privacy_mode: str = "standard") -> list[dict[str, Any]]:
-        if normalize_privacy_mode(privacy_mode) != "standard" or not _CONNECT_INTENT_RE.search(str(user_text or "")):
+    def added_official_providers(self, user_id: int | None) -> frozenset[str]:
+        """Slugs of official providers (e.g. "kalshi") this user has added under Tools."""
+        if not user_id:
+            return frozenset()
+        servers = self.store.list_servers(int(user_id))
+        return frozenset(
+            slug for slug, entry in OFFICIAL_SERVERS.items()
+            if any(
+                str(s.get("url") or "").rstrip("/") == entry["url"].rstrip("/")
+                or _words(entry["name"]) <= _words(s.get("name") or "")
+                for s in servers
+            )
+        )
+
+    def _official_provider_not_added(self, user_id: int | None, user_text: str) -> bool:
+        """The message names an official provider (e.g. Kalshi) that this user has not added yet."""
+        low = str(user_text or "").lower()
+        mentioned = [
+            entry for slug, entry in OFFICIAL_SERVERS.items()
+            if re.search(rf"\b{re.escape(slug)}\b", low) or re.search(rf"\b{re.escape(entry['name'].lower())}\b", low)
+        ]
+        if not mentioned or not user_id:
+            return False
+        servers = self.store.list_servers(int(user_id))
+        for entry in mentioned:
+            added = any(
+                str(s.get("url") or "").rstrip("/") == entry["url"].rstrip("/")
+                or _words(entry["name"]) <= _words(s.get("name") or "")
+                for s in servers
+            )
+            if not added:
+                return True
+        return False
+
+    def connect_candidates(
+        self, user_text: str, *, privacy_mode: str = "standard", user_id: int | None = None
+    ) -> list[dict[str, Any]]:
+        """Offer the Connect card when the user asks to connect something, or names an official provider
+        (e.g. "what's my Kalshi balance?") they have not added yet."""
+        if normalize_privacy_mode(privacy_mode) != "standard":
+            return []
+        if not _CONNECT_INTENT_RE.search(str(user_text or "")) and not self._official_provider_not_added(user_id, user_text):
             return []
         return [
             {

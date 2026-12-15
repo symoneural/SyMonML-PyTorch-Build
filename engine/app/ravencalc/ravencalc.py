@@ -303,7 +303,7 @@ class Request:
             record["point"] = self.point
         if self.operation == "limit":
             record["direction"] = self.direction
-        if self.operation == "integrate" and self.lower:
+        if self.operation in {"integrate", "solve"} and self.lower:
             record["lower"], record["upper"] = self.lower, self.upper
         if self.operation == "differentiate" and self.steps:
             record["steps"] = True
@@ -333,6 +333,11 @@ def _student_conveniences(doc: dict[str, Any], operation: Any) -> dict[str, Any]
                 doc["point"] = m.group("to")
             if m.group("dir") and doc.get("direction", "+-") == "+-":
                 doc["direction"] = m.group("dir")
+    if operation == "solve":
+        # "L = R" as people write equations: solve L - R = 0 (a lone '=', not <=, >= or ==).
+        sides = re.split(r"(?<![<>=!])=(?!=)", text)
+        if len(sides) == 2 and sides[0].strip() and sides[1].strip():
+            text = f"({sides[0].strip()}) - ({sides[1].strip()})"
     if operation == "integrate":
         if "C" not in _INTEGRATION_CONSTANT.sub("", text):
             text = _INTEGRATION_CONSTANT.sub("", text)
@@ -622,12 +627,22 @@ def run_request(doc: Any) -> dict[str, Any]:
         # and a derivation built on the wrong one narrates a different question.
         derivation = derivation_steps.steps_for_derivative(expression, variable, request.order)
 
+    rendered_result = _rendered(result)
+    if request.operation == "solve" and isinstance(result, symbolic.Tuple) and variable is not None:
+        # Display only: "t = 3" / "t ∈ {-2, 2}" instead of a raw tuple "(3,)". `text` keeps the round-trip form.
+        name = symbolic.latex(variable)
+        items = [symbolic.latex(r) for r in result]
+        rendered_result["latex"] = (
+            f"{name} = {items[0]}" if len(items) == 1
+            else rf"{name} \in \left\{{{', '.join(items)}\right\}}" if items
+            else r"\text{no solution found}"
+        )
     return {
         "schema": RESULT_SCHEMA_ID,
         "ok": True,
         "request": request.as_record(),
         "input": _rendered(expression),
-        "result": _rendered(result),
+        "result": rendered_result,
         "exact": not result.free_symbols and result.is_number and not result.is_Float
         if isinstance(result, symbolic.Expr)
         else True,
@@ -704,7 +719,7 @@ def _compute(
             return result, _UNCHECKED, f"expanded to O(({request.variable} - {point})**{request.order})"
 
         if operation == "solve":
-            return _solve(expression, variable)
+            return _solve(expression, variable, request.lower, request.upper, symbols)
 
         if operation == "simplify":
             if isinstance(expression, symbolic.Expr) and expression.has(symbolic.Sum, symbolic.Product):
@@ -781,15 +796,25 @@ def _integrate(
     )
 
 
-def _solve(expression: Any, variable: symbolic.Symbol) -> tuple[Any, dict[str, Any], str]:
+def _solve(
+    expression: Any,
+    variable: symbolic.Symbol,
+    lower: str = "",
+    upper: str = "",
+    symbols: dict[str, symbolic.Symbol] | None = None,
+) -> tuple[Any, dict[str, Any], str]:
     """Roots, plus the substitution that confirms them.
 
     `solve` is handed the expression as an equation against zero unless the caller wrote one
     with `=`, which is the convention every CAS uses and the one that matches how people write
-    the request.
+    the request. When no exact method exists (t*exp(-t/3) = 4 + sin(t)), the real roots on
+    [lower, upper] -- default [-10, 10] -- are found numerically and labelled as such.
     """
     equation = expression if isinstance(expression, symbolic.Eq) else symbolic.Eq(expression, 0)
-    roots = symbolic.solve(equation, variable, dict=False)
+    try:
+        roots = symbolic.solve(equation, variable, dict=False)
+    except NotImplementedError:
+        return _solve_numerically(equation, variable, lower, upper, symbols)
     if not isinstance(roots, list):
         roots = [roots]
     result = symbolic.Tuple(*roots)
@@ -809,6 +834,34 @@ def _solve(expression: Any, variable: symbolic.Symbol) -> tuple[Any, dict[str, A
         " an empty list means it found none, not that none exist"
     )
     return result, _check(passed, how), note
+
+
+def _solve_numerically(
+    equation: Any,
+    variable: symbolic.Symbol,
+    lower: str,
+    upper: str,
+    symbols: dict[str, symbolic.Symbol] | None,
+) -> tuple[Any, dict[str, Any], str]:
+    a = parse(lower, symbols) if lower.strip() else symbolic.Integer(-10)
+    b = parse(upper, symbols) if upper.strip() else symbolic.Integer(10)
+    try:
+        a_f, b_f = float(a), float(b)
+    except (TypeError, ValueError) as exc:
+        raise RavenCalcError("the search interval for a numeric solve must be finite numbers",
+                             [f"lower={lower!r}, upper={upper!r}"]) from exc
+    if not a_f < b_f:
+        raise RavenCalcError("the search interval needs lower < upper", [f"lower={a_f}, upper={b_f}"])
+    lhs = equation.lhs - equation.rhs
+    roots = symbolic.numeric_real_roots(lhs, variable, a_f, b_f)
+    residuals = [abs(complex(symbolic.evalf(lhs.subs(variable, r), 15))) for r in roots]
+    passed = all(res < 1e-8 for res in residuals) if roots else None
+    how = (f"substituted all {len(roots)} numeric root(s) back: |residual| < 1e-8" if passed
+           else "no sign change found in the interval -- nothing to substitute" if not roots
+           else "a numeric root left a residual above 1e-8")
+    note = (f"no exact method for this equation; real roots on [{a_f:g}, {b_f:g}] found numerically "
+            "(sign changes + bisection, 15 significant digits). A root that touches zero without crossing can be missed.")
+    return symbolic.Tuple(*roots), _check(passed, how), note
 
 
 def _exact_note(result: symbolic.Expr) -> str:
