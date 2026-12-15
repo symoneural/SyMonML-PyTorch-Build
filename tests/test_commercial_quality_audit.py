@@ -99,13 +99,14 @@ class TestCommercialApiSecurityAndRouting(unittest.TestCase):
         cls.tmp_dir = tempfile.mkdtemp(prefix="symon-audit-api-")
         cls._prev_env = {k: os.environ.get(k) for k in (
             "SYMON_AUTH_DB", "SYMON_BILLING_DB", "SYMON_CHAT_DEFAULT_BACKEND",
-            "SYMON_CHAT_MODEL_LABEL", "CPP_CTX_SIZE", "SYMON_REQUIRE_AUTH",
+            "SYMON_CHAT_MODEL_LABEL", "CPP_CTX_SIZE", "CPP_PARALLEL", "SYMON_REQUIRE_AUTH",
         )}
         os.environ["SYMON_AUTH_DB"] = str(pathlib.Path(cls.tmp_dir) / "auth.sqlite3")
         os.environ["SYMON_BILLING_DB"] = str(pathlib.Path(cls.tmp_dir) / "billing.sqlite3")
         os.environ["SYMON_CHAT_DEFAULT_BACKEND"] = "cpp"
         os.environ["SYMON_CHAT_MODEL_LABEL"] = "Symon 27B"
         os.environ["CPP_CTX_SIZE"] = "8192"
+        os.environ["CPP_PARALLEL"] = "1"
         os.environ["SYMON_REQUIRE_AUTH"] = "1"
 
         from engine.api import app as api_app
@@ -432,7 +433,7 @@ class TestMultiViewportCommercialUx(unittest.TestCase):
                 await cdp.eval("document.querySelector('.modal-backdrop.open .modal-head button').click()")
                 await asyncio.sleep(0.1)
                 await cdp.eval("document.querySelector('[data-gallery-card=\"raven-sticker\"] button').click()")
-                await cdp.wait_for("window.location.pathname === '/' && document.getElementById('sc-input').value.includes('raven')")
+                await cdp.wait_for("window.location.pathname === '/' && Boolean(document.getElementById('sc-input')?.value?.includes('raven'))")
                 self.assertLessEqual(await cdp.eval("document.documentElement.scrollWidth - window.innerWidth"), 0)
 
                 # Sign in QA customer & test recovery link exists on signin form

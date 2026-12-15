@@ -20,16 +20,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-API_DIR = REPO_ROOT / "engine" / "api"
-for p in (str(REPO_ROOT), str(API_DIR)):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
-import dependencies as api_deps  # noqa: E402
-from hooks import cpp_openweight, cpp_stdio_client  # noqa: E402
-from hooks.open_mcp_gateway import OpenMcpGateway  # noqa: E402
-from hooks.open_mcp_orchestrator import run_model_controlled_mcp  # noqa: E402
-from hooks.user_memory_hook import UserMemoryHook  # noqa: E402
+from engine.api import dependencies as api_deps  # noqa: E402
+from engine.api.hooks import cpp_openweight, cpp_stdio_client  # noqa: E402
+from engine.api.hooks.open_mcp_gateway import OpenMcpGateway  # noqa: E402
+from engine.api.hooks.open_mcp_orchestrator import run_model_controlled_mcp  # noqa: E402
+from engine.api.hooks.user_memory_hook import UserMemoryHook  # noqa: E402
 
 
 class _EnvGuard:
@@ -307,8 +305,8 @@ class MemoryRagAndMcpControlledFixtureTests(unittest.TestCase):
         self.assertIsNotNone(gw)
 
     def test_06_mcp_authorization_selection_privacy_timeout_and_failure_fallback(self) -> None:
-        from hooks.open_mcp_gateway import tool_network_egress
-        from hooks.open_mcp_selection import select_candidate_tools
+        from engine.api.hooks.open_mcp_gateway import tool_network_egress
+        from engine.api.hooks.open_mcp_selection import select_candidate_tools
 
         gw = OpenMcpGateway(cache_db_path=self.tmp / "mcp_test.sqlite3")
         self.addCleanup(gw.close)

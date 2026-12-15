@@ -31,16 +31,15 @@ from unittest import mock
 import uvicorn
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-API_DIR = REPO_ROOT / "engine" / "api"
 SWARMS_MCP_DIR = REPO_ROOT / "bridges" / "mcp-outputs" / "swarms-mcp"
 
-for _p in (str(REPO_ROOT), str(API_DIR), str(SWARMS_MCP_DIR)):
+for _p in (str(REPO_ROOT), str(SWARMS_MCP_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
 import client as swarms_mcp_client
-from hooks.auth_hook import AuthAccessHook
-from hooks.swarms_runner import SwarmsAgentRunner, SwarmsService
+from engine.api.hooks.auth_hook import AuthAccessHook
+from engine.api.hooks.swarms_runner import SwarmsAgentRunner, SwarmsService
 
 from shared.auth.symonoauth import (
     SYMONOAUTH_FD_ENV,
@@ -183,7 +182,7 @@ class SymonOAuthEndToEndApiTests(unittest.TestCase):
         self._env_patch.start()
         self.addCleanup(self._env_patch.stop)
 
-        import app as api_module  # type: ignore[import-not-found]
+        from engine.api import app as api_module
 
         self.api_module = api_module
         self._tmp = tempfile.TemporaryDirectory(prefix="symonoauth-e2e-")

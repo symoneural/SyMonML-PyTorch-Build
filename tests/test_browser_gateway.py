@@ -19,7 +19,7 @@ import uvicorn
 from tests._browser_harness import free_port, terminate_procs, wait_for_endpoints
 from tests.test_symon_portal_browser import ROOT, portal_api
 from engine.app.browser_pool import read_pool
-from hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME
+from engine.api.hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME
 from scripts.render_browser_gateway import render
 
 ROW = dict(id="notes", name="Notes", description="Private documents", upstream="http://127.0.0.1:12000")

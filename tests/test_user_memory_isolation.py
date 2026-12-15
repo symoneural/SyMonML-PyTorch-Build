@@ -12,12 +12,10 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-API_DIR = REPO_ROOT / "engine" / "api"
-for p in (str(REPO_ROOT), str(API_DIR)):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
-from hooks.user_memory_hook import UserMemoryHook  # noqa: E402
+from engine.api.hooks.user_memory_hook import UserMemoryHook  # noqa: E402
 
 
 class UserMemoryIsolationTests(unittest.TestCase):
@@ -70,8 +68,8 @@ class UserMemoryIsolationTests(unittest.TestCase):
 
         # Verify survival across an independent OS process restart
         probe_script = (
-            f"import json, sys; sys.path.insert(0, {str(API_DIR)!r}); "
-            "from hooks.user_memory_hook import UserMemoryHook; "
+            f"import json, sys; sys.path.insert(0, {str(REPO_ROOT)!r}); "
+            "from engine.api.hooks.user_memory_hook import UserMemoryHook; "
             f"m = UserMemoryHook({str(self.db_path)!r}); "
             "print(json.dumps({'consent': m.get_consent(201), 'facts': m.list_facts(201), 'ctx': m.format_context_block(201)}))"
         )

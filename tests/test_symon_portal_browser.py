@@ -25,13 +25,12 @@ import uvicorn
 from fastapi import FastAPI
 
 ROOT = Path(__file__).resolve().parents[1]
-for p in (ROOT, ROOT / "engine" / "api"):
-    if str(p) not in sys.path:
-        sys.path.insert(0, str(p))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-import dependencies
-from hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME
-from routes import app_gateway, app_portal, auth_and_access
+from engine.api import dependencies
+from engine.api.hooks.auth_hook import AuthAccessHook, SESSION_COOKIE_NAME
+from engine.api.routes import app_gateway, app_portal, auth_and_access
 from tests._browser_harness import (
     build_vite_bundle, close_cdp_page, find_chromium, free_port,
     launch_headless_chromium, open_cdp_page, terminate_procs, wait_for_endpoints,
@@ -172,7 +171,7 @@ class SymonPortalBrowser(unittest.TestCase):
             }})()""")
             await cdp.call("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
             await cdp.call("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-            await cdp.wait_for("location.pathname === '/ravencalc/' && !!document.querySelector('#rc-standalone-shell')")
+            await cdp.wait_for("location.pathname === '/calculate/' && !!document.querySelector('#rc-standalone-shell')")
             await cdp.call("Page.navigate", {"url": self.url + "/apps/"})
             await cdp.wait_for(f"{CARDS}.length === 5")
             # A stale card may remain visible after an admin changes access.
