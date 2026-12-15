@@ -434,7 +434,7 @@ export default function PluginPickerDialog({
                       )}
                       <a
                         className="code-card-btn"
-                        href="/ravencalc/"
+                        href="/calculate/"
                         onClick={onClose}
                       >
                         Standalone ↗

@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 
-from hooks.feedback_hook import (
+from engine.api.hooks.feedback_hook import (
     DuplicateFeedbackError,
     FeedbackValidationError,
     RateLimitFeedbackError,
@@ -14,7 +14,7 @@ from hooks.feedback_hook import (
     VALID_STATUSES as FEEDBACK_STATUSES,
     organize_feedback,
 )
-from schemas import (
+from engine.api.schemas import (
     AdminFeedbackUpdateRequest,
     AdminGrantTokensRequest,
     CheckoutRequest,

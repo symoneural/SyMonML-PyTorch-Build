@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-from hooks.open_mcp_catalog import (
+from engine.api.hooks.open_mcp_catalog import (
     PLAYWRIGHT_OUT_DIR,
     REPO_ROOT,
     SANDBOX_DIR,
@@ -35,7 +35,7 @@ from hooks.open_mcp_catalog import (
     FALLBACK_CHAINS,
     default_open_mcp_servers,
 )
-from hooks.open_mcp_security import (
+from engine.api.hooks.open_mcp_security import (
     PRIVACY_MODE_ALIASES,
     VALID_CATEGORIES,
     VALID_PRIVACY_MODES,
@@ -627,7 +627,7 @@ class OpenMcpGateway:
                 self._stats["error_count"] += 1
                 n_err = int(self._consecutive_errors.get(server_id) or 0) + 1
                 self._consecutive_errors[server_id] = n_err
-                if n_err >= 2 or "429" in str(exc) or "timed out" in str(exc).lower():
+                if n_err >= 2 or "429" in str(exc) or isinstance(exc, TimeoutError) or "timed out" in str(exc).lower() or "timeout" in str(exc).lower():
                     self._cooldowns[server_id] = time.monotonic() + 60.0
                 self._health[server_id] = {"ok": False, "status": "error", "probed_utc": _utc_now_iso()}
             if allow_fallback:

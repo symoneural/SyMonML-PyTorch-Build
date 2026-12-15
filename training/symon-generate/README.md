@@ -2,8 +2,8 @@
 
 - **Lineup / Group:** `imager` (`TEXT -> IMAGE` · Wave `C / LATER · ASAP #3` · Priority #3)
 - **Status:** `engine_ready`
-- **Engine Family:** `training/engines/latent_diffusion/`
-- **Shared Symon Core:** `training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors`
+- **Engine Family:** `engine/training/latent_diffusion/`
+- **Shared Symon Core:** `training/cores/latent_diffusion/symon_{vae,unet}_core.safetensors`
 - **Job:** Create a new image (short text prompt -> original picture)
 - **Architecture Target:** 200-500M total: text encoder, latent denoiser and image autoencoder
 - **Closest Reference Tier:** Symon First-Party Text-to-Image Latent Diffusion (VAE + UNet)

@@ -19,8 +19,8 @@ from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 API_DIR = REPO_ROOT / "engine" / "api"
-if str(API_DIR) not in sys.path:
-    sys.path.insert(0, str(API_DIR))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 _TMP = tempfile.TemporaryDirectory()
 os.environ.setdefault("SYMON_AUTOLOAD", "0")
@@ -33,13 +33,13 @@ os.environ["SYMON_IDE_DB"] = str(Path(_TMP.name) / "ide.sqlite3")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from hooks.auth_hook import AuthAccessHook, SETTING_CUSTOMER_CHAT_ENABLED  # noqa: E402
-from hooks.billing_hook import BillingLedgerHook  # noqa: E402
-from hooks.dot_hook import DotHook  # noqa: E402
-from hooks.ide_hook import IdeBridgeHook  # noqa: E402
-from hooks import cpp_openweight  # noqa: E402
+from engine.api.hooks.auth_hook import AuthAccessHook, SETTING_CUSTOMER_CHAT_ENABLED  # noqa: E402
+from engine.api.hooks.billing_hook import BillingLedgerHook  # noqa: E402
+from engine.api.hooks.dot_hook import DotHook  # noqa: E402
+from engine.api.hooks.ide_hook import IdeBridgeHook  # noqa: E402
+from engine.api.hooks import cpp_openweight  # noqa: E402
 
-import app as api_module  # noqa: E402
+from engine.api import app as api_module  # noqa: E402
 
 
 class _FakeOpenWeightHandler(BaseHTTPRequestHandler):
@@ -600,7 +600,7 @@ class CustomerApiKeysDotAndIdeTests(unittest.TestCase):
         self.assertIn("backend", data["active_chat_model"])
         self.assertIn("label", data["active_chat_model"])
 
-        from hooks.telemetry_hook import _attach_mobile_gpu_aliases, host_compute_telemetry
+        from engine.api.hooks.telemetry_hook import _attach_mobile_gpu_aliases, host_compute_telemetry
 
         synced = _attach_mobile_gpu_aliases(
             {

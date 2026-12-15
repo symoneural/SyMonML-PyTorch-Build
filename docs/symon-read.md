@@ -2,8 +2,8 @@
 
 > **Model Status:** `engine_ready`  
 > **Lineup:** Visual Systems · `IMAGE -> TEXT` · Wave `A / FIRST` (ASAP Priority #6)  
-> **Engine:** `training/engines/vision_cnn/`  
-> **Shared Core Checkpoint:** `training/engines/vision_cnn/core/symon_vision_core.safetensors`  
+> **Engine:** `engine/training/vision_cnn/`  
+> **Shared Core Checkpoint:** `training/cores/vision_cnn/symon_vision_core.safetensors`  
 > **Live WebUI Monitor:** `/portal/models/symon-read/`  
 > **Admin Activation Tab:** `/administration/models/`
 
@@ -18,8 +18,8 @@
 | **Input -> Output** | `IMAGE -> TEXT` |
 | **Architecture Target** | 10-60M OCR detector + recognizer; not an LLM |
 | **Closest Reference** | Symon First-Party Compact OCR Sequence CNN+BiGRU |
-| **Shared Engine** | `training/engines/vision_cnn/` |
-| **Shared Core Weights** | `training/engines/vision_cnn/core/symon_vision_core.safetensors` |
+| **Shared Engine** | `engine/training/vision_cnn/` |
+| **Shared Core Weights** | `training/cores/vision_cnn/symon_vision_core.safetensors` |
 | **Build Wave & Priority** | `A / FIRST` · Priority #6 |
 | **RTX 5070 Ti Serve Budget** | 1-3 GiB VRAM (probe budget, not measured) |
 | **Weights on Disk (FP16/BF16)** | 20-120 MB FP16 / BF16 only |

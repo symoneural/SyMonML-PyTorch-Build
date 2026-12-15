@@ -15,14 +15,12 @@ from fastapi.testclient import TestClient
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-if str(REPO_ROOT / "engine" / "api") not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT / "engine" / "api"))
 
 
 class StorageOverviewTests(unittest.TestCase):
     def test_01_storage_overview_distinguishes_all_five_tiers(self) -> None:
-        from hooks.backup_hook import SqliteBackupManager
-        from hooks.telemetry_hook import storage_overview
+        from engine.api.hooks.backup_hook import SqliteBackupManager
+        from engine.api.hooks.telemetry_hook import storage_overview
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -86,8 +84,8 @@ class StorageOverviewTests(unittest.TestCase):
             self.assertEqual(ov["symoncloud"]["personal_gdrive_bisync"]["log_tail"], "2026/12/13 INFO: Synced OK")
 
     def test_02_admin_endpoints_expose_clean_storage_without_path_leaks(self) -> None:
-        import app as api_module
-        from hooks.auth_hook import AuthAccessHook
+        from engine.api import app as api_module
+        from engine.api.hooks.auth_hook import AuthAccessHook
 
         with tempfile.TemporaryDirectory() as tmp:
             old_auth = api_module.auth_hook

@@ -22,7 +22,7 @@
   "trainability_5070ti": "ASAP #3 Diffusion Core trainer (exports symon_vae_core + symon_unet_core .safetensors)",
   "est_train_time_commercial": "ASAP Priority #3 (~48h narrow-scene prototype; produces shared VAE+UNet core)",
   "est_disk_size": "400-1,000 MB FP16 / BF16 only",
-  "shared_core": "training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors",
+  "shared_core": "training/cores/latent_diffusion/symon_{vae,unet}_core.safetensors",
   "commercial_guard": "Licensed or first-party captioned scenes only; diversity & memorization verified",
   "reference_weights_included": false
 }

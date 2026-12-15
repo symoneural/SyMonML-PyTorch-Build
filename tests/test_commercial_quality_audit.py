@@ -34,8 +34,8 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 API_DIR = REPO_ROOT / "engine" / "api"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-if str(API_DIR) not in sys.path:
-    sys.path.insert(0, str(API_DIR))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 
 from tests._browser_harness import (  # noqa: E402
@@ -108,9 +108,9 @@ class TestCommercialApiSecurityAndRouting(unittest.TestCase):
         os.environ["CPP_CTX_SIZE"] = "8192"
         os.environ["SYMON_REQUIRE_AUTH"] = "1"
 
-        import app as api_app
-        from hooks.auth_hook import AuthAccessHook
-        from hooks.billing_hook import BillingLedgerHook
+        from engine.api import app as api_app
+        from engine.api.hooks.auth_hook import AuthAccessHook
+        from engine.api.hooks.billing_hook import BillingLedgerHook
         from portal import flask_app
 
         cls._prev_backend = api_app.CHAT_DEFAULT_BACKEND
@@ -293,8 +293,8 @@ class TestMultiViewportCommercialUx(unittest.TestCase):
         cls.auth_db = pathlib.Path(cls.tmp_dir) / "auth.sqlite3"
         cls.billing_db = pathlib.Path(cls.tmp_dir) / "billing.sqlite3"
         cls.feedback_db = pathlib.Path(cls.tmp_dir) / "feedback.sqlite3"
-        from hooks.auth_hook import AuthAccessHook
-        from hooks.billing_hook import BillingLedgerHook
+        from engine.api.hooks.auth_hook import AuthAccessHook
+        from engine.api.hooks.billing_hook import BillingLedgerHook
         auth = AuthAccessHook(db_path=cls.auth_db)
         auth.create_user("audit-owner@example.test", role="owner", password="OwnerAuditPass!1")
         qa_user = auth.create_user("audit-qa@example.test", role="customer", password="QaAuditPass!1")

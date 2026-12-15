@@ -22,7 +22,7 @@
   "trainability_5070ti": "Full from scratch; initializes from symon_vision_core.safetensors",
   "est_train_time_commercial": "Wave A first build window (~48h prototype on 1x RTX 5070 Ti; BF16+core reuse)",
   "est_disk_size": "40-80 MB FP16 / BF16 only",
-  "shared_core": "training/engines/vision_cnn/core/symon_vision_core.safetensors",
+  "shared_core": "training/cores/vision_cnn/symon_vision_core.safetensors",
   "commercial_guard": "Owned clean photos split strictly by physical object_id; zero unverified external weights bundled",
   "reference_weights_included": false
 }

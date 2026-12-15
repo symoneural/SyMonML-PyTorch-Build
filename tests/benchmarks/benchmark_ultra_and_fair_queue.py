@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-for _p in (str(Path(__file__).resolve().parent), str(REPO_ROOT), str(REPO_ROOT / "engine" / "api")):
+for _p in (str(Path(__file__).resolve().parent), str(REPO_ROOT), str(REPO_ROOT)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 

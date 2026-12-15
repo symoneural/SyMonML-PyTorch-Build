@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import statistics
 import subprocess
 import sys
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-for p in (str(REPO_ROOT), str(REPO_ROOT / "engine" / "api")):
+for p in (str(REPO_ROOT), str(REPO_ROOT)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
@@ -114,35 +115,84 @@ def summarize_records(recs: list[dict[str, Any]], wall_sec: float) -> dict[str, 
     }
 
 
+def build_uds_chat_payload(
+    *,
+    prompt: str,
+    model: str | None = None,
+    studio_mode: str = "chat",
+    reasoning_enabled: bool | None = None,
+    reasoning_effort: str | None = None,
+    max_tokens: int = 160,
+    temperature: float | None = 0.3,
+    use_open_mcp: bool = False,
+    mcp_privacy_mode: str = "standard",
+    idempotency_prefix: str = "bench",
+    validate_resolved: bool = True,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Build a non-hardcoded chat payload supporting omitted vs explicit reasoning & strict validation."""
+    resolved_model = (model if model is not None else os.environ.get("SYMON_BENCH_MODEL", "")).strip()
+    if not resolved_model:
+        raise ValueError("Benchmark model must be explicitly supplied via `model=` or SYMON_BENCH_MODEL (no silent fallback).")
+
+    payload: dict[str, Any] = {
+        "model": resolved_model,
+        "messages": [{"role": "user", "content": prompt}],
+        "max_tokens": int(max_tokens),
+        "studio_mode": studio_mode,
+        "use_open_mcp": bool(use_open_mcp),
+        "mcp_privacy_mode": mcp_privacy_mode,
+        "idempotency_key": f"{idempotency_prefix}-{uuid.uuid4().hex[:14]}",
+        "stream": True,
+    }
+    if temperature is not None:
+        payload["temperature"] = float(temperature)
+    if reasoning_enabled is not None:
+        payload["reasoning_enabled"] = bool(reasoning_enabled)
+    if reasoning_effort is not None:
+        payload["reasoning_effort"] = str(reasoning_effort).strip()
+
+    resolved_meta: dict[str, Any] = {"model": resolved_model}
+    if validate_resolved:
+        api_dir = Path(__file__).resolve().parents[2] / "engine" / "api"
+        if str(api_dir) not in sys.path:
+            sys.path.insert(0, str(api_dir))
+        from hooks.cpp_openweight import resolve_request_reasoning
+
+        resolved_meta["reasoning"] = resolve_request_reasoning(payload)
+    return payload, resolved_meta
+
+
 def stream_uds_chat(
     sock_path: Path,
     cookie_tok: str,
     *,
     prompt: str,
+    model: str | None = None,
     studio_mode: str = "chat",
-    reasoning_enabled: bool = False,
-    reasoning_effort: str = "off",
+    reasoning_enabled: bool | None = None,
+    reasoning_effort: str | None = None,
     max_tokens: int = 160,
-    temperature: float = 0.3,
+    temperature: float | None = 0.3,
     use_open_mcp: bool = False,
     mcp_privacy_mode: str = "standard",
     idempotency_prefix: str = "bench",
     timeout: float = 240.0,
 ) -> dict[str, Any]:
     """Stream one `/v1/chat/completions` turn over UDS and capture latency, tokens, and text."""
-    body = json.dumps({
-        "model": "symon-27b",
-        "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": max_tokens,
-        "temperature": temperature,
-        "studio_mode": studio_mode,
-        "reasoning_enabled": reasoning_enabled,
-        "reasoning_effort": reasoning_effort,
-        "use_open_mcp": use_open_mcp,
-        "mcp_privacy_mode": mcp_privacy_mode,
-        "idempotency_key": f"{idempotency_prefix}-{uuid.uuid4().hex[:14]}",
-        "stream": True,
-    }).encode("utf-8")
+    payload, resolved_meta = build_uds_chat_payload(
+        prompt=prompt,
+        model=model or os.environ.get("SYMON_BENCH_MODEL", "symon-27b"),
+        studio_mode=studio_mode,
+        reasoning_enabled=reasoning_enabled,
+        reasoning_effort=reasoning_effort,
+        max_tokens=max_tokens,
+        temperature=temperature,
+        use_open_mcp=use_open_mcp,
+        mcp_privacy_mode=mcp_privacy_mode,
+        idempotency_prefix=idempotency_prefix,
+        validate_resolved=True,
+    )
+    body = json.dumps(payload).encode("utf-8")
     t0 = time.perf_counter()
     conn = _UnixHttpConnection(sock_path, timeout=timeout)
     try:

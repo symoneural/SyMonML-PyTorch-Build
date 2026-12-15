@@ -17,21 +17,21 @@ import uuid
 from collections.abc import Iterator
 from typing import Any
 
-from hooks.chat_guard import (
+from engine.api.hooks.chat_guard import (
     RAW_CONTROL_TAGS,
     StreamingStopGuard,
     contains_unverified_tool_claim,
     strip_at_stop,
 )
-from hooks.context_json import concise_system_context
+from engine.api.hooks.context_json import concise_system_context
 # TEMP-SCAFFOLD(owner=inference-api, exit=remove legacy /v1/completions fallback when 322M/mock tests move to /v1/chat/completions) [TS-01]
-from hooks.cpp_hook import (
+from engine.api.hooks.cpp_hook import (
     cpp_chat_completion as legacy_cpp_chat_completion,
     cpp_chat_completion_stream as legacy_cpp_chat_completion_stream,
     cpp_models,
 )
-from hooks.cpp_stdio_client import get_stdio_engine
-from hooks.transport_switch import get_local_transport
+from engine.api.hooks.cpp_stdio_client import get_stdio_engine
+from engine.api.hooks.transport_switch import get_local_transport
 
 OPENWEIGHT_MODEL_HINTS = (
     "symon-27b",
@@ -90,6 +90,48 @@ def _strip_control_tags(text: str) -> str:
     return cleaned
 
 
+import re
+
+_COMPLEX_REASONING_RE = re.compile(
+    r"\b(?:prove|proof|derive|derivation|step[\s-]*by[\s-]*step|algorithm|dynamic\s+programming|"
+    r"time\s+complexity|refactor|debug|architect(?:ure)?|trade[\s-]*offs?|compare\s+and\s+contrast|"
+    r"root\s+cause|optimize|concurrency|deadlock|race\s+condition|probability|combinatorics|"
+    r"differential|integral|eigenvalue|matrix|system\s+of\s+equations|puzzle|riddle|paradox|"
+    r"implement\s+(?:a|an)\s+|write\s+(?:a|an)\s+(?:complete|production|full)|sql\s+migration)\b",
+    re.IGNORECASE,
+)
+
+
+def classify_adaptive_reasoning(messages: list[dict[str, Any]]) -> tuple[str, int]:
+    """Choose adaptive omitted-reasoning effort/budget based on prompt complexity.
+
+    Returns `(effort, budget_tokens)`:
+      - `("none", 0)` for short conversational, factual, greeting, or post-tool synthesis turns.
+      - `("low", 448)` for genuine multi-step math/code/logic/architecture requests.
+      - `("medium", 640)` for long multi-constraint analytical or multi-file coding prompts.
+    """
+    last_user = ""
+    for m in reversed(messages or []):
+        if str(m.get("role") or "").lower() == "user":
+            c = m.get("content")
+            if isinstance(c, list):
+                last_user = " ".join(str(p.get("text") or "") for p in c if isinstance(p, dict) and p.get("type") == "text").strip()
+            else:
+                last_user = str(c or "").strip()
+            break
+    if not last_user:
+        return ("none", 0)
+    # Strip injected evidence blocks when judging raw user prompt complexity
+    raw_user = last_user.split("\n\n<first_party_app_evidence", 1)[0].split("\n\n<open_mcp_evidence", 1)[0].strip()
+    hits = len(_COMPLEX_REASONING_RE.findall(raw_user))
+    has_code_fence = "```" in raw_user or "\n    " in raw_user
+    if (hits >= 2 and len(raw_user) >= 160) or (has_code_fence and len(raw_user) >= 240) or len(raw_user) >= 520:
+        return ("medium", int(os.environ.get("SYMON_ADAPTIVE_HEAVY_BUDGET", "640")))
+    if hits >= 1 or (has_code_fence and len(raw_user) >= 80) or (len(raw_user) >= 260 and "?" in raw_user):
+        return ("low", int(os.environ.get("SYMON_UNIFIED_THINK_BUDGET", "448")))
+    return ("none", 0)
+
+
 def _normalize_reasoning(payload: dict[str, Any]) -> tuple[bool | None, str | None, str]:
     """Normalize explicit caller reasoning controls (`reasoning_enabled`, `reasoning_effort`).
 
@@ -114,8 +156,34 @@ def _normalize_reasoning(payload: dict[str, Any]) -> tuple[bool | None, str | No
         "ultra": ("xhigh", "ultra"),
         "xhigh": ("xhigh", "ultra"),
     }
-    llama_effort, tier = tier_map.get(raw_effort, ("low", "moderate"))
-    return (True, llama_effort, tier)
+    if raw_effort:
+        if raw_effort not in tier_map:
+            raise ValueError(
+                f"Unsupported reasoning_effort={raw_effort!r}; expected one of "
+                f"{sorted((*tier_map.keys(), 'off', 'none'))} (silent fallback refused)"
+            )
+        llama_effort, tier = tier_map[raw_effort]
+        return (True, llama_effort, tier)
+    return (True, "low", "moderate")
+
+
+def payload_contains_images(messages: list[dict[str, Any]]) -> bool:
+    """Return True if any message contains multimodal `image_url` content blocks."""
+    for m in messages or []:
+        c = m.get("content")
+        if isinstance(c, list):
+            for part in c:
+                if isinstance(part, dict) and str(part.get("type") or "").strip().lower() == "image_url":
+                    return True
+    return False
+
+
+def validate_vision_requirements(messages: list[dict[str, Any]], *, has_mtmd: bool) -> None:
+    """Fail closed when image content is submitted to a runtime without mmproj/vision loaded."""
+    if payload_contains_images(messages) and not has_mtmd:
+        raise ValueError(
+            "Image input requires a vision projector (mmproj-BF16.gguf), which is unavailable or disabled."
+        )
 
 
 def _sanitize_content(content: Any) -> str | list[dict[str, Any]]:
@@ -208,19 +276,48 @@ def _prepare_chat_body(payload: dict[str, Any], *, stream: bool) -> dict[str, An
         body["reasoning_budget_message"] = "\n\nEnough thinking; I will give the final answer cleanly now.\n"
         body["chat_template_kwargs"] = {"enable_thinking": True}
     else:
-        effort = os.environ.get("SYMON_CPP_REASONING_EFFORT", "low").strip().lower()
-        if effort == "none":
+        adaptive = os.environ.get("SYMON_ADAPTIVE_REASONING", "1").strip().lower() not in ("0", "false", "off")
+        explicit_env = os.environ.get("SYMON_CPP_REASONING_EFFORT", "").strip().lower()
+        if explicit_env in ("none", "off"):
+            effort, budget = "none", 0
+        elif adaptive and not explicit_env:
+            effort, budget = classify_adaptive_reasoning(messages)
+        elif not explicit_env:
+            effort = "low"
+            budget = int(os.environ.get("SYMON_UNIFIED_THINK_BUDGET", "448"))
+        elif explicit_env in ("minimal", "low", "medium", "high"):
+            effort = explicit_env
+            budget = int(os.environ.get("SYMON_UNIFIED_THINK_BUDGET", "448"))
+        else:
+            raise ValueError(
+                f"Invalid SYMON_CPP_REASONING_EFFORT={explicit_env!r} "
+                "(expected none|off|minimal|low|medium|high; silent fallback refused)"
+            )
+        if effort == "none" or budget <= 0:
             body["reasoning_effort"] = "none"
             body["reasoning_budget_tokens"] = 0
             body["chat_template_kwargs"] = {"enable_thinking": False}
         else:
-            if effort not in ("minimal", "low", "medium", "high"):
-                effort = "low"
             body["reasoning_effort"] = effort
-            body["reasoning_budget_tokens"] = int(os.environ.get("SYMON_UNIFIED_THINK_BUDGET", "448"))
+            body["reasoning_budget_tokens"] = budget
             body["reasoning_budget_message"] = "\n\nEnough thinking; I will give the final answer cleanly now.\n"
             body["chat_template_kwargs"] = {"enable_thinking": True}
     return body
+
+
+def resolve_request_reasoning(payload: dict[str, Any]) -> dict[str, Any]:
+    """Return exact resolved reasoning parameters for observability and strict verification."""
+    r_on, _, r_tier = _normalize_reasoning(payload)
+    body = _prepare_chat_body(payload, stream=False)
+    return {
+        "explicit": r_on is not None,
+        "explicit_enabled": r_on,
+        "tier": r_tier or ("adaptive" if r_on is None else "off"),
+        "reasoning_effort": body["reasoning_effort"],
+        "reasoning_budget_tokens": int(body["reasoning_budget_tokens"]),
+        "enable_thinking": bool((body.get("chat_template_kwargs") or {}).get("enable_thinking")),
+        "max_tokens": int(body["max_tokens"]),
+    }
 
 
 def _use_stdio_inference() -> bool:
@@ -238,7 +335,11 @@ def _openweight_chat_completion(payload: dict[str, Any]) -> dict[str, Any]:
     surface_reasoning = bool(r_on is True)
     req_body = _prepare_chat_body(payload, stream=False)
     if _use_stdio_inference():
-        status, raw = get_stdio_engine().request_json("chat_completions", req_body, timeout=180.0)
+        eng = get_stdio_engine()
+        if payload_contains_images(req_body["messages"]):
+            h = eng.health()
+            validate_vision_requirements(req_body["messages"], has_mtmd=bool(h.get("has_mtmd")))
+        status, raw = eng.request_json("chat_completions", req_body, timeout=180.0)
         if status >= 400 or not isinstance(raw, dict):
             raise RuntimeError(f"symon-stdio error HTTP {status}: {raw}")
     else:
@@ -304,7 +405,11 @@ def _openweight_chat_completion_stream(payload: dict[str, Any]) -> Iterator[byte
 
     def _iter_lines() -> Iterator[bytes]:
         if _use_stdio_inference():
-            yield from get_stdio_engine().stream_sse("chat_completions", req_body, timeout=180.0)
+            eng = get_stdio_engine()
+            if payload_contains_images(req_body["messages"]):
+                h = eng.health()
+                validate_vision_requirements(req_body["messages"], has_mtmd=bool(h.get("has_mtmd")))
+            yield from eng.stream_sse("chat_completions", req_body, timeout=180.0)
             return
         req = urllib.request.Request(
             f"{_cpp_base()}/v1/chat/completions",

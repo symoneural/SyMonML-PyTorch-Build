@@ -127,6 +127,9 @@ export default function RavenCalcPage() {
                 <span className={`status-dot ${wallet.unlimited || wallet.balance_tokens > 0 ? "ok" : "warn"}`} />
                 <span>{wallet.unlimited ? "UNLIMITED" : `${Number(wallet.balance_tokens || 0).toLocaleString()} tok`}</span>
               </button>
+              <a className="btn btn-sm" href="/apps/" onClick={(e) => handleLinkClick(e, "/apps/", true)} data-nav-id="back-to-apps">
+                Symon Portal
+              </a>
               <a className="btn btn-primary btn-sm" href="/" onClick={(e) => handleLinkClick(e, "/", true)}>
                 Back to Chat
               </a>
@@ -163,8 +166,8 @@ export default function RavenCalcPage() {
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <a
                       className="btn btn-primary"
-                      href="/symonchat/?auth=signin&next=/ravencalc/"
-                      onClick={(e) => handleLinkClick(e, "/symonchat/?auth=signin&next=/ravencalc/", true)}
+                      href="/symonchat/?auth=signin&next=/calculate/"
+                      onClick={(e) => handleLinkClick(e, "/symonchat/?auth=signin&next=/calculate/", true)}
                     >
                       Sign in / Sign up
                     </a>
@@ -210,7 +213,7 @@ export default function RavenCalcPage() {
                     standalone
                     onBalanceUpdate={(rem) => setWallet((p) => ({ ...p, balance_tokens: rem }))}
                     onOpenArtifact={setActiveArtifact}
-                    onRequireAuth={() => navigateTo("/symonchat/?auth=signin&next=/ravencalc/", { spa: true })}
+                    onRequireAuth={() => navigateTo("/symonchat/?auth=signin&next=/calculate/", { spa: true })}
                     onRequireCredits={() => setPacksOpen(true)}
                     onCardUpdate={recordCardHistory}
                     onAskSymon={(promptText) => {

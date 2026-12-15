@@ -41,7 +41,16 @@ def discover_databases(data_dir: Path | None = None) -> list[Path]:
     """Return existing runtime SQLite databases across auth, billing, memory, dots, IDE & MCP cache."""
     base = Path(data_dir or API_DATA_DIR)
     candidates: list[Path] = []
-    for env_key in ("SYMON_AUTH_DB", "SYMON_BILLING_DB", "SYMON_FEEDBACK_DB", "SYMON_OPEN_MCP_CACHE_DB"):
+    for env_key in (
+        "SYMON_AUTH_DB",
+        "SYMON_BILLING_DB",
+        "SYMON_FEEDBACK_DB",
+        "SYMON_DOT_DB",
+        "SYMON_IDE_DB",
+        "SYMON_MEMORY_DB",
+        "SYMON_USER_MEMORY_DB",
+        "SYMON_OPEN_MCP_CACHE_DB",
+    ):
         raw = os.environ.get(env_key, "").strip()
         if raw:
             candidates.append(Path(raw))
@@ -52,6 +61,7 @@ def discover_databases(data_dir: Path | None = None) -> list[Path]:
         "symon_dots.sqlite3",
         "symon_ide_jobs.sqlite3",
         "symon_memory.sqlite3",
+        "user_memory.sqlite3",
         "open_mcp_cache.sqlite3",
     ):
         candidates.append(base / name)
@@ -212,7 +222,7 @@ class SqliteBackupManager:
 
     @staticmethod
     def _mirror_to_minio(snap_dir: Path) -> dict[str, Any]:
-        from hooks.minio_hook import MINIO_ALIAS, MINIO_BUCKET, find_mc
+        from engine.api.hooks.minio_hook import MINIO_ALIAS, MINIO_BUCKET, find_mc
 
         mc = find_mc()
         if not mc:

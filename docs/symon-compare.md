@@ -2,8 +2,8 @@
 
 > **Model Status:** `engine_ready`  
 > **Lineup:** Visual Systems · `2 IMAGES -> MAP` · Wave `B / NEXT` (ASAP Priority #8)  
-> **Engine:** `training/engines/vision_cnn/`  
-> **Shared Core Checkpoint:** `training/engines/vision_cnn/core/symon_vision_core.safetensors`  
+> **Engine:** `engine/training/vision_cnn/`  
+> **Shared Core Checkpoint:** `training/cores/vision_cnn/symon_vision_core.safetensors`  
 > **Live WebUI Monitor:** `/portal/models/symon-compare/`  
 > **Admin Activation Tab:** `/administration/models/`
 
@@ -18,8 +18,8 @@
 | **Input -> Output** | `2 IMAGES -> MAP` |
 | **Architecture Target** | 20-100M paired encoder and change head; align images before comparing |
 | **Closest Reference** | Symon First-Party Siamese Change-Detection CNN |
-| **Shared Engine** | `training/engines/vision_cnn/` |
-| **Shared Core Weights** | `training/engines/vision_cnn/core/symon_vision_core.safetensors` |
+| **Shared Engine** | `engine/training/vision_cnn/` |
+| **Shared Core Weights** | `training/cores/vision_cnn/symon_vision_core.safetensors` |
 | **Build Wave & Priority** | `B / NEXT` · Priority #8 |
 | **RTX 5070 Ti Serve Budget** | 2-5 GiB VRAM (probe budget, not measured) |
 | **Weights on Disk (FP16/BF16)** | 40-200 MB FP16 / BF16 only |

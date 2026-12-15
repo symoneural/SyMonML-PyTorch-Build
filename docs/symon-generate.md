@@ -2,8 +2,8 @@
 
 > **Model Status:** `engine_ready`  
 > **Lineup:** Visual Systems · `TEXT -> IMAGE` · Wave `C / LATER · ASAP #3` (ASAP Priority #3)  
-> **Engine:** `training/engines/latent_diffusion/`  
-> **Shared Core Checkpoint:** `training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors`  
+> **Engine:** `engine/training/latent_diffusion/`  
+> **Shared Core Checkpoint:** `training/cores/latent_diffusion/symon_{vae,unet}_core.safetensors`  
 > **Live WebUI Monitor:** `/portal/models/symon-generate/`  
 > **Admin Activation Tab:** `/administration/models/`
 
@@ -18,8 +18,8 @@
 | **Input -> Output** | `TEXT -> IMAGE` |
 | **Architecture Target** | 200-500M total: text encoder, latent denoiser and image autoencoder |
 | **Closest Reference** | Symon First-Party Text-to-Image Latent Diffusion (VAE + UNet) |
-| **Shared Engine** | `training/engines/latent_diffusion/` |
-| **Shared Core Weights** | `training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors` |
+| **Shared Engine** | `engine/training/latent_diffusion/` |
+| **Shared Core Weights** | `training/cores/latent_diffusion/symon_{vae,unet}_core.safetensors` |
 | **Build Wave & Priority** | `C / LATER · ASAP #3` · Priority #3 |
 | **RTX 5070 Ti Serve Budget** | 6-12 GiB VRAM (probe budget, not measured) |
 | **Weights on Disk (FP16/BF16)** | 400-1,000 MB FP16 / BF16 only |

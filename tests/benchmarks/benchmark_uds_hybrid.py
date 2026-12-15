@@ -30,7 +30,8 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
-sys.path.insert(0, str(REPO_ROOT / "engine" / "api"))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 PY = str(REPO_ROOT / ".venv" / "bin" / "python")
 OUT_JSON = REPO_ROOT / "tests" / "benchmarks" / "uds_hybrid_benchmark.json"
@@ -276,8 +277,8 @@ def main() -> None:
         env_http["SYMON_LOCAL_TRANSPORT"] = "http"
         env_http["SYMON_AUTOLOAD"] = "0"
         p_api_http = subprocess.Popen(
-            [PY, "-m", "uvicorn", "app:app", "--host", "127.0.0.1", "--port", str(api_http_port), "--log-level", "warning", "--no-access-log"],
-            cwd=str(REPO_ROOT / "engine" / "api"),
+            [PY, "-m", "uvicorn", "engine.api.app:app", "--host", "127.0.0.1", "--port", str(api_http_port), "--log-level", "warning", "--no-access-log"],
+            cwd=str(REPO_ROOT),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             env=env_http,

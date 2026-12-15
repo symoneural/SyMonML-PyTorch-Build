@@ -22,7 +22,7 @@
   "trainability_5070ti": "ASAP #4 warm-starts directly from symon-generate VAE + UNet .safetensors",
   "est_train_time_commercial": "ASAP Priority #4 (accelerated by reusing symon-generate VAE + UNet core)",
   "est_disk_size": "300-700 MB FP16 / BF16 only",
-  "shared_core": "training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors",
+  "shared_core": "training/cores/latent_diffusion/symon_{vae,unet}_core.safetensors",
   "commercial_guard": "Paired renders from owned assets & documented transforms only",
   "reference_weights_included": false
 }

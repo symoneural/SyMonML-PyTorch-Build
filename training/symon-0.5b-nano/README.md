@@ -1,7 +1,7 @@
 # Symon-0.5B-Nano (`symon-0.5b-nano`)
 
 - **Status:** `engine_ready`
-- **Engine Family:** `training/engines/transformer_torch/`
+- **Engine Family:** `engine/training/transformer_torch/`
 - **Core Type:** Dense causal LM (edge chat tier)
 - **Closest Reference Tier:** Symon First-Party Edge Dense Transformer (GQA)
 - **Training Sources:** FineWeb-Edu + DCLM + The Stack + SmolTalk + synthetic SFT/DPO

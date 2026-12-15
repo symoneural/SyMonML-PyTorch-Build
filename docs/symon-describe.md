@@ -2,7 +2,7 @@
 
 > **Model Status:** `engine_ready`  
 > **Lineup:** Visual Systems · `IMAGE -> TEXT` · Wave `C / LATER` (ASAP Priority #10)  
-> **Engine:** `training/engines/multimodal_omni/`  
+> **Engine:** `engine/training/multimodal_omni/`  
 > **Shared Core Checkpoint:** `training/symon-322m-instruct/pretrain/checkpoints/best.pt (text trunk compatibility)`  
 > **Live WebUI Monitor:** `/portal/models/symon-describe/`  
 > **Admin Activation Tab:** `/administration/models/`
@@ -18,7 +18,7 @@
 | **Input -> Output** | `IMAGE -> TEXT` |
 | **Architecture Target** | 120-360M total: vision encoder + compact text decoder; narrow first-party scope |
 | **Closest Reference** | Symon First-Party Grounded Vision-Language Decoder |
-| **Shared Engine** | `training/engines/multimodal_omni/` |
+| **Shared Engine** | `engine/training/multimodal_omni/` |
 | **Shared Core Weights** | `training/symon-322m-instruct/pretrain/checkpoints/best.pt (text trunk compatibility)` |
 | **Build Wave & Priority** | `C / LATER` · Priority #10 |
 | **RTX 5070 Ti Serve Budget** | 3-8 GiB VRAM (probe budget, not measured) |

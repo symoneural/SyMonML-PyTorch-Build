@@ -27,11 +27,11 @@ from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 API_DIR = REPO_ROOT / "engine" / "api"
-if str(API_DIR) not in sys.path:
-    sys.path.insert(0, str(API_DIR))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
-from hooks.auth_hook import AuthAccessHook  # noqa: E402
-from hooks.billing_hook import BillingLedgerHook  # noqa: E402
+from engine.api.hooks.auth_hook import AuthAccessHook  # noqa: E402
+from engine.api.hooks.billing_hook import BillingLedgerHook  # noqa: E402
 
 
 class _FakeLlamaHandler(BaseHTTPRequestHandler):
@@ -229,7 +229,7 @@ class AtomicBillingAndMeteringTests(unittest.TestCase):
         os.environ["SYMON_CHAT_DEFAULT_BACKEND"] = "cpp"
         os.environ["SYMON_CHAT_MODEL_LABEL"] = "Symon-322M-Instruct (Test Fixture)"
 
-        import app as api_module  # noqa: E402
+        from engine.api import app as api_module  # noqa: E402
 
         orig_auth, orig_bill = api_module.auth_hook, api_module.billing_hook
         orig_backend, orig_label = api_module.CHAT_DEFAULT_BACKEND, api_module.CHAT_MODEL_LABEL
@@ -308,7 +308,7 @@ class AtomicBillingAndMeteringTests(unittest.TestCase):
 
     def test_image_generate_atomic_reservation_refund_and_idempotency(self) -> None:
         from unittest import mock
-        import app as api_module  # noqa: E402
+        from engine.api import app as api_module  # noqa: E402
         from engine.app.sigils import render as sigils_render  # noqa: E402
 
         orig_auth, orig_bill = api_module.auth_hook, api_module.billing_hook
@@ -380,7 +380,7 @@ class AtomicBillingAndMeteringTests(unittest.TestCase):
 
     def test_chat_idempotency_and_phase1_mcp_token_metering(self) -> None:
         from unittest import mock
-        import app as api_module  # noqa: E402
+        from engine.api import app as api_module  # noqa: E402
 
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.bind(("127.0.0.1", 0))
@@ -471,7 +471,7 @@ class AtomicBillingAndMeteringTests(unittest.TestCase):
         self.assertEqual(self.billing.get_balance(user["id"]), 65)
 
     def test_csrf_same_origin_guard_and_cors_allowlist(self) -> None:
-        import app as api_module  # noqa: E402
+        from engine.api import app as api_module  # noqa: E402
 
         orig_auth, orig_bill = api_module.auth_hook, api_module.billing_hook
         api_module.auth_hook = self.auth
@@ -509,7 +509,7 @@ class AtomicBillingAndMeteringTests(unittest.TestCase):
         self.assertEqual(r_pref_ok.headers.get("access-control-allow-origin"), "https://symoneural.com")
 
     def test_ultra_multiplier_refund_clawback_and_stripe_readiness(self) -> None:
-        import app as api_module  # noqa: E402
+        from engine.api import app as api_module  # noqa: E402
 
         orig_auth, orig_bill = api_module.auth_hook, api_module.billing_hook
         api_module.auth_hook = self.auth
@@ -632,7 +632,7 @@ class AtomicBillingAndMeteringTests(unittest.TestCase):
 
     def test_08_security_headers_and_login_rate_limiting(self) -> None:
         from fastapi.testclient import TestClient
-        import app as api_module
+        from engine.api import app as api_module
 
         portal_dir = str(REPO_ROOT / "portal")
         if portal_dir not in sys.path:
@@ -684,7 +684,7 @@ class AtomicBillingAndMeteringTests(unittest.TestCase):
 
     def test_09_sigils_and_voice_auth_billing_guard(self) -> None:
         from fastapi.testclient import TestClient
-        import app as api_module
+        from engine.api import app as api_module
 
         orig_auth, orig_bill = api_module.auth_hook, api_module.billing_hook
         api_module.auth_hook = self.auth
@@ -712,7 +712,7 @@ class AtomicBillingAndMeteringTests(unittest.TestCase):
     def test_10_pro_monthly_subscription_checkout_webhooks_and_portal(self) -> None:
         from unittest.mock import patch
         from fastapi.testclient import TestClient
-        import app as api_module
+        from engine.api import app as api_module
 
         orig_auth, orig_bill = api_module.auth_hook, api_module.billing_hook
         api_module.auth_hook = self.auth

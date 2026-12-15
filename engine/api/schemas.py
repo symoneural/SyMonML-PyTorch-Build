@@ -5,7 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
-from hooks.open_mcp_gateway import normalize_privacy_mode
+from engine.api.hooks.open_mcp_gateway import normalize_privacy_mode
 
 
 class ChatMessage(BaseModel):

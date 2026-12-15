@@ -8,7 +8,7 @@ set -euo pipefail
 
 SFT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODEL_DIR="$(cd "${SFT_DIR}/.." && pwd)"
-ENGINE_DIR="$(cd "${MODEL_DIR}/../engines/transformer_torch" && pwd)"
+ENGINE_DIR="$(cd "${MODEL_DIR}/../../engine/training/transformer_torch" && pwd)"
 source "${ENGINE_DIR}/env.sh"
 ensure_env prepare
 

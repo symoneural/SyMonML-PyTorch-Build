@@ -22,7 +22,7 @@
   "trainability_5070ti": "Warm-starts from symon-generate VAE + UNet .safetensors",
   "est_train_time_commercial": "Wave C (~48h prototype via shared VAE+UNet core)",
   "est_disk_size": "200-600 MB FP16 / BF16 only",
-  "shared_core": "training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors",
+  "shared_core": "training/cores/latent_diffusion/symon_{vae,unet}_core.safetensors",
   "commercial_guard": "Owned clean images with synthetic holes/scratches; outside-mask bytes strictly preserved",
   "reference_weights_included": false
 }

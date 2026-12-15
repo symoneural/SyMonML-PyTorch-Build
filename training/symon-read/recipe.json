@@ -22,7 +22,7 @@
   "trainability_5070ti": "Fast Wave A training on RTX 5070 Ti; shares symon_vision_core.safetensors",
   "est_train_time_commercial": "Wave A (~24-48h prototype on 1x RTX 5070 Ti)",
   "est_disk_size": "20-120 MB FP16 / BF16 only",
-  "shared_core": "training/engines/vision_cnn/core/symon_vision_core.safetensors",
+  "shared_core": "training/cores/vision_cnn/symon_vision_core.safetensors",
   "commercial_guard": "Synthetic & owned nameplate labels only; never autocomplete unreadable digits",
   "reference_weights_included": false
 }

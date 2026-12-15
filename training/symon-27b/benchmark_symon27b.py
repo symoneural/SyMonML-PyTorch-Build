@@ -26,13 +26,14 @@ from typing import Any
 
 REPO_ROOT = Path("/home/google/SymonStack")
 SCRATCH = Path("/home/google/.gemini/antigravity/brain/4b561466-5121-45db-a21b-470307ccc870/scratch")
-sys.path.insert(0, str(REPO_ROOT / "engine" / "api"))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "training" / "symon-14b-coder"))
 sys.path.insert(0, str(SCRATCH))
 
 from compare_d_vs_e_4k import ARENA_TASKS  # noqa: E402
-from hooks.context_json import concise_system_context  # noqa: E402
-from hooks.cpp_stdio_client import StdioEngineClient  # noqa: E402
+from engine.api.hooks.context_json import concise_system_context  # noqa: E402
+from engine.api.hooks.cpp_stdio_client import StdioEngineClient  # noqa: E402
 from run_coder_rung import evaluate_python_verifier  # noqa: E402
 
 MODEL_PATH = "/home/google/.cache/symon-preview-models/Symon-27B-IQ4_XS.gguf"

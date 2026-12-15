@@ -1,7 +1,7 @@
 # Symon-7B-Omni (`symon-7b-omni`)
 
 - **Status:** `engine_ready`
-- **Engine Family:** `training/engines/multimodal_omni/`
+- **Engine Family:** `engine/training/multimodal_omni/`
 - **Core Type:** End-to-end Voice + Vision + Text Thinker-Talker Omni
 - **Closest Reference Tier:** Symon First-Party Dual Thinker-Talker Voice+Vision Omni (7B)
 - **Training Sources:** Text + ASR/speech audio + video/image pairs + speech transcripts

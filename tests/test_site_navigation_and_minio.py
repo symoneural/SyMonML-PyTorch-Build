@@ -33,11 +33,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 API_DIR = REPO_ROOT / "engine" / "api"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-if str(API_DIR) not in sys.path:
-    sys.path.insert(0, str(API_DIR))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
-from hooks.auth_hook import AuthAccessHook  # noqa: E402
-from hooks.billing_hook import BillingLedgerHook  # noqa: E402
+from engine.api.hooks.auth_hook import AuthAccessHook  # noqa: E402
+from engine.api.hooks.billing_hook import BillingLedgerHook  # noqa: E402
 from tests._browser_harness import (  # noqa: E402
     AsyncCDPClient as _CDP,
     NoRedirectHandler as _NoRedirect,
@@ -342,7 +342,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                         hasGuestTrialCopy: /3 free|three-message|3-message/i.test(bodyText),
                       };
                     })()""")
-                    self.assertEqual(guest_nav["ids"], ["overview", "gallery", "pricing"])
+                    self.assertEqual(guest_nav["ids"], ["overview", "gallery", "pricing", "apps"])
                     self.assertNotIn("architecture", guest_nav["ids"])
                     self.assertNotIn("symonchat", guest_nav["ids"])
                     self.assertNotIn("design-preview", guest_nav["ids"])
@@ -487,7 +487,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                 await cdp.eval("document.getElementById('btn-mobile-rail').click()")
                 await asyncio.sleep(0.15)
                 cust_nav = await cdp.eval("[...document.querySelectorAll('.side-drawer a[data-nav-id]')].map(a => a.dataset.navId)")
-                self.assertEqual(cust_nav, ["overview", "gallery", "pricing"])
+                self.assertEqual(cust_nav, ["overview", "gallery", "pricing", "apps"])
 
                 # Visiting /administration/ as customer shows honest Access Restricted UI
                 await cdp.call("Page.navigate", {"url": f"{self.site_base}/administration/"})
@@ -575,7 +575,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                     active: tabs.find(t => t.getAttribute('aria-selected') === 'true')?.dataset.adminTab,
                   };
                 })()""")
-                self.assertEqual(admin_tab_check["ids"], ["users"])
+                self.assertEqual(admin_tab_check["ids"], ["users", "routes"])
 
                 # Walk back to front door (/): zero Admin links must appear on customer pages even when signed in as owner!
                 await cdp.eval("document.getElementById('btn-mobile-rail').click()")
@@ -603,7 +603,7 @@ class SiteNavigationAndMinioTests(unittest.TestCase):
                         overflow: document.documentElement.scrollWidth - window.innerWidth,
                       };
                     })()""")
-                    self.assertEqual(admin_nav["appIds"], [])
+                    self.assertEqual(admin_nav["appIds"], ["apps"])
                     self.assertEqual(admin_nav["adminIds"], [])
                     self.assertLessEqual(admin_nav["overflow"], 0, f"Admin home overflow at {width}px")
                     if mobile:

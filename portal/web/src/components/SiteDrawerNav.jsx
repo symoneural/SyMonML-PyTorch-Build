@@ -43,7 +43,7 @@ export function NavIcon({ name }) {
   return ICON_MAP[name] || <IconRoute />;
 }
 
-const PUBLIC_BAR_ORDER = ["overview", "gallery", "pricing"];
+const PUBLIC_BAR_ORDER = ["overview", "apps", "gallery", "pricing"];
 
 /**
  * Shared mobile-only BottomTabBar for public/normal-site routes.

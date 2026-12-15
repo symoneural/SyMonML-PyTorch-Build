@@ -74,41 +74,41 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [training/sync_artifacts.sh](../../training/sync_artifacts.sh) | 14.7 KiB | MinIO S3 + rclone symoncloud sync/verify CLI |
 | [training/test_all.py](../../training/test_all.py) | 19.6 KiB |  |
 
-## 4. Training Engines (`training/engines/`) (31 files)
+## 4. Training Engines (`engine/training/`) (31 files)
 
 | Path (relative to repo root) | Size | Notes |
 | :--- | ---: | :--- |
-| [training/engines/bitnet_158/README.md](../../training/engines/bitnet_158/README.md) | 408 B |  |
-| [training/engines/bitnet_158/bitnet_model.py](../../training/engines/bitnet_158/bitnet_model.py) | 7.9 KiB |  |
-| [training/engines/bitnet_158/engine.json](../../training/engines/bitnet_158/engine.json) | 249 B |  |
-| [training/engines/hybrid_mamba/README.md](../../training/engines/hybrid_mamba/README.md) | 366 B |  |
-| [training/engines/hybrid_mamba/engine.json](../../training/engines/hybrid_mamba/engine.json) | 243 B |  |
-| [training/engines/hybrid_mamba/hybrid_mamba_model.py](../../training/engines/hybrid_mamba/hybrid_mamba_model.py) | 8.5 KiB |  |
-| [training/engines/multimodal_omni/README.md](../../training/engines/multimodal_omni/README.md) | 472 B |  |
-| [training/engines/multimodal_omni/engine.json](../../training/engines/multimodal_omni/engine.json) | 262 B |  |
-| [training/engines/multimodal_omni/modalities/README.md](../../training/engines/multimodal_omni/modalities/README.md) | 1.9 KiB |  |
-| [training/engines/multimodal_omni/modalities/__init__.py](../../training/engines/multimodal_omni/modalities/__init__.py) | 357 B |  |
-| [training/engines/multimodal_omni/modalities/telemetry.py](../../training/engines/multimodal_omni/modalities/telemetry.py) | 4.9 KiB |  |
-| [training/engines/multimodal_omni/modalities/vision.py](../../training/engines/multimodal_omni/modalities/vision.py) | 6.0 KiB |  |
-| [training/engines/multimodal_omni/modalities/voice.py](../../training/engines/multimodal_omni/modalities/voice.py) | 8.5 KiB |  |
-| [training/engines/multimodal_omni/omni_model.py](../../training/engines/multimodal_omni/omni_model.py) | 8.4 KiB |  |
-| [training/engines/transformer_torch/README.md](../../training/engines/transformer_torch/README.md) | 1.1 KiB |  |
-| [training/engines/transformer_torch/capacity_monitor.py](../../training/engines/transformer_torch/capacity_monitor.py) | 4.6 KiB |  |
-| [training/engines/transformer_torch/chunked_loss.py](../../training/engines/transformer_torch/chunked_loss.py) | 3.4 KiB | VRAM-safe chunked masked CE & DPO log-prob helpers |
-| [training/engines/transformer_torch/config_322m.py](../../training/engines/transformer_torch/config_322m.py) | 3.6 KiB |  |
-| [training/engines/transformer_torch/engine.json](../../training/engines/transformer_torch/engine.json) | 409 B |  |
-| [training/engines/transformer_torch/env.sh](../../training/engines/transformer_torch/env.sh) | 3.4 KiB |  |
-| [training/engines/transformer_torch/export_hf_and_gguf.py](../../training/engines/transformer_torch/export_hf_and_gguf.py) | 16.6 KiB |  |
-| [training/engines/transformer_torch/live_teach.py](../../training/engines/transformer_torch/live_teach.py) | 18.7 KiB |  |
-| [training/engines/transformer_torch/prepare_shards.py](../../training/engines/transformer_torch/prepare_shards.py) | 7.4 KiB |  |
-| [training/engines/transformer_torch/provenance.py](../../training/engines/transformer_torch/provenance.py) | 7.8 KiB | First-party scratch & permissive commercial dataset gate |
-| [training/engines/transformer_torch/requirements.txt](../../training/engines/transformer_torch/requirements.txt) | 167 B |  |
-| [training/engines/transformer_torch/sample_bin.py](../../training/engines/transformer_torch/sample_bin.py) | 8.1 KiB |  |
-| [training/engines/transformer_torch/serve_api.py](../../training/engines/transformer_torch/serve_api.py) | 6.7 KiB |  |
-| [training/engines/transformer_torch/test_sanity.py](../../training/engines/transformer_torch/test_sanity.py) | 12.8 KiB |  |
-| [training/engines/transformer_torch/train_bin.py](../../training/engines/transformer_torch/train_bin.py) | 32.4 KiB |  |
-| [training/engines/transformer_torch/train_model_track.py](../../training/engines/transformer_torch/train_model_track.py) | 12.2 KiB |  |
-| [training/engines/transformer_torch/transformer_322m.py](../../training/engines/transformer_torch/transformer_322m.py) | 18.2 KiB |  |
+| [engine/training/bitnet_158/README.md](../../engine/training/bitnet_158/README.md) | 408 B |  |
+| [engine/training/bitnet_158/bitnet_model.py](../../engine/training/bitnet_158/bitnet_model.py) | 7.9 KiB |  |
+| [engine/training/bitnet_158/engine.json](../../engine/training/bitnet_158/engine.json) | 249 B |  |
+| [engine/training/hybrid_mamba/README.md](../../engine/training/hybrid_mamba/README.md) | 366 B |  |
+| [engine/training/hybrid_mamba/engine.json](../../engine/training/hybrid_mamba/engine.json) | 243 B |  |
+| [engine/training/hybrid_mamba/hybrid_mamba_model.py](../../engine/training/hybrid_mamba/hybrid_mamba_model.py) | 8.5 KiB |  |
+| [engine/training/multimodal_omni/README.md](../../engine/training/multimodal_omni/README.md) | 472 B |  |
+| [engine/training/multimodal_omni/engine.json](../../engine/training/multimodal_omni/engine.json) | 262 B |  |
+| [engine/learning/modalities/README.md](../../engine/learning/modalities/README.md) | 1.9 KiB |  |
+| [engine/learning/modalities/__init__.py](../../engine/learning/modalities/__init__.py) | 357 B |  |
+| [engine/learning/modalities/telemetry.py](../../engine/learning/modalities/telemetry.py) | 4.9 KiB |  |
+| [engine/learning/modalities/vision.py](../../engine/learning/modalities/vision.py) | 6.0 KiB |  |
+| [engine/learning/modalities/voice.py](../../engine/learning/modalities/voice.py) | 8.5 KiB |  |
+| [engine/training/multimodal_omni/omni_model.py](../../engine/training/multimodal_omni/omni_model.py) | 8.4 KiB |  |
+| [engine/training/transformer_torch/README.md](../../engine/training/transformer_torch/README.md) | 1.1 KiB |  |
+| [engine/learning/capacity_monitor.py](../../engine/learning/capacity_monitor.py) | 4.6 KiB |  |
+| [engine/training/transformer_torch/chunked_loss.py](../../engine/training/transformer_torch/chunked_loss.py) | 3.4 KiB | VRAM-safe chunked masked CE & DPO log-prob helpers |
+| [engine/training/transformer_torch/config_322m.py](../../engine/training/transformer_torch/config_322m.py) | 3.6 KiB |  |
+| [engine/training/transformer_torch/engine.json](../../engine/training/transformer_torch/engine.json) | 409 B |  |
+| [engine/training/transformer_torch/env.sh](../../engine/training/transformer_torch/env.sh) | 3.4 KiB |  |
+| [engine/training/transformer_torch/export_hf_and_gguf.py](../../engine/training/transformer_torch/export_hf_and_gguf.py) | 16.6 KiB |  |
+| [engine/learning/live_teach.py](../../engine/learning/live_teach.py) | 18.7 KiB |  |
+| [engine/training/transformer_torch/prepare_shards.py](../../engine/training/transformer_torch/prepare_shards.py) | 7.4 KiB |  |
+| [engine/training/transformer_torch/provenance.py](../../engine/training/transformer_torch/provenance.py) | 7.8 KiB | First-party scratch & permissive commercial dataset gate |
+| [engine/training/transformer_torch/requirements.txt](../../engine/training/transformer_torch/requirements.txt) | 167 B |  |
+| [engine/training/transformer_torch/sample_bin.py](../../engine/training/transformer_torch/sample_bin.py) | 8.1 KiB |  |
+| [engine/training/transformer_torch/serve_api.py](../../engine/training/transformer_torch/serve_api.py) | 6.7 KiB |  |
+| [engine/training/transformer_torch/test_sanity.py](../../engine/training/transformer_torch/test_sanity.py) | 12.8 KiB |  |
+| [engine/training/transformer_torch/train_bin.py](../../engine/training/transformer_torch/train_bin.py) | 32.4 KiB |  |
+| [engine/training/transformer_torch/train_model_track.py](../../engine/training/transformer_torch/train_model_track.py) | 12.2 KiB |  |
+| [engine/training/transformer_torch/transformer_322m.py](../../engine/training/transformer_torch/transformer_322m.py) | 18.2 KiB |  |
 
 ## 5. Active Model Track (`training/symon-322m-instruct/`) (146 files)
 

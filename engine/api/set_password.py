@@ -23,11 +23,11 @@ import getpass
 import sys
 from pathlib import Path
 
-_API_DIR = str(Path(__file__).resolve().parent)
-if _API_DIR not in sys.path:
-    sys.path.insert(0, _API_DIR)
+_STACK_ROOT = str(Path(__file__).resolve().parents[2])
+if _STACK_ROOT not in sys.path:
+    sys.path.insert(0, _STACK_ROOT)
 
-from hooks.auth_hook import AuthAccessHook, MIN_PASSWORD_LEN
+from engine.api.hooks.auth_hook import AuthAccessHook, MIN_PASSWORD_LEN
 
 
 def main() -> None:

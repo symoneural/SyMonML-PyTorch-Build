@@ -75,7 +75,57 @@ package must not import the application it plugs into.
 """
 from __future__ import annotations
 
-from .routes import PACKS, router, status
+from . import listen, render
 from .render import MODEL_NAME, REDRAW_SUFFIX, SUFFIX, SURFACE
 
-__all__ = ["router", "status", "PACKS", "SUFFIX", "REDRAW_SUFFIX", "SURFACE", "MODEL_NAME"]
+PACKS: dict[str, list[str]] = {
+    "rack": [
+        "a server rack with glowing status lights",
+        "a single GPU card, three fans, seen head on",
+        "a coiled network cable",
+        "a cooling fan blade",
+    ],
+    "raven": [
+        "a raven perched, wings folded",
+        "a raven in flight, wings wide",
+        "a raven's head in profile",
+    ],
+    "bench": [
+        "a torque screwdriver",
+        "a thermal paste syringe",
+        "a power supply with braided cables",
+        "a mechanical keyboard keycap",
+    ],
+    "weather": [
+        "a storm cloud with one lightning bolt",
+        "a crescent moon",
+        "a sun with sharp rays",
+    ],
+}
+
+
+def status(*, busy: bool = False) -> dict:
+    """The rack unit, as a plain dict (offline unless weights/engine exist on disk)."""
+    if not render.weights_present():
+        state_, detail = "offline", "image engine not installed on this box"
+    elif busy:
+        state_, detail = "busy", "keying one sticker · the card is released before the matte"
+    else:
+        spoken = " · speech" if listen.installed() else ""
+        state_, detail = (
+            "ready",
+            f"stickers from text, a photo{spoken} · real alpha channel, and the matte never takes the card",
+        )
+    return {
+        "id": "sigils",
+        "label": "SyMoNeuRaL Sigils",
+        "slot": "1U",
+        "state": state_,
+        "bus": "gpu",
+        "href": "/sigils.html",
+        "spec": "SymonImage F1 → chroma key → RGBA PNG",
+        "detail": detail,
+    }
+
+
+__all__ = ["PACKS", "SUFFIX", "REDRAW_SUFFIX", "SURFACE", "MODEL_NAME", "status"]

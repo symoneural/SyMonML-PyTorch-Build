@@ -77,6 +77,8 @@ LEGACY_ALIASES = {
     "/checkpoints/": "/administration/minio/",
     "/design-preview": "/",
     "/design-preview/": "/",
+    "/ravencalc": "/calculate/",
+    "/ravencalc/": "/calculate/",
 }
 
 # Ordered longest-prefix first so sub-mounts (e.g. /administration/minio) match before /administration.
@@ -103,7 +105,8 @@ MOUNT_PREFIXES = (
     "/architecture",
     "/gallery",
     "/pricing",
-    "/ravencalc",
+    "/apps",
+    "/calculate",
     "/suggest",
     "/terms",
     "/privacy",
@@ -134,7 +137,8 @@ REACT_MOUNT_PATHS: tuple[str, ...] = (
     "/architecture",
     "/gallery",
     "/pricing",
-    "/ravencalc",
+    "/apps",
+    "/calculate",
     "/suggest",
     "/terms",
     "/privacy",
@@ -517,7 +521,8 @@ def _html_error_page(status: int, title: str, heading: str, message: str) -> Res
         "</style></head><body><main class='card'>"
         f"<h1>{heading}</h1><p>{message}</p>"
         "<div class='row'>"
-        "<a class='primary' href='/'>Overview</a>"
+        "<a class='primary' href='/apps/'>Symon Portal</a>"
+        "<a href='/'>Overview</a>"
         "<a href='/symonchat/'>SymonChat</a>"
         "</div></main></body></html>"
     )
@@ -611,6 +616,25 @@ def dispatch(subpath: str) -> Response:
     if request.method not in ("GET", "HEAD"):
         return Response("Method Not Allowed", status=405)
 
+    # Staged opt-in strict server-side grant gate for direct local app URLs
+    # (default OFF to preserve existing live contracts until operator review).
+    if (
+        os.environ.get("SYMON_PORTAL_ENFORCE_LOCAL_GRANTS", "0") == "1"
+        and mount in ("/ravencalc", "/calculate")
+        and not stripped.startswith("/assets/")
+    ):
+        status = _check_upstream_auth("/ravencalc")
+        if status == 401:
+            next_loc = quote(f"{raw_path}{query}", safe="/?=&")
+            return redirect(f"/symonchat/?auth=signin&next={next_loc}", code=302)
+        if status != 200:
+            return _html_error_page(
+                403,
+                "403 Forbidden",
+                "App not enabled",
+                "RavenCalc is not currently assigned to your account. Return to Symon Portal to view your apps.",
+            )
+
     # Server-side session gate for protected routes (gates all non-asset paths under PROTECTED_MOUNTS)
     if mount in PROTECTED_MOUNTS and not stripped.startswith("/assets/"):
         if REQUIRE_AUTH_ENV or _is_remote_host():
@@ -633,13 +657,14 @@ def dispatch(subpath: str) -> Response:
         asset_sub = stripped[stripped.index("/assets/") :]
         return _serve_static_file(WEB_DIST_DIR, asset_sub, immutable=True)
 
-    # React surfaces (including unified Portal, Per-Model Monitor & Admin SPA)
+    # React surfaces (including unified Portal, Symon Portal /apps/<id> deep links, Per-Model Monitor & Admin SPA)
     sub_seg = stripped.strip("/")
     is_model_monitor_route = mount == "/portal/models" and (
         stripped in ("/", "", "/index.html") or bool(re.fullmatch(r"[a-z0-9._-]+", sub_seg))
     )
+    is_app_portal_deeplink = mount == "/apps" and bool(re.fullmatch(r"[a-z][a-z0-9-]{0,47}", sub_seg))
     if mount in REACT_MOUNT_PATHS and (
-        stripped in ("/", "", "/index.html") or is_model_monitor_route
+        stripped in ("/", "", "/index.html") or is_model_monitor_route or is_app_portal_deeplink
     ):
         return _serve_react_entry()
 

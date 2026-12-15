@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 API_DIR = REPO_ROOT / "engine" / "api"
-for p in (str(REPO_ROOT), str(API_DIR)):
+for p in (str(REPO_ROOT),):
     if p not in sys.path:
         sys.path.insert(0, p)
 
@@ -65,10 +65,10 @@ class UnifiedAssistantRoutingAndBillingTests(unittest.TestCase):
         renders_dir.mkdir(parents=True, exist_ok=True)
         os.environ["SYMON_SIGIL_RENDERS_DIR"] = str(renders_dir)
 
-        import hooks.auth_hook as auth_hook
-        import hooks.billing_hook as billing_hook
-        import hooks.open_mcp_gateway as omg
-        import app as api_app
+        import engine.api.hooks.auth_hook as auth_hook
+        import engine.api.hooks.billing_hook as billing_hook
+        import engine.api.hooks.open_mcp_gateway as omg
+        from engine.api import app as api_app
         from engine.app.sigils import render as sigil_render
 
         self.auth_hook = auth_hook.AuthAccessHook(tmp_path / "auth.sqlite3")
@@ -101,8 +101,8 @@ class UnifiedAssistantRoutingAndBillingTests(unittest.TestCase):
         return None
 
     def test_unified_tool_selection_crosses_categories_and_strips_b64_in_phase1(self) -> None:
-        from hooks.open_mcp_gateway import OpenMcpGateway
-        from hooks.open_mcp_orchestrator import _strip_b64_for_tool_select, select_candidate_tools
+        from engine.api.hooks.open_mcp_gateway import OpenMcpGateway
+        from engine.api.hooks.open_mcp_orchestrator import _strip_b64_for_tool_select, select_candidate_tools
 
         gw = OpenMcpGateway(cache_db_path=Path(self._tmp.name) / "gw.sqlite3")
 

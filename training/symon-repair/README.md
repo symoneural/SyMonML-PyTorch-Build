@@ -2,8 +2,8 @@
 
 - **Lineup / Group:** `imager` (`MASKED -> IMAGE` · Wave `C / LATER` · Priority #9)
 - **Status:** `engine_ready`
-- **Engine Family:** `training/engines/latent_diffusion/`
-- **Shared Symon Core:** `training/engines/latent_diffusion/core/symon_{vae,unet}_core.safetensors`
+- **Engine Family:** `engine/training/latent_diffusion/`
+- **Shared Symon Core:** `training/cores/latent_diffusion/symon_{vae,unet}_core.safetensors`
 - **Job:** Fill a selected region (photo + edit mask -> plausible fill inside mask)
 - **Architecture Target:** 100-300M total: mask-conditioned latent diffusion; copy unmasked pixels back
 - **Closest Reference Tier:** Symon First-Party Mask-Guided Latent Inpainting Diffusion

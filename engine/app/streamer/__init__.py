@@ -38,8 +38,42 @@ which is what keeps the SSRF control real and keeps the credentials out of `argv
 """
 from __future__ import annotations
 
-from . import guide                                              # noqa: F401
-from .guide.routes import router as guide_router
-from .routes import router, status
+from . import guide  # noqa: F401
+from .sessions import FFMPEG as _SESSIONS_FFMPEG, MANAGER, MAX_SESSIONS
 
-__all__ = ["guide", "guide_router", "router", "status"]
+_UNSET = object()
+
+
+def status(*, ffmpeg: object = _UNSET) -> dict:
+    """The rack unit for Streamer (domain state; HTTP router lives under engine/api/routes/streamer.py)."""
+    has_ffmpeg = _SESSIONS_FFMPEG if ffmpeg is _UNSET else ffmpeg
+    active = len(MANAGER.list())
+    guide_note = "guide filtering on the CPU, never takes the GPU lock"
+    if not has_ffmpeg:
+        state_ = "offline"
+        detail = f"ffmpeg not installed — no streaming · {guide_note}"
+    elif active:
+        state_ = "busy"
+        detail = (
+            f"{active}/{MAX_SESSIONS} slots streaming · "
+            f"stream copy, no GPU · {guide_note} · no channels stored on this box"
+        )
+    else:
+        state_ = "ready"
+        detail = (
+            f"0/{MAX_SESSIONS} slots in use · {guide_note} · "
+            f"visitor supplies the playlist; none is stored here"
+        )
+    return {
+        "id": "streamer",
+        "label": "SyMoNeuRaL Streamer",
+        "slot": "1U",
+        "state": state_,
+        "bus": "cpu",
+        "href": "/streamer.html",
+        "spec": "ffmpeg stream copy → HLS · question → channel filter",
+        "detail": detail,
+    }
+
+
+__all__ = ["guide", "status"]

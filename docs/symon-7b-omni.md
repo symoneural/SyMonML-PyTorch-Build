@@ -1,7 +1,7 @@
 # Symon-7B-Omni (`symon-7b-omni`) — Build, Training & Commissioning Guide
 
 > **Model Status:** `engine_ready`  
-> **Engine:** `training/engines/multimodal_omni/`  
+> **Engine:** `engine/training/multimodal_omni/`  
 > **Live WebUI Monitor:** `/portal/models/symon-7b-omni/`  
 > **Admin Activation Tab:** `/administration/models/`
 
@@ -14,7 +14,7 @@
 | **Model ID** | `symon-7b-omni` |
 | **Core Architecture** | End-to-end Voice + Vision + Text Thinker-Talker Omni |
 | **Closest Reference** | Symon First-Party Dual Thinker-Talker Voice+Vision Omni (7B) |
-| **Shared Engine** | `training/engines/multimodal_omni/` |
+| **Shared Engine** | `engine/training/multimodal_omni/` |
 | **Context Stage** | Multimodal temporal sync (TMRoPE) |
 | **Post-Training RL / Alignment** | Audio prosody + helpfulness RL |
 | **RTX 5070 Ti Serve Fit** | ~7-10 GB VRAM (Q4/AWQ) |
@@ -52,7 +52,7 @@ SymonStack/
 ## 3. Step-by-Step Build & Setup
 
 ### Step 1 — GPU, Engine & Environment Preflight
-Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `training/engines/multimodal_omni/`:
+Switch to AMD-only X11 compute mode (`sudo gpu-compute compute --restart`) when maximizing NVIDIA 16 GB VRAM headroom, then verify CUDA, disk space, and `engine/training/multimodal_omni/`:
 
 ```bash
 bash scripts/symon_model_ops.sh symon-7b-omni preflight

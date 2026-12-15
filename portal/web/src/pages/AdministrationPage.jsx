@@ -7,6 +7,7 @@ import {
   IconBrandGlyph,
   IconRefresh,
 } from "../components/Icons.jsx";
+import { AppAccessEditor, AppRouteSetup } from "../components/AdminAppAccess.jsx";
 import AdminFeedbackTab from "../components/AdminFeedbackTab.jsx";
 import AdminMinioTab from "../components/AdminMinioTab.jsx";
 import AdminModals from "../components/AdminModals.jsx";
@@ -51,6 +52,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const [users, setUsers] = useState([]);
+  const [appUserId, setAppUserId] = useState(null);
   const [routes, setRoutes] = useState([]);
   const [tokens, setTokens] = useState([]);
   const [billing, setBilling] = useState(null);
@@ -1495,6 +1497,11 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                     </div>
                   </div>
                   <div className="admin-row-actions">
+                    <button type="button" className="btn btn-sm" disabled={!u.active}
+                      aria-expanded={appUserId === u.id} aria-controls={appUserId === u.id ? `apps-for-${u.id}` : undefined}
+                      onClick={() => setAppUserId(appUserId === u.id ? null : u.id)}>
+                      Apps
+                    </button>
                     <button type="button" className="btn btn-sm" onClick={() => setGrantTarget(u)}>
                       + Tokens
                     </button>
@@ -1512,6 +1519,15 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                       </button>
                     )}
                   </div>
+                  {appUserId === u.id && u.active && (
+                    <AppAccessEditor user={u} routes={routes} onRefresh={loadAdminData}
+                      onSaved={(updated) => {
+                        setUsers((prev) => prev.map((row) => row.id === updated.id ? updated : row));
+                        setAppUserId(null);
+                        setStatusMsg({ text: `Saved Symon Portal apps for ${updated.email}.`, kind: "ok" });
+                      }}
+                    />
+                  )}
                 </div>
               ))}
             </div>
@@ -1576,6 +1592,10 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
 
           {tab === "routes" && (
             <div className="admin-list">
+              <AppRouteSetup routes={routes} onCreated={async (name) => {
+                setStatusMsg({ text: `Added ${name}. Assign it under Users → Apps.`, kind: "ok" });
+                await loadAdminData();
+              }} />
               {routes.map((r) => (
                 <div className="admin-row" key={r.id}>
                   <div className="admin-row-main">
@@ -1589,7 +1609,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                       {r.admin_only && <span className="badge">admin only</span>}
                     </div>
                   </div>
-                  {!r.admin_only && r.slug !== "/administration" && (
+                  {!r.admin_only && r.slug !== "/administration" && (r.is_public || (r.slug !== "/ravencalc" && !r.slug.startsWith("/apps/"))) && (
                     <div className="admin-row-actions">
                       <button type="button" className="btn btn-sm" onClick={() => handleToggleRoutePublic(r)}>
                         {r.is_public ? "Protect" : "Make Public"}

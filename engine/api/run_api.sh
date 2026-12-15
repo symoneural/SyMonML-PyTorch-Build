@@ -18,4 +18,4 @@ else
 fi
 
 echo "Starting SyMoNeuRaL engine/api on http://${HOST}:${PORT} (python=${PY})"
-exec "${PY}" "${API_DIR}/app.py"
+PYTHONPATH="${STACK_ROOT}${PYTHONPATH:+:${PYTHONPATH}}" exec "${PY}" -m engine.api.app

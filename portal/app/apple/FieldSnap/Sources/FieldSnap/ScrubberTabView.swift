@@ -7,14 +7,67 @@ import FieldSnapCore
 #if canImport(PhotosUI)
 import PhotosUI
 #endif
+#if canImport(UniformTypeIdentifiers)
+import UniformTypeIdentifiers
+#endif
 #if canImport(UIKit)
 import UIKit
 #endif
 
+#if canImport(PhotosUI) && canImport(UIKit)
+private struct FieldPhotoPicker: UIViewControllerRepresentable {
+    let onPicked: @MainActor @Sendable (Data) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onPicked: onPicked)
+    }
+
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var config = PHPickerConfiguration(photoLibrary: .shared())
+        config.selectionLimit = 1
+        config.filter = .images
+        config.preferredAssetRepresentationMode = .current
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate, @unchecked Sendable {
+        private let onPicked: @MainActor @Sendable (Data) -> Void
+
+        init(onPicked: @escaping @MainActor @Sendable (Data) -> Void) {
+            self.onPicked = onPicked
+        }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            DispatchQueue.main.async {
+                picker.dismiss(animated: true)
+            }
+            guard let provider = results.first?.itemProvider else { return }
+            let typeId: String
+            #if canImport(UniformTypeIdentifiers)
+            typeId = provider.registeredContentTypes.first?.identifier ?? UTType.image.identifier
+            #else
+            typeId = "public.image"
+            #endif
+            let callback = self.onPicked
+            provider.loadDataRepresentation(forTypeIdentifier: typeId) { data, _ in
+                guard let data, !data.isEmpty else { return }
+                Task { @MainActor in
+                    callback(data)
+                }
+            }
+        }
+    }
+}
+#endif
+
 struct ScrubberTabView: View {
     @Bindable var store: FieldSnapStore
-    #if canImport(PhotosUI)
-    @State private var pickerItem: PhotosPickerItem?
+    #if canImport(PhotosUI) && canImport(UIKit)
+    @State private var showingPhotoPicker = false
     #endif
     @State private var exportedFileURL: URL?
 
@@ -28,8 +81,10 @@ struct ScrubberTabView: View {
 
                 Section("Photo Source") {
                     HStack(spacing: 12) {
-                        #if canImport(PhotosUI)
-                        PhotosPicker(selection: $pickerItem, matching: .images, photoLibrary: .shared()) {
+                        #if canImport(PhotosUI) && canImport(UIKit)
+                        Button {
+                            showingPhotoPicker = true
+                        } label: {
                             Label("Pick Photo", systemImage: "photo.on.rectangle")
                                 .frame(maxWidth: .infinity)
                         }
@@ -158,27 +213,22 @@ struct ScrubberTabView: View {
                 }
             }
             .navigationTitle("FieldSnap EXIF")
-            #if canImport(PhotosUI)
-            .onChange(of: pickerItem) { _, newItem in
-                guard let item = newItem else { return }
-                Task {
-                    if let raw = try? await item.loadTransferable(type: Data.self) {
-                        var width: Int?
-                        var height: Int?
-                        var jpegData = raw
-                        #if canImport(UIKit)
-                        if let img = UIImage(data: raw), let cg = img.cgImage {
-                            width = cg.width
-                            height = cg.height
-                            if ExifScrubberEngine.inspect(jpegData: raw).isValidJPEG == false,
-                               let converted = img.jpegData(compressionQuality: 0.94) {
-                                jpegData = converted
-                            }
+            #if canImport(PhotosUI) && canImport(UIKit)
+            .sheet(isPresented: $showingPhotoPicker) {
+                FieldPhotoPicker { raw in
+                    var width: Int?
+                    var height: Int?
+                    var jpegData = raw
+                    if let img = UIImage(data: raw), let cg = img.cgImage {
+                        width = cg.width
+                        height = cg.height
+                        if ExifScrubberEngine.inspect(jpegData: raw).isValidJPEG == false,
+                           let converted = img.jpegData(compressionQuality: 0.94) {
+                            jpegData = converted
                         }
-                        #endif
-                        store.loadPhotoData(jpegData, filename: "library_photo.jpg", pixelWidth: width, pixelHeight: height)
-                        exportedFileURL = nil
                     }
+                    store.loadPhotoData(jpegData, filename: "library_photo.jpg", pixelWidth: width, pixelHeight: height)
+                    exportedFileURL = nil
                 }
             }
             #endif

@@ -2,96 +2,39 @@
 # scripts/snapshot-prior-release.sh
 #
 # Capture a TRUE active-prior-release rollback snapshot BEFORE rebuilding
-# portal/web/dist/ in a single-checkout repo. Combines:
-#   1. All tracked backend, template, launcher, and portal/web/src files from
-#      PRIOR_COMMIT (via `git show` / `git archive`) — NOT the newer edited
-#      files already on disk — so rollback restores the actual prior release.
+# portal/web/dist/ in a single-checkout repo, using the unified manifest
+# (shared/release_manifest.py):
+#   1. All managed backend, engine/app, shared, launcher, and portal/web files
+#      from PRIOR_COMMIT via git show (exact same manifest rules as deploy).
 #   2. The currently-served live portal/web/dist/ tree verbatim from disk.
-#   3. A `.files-absent-in-prior` manifest listing new files introduced after
-#      PRIOR_COMMIT so rollback-react-flask.sh removes them cleanly.
+#   3. release-manifest.json + .files-absent-in-prior listing files added after
+#      PRIOR_COMMIT so rollback-react-flask.sh removes them and verifies SHA-256.
 #
 # Usage:
-#   PRIOR_COMMIT=a555348 bash scripts/snapshot-prior-release.sh [OUT_DIR]
+#   PRIOR_COMMIT=<sha> bash scripts/snapshot-prior-release.sh [OUT_DIR]
 set -euo pipefail
 
 SELF="${BASH_SOURCE[0]}"
 REPO_ROOT="$(cd "$(dirname "${SELF}")/.." && pwd)"
+MANIFEST_TOOL="${REPO_ROOT}/scripts/release_manifest_tool.py"
+PYTHON_TOOL="${SYMON_RELEASE_PYTHON:-$(command -v python3)}"
+
 LIVE="${LIVE:-${REPO_ROOT}}"
-PRIOR_COMMIT="${PRIOR_COMMIT:-a555348bd11716771c47f314e23bf85db403e62b}"
+PRIOR_COMMIT="${PRIOR_COMMIT:-}"
+if [[ -z "${PRIOR_COMMIT}" ]]; then
+    echo "FATAL: PRIOR_COMMIT is required (refusing to guess an obsolete baseline commit)." >&2
+    exit 2
+fi
+
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT_DIR="${1:-${BACKUP:-${LIVE}/.deploy-backup/prior-${PRIOR_COMMIT:0:7}-${STAMP}}}"
 
-git -C "${LIVE}" cat-file -e "${PRIOR_COMMIT}^{commit}" 2>/dev/null || {
-    echo "FATAL: PRIOR_COMMIT '${PRIOR_COMMIT}' is not a valid commit in ${LIVE}" >&2
-    exit 2
-}
-
-if [[ -e "${OUT_DIR}" ]]; then
-    echo "FATAL: snapshot destination already exists: ${OUT_DIR}" >&2
-    exit 3
-fi
-
-mkdir -p "${OUT_DIR}/portal/web"
-: > "${OUT_DIR}/.files-absent-in-prior"
-
-TRACKED_FILES=(
-    engine/api/app.py
-    engine/api/dependencies.py
-    engine/api/schemas.py
-    engine/api/stdio_server.py
-    engine/api/webhook_edge.py
-    portal/flask_app.py
-    portal/requirements-flask.txt
-    portal/run_portal.sh
-    portal/design/symon-design-tokens.json
-    .gitignore
-)
-for tree in shared engine/api/routes engine/api/hooks; do
-    while IFS= read -r rel; do
-        [[ -n "${rel}" ]] || continue
-        case " ${TRACKED_FILES[*]} " in
-            *" ${rel} "*) ;;
-            *) TRACKED_FILES+=("${rel}") ;;
-        esac
-    done < <(
-        {
-            git -C "${LIVE}" ls-tree -r --name-only "${PRIOR_COMMIT}" "${tree}" 2>/dev/null || true
-            git -C "${LIVE}" ls-tree -r --name-only HEAD "${tree}" 2>/dev/null || true
-        } | sort -u
-    )
-done
-
-extracted=0
-absent=0
-for rel in "${TRACKED_FILES[@]}"; do
-    if git -C "${LIVE}" cat-file -e "${PRIOR_COMMIT}:${rel}" 2>/dev/null; then
-        dest="${OUT_DIR}/${rel}"
-        mkdir -p "$(dirname "${dest}")"
-        git -C "${LIVE}" show "${PRIOR_COMMIT}:${rel}" > "${dest}"
-        if [[ "${rel}" == *.sh ]]; then
-            chmod +x "${dest}"
-        fi
-        extracted=$((extracted + 1))
-    else
-        echo "${rel}" >> "${OUT_DIR}/.files-absent-in-prior"
-        absent=$((absent + 1))
-    fi
-done
-
-# Extract prior portal/web/src tree cleanly from PRIOR_COMMIT
-if git -C "${LIVE}" ls-tree -d --name-only "${PRIOR_COMMIT}" portal/web/src | grep -q .; then
-    git -C "${LIVE}" archive "${PRIOR_COMMIT}" portal/web/src | tar -x -C "${OUT_DIR}"
-fi
-
-# Copy currently-served live portal/web/dist verbatim from disk
-if [[ -d "${LIVE}/portal/web/dist" ]]; then
-    cp -a "${LIVE}/portal/web/dist" "${OUT_DIR}/portal/web/dist"
-else
-    : > "${OUT_DIR}/portal/web/.no_previous_dist"
-fi
+"${PYTHON_TOOL}" "${MANIFEST_TOOL}" snapshot-commit \
+    --live "${LIVE}" \
+    --prior-commit "${PRIOR_COMMIT}" \
+    --backup "${OUT_DIR}"
 
 echo "== prior-release snapshot ready =="
 echo "   prior commit : ${PRIOR_COMMIT}"
 echo "   snapshot dir : ${OUT_DIR}"
-echo "   extracted    : ${extracted} files from ${PRIOR_COMMIT:0:7}; ${absent} newer files marked for cleanup on rollback"
 echo "   rollback cmd : BACKUP=${OUT_DIR} bash ${REPO_ROOT}/scripts/rollback-react-flask.sh"

@@ -7,9 +7,11 @@ import binascii
 import pathlib
 import time
 
-from fastapi import HTTPException
-
 from . import matte, png
+
+
+class SigilsInputError(ValueError):
+    """Domain validation error for invalid base64 or encoded image payloads."""
 
 
 def decode_b64(raw: str, what: str) -> bytes:
@@ -20,7 +22,7 @@ def decode_b64(raw: str, what: str) -> bytes:
     try:
         return base64.b64decode(blob, validate=True)
     except (binascii.Error, ValueError):
-        raise HTTPException(400, f"that {what} was not valid base64") from None
+        raise SigilsInputError(f"that {what} was not valid base64") from None
 
 
 def encode_png(width: int, height: int, rgba: list[bytes], key: str, provenance: dict) -> bytes:

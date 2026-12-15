@@ -1,7 +1,7 @@
 # Symon-2B-Bit (`symon-2b-bit`)
 
 - **Status:** `engine_ready`
-- **Engine Family:** `training/engines/bitnet_158/`
+- **Engine Family:** `engine/training/bitnet_158/`
 - **Core Type:** Native 1.58-bit ternary {-1, 0, +1} causal LM
 - **Closest Reference Tier:** Symon First-Party 1.58-Bit Ternary Transformer (BitLinear)
 - **Training Sources:** DCLM / FineWeb-Edu + math/synthetic text + SFT/DPO pairs

@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from hooks.auth_crypto import (
+from engine.api.hooks.auth_crypto import (
     MIN_PASSWORD_LEN,
     hash_password,
     normalize_email,
@@ -30,7 +30,7 @@ from hooks.auth_crypto import (
     sha256_hex as _sha256_hex,
     verify_password,
 )
-from hooks.auth_schema import (
+from engine.api.hooks.auth_schema import (
     ADMIN_ONLY_SLUGS,
     INITIAL_ROUTES,
     INITIAL_USERS,
@@ -41,7 +41,9 @@ from hooks.auth_schema import (
     SETTING_CUSTOMER_CHAT_ENABLED,
     SETTING_DEFAULTS,
     AccessChangedError,
+    grant_admin_defaults,
     init_auth_db,
+    is_account_app_route,
     is_admin_only_route,
 )
 
@@ -488,6 +490,39 @@ class AuthAccessHook:
             }
 
     # --- Route Authorization ---
+    def gateway_account(self, token: str | None, slug: str) -> tuple[bool, int | None]:
+        """Validate each asset or action in one read, without building the account profile."""
+        if not token or not is_account_app_route(slug):
+            return False, None
+        with self._tx() as conn:
+            row = conn.execute(
+                """
+                SELECT a.user_id AS granted
+                FROM sessions s JOIN users u ON u.id = s.user_id
+                LEFT JOIN routes r ON r.slug = ? AND r.is_public = 0
+                LEFT JOIN user_route_access a ON a.route_id = r.id AND a.user_id = s.user_id
+                WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1
+                """,
+                (slug, _sha256_hex(token.strip()), time.time()),
+            ).fetchone()
+            return (True, row["granted"]) if row else (False, None)
+
+    def account_app_grants(self, user_id: int, session_id: int) -> set[str]:
+        """Read fresh, explicit, non-public grants for this exact active session."""
+        with self._tx() as conn:
+            rows = conn.execute(
+                """
+                SELECT r.slug
+                FROM sessions s JOIN users u ON u.id = s.user_id
+                JOIN user_route_access a ON a.user_id = u.id
+                JOIN routes r ON r.id = a.route_id
+                WHERE s.id = ? AND u.id = ? AND s.expires_at > ?
+                  AND u.active = 1 AND r.is_public = 0
+                """,
+                (session_id, user_id, time.time()),
+            )
+            return {r["slug"] for r in rows if not is_admin_only_route(r["slug"])}
+
     def check_route_access(self, route_path: str, user: dict[str, Any] | None) -> dict[str, Any]:
         slug = normalize_route_slug(route_path)
         # Hard server-side lock: owner/admin routes NEVER allow customers or non-admins
@@ -497,6 +532,13 @@ class AuthAccessHook:
             if user["role"] not in ("owner", "admin"):
                 return {"allowed": False, "status": 403, "reason": "admin_only_route", "route": slug}
             return {"allowed": True, "reason": "admin_role", "route": slug}
+
+        if is_account_app_route(slug):
+            if not user or not user.get("session_id"):
+                return {"allowed": False, "status": 401, "reason": "login_required", "route": slug}
+            if slug in self.account_app_grants(user["id"], user["session_id"]):
+                return {"allowed": True, "reason": "explicit_grant", "route": slug}
+            return {"allowed": False, "status": 403, "reason": "access_denied", "route": slug}
 
         # Match exact route or longest matching prefix in the routes table
         with self._tx() as conn:
@@ -532,7 +574,7 @@ class AuthAccessHook:
     def _format_user(self, conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
         grants = conn.execute(
             """
-            SELECT r.slug, r.name, r.target_url, r.is_public
+            SELECT r.slug, r.name, r.target_url, r.is_public, ura.route_id AS explicit_id
             FROM routes r
             LEFT JOIN user_route_access ura ON ura.route_id = r.id AND ura.user_id = ?
             WHERE r.is_public = 1 OR ura.user_id IS NOT NULL OR ? IN ('owner', 'admin')
@@ -540,6 +582,7 @@ class AuthAccessHook:
             """,
             (row["id"], row["role"]),
         ).fetchall()
+        is_admin = row["role"] in ("owner", "admin")
         explicit_ids = [
             int(r["route_id"])
             for r in conn.execute(
@@ -556,8 +599,10 @@ class AuthAccessHook:
             "password_updated_utc": row["password_updated_utc"],
             "route_ids": explicit_ids,
             "accessible_routes": [
-                dict(g) for g in grants
-                if row["role"] in ("owner", "admin") or not is_admin_only_route(g["slug"])
+                {k: g[k] for k in g.keys() if k != "explicit_id" and (k != "target_url" or is_admin)}
+                for g in grants
+                if (is_admin or not is_admin_only_route(g["slug"]))
+                and (not is_account_app_route(g["slug"]) or (g["explicit_id"] and not g["is_public"]))
             ],
         }
 
@@ -585,11 +630,7 @@ class AuthAccessHook:
                 raise ValueError(f"User already exists: {norm}") from exc
             uid = cur.lastrowid
             if role in ("owner", "admin"):
-                for r in conn.execute("SELECT id FROM routes").fetchall():
-                    conn.execute(
-                        "INSERT OR IGNORE INTO user_route_access (user_id, route_id) VALUES (?, ?)",
-                        (uid, r["id"]),
-                    )
+                grant_admin_defaults(conn, uid)
             conn.commit()
             row = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
             return self._format_user(conn, row)
@@ -605,11 +646,7 @@ class AuthAccessHook:
             new_active = int(active) if active is not None else row["active"]
             conn.execute("UPDATE users SET role = ?, active = ? WHERE id = ?", (new_role, new_active, user_id))
             if new_role in ("owner", "admin"):
-                for r in conn.execute("SELECT id FROM routes").fetchall():
-                    conn.execute(
-                        "INSERT OR IGNORE INTO user_route_access (user_id, route_id) VALUES (?, ?)",
-                        (user_id, r["id"]),
-                    )
+                grant_admin_defaults(conn, user_id)
             if not new_active:
                 conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
             conn.commit()
@@ -637,6 +674,15 @@ class AuthAccessHook:
         description: str = "",
     ) -> dict[str, Any]:
         norm = normalize_route_slug(slug)
+        if is_account_app_route(norm):
+            # Keep the standalone password-management CLI independent of pool modules.
+            from shared.app_ids import APP_ID, LOCAL_IDS
+
+            app_id = norm.removeprefix("/apps/")
+            if not APP_ID.fullmatch(app_id) or app_id in LOCAL_IDS:
+                raise ValueError("Invalid or reserved browser app ID.")
+            if is_public or target_url.strip():
+                raise ValueError("Account applications require a private grant and no target URL.")
         if is_public and is_admin_only_route(norm):
             raise ValueError("Administrator-only routes cannot be made public.")
         now = datetime.now(timezone.utc).isoformat()
@@ -652,11 +698,11 @@ class AuthAccessHook:
             except sqlite3.IntegrityError as exc:
                 raise ValueError(f"Route already exists: {norm}") from exc
             rid = cur.lastrowid
-            # Auto-grant owners & admins access to newly created routes
-            for u in conn.execute("SELECT id FROM users WHERE role IN ('owner', 'admin')").fetchall():
+            if not is_account_app_route(norm):
                 conn.execute(
-                    "INSERT OR IGNORE INTO user_route_access (user_id, route_id) VALUES (?, ?)",
-                    (u["id"], rid),
+                    "INSERT OR IGNORE INTO user_route_access (user_id, route_id) "
+                    "SELECT id, ? FROM users WHERE role IN ('owner', 'admin')",
+                    (rid,),
                 )
             conn.commit()
             row = conn.execute("SELECT * FROM routes WHERE id = ?", (rid,)).fetchone()
@@ -677,6 +723,8 @@ class AuthAccessHook:
             row = conn.execute("SELECT * FROM routes WHERE id = ?", (route_id,)).fetchone()
             if not row:
                 raise KeyError(f"Route not found: {route_id}")
+            if is_account_app_route(row["slug"]) and (is_public or (target_url or "").strip()):
+                raise ValueError("Account applications require a private grant and no target URL.")
             if is_public is True and is_admin_only_route(row["slug"]):
                 raise ValueError("Administrator-only routes cannot be made public.")
             conn.execute(
@@ -726,8 +774,8 @@ class AuthAccessHook:
             user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
             if user is None:
                 raise KeyError(f"User not found: {user_id}")
-            if not user["active"] or user["role"] in ("owner", "admin"):
-                raise ValueError("Route grants can only be edited for active non-admin accounts.")
+            if not user["active"]:
+                raise ValueError("Route grants can only be edited for active accounts.")
 
             # Validate the entire review against current state before changing any row.
             for change in changes:
@@ -735,6 +783,8 @@ class AuthAccessHook:
                 route = conn.execute("SELECT * FROM routes WHERE id = ?", (rid,)).fetchone()
                 if route is None:
                     raise KeyError(f"Route not found: {rid}")
+                if user["role"] in ("owner", "admin") and not is_account_app_route(route["slug"]):
+                    raise ValueError("Only individual app grants can be edited for administrators.")
                 if is_admin_only_route(route["slug"]) or route["is_public"]:
                     raise ValueError(f"Access to {route['slug']} is set by its policy, not a user grant.")
                 previous = conn.execute(

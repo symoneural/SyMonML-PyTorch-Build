@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 PRETRAIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ENGINE_DIR="$(cd "${PRETRAIN_DIR}/../../engines/transformer_torch" && pwd)"
+ENGINE_DIR="$(cd "${PRETRAIN_DIR}/../../../engine/training/transformer_torch" && pwd)"
 cd "$ENGINE_DIR"
 source "$ENGINE_DIR/env.sh"
 ensure_env bin 10400

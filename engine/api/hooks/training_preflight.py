@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from hooks.training_catalog import (
+from engine.api.hooks.training_catalog import (
     BASE_CKPT_REL,
     BASE_CKPT_SHA256,
     FROZEN_SPLIT_DIGEST_REL,

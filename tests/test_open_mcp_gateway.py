@@ -25,17 +25,17 @@ from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 API_DIR = REPO_ROOT / "engine" / "api"
-if str(API_DIR) not in sys.path:
-    sys.path.insert(0, str(API_DIR))
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
-from hooks.auth_hook import AuthAccessHook  # noqa: E402
-from hooks.billing_hook import BillingLedgerHook  # noqa: E402
-from hooks.open_mcp_gateway import (  # noqa: E402
+from engine.api.hooks.auth_hook import AuthAccessHook  # noqa: E402
+from engine.api.hooks.billing_hook import BillingLedgerHook  # noqa: E402
+from engine.api.hooks.open_mcp_gateway import (  # noqa: E402
     OpenMcpGateway,
     is_safe_public_url,
     sanitize_external_content,
 )
-from hooks.open_mcp_orchestrator import (  # noqa: E402
+from engine.api.hooks.open_mcp_orchestrator import (  # noqa: E402
     parse_model_tool_calls,
     run_model_controlled_mcp,
     select_candidate_tools,
@@ -273,8 +273,8 @@ class OpenMcpAdminApiTests(unittest.TestCase):
         os.environ["SYMON_OPEN_MCP_REGISTRY"] = str(tmp / "reg.json")
         os.environ["SYMON_OPEN_MCP_CACHE_DB"] = str(tmp / "cache.sqlite3")
 
-        import hooks.open_mcp_gateway as gw_mod  # noqa: E402
-        import app as api_module  # noqa: E402
+        import engine.api.hooks.open_mcp_gateway as gw_mod  # noqa: E402
+        from engine.api import app as api_module  # noqa: E402
 
         self.gw_mod = gw_mod
         self.api_module = api_module
@@ -361,7 +361,7 @@ class OpenMcpAdminApiTests(unittest.TestCase):
             owner.close()
 
     def test_intent_filtering_sigil_isolation_and_reasoning_budgets(self) -> None:
-        from hooks.cpp_openweight import _prepare_chat_body
+        from engine.api.hooks.cpp_openweight import _prepare_chat_body
 
         gw = self.api_module.get_open_mcp_gateway()
         # Prose slashes and ISO dates should NOT hijack casual chat into Open MCP tool passes
@@ -395,23 +395,52 @@ class OpenMcpAdminApiTests(unittest.TestCase):
         self.assertIsNotNone(res["direct_response"])
 
         # Explicit per-tier reasoning_budget_tokens prevents global 192-token truncation in Ultra/High/Moderate
+        # while omitted reasoning routes adaptively (0 for trivial prompts, >=448 for genuine multi-step tasks).
         b_off = _prepare_chat_body({"messages": [{"role": "user", "content": "Hi"}], "reasoning_enabled": False}, stream=False)
         b_mod = _prepare_chat_body({"messages": [{"role": "user", "content": "Hi"}], "reasoning_enabled": True, "reasoning_effort": "moderate", "studio_mode": "sigil"}, stream=False)
         b_ultra = _prepare_chat_body({"messages": [{"role": "user", "content": "Hi"}], "reasoning_enabled": True, "reasoning_effort": "ultra", "studio_mode": "code"}, stream=False)
-        b_default = _prepare_chat_body({"messages": [{"role": "user", "content": "Hi"}]}, stream=False)
+        b_default_simple = _prepare_chat_body({"messages": [{"role": "user", "content": "Hi"}]}, stream=False)
+        b_default_complex = _prepare_chat_body(
+            {"messages": [{"role": "user", "content": "Prove step by step why merge sort has O(n log n) time complexity and implement it."}]},
+            stream=False,
+        )
         self.assertEqual(b_off["reasoning_budget_tokens"], 0)
         self.assertEqual(b_mod["reasoning_budget_tokens"], 448)
         self.assertEqual(b_ultra["reasoning_budget_tokens"], 1408)
-        self.assertEqual(b_default["reasoning_budget_tokens"], 448)
-        self.assertGreaterEqual(b_default["max_tokens"], 2560)
-        self.assertAlmostEqual(b_default["temperature"], 0.45, places=2)
+        self.assertEqual(b_default_simple["reasoning_budget_tokens"], 0)
+        self.assertEqual(b_default_complex["reasoning_budget_tokens"], 448)
+        self.assertGreaterEqual(b_default_simple["max_tokens"], 2560)
+        self.assertAlmostEqual(b_default_simple["temperature"], 0.45, places=2)
         self.assertGreater(b_ultra["max_tokens"], b_ultra["reasoning_budget_tokens"] + 1500)
         self.assertIn("Unified Capabilities Policy:", b_mod["messages"][0]["content"])
         self.assertIn("Sigil Studio Mode & SVGs:", b_mod["messages"][0]["content"])
         self.assertIn("Code Mode & Interactive Artifacts:", b_ultra["messages"][0]["content"])
 
+        # Omitted reasoning on simple non-tool prompt (with hint keyword triggering Phase 1) reuses direct answer
+        calls_omitted: list[dict] = []
+        res_omitted = run_model_controlled_mcp(
+            {"messages": [{"role": "user", "content": "Search for Rust docs on ownership"}], "stream": True},
+            llm_complete_fn=lambda p: (calls_omitted.append(p) or fake_direct(p)),
+            studio_mode="code",
+            gateway=gw,
+        )
+        self.assertEqual(len(calls_omitted), 1)
+        self.assertIsNotNone(res_omitted["direct_response"])
+
+        # Omitted reasoning on complex prompt caps Phase 1 tool selection tightly to 256 tokens
+        calls_complex: list[dict] = []
+        res_complex = run_model_controlled_mcp(
+            {"messages": [{"role": "user", "content": "Search Rust docs and prove step by step how lifetime variance affects concurrency."}], "stream": True},
+            llm_complete_fn=lambda p: (calls_complex.append(p) or fake_direct(p)),
+            studio_mode="code",
+            gateway=gw,
+        )
+        self.assertEqual(len(calls_complex), 1)
+        self.assertLessEqual(calls_complex[0]["max_tokens"], 256)
+        self.assertIsNone(res_complex["direct_response"])
+
     def test_ios_client_alias_and_privacy_mode_normalization(self) -> None:
-        from hooks.open_mcp_gateway import normalize_privacy_mode
+        from engine.api.hooks.open_mcp_gateway import normalize_privacy_mode
 
         self.assertEqual(normalize_privacy_mode("strict_local"), "zero_egress")
         self.assertEqual(normalize_privacy_mode("anonymous"), "direct_web")
