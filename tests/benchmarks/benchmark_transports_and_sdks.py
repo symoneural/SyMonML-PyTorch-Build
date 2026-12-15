@@ -41,7 +41,6 @@ from bridges.sdks.python.symon_sdk import SymonPythonClient  # noqa: E402
 from engine.api.hooks.context_json import concise_system_context  # noqa: E402
 from engine.api.hooks.cpp_stdio_client import StdioEngineClient  # noqa: E402
 from engine.api.hooks.mcp_stdio_client import StdioMcpClient  # noqa: E402
-from shared.ipc import StdioAsgiProxyClient  # noqa: E402
 
 LLAMA_BIN = "/home/google/SymonStack/engine/cpp/build/bin/llama-server"
 LLAMA_LIB = "/home/google/SymonStack/engine/cpp/build/bin"

@@ -17,7 +17,6 @@ _ENGINE_TORCH = str(Path(__file__).resolve().parents[2] / "engine" / "training" 
 if _ENGINE_TORCH not in sys.path:
     sys.path.insert(0, _ENGINE_TORCH)
 
-from config_322m import ModelConfig
 from transformer_322m import ModernTransformerLM
 
 

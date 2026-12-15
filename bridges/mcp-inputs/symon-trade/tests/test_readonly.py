@@ -12,7 +12,6 @@ import asyncio
 import json
 import os
 
-import pytest
 
 # Ensure the default (read-only) release is under test regardless of ambient env.
 os.environ.pop("SYMON_TRADE_RELEASE", None)

@@ -13,7 +13,6 @@ from engine.app.streamer.guide import (
     apply_filter,
     catalogue,
     filter_from_question,
-    status,
     unit_state,
 )
 

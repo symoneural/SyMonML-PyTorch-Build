@@ -20,8 +20,6 @@ import tempfile
 import threading
 import time
 import unittest
-import urllib.error
-import urllib.request
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace

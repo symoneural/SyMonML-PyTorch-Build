@@ -9,6 +9,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 STACK_ROOT = Path(__file__).resolve().parents[2]
 PORTAL_DIR = STACK_ROOT / "portal"
@@ -70,6 +71,21 @@ def set_local_transport(mode: str, *, updated_by: str = "admin") -> dict[str, An
         tmp.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, STATE_PATH)
     return doc
+
+
+def proxy_check_auth(client: Any, route_slug: str, headers: list[tuple[str, str]]) -> int:
+    """Shared auth-check helper used by both stdio and AF_UNIX ASGI proxy clients."""
+    try:
+        status, _hdrs, _body = client.request_bytes(
+            method="GET",
+            path="/api/auth/check",
+            query_string=f"route={quote(route_slug, safe='/')}",
+            headers=headers,
+            timeout=8.0,
+        )
+        return status
+    except Exception:
+        return 401
 
 
 def transport_status() -> dict[str, Any]:

@@ -173,7 +173,7 @@ from .config import Settings, load_settings
 from .connectors.base import ConnectorError
 from .jobs import TERMINAL_STATES, JobJournal, JobStore
 from .pipeline import run_job
-from .spotify import OwnershipStore, SpotifyAuthError, SpotifyClient, TokenStore
+from .connectors.spotify import OwnershipStore, SpotifyAuthError, SpotifyClient, TokenStore
 from .symon_client import SymonClient
 
 # Open without an account: the UI shell, health, the account login/signup

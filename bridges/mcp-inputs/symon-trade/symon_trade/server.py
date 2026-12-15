@@ -37,7 +37,7 @@ from mcp.types import ToolAnnotations
 from . import handshake as hs
 from .auth.session import AuthSession
 from .config import Settings
-from .endpoints import ENDPOINTS, by_name
+from .endpoints import by_name
 from .formatting import ResponseFormat, to_json
 from .kalshi_client import KalshiAPIError, KalshiClient
 

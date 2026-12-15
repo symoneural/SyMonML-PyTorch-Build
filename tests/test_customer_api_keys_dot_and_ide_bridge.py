@@ -15,7 +15,6 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 API_DIR = REPO_ROOT / "engine" / "api"
@@ -33,7 +32,7 @@ os.environ["SYMON_IDE_DB"] = str(Path(_TMP.name) / "ide.sqlite3")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from engine.api.hooks.auth_hook import AuthAccessHook, SETTING_CUSTOMER_CHAT_ENABLED  # noqa: E402
+from engine.api.hooks.auth_hook import AuthAccessHook
 from engine.api.hooks.billing_hook import BillingLedgerHook  # noqa: E402
 from engine.api.hooks.dot_hook import DotHook  # noqa: E402
 from engine.api.hooks.ide_hook import IdeBridgeHook  # noqa: E402

@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from symoneural_dj.app import create_app
-from symoneural_dj.spotify import TokenStore
+from symoneural_dj.connectors.spotify import TokenStore
 
 from conftest import DJ_TOKEN, FakeSpotify, FakeSymon, fresh_entry
 

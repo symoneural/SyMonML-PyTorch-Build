@@ -15,7 +15,7 @@ from . import httpclient
 from . import cover
 from .jobs import TERMINAL_STATES, Job, JobJournal
 from .matching import pick_track
-from .spotify import SpotifyAuthError, SpotifyClient
+from .connectors.spotify import SpotifyAuthError, SpotifyClient
 from .symon_client import _SYSTEM_PROMPT, PlaylistGenerationError, SymonClient
 
 

@@ -70,7 +70,6 @@ Return to the front door: [PROJECT-MAP.md](../../PROJECT-MAP.md).
 | [training/evals/README.md](../../training/evals/README.md) | 675 B |  |
 | [training/hwinfo.txt](../../training/hwinfo.txt) | 5.2 KiB |  |
 | [training/registry.json](../../training/registry.json) | 8.5 KiB |  |
-| [training/requirements.txt](../../training/requirements.txt) | 167 B |  |
 | [training/sync_artifacts.sh](../../training/sync_artifacts.sh) | 14.7 KiB | MinIO S3 + rclone symoncloud sync/verify CLI |
 | [training/test_all.py](../../training/test_all.py) | 19.6 KiB |  |
 

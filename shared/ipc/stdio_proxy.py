@@ -11,16 +11,16 @@ import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
-from .transport_state import API_STDIO_SCRIPT, MCP_STDIO_SCRIPT, STACK_ROOT, resolve_symon_python
+from .transport_state import API_STDIO_SCRIPT, MCP_STDIO_SCRIPT, STACK_ROOT, proxy_check_auth, resolve_symon_python
 
 
 class StdioAsgiProxyClient:
     """Thread-safe persistent NDJSON ASGI client over stdin/stdout pipes."""
 
-    def __init__(self, script_path: Path = API_STDIO_SCRIPT) -> None:
+    def __init__(self, script_path: Path = API_STDIO_SCRIPT, python_exe: str | None = None) -> None:
         self.script_path = Path(script_path)
+        self.python_exe = python_exe
         self._lock = threading.RLock()
         self._write_lock = threading.Lock()
         self._proc: subprocess.Popen[str] | None = None
@@ -45,7 +45,7 @@ class StdioAsgiProxyClient:
 
             ready_q: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=1)
             proc = subprocess.Popen(
-                [resolve_symon_python(), "-u", str(self.script_path)],
+                [self.python_exe or resolve_symon_python(), "-u", str(self.script_path)],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -188,17 +188,7 @@ class StdioAsgiProxyClient:
         return status, hdrs, b"".join(it)
 
     def check_auth(self, route_slug: str, headers: list[tuple[str, str]]) -> int:
-        try:
-            status, _hdrs, _body = self.request_bytes(
-                method="GET",
-                path="/api/auth/check",
-                query_string=f"route={quote(route_slug, safe='/')}",
-                headers=headers,
-                timeout=8.0,
-            )
-            return status
-        except Exception:
-            return 401
+        return proxy_check_auth(self, route_slug, headers)
 
     def close(self) -> None:
         with self._lock:
@@ -225,8 +215,9 @@ class StdioAsgiProxyClient:
 class StdioMcpProxyClient:
     """Thread-safe persistent JSON-RPC 2.0 client to `bridges/mcp-outputs/symon-mcp/stdio_server.py`."""
 
-    def __init__(self, script_path: Path = MCP_STDIO_SCRIPT) -> None:
+    def __init__(self, script_path: Path = MCP_STDIO_SCRIPT, python_exe: str | None = None) -> None:
         self.script_path = Path(script_path)
+        self.python_exe = python_exe
         self._lock = threading.RLock()
         self._write_lock = threading.Lock()
         self._proc: subprocess.Popen[str] | None = None
@@ -246,7 +237,7 @@ class StdioMcpProxyClient:
             env.setdefault("PYTHONUNBUFFERED", "1")
             env["SYMON_LOCAL_TRANSPORT"] = "stdio"
             proc = subprocess.Popen(
-                [resolve_symon_python(), "-u", str(self.script_path)],
+                [self.python_exe or resolve_symon_python(), "-u", str(self.script_path)],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -317,6 +308,17 @@ class StdioMcpProxyClient:
             return msg
         finally:
             self._pending.pop(req_id, None)
+
+    def call(self, method: str, params: dict[str, Any] | None = None, timeout: float = 10.0) -> dict[str, Any]:
+        self.ensure_started(timeout=min(5.0, timeout))
+        return self._rpc(method, params, timeout=timeout)
+
+    def list_tools(self, timeout: float = 5.0) -> list[dict[str, Any]]:
+        res = self.call("tools/list", {}, timeout=timeout)
+        return list(((res.get("result") or {}).get("tools")) or [])
+
+    def call_tool(self, name: str, arguments: dict[str, Any] | None = None, timeout: float = 30.0) -> dict[str, Any]:
+        return self.call("tools/call", {"name": name, "arguments": arguments or {}}, timeout=timeout)
 
     def handle_http_surface(self, target_path: str, method: str, body: bytes | None) -> tuple[int, dict[str, Any]]:
         self.ensure_started()

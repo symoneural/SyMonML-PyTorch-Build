@@ -75,7 +75,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import codecs, hls_crypto, safefetch
+from . import codecs, safefetch
 from .codecs import (
     AUDIO_CODECS,
     PLAYABLE_AUDIO,
@@ -94,7 +94,6 @@ from .codecs import (
 )
 from .hls_crypto import (
     MAX_SEGMENT_BYTES,
-    OPENSSL,
     StreamerBusy,
     StreamerError,
     aes_cbc_decrypt as _aes_cbc_decrypt,
@@ -103,7 +102,7 @@ from .hls_crypto import (
     segment_iv as _segment_iv,
     strip_pkcs7 as _strip_pkcs7,
 )
-from .m3u import HlsKey, HlsPlaylist, HlsSegment, parse_hls
+from .m3u import HlsKey, HlsPlaylist, parse_hls
 from .safefetch import BlockedURL, FetchError, Policy, Scrubber
 
 log = logging.getLogger("symoneural.streamer")
@@ -123,14 +122,6 @@ SEGMENT_RE = re.compile(r"^s[0-9]{1,6}\.(ts|m4s)$")
 
 FFMPEG = shutil.which("ffmpeg")
 REPAIR_MODE = (os.environ.get("SYMONEURAL_STREAMER_REPAIR") or "auto").strip().lower()
-
-
-def _nvenc_available() -> bool:
-    return codecs.nvenc_available(FFMPEG)
-
-
-def _vram_free_mib() -> int | None:
-    return codecs.vram_free_mib()
 
 
 def _may_use_video_engine() -> bool:

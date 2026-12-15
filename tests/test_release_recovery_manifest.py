@@ -8,7 +8,6 @@ Safety guarantees:
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
@@ -26,10 +25,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from shared.release_manifest import (  # noqa: E402
+from shared.release_manifest import (
     MANIFEST_FILENAME,
     LIVE_PRODUCTION_ROOT,
-    collect_managed_files,
     sha256_file,
 )
 

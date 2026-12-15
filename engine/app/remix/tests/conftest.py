@@ -11,7 +11,7 @@ import pytest
 
 from symoneural_dj.config import Settings
 from symoneural_dj.jobs import Job
-from symoneural_dj.spotify import SpotifyClient, TokenStore
+from symoneural_dj.connectors.spotify import SpotifyClient, TokenStore
 
 DJ_TOKEN = "test-dj-token"
 AUTH_HEADER = {"Authorization": f"Bearer {DJ_TOKEN}"}

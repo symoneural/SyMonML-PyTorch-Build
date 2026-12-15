@@ -263,14 +263,6 @@ def _customer_chat_status_payload() -> dict[str, Any]:
     return system_and_models.customer_chat_status_payload(_RUNTIME)
 
 
-def _infer_catalog_model_id(raw: str | None) -> str:
-    return system_and_models.infer_catalog_model_id(_RUNTIME, raw)
-
-
-def _has_servable_runtime(model_id: str) -> bool:
-    return system_and_models.has_servable_runtime(model_id)
-
-
 def _enforce_model_activation(requested: str | None, *, require_servable: bool = False) -> str:
     return system_and_models.enforce_model_activation(_RUNTIME, requested, require_servable=require_servable)
 

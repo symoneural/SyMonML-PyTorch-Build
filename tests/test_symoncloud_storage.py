@@ -8,7 +8,6 @@ and unified iOS portfolio installer preflight (`scripts/install_ios_portfolio.sh
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import tempfile

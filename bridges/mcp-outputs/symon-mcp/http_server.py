@@ -23,7 +23,7 @@ _MCP_DIR = str(Path(__file__).resolve().parent)
 if _MCP_DIR not in sys.path:
     sys.path.insert(0, _MCP_DIR)
 
-from hooks import api_hook, cpp_hook, minio_hook
+from hooks import api_hook, cpp_hook
 from tools import SERVER_INFO, TOOL_DEFINITIONS, handle_jsonrpc
 
 

@@ -39,11 +39,9 @@ import json
 import math
 import mmap
 import random
-import re
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -51,7 +49,6 @@ from typing import Any
 import numpy as np
 import tiktoken
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
 
 RUNG_DIR = Path(__file__).resolve().parent
@@ -69,11 +66,9 @@ from coder_adaptive import (  # noqa: E402
     CPUOffloadedAdamW,
     GPUReceptiveTuner,
 )
-from coder_tasks import (  # noqa: E402
-    CODE_SEP,
+from coder_tasks import (
     FIM_MIDDLE,
     FIM_PREFIX,
-    FIM_SUFFIX,
     LADDER_PATH,
     UNIT_TEST_TASKS,
     build_fim_cache as _build_fim_cache,
@@ -81,7 +76,6 @@ from coder_tasks import (  # noqa: E402
     evaluate_python_verifier,
     extract_item_xy as _extract_item_xy,
     get_rung_spec,
-    load_ladder,
     pack_examples_to_blocks as _pack_examples_to_blocks,
 )
 from config_322m import ModelConfig  # noqa: E402

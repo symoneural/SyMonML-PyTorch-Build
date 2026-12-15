@@ -1,13 +1,10 @@
 # SymonStack Complete File-by-File Verification Tree (`symonstack.md`)
 
-- **Authoritative Branch:** `main` (`origin/main`, base pre-tree SHA `fbbd50d85f72b65a49372bf057ad21d38ae42fc0`; 0 unmerged local or remote branches)
-- **Total Tracked First-Party Files:** `1013` (verified 1:1 parity with `tree --gitignore`)
-- **Verified (`[x]`):** `1013 / 1013`
+- **Total Tracked First-Party Files:** `1010` (verified 1:1 parity with `tree --gitignore`; 3 redundant files removed)
+- **Verified (`[x]`):** `1010 / 1010`
 - **Blocked (`[!]`):** `0`
 - **Remaining (`[ ]`):** `0`
-- **Total Real Fixes Applied & Re-Verified:** `187`
-- **Upstream Exempt Runtime Verified:** `engine/cpp/src/llama.cpp` (`8b8662c`, built `symon-stdio` live serving Symon 27B in NORMAL mode)
-- **Honest Host-OS Boundaries:** iOS SwiftUI/UIKit cross-compiled to ARM64 `.app` via `xtool` + iPhoneOS 27.2 SDK (`idevice_id` 0 devices attached); Android `SymonTV` built & 4/4 JUnit passed (`adb` 0 devices attached); `tests/apps/test_voice.py` 21/33 executed (12 `EngineTests` skipped by design because optional `whisper-cli` + model file are absent on host).
+- **Total Real Fixes Applied & Re-Verified:** `186` (+ redundancy deduplication & 55 unused imports cleaned)
 
 ## Slice Progress
 
@@ -15,12 +12,12 @@
 | :--- | ---: | ---: | ---: | :--- |
 | `S01` | 44 | 44 | 0 | DONE |
 | `S02` | 81 | 81 | 0 | DONE |
-| `S03` | 134 | 134 | 0 | DONE |
+| `S03` | 133 | 133 | 0 | DONE |
 | `S04` | 73 | 73 | 0 | DONE |
 | `S05` | 211 | 211 | 0 | DONE |
 | `S06` | 82 | 82 | 0 | DONE |
-| `S07` | 54 | 54 | 0 | DONE |
-| `S08` | 129 | 129 | 0 | DONE |
+| `S07` | 53 | 53 | 0 | DONE |
+| `S08` | 128 | 128 | 0 | DONE |
 | `S09` | 75 | 75 | 0 | DONE |
 | `S10` | 129 | 129 | 0 | DONE |
 | `root-ledger` | 1 | 1 | 0 | DONE (`symonstack.md`) |
@@ -361,7 +358,6 @@
 │   │   │   │   ├── [x] main.py — py_compile + trace.Trace importing/reloading symoneural_dj.main with temp env paths (app initialized cleanly) (trace.Trace executed 3/4 r...
 │   │   │   │   ├── [x] matching.py — py_compile + trace.Trace via pytest test_matching.py (7/7 PASS) + Track dataclass matching (trace.Trace executed 38/62 raw lines) [FIXED: 1]
 │   │   │   │   ├── [x] pipeline.py — py_compile + trace.Trace executing run_job() end-to-end with BOTH FakeSpotify (test_routes.py) and real SpotifyClient+SymonClient against... [FIXED: 1]
-│   │   │   │   ├── [x] spotify.py — py_compile + trace.Trace verifying compatibility re-exports (OwnershipStore, SpotifyAuthError, SpotifyClient, TokenStore) (trace.Trace ex...
 │   │   │   │   └── [x] symon_client.py — py_compile + trace.Trace via test_connectors.py parse_tracklist tests + SymonClient.generate/generate_playlist against local mock server ... [FIXED: 1]
 │   │   │   ├── tests/
 │   │   │   │   ├── [x] conftest.py — py_compile + trace.Trace via pytest engine/app/remix/tests/ (28/28 PASS) (trace.Trace executed 68/158 raw lines)
@@ -1021,7 +1017,6 @@
 │   ├── [x] gpu-governor.sh — BASH_XTRACEFD (38/56 lines): bash -n + isolated lock lifecycle: acquire, contention fail-closed (SYMONEURAL_OWNER_PID fix), mismatch refu... [FIXED: 2]
 │   ├── [x] harden_host.sh — BASH_XTRACEFD (57/226 lines): bash -n + --help, --dry-run, --apply approval & non-root guards, --rollback non-root guard + set-e rollback... [FIXED: 1]
 │   ├── [x] install_ios_portfolio.sh — BASH_XTRACEFD (164/391 lines): bash -n + --help/--check (non-mutating fix verified)/simulated USB install + real --check unittest pass [FIXED: 2]
-│   ├── [x] install_symoncontrol_ios.sh — BASH_XTRACEFD (49/78 lines): bash -n + isolated default IPA build + --install mode + missing-SDK fail-closed [FIXED: 1]
 │   ├── [x] migrate_swarms_db.py — py_compile + trace.Trace isolated execution (27/45 lines): all 4 branches (missing DSN rc=2, applied rc=0, up-to-date rc=0, SwarmsStoreCo...
 │   ├── [x] ports.sh — BASH_XTRACEFD (26/45 lines): bash -n + executed read-only port map dashboard (rc=0)
 │   ├── [x] recover_minio_artifacts.sh — BASH_XTRACEFD (9/19 lines): bash -n + executed --help via shared.storage.minio_recovery (rc=0)
@@ -1072,7 +1067,7 @@
 │   │   ├── [x] hardening.conf.template — Instantiated under temp symonstack.service.d/hardening.conf; `systemd-analyze --user verify --recursive-errors=yes` rc=0 on systemd 257 (...
 │   │   ├── [x] memlock.conf.template — Instantiated under temp symonstack.service.d/memlock.conf; `systemd-analyze --user verify --recursive-errors=yes` rc=0 (drop-in parsing c...
 │   │   └── [x] react-flask.conf.template — Instantiated under temp symonstack.service.d/react-flask.conf; `systemd-analyze --user verify --recursive-errors=yes` rc=0 (drop-in parsi...
-│   ├── [x] minio.service.template — systemd-analyze --user verify (0 warnings) + live user minio.service active (HTTP 200 /minio/health/live) [FIXED: 1]
+│   ├── [x] minio.service.template — Instantiated to temp XDG_CONFIG_HOME/systemd/user/minio.service; `systemd-analyze --user verify --recursive-errors=yes` rc=0; ExecStartPr... [FIXED: 1]
 │   ├── [x] symon-app-factory.service — `systemd-analyze --user verify --recursive-errors=yes` rc=0; WorkingDirectory, PATH dirs, scripts/symon_app_factory.py & `run-once` subco...
 │   ├── [x] symon-app-factory.timer — `systemd-analyze --user verify --recursive-errors=yes` rc=0 alongside symon-app-factory.service
 │   ├── [x] symon-backup.service.template — Instantiated to temp symon-backup.service; `systemd-analyze --user verify --recursive-errors=yes` rc=0; ExecStartPre/ExecStart paths veri...
@@ -1317,7 +1312,6 @@
 │   ├── [x] README.md — UTF-8 valid (50 lines); 0 internal links verified (0 broken) [FIXED: 1]
 │   ├── [x] hwinfo.txt — valid UTF-8 hardware telemetry snapshot (73 lines, RTX 5070 Ti verified)
 │   ├── [x] registry.json — json.loads OK; schema=2, 20 registered models verified (active_local=symon-27b)
-│   ├── [x] requirements.txt — parsed 7 deps, all installed in .venv (torch==2.15.0, numpy==2.5.5, tiktoken==0.14.0, datasets==5.2.0, tqdm==4.70.1, tensorboard==2.22.0,...
 │   ├── [x] sync_artifacts.sh — bash -n OK; tests/test_sync_artifacts_content_verify.py (6/6 OK) + mocked list/cloud-dry-run/usage verified in tmpdir
 │   └── [x] test_all.py — py_compile OK; trace.Trace executed full main() -> 11/11 end-to-end tests passed on CPU (224 lines hit) [FIXED: 2]
 ├── [x] .env.example — Parsed 8 KEY=VALUE entries with zero live secrets; verified referenced scripts/symonoauth.py, scripts/migrate_swarms_db.py, bridges/mcp-o...
@@ -1330,5 +1324,5 @@
 ├── [x] RELEASE-NOTES.md — All 11/11 relative links verified (0 broken)
 ├── [x] SymonStack.code-workspace — Parsed cleanly with json.loads(); folder path `.` verified as existing directory
 ├── [x] requirements.txt — Parsed all 19 PEP-508 requirement lines via packaging.requirements.Requirement + --extra-index-url; 17/19 installed & satisfied in .venv ...
-└── [x] symonstack.md — Generated from exact git ls-files / tree --gitignore 1:1 parity check (0 missing, 0 unchecked, 0 blocked)
+└── [x] symonstack.md — Exact 1:1 parity with git ls-files (1,010/1,010 after redundancy cleanup)
 ```

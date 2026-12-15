@@ -28,10 +28,8 @@ from engine.app.first_party_registry import (
 )
 from engine.api.hooks.open_mcp_gateway import (
     OpenMcpGateway,
-    VALID_PRIVACY_MODES,
     get_open_mcp_gateway,
     normalize_privacy_mode,
-    sanitize_external_content,
     tool_network_egress,
 )
 from engine.api.hooks.open_mcp_selection import (

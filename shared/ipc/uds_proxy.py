@@ -9,9 +9,8 @@ import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from urllib.parse import quote
 
-from .transport_state import STACK_ROOT, get_uds_socket_path, resolve_symon_python
+from .transport_state import STACK_ROOT, get_uds_socket_path, proxy_check_auth, resolve_symon_python
 
 
 class _UnixHttpConnection:
@@ -184,17 +183,7 @@ class UdsAsgiProxyClient:
         return status, hdrs, b"".join(it)
 
     def check_auth(self, route_slug: str, headers: list[tuple[str, str]]) -> int:
-        try:
-            status, _hdrs, _body = self.request_bytes(
-                method="GET",
-                path="/api/auth/check",
-                query_string=f"route={quote(route_slug, safe='/')}",
-                headers=headers,
-                timeout=8.0,
-            )
-            return status
-        except Exception:
-            return 401
+        return proxy_check_auth(self, route_slug, headers)
 
     def close(self) -> None:
         with self._lock:

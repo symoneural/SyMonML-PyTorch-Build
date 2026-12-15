@@ -17,13 +17,10 @@ modules + AdamW + isolated tmpdirs. The test suite proves:
 """
 from __future__ import annotations
 
-import io
-import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 import torch

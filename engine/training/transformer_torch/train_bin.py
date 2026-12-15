@@ -47,7 +47,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 import ckpt_io
-from ckpt_io import REQUIRED_CKPT_KEYS, capture_rng_state, restore_rng_state
+from ckpt_io import restore_rng_state
 from config_322m import ModelConfig, TrainConfig
 from transformer_322m import ModernTransformerLM
 

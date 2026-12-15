@@ -48,8 +48,10 @@ if __package__:
 else:
     import steps as derivation_steps
     import symbolic
-from sympy.parsing.sympy_parser import (  # Keep the parser direct until we wrap it
-    parse_expr, standard_transformations, implicit_multiplication_application, convert_xor
+from sympy.parsing.sympy_parser import (
+    parse_expr,
+    standard_transformations,
+    convert_xor,
 )
 
 REQUEST_SCHEMA_ID = "ravencalc/request/v1"

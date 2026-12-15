@@ -26,12 +26,12 @@ from engine.api.hooks.chat_guard import (
 from engine.api.hooks.context_json import concise_system_context
 # TEMP-SCAFFOLD(owner=inference-api, exit=remove legacy /v1/completions fallback when 322M/mock tests move to /v1/chat/completions) [TS-01]
 from engine.api.hooks.cpp_hook import (
+    _use_stdio_inference,
     cpp_chat_completion as legacy_cpp_chat_completion,
     cpp_chat_completion_stream as legacy_cpp_chat_completion_stream,
     cpp_models,
 )
 from engine.api.hooks.cpp_stdio_client import get_stdio_engine
-from engine.api.hooks.transport_switch import get_local_transport
 
 OPENWEIGHT_MODEL_HINTS = (
     "symon-27b",
@@ -318,16 +318,6 @@ def resolve_request_reasoning(payload: dict[str, Any]) -> dict[str, Any]:
         "enable_thinking": bool((body.get("chat_template_kwargs") or {}).get("enable_thinking")),
         "max_tokens": int(body["max_tokens"]),
     }
-
-
-def _use_stdio_inference() -> bool:
-    explicit_http = os.environ.get("CPP_BASE_URL", "").strip()
-    if explicit_http.startswith(("http://", "https://")):
-        return False
-    if getattr(urllib.request.urlopen, "__module__", "") != "urllib.request":
-        return False
-    # Hybrid `uds` keeps native C++/CUDA inference on pure stdio while Portal<->API uses AF_UNIX.
-    return get_local_transport() != "http"
 
 
 def _openweight_chat_completion(payload: dict[str, Any]) -> dict[str, Any]:

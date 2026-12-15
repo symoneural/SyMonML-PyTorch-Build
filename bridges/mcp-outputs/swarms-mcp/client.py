@@ -38,21 +38,6 @@ def resolve_api_url(explicit_url: str | None = None) -> str:
     return url
 
 
-def resolve_api_token(explicit_token: str | None = None) -> str:
-    if explicit_token is not None:
-        tok = explicit_token.strip()
-    else:
-        tok = (
-            get_runtime_secret("SYMON_API_TOKEN")
-            or get_runtime_secret("SYMON_ADMIN_TOKEN")
-        )
-    if not tok:
-        raise SwarmsApiClientError(
-            "Authentication token missing. Authenticate via SymonOAuth or set SYMON_API_TOKEN in process env."
-        )
-    return tok
-
-
 def resolve_auth_headers(explicit_token: str | None = None) -> dict[str, str]:
     """Resolve auth headers strictly from RAM (SymonOAuth broker/FD) or process env."""
     if explicit_token is not None:
