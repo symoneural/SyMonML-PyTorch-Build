@@ -1,0 +1,16 @@
+{
+  "id": "json_table_v1",
+  "purpose": "Clean single-line JSON emission (the MCP tool router depends on it) plus table arithmetic, model only.",
+  "tools": "off: use_open_mcp=false and mcp_privacy_mode=offline, so RavenCalc cannot answer it",
+  "temperature": 0,
+  "runs": 10,
+  "prompt": "Compute the answers from the table. Respond with ONLY a JSON\nobject on a single line. No prose, no markdown fence.\n\n| id | layers | bytes_per_layer | on_gpu |\n|----|--------|-----------------|--------|\n| a  | 17     | 412000000       | true   |\n| b  | 23     | 388500000       | true   |\n| c  | 11     | 455250000       | false  |\n| d  | 9      | 401750000       | true   |\n\nA row's total bytes = layers x bytes_per_layer.\nUse 1 GiB = 1073741824 bytes.\n\ntotal_gib     = total bytes across ALL rows, GiB, 3 decimals\ngpu_gib       = total bytes where on_gpu is true, GiB, 3 decimals\ncpu_fraction  = fraction of total bytes NOT on gpu, 4 decimals\nlargest_id    = id of the row with the greatest total bytes\nfits_in_16gib = true if gpu_gib <= 15.54, else false\n\nOutput exactly this shape:\n{\"total_gib\":0,\"gpu_gib\":0,\"cpu_fraction\":0,\"largest_id\":\"x\",\"fits_in_16gib\":false}",
+  "answer": {
+    "total_gib": 22.876,
+    "gpu_gib": 18.212,
+    "cpu_fraction": 0.2039,
+    "largest_id": "b",
+    "fits_in_16gib": false
+  },
+  "answer_verified": "recomputed independently 2026-12-15: 22.876 / 18.212 / 0.2039 / b / false"
+}
