@@ -49,6 +49,7 @@ MANAGED_CODE_TREES: tuple[str, ...] = (
     "engine/app",
     "engine/api/routes",
     "engine/api/hooks",
+    "engine/api/migrations",
     "portal/web/src",
     "portal/web/public",
 )

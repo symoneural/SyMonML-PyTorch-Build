@@ -50,6 +50,8 @@ from engine.api.hooks.ide_hook import IdeBridgeHook
 from engine.api.hooks.mcp_stdio_client import get_symon_mcp_stdio
 from engine.api.hooks.minio_hook import list_artifacts, sync_action
 from engine.api.hooks.model_hook import ModelRuntimeHook
+from engine.api.hooks.swarms_runner import SwarmsAgentRunner, SwarmsService
+from engine.api.hooks.swarms_store import SwarmsRunStore
 from engine.api.hooks.teach_hook import TeachMemoryHook
 from engine.api.hooks.telemetry_hook import gpu_telemetry, host_compute_telemetry, read_advisories, scan_stack_ports
 from engine.api.hooks.training_hook import TrainingControlHook
@@ -65,6 +67,7 @@ from engine.api.routes import (
     chat_and_media,
     dot_and_ide,
     mcp_and_inputs,
+    swarms,
     system_and_models,
     training_and_ops,
 )
@@ -105,6 +108,9 @@ _USER_CHAT_LOCKS: dict[int, threading.Lock] = {}
 dot_hook = DotHook()
 ide_hook = IdeBridgeHook()
 feedback_hook = FeedbackInboxHook()
+swarms_store = SwarmsRunStore()
+swarms_runner = SwarmsAgentRunner()
+swarms_service = SwarmsService(store=swarms_store, runner=swarms_runner)
 
 
 def _get_user_chat_lock(user_id: int) -> threading.Lock:
@@ -287,6 +293,7 @@ app.include_router(system_and_models.build_router(_RUNTIME))
 app.include_router(mcp_and_inputs.build_router(_RUNTIME))
 app.include_router(training_and_ops.build_router(_RUNTIME))
 app.include_router(chat_and_media.build_router(_RUNTIME))
+app.include_router(swarms.build_router(_RUNTIME))
 
 
 def _start_dot_scheduler_if_enabled() -> None:

@@ -1,9 +1,10 @@
 """Pydantic request and message schemas for the SyMoNeuRaL Engine API."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from engine.api.hooks.open_mcp_gateway import normalize_privacy_mode
 
@@ -283,3 +284,61 @@ class IdeAttachmentUploadRequest(BaseModel):
     filename: str = Field(..., min_length=1, max_length=160)
     mime_type: str = Field(default="application/octet-stream", max_length=128)
     data_base64: str = Field(..., min_length=1, max_length=29_000_000)
+
+
+_SWARMS_AGENT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,119}$")
+
+
+class SwarmsRunCreateRequest(BaseModel):
+    """Validated payload to start a Swarms agent run (model selection is strictly server-side)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    task: str = Field(..., min_length=1, max_length=16_000)
+    agent_name: str = Field(default="symon-swarms-agent", min_length=1, max_length=120)
+    agent_description: str = Field(default="", max_length=500)
+    system_prompt: str = Field(default="", max_length=8_000)
+    wait: bool = Field(
+        default=False,
+        description="Wait for run completion off the event loop (200) instead of returning queued immediately (202).",
+    )
+
+    @field_validator("task")
+    @classmethod
+    def _validate_task(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("task must not be blank.")
+        return cleaned
+
+    @field_validator("agent_name")
+    @classmethod
+    def _validate_agent_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned or not _SWARMS_AGENT_NAME_RE.match(cleaned):
+            raise ValueError(
+                "agent_name must start with an alphanumeric character and use only letters, digits, spaces, '.', '_', or '-'."
+            )
+        return cleaned
+
+    @field_validator("agent_description", "system_prompt")
+    @classmethod
+    def _strip_optional_text(cls, value: str) -> str:
+        return value.strip()
+
+
+class SwarmsRunResponse(BaseModel):
+    """Public response representation of a persisted Swarms agent run."""
+
+    ok: bool = True
+    id: str
+    task: str
+    agent_name: str
+    model_name: str
+    status: str
+    result: str | None = None
+    error_message: str | None = None
+    created_at: str | None = None
+    started_at: str | None = None
+    completed_at: str | None = None
+    updated_at: str | None = None
