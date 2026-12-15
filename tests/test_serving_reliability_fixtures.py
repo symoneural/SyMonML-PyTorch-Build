@@ -196,7 +196,7 @@ class RuntimeParamsContextVisionTests(unittest.TestCase):
             gateway=gw,
             privacy_mode="zero_egress",
         )
-        self.assertEqual(seen_p1_max_tokens[-1], 256)
+        self.assertEqual(seen_p1_max_tokens[-1], 512)  # room for up to four tool calls
         self.assertIsNone(res_explicit_high["direct_response"])
         self.assertFalse(res_explicit_high["handled_by_mcp"])
 

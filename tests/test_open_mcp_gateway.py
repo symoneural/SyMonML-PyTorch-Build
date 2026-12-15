@@ -427,7 +427,7 @@ class OpenMcpAdminApiTests(unittest.TestCase):
         self.assertEqual(len(calls_omitted), 1)
         self.assertIsNotNone(res_omitted["direct_response"])
 
-        # Omitted reasoning on complex prompt caps Phase 1 tool selection tightly to 256 tokens
+        # Omitted reasoning on complex prompt caps Phase 1 tool selection to 512 tokens (room for four tool calls)
         calls_complex: list[dict] = []
         res_complex = run_model_controlled_mcp(
             {"messages": [{"role": "user", "content": "Search Rust docs and prove step by step how lifetime variance affects concurrency."}], "stream": True},
@@ -436,7 +436,7 @@ class OpenMcpAdminApiTests(unittest.TestCase):
             gateway=gw,
         )
         self.assertEqual(len(calls_complex), 1)
-        self.assertLessEqual(calls_complex[0]["max_tokens"], 256)
+        self.assertLessEqual(calls_complex[0]["max_tokens"], 512)
         self.assertIsNone(res_complex["direct_response"])
 
     def test_ios_client_alias_and_privacy_mode_normalization(self) -> None:

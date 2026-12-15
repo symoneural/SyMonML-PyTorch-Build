@@ -160,9 +160,9 @@ def _run_model_controlled_mcp(
         "stream": False,
         "reasoning_enabled": False,
         "reasoning_effort": "off",
-        # When Phase 2 will reason anyway, cap Phase 1 tightly to tool-call JSON size (256 tokens)
+        # When Phase 2 will reason anyway, cap Phase 1 to tool-call JSON size: 512 tokens, room for four calls (~60-120 tokens each)
         # instead of wasting up to 1536 generated tokens that would be discarded.
-        "max_tokens": 256 if needs_phase2_reasoning else min(int(req_payload.get("max_tokens") or 1536), 1536),
+        "max_tokens": 512 if needs_phase2_reasoning else min(int(req_payload.get("max_tokens") or 1536), 1536),
         "temperature": 0.2 if req_payload.get("temperature") is None else min(float(req_payload.get("temperature") or 0.2), 0.35),
     }
 
