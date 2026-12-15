@@ -61,6 +61,7 @@ training/**/shared_4k_pool/
 !.agents/skills/symoneural-architecture/
 !.agents/skills/symoneural-progressive-development/
 !.agents/skills/symoncloud-storage/
+!.agents/skills/symon-cuda-codec/
 
 # Personal local drive/backup indexers & local residential network sheets
 scripts/gdrive_dedup/output/
