@@ -478,18 +478,20 @@ def _openweight_chat_completion_stream(payload: dict[str, Any]) -> Iterator[byte
     p_tok = int((last_usage or {}).get("prompt_tokens") or last_timings.get("prompt_n") or 1)
     c_tok = int((last_usage or {}).get("completion_tokens") or last_timings.get("predicted_n") or max(1, emitted_chars // 4))
     tps = round(float(last_timings.get("predicted_per_second") or 0.0), 2)
+    usage_payload: dict[str, Any] = {
+        "prompt_tokens": p_tok,
+        "completion_tokens": c_tok,
+        "total_tokens": p_tok + c_tok,
+    }
+    if tps > 0.0:
+        usage_payload["tok_per_sec"] = tps
     final_chunk = {
         "id": req_id,
         "object": "chat.completion.chunk",
         "created": created,
         "model": model_name,
         "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-        "usage": {
-            "prompt_tokens": p_tok,
-            "completion_tokens": c_tok,
-            "total_tokens": p_tok + c_tok,
-            "tok_per_sec": tps,
-        },
+        "usage": usage_payload,
     }
     yield f"data: {json.dumps(final_chunk)}\n\n".encode("utf-8")
     yield b"data: [DONE]\n\n"

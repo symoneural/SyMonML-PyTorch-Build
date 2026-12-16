@@ -26,11 +26,55 @@ export function saveConvs(email, list) {
   }
 }
 
+const LEGACY_SUGGEST_META_RE =
+  /^0 tokens · (?:\/suggest|awaiting confirmation|feedback (?:submitted|error)|cancelled)$/i;
+const LEGACY_SUGGEST_REPLY_META_RE =
+  /^0 tokens · (?:awaiting confirmation|feedback (?:submitted|error)|cancelled)$/i;
+const SUGGEST_CMD_RE = /^\/suggest(?:\s+|$)/i;
+
+export function isSuggestMessage(m) {
+  if (!m || typeof m !== "object") return false;
+  if (m.suggestTurn || m.suggestState || m.suggestTicketRef) return true;
+  if (m.role === "assistant" && LEGACY_SUGGEST_META_RE.test(String(m.meta || "").trim())) {
+    return true;
+  }
+  if (m.role === "user" && typeof m.content === "string" && SUGGEST_CMD_RE.test(m.content.trim())) {
+    return true;
+  }
+  return false;
+}
+
+export function isSuggestFlowTurn(messages, idx) {
+  const m = messages?.[idx];
+  if (!m) return false;
+  if (isSuggestMessage(m)) return true;
+  if (m.role === "user") {
+    const next = messages?.[idx + 1];
+    if (next && next.role === "assistant") {
+      const nextMode = next.suggestState?.mode || "";
+      if (
+        (nextMode && nextMode !== "prompt") ||
+        next.suggestTicketRef ||
+        LEGACY_SUGGEST_REPLY_META_RE.test(String(next.meta || "").trim())
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function filterNonSuggestMessages(messages) {
+  if (!Array.isArray(messages)) return [];
+  return messages.filter((m, idx) => Boolean(m) && !isSuggestFlowTurn(messages, idx));
+}
+
 export function exportConversationMarkdown(conv, modelLabel) {
   if (!conv || !Array.isArray(conv.messages) || conv.messages.length === 0) return;
   const lines = [`# ${conv.title || "SymonChat Conversation"}`, ""];
-  for (const m of conv.messages) {
-    if (!m || m.suggestState || m.guestAuthPrompt) continue;
+  for (let i = 0; i < conv.messages.length; i += 1) {
+    const m = conv.messages[i];
+    if (!m || isSuggestFlowTurn(conv.messages, i) || m.guestAuthPrompt) continue;
     const roleTitle = m.role === "user" ? "User" : modelLabel || "Symon 27B";
     lines.push(`## ${roleTitle}`);
     if (m.reasoning) {

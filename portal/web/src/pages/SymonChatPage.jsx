@@ -38,9 +38,12 @@ import { ChatAccountModal, ChatSettingsModal } from "../components/ChatModals.js
 import {
   PRIVACY_BADGE_LABELS,
   exportConversationMarkdown,
+  filterNonSuggestMessages,
   loadConvs,
   saveConvs,
 } from "../utils/chatStorage.js";
+
+const SUGGEST_CANCEL_RE = /^(?:cancel|discard|never\s*mind|nevermind|abort|exit|quit|stop|no)[.!]?$/i;
 
 const RAVENCALC_TRY_PROMPT = "Integrate x^2 sin(x), show the steps, then put it in the calculator and graph it.";
 
@@ -652,8 +655,8 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
   }
 
   function buildConversationExcerpt(msgs) {
-    return (msgs || [])
-      .filter((m) => m && !m.suggestState && typeof m.content === "string" && m.content.trim())
+    return filterNonSuggestMessages(msgs)
+      .filter((m) => typeof m.content === "string" && m.content.trim())
       .slice(-6)
       .map((m) => `${m.role === "user" ? "User" : "Symon"}: ${String(m.content).trim().slice(0, 320)}`)
       .join("\n\n");
@@ -670,6 +673,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
           ...cur,
           ...(nextContent !== null ? { content: nextContent } : {}),
           ...(nextMeta !== null ? { meta: nextMeta } : {}),
+          suggestTurn: true,
           suggestState: nextSuggestState,
         };
         return { ...c, messages: msgs };
@@ -679,9 +683,36 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     });
   }
 
+  function cancelSuggestFlow(convId, msgIndex, userCancelText = "") {
+    setConvs((prev) => {
+      const next = prev.map((c) => {
+        if (c.id !== convId) return c;
+        const msgs = c.messages.map((m, idx) =>
+          idx === msgIndex && m?.suggestState
+            ? { ...m, suggestTurn: true, suggestState: { mode: "resolved" } }
+            : m
+        );
+        if (userCancelText) msgs.push({ role: "user", content: userCancelText, suggestTurn: true });
+        msgs.push({
+          role: "assistant",
+          content: "Suggestion cancelled — feel free to keep chatting.",
+          reasoningEffort: "off",
+          meta: "0 tokens · cancelled",
+          streaming: false,
+          suggestTurn: true,
+          suggestState: { mode: "cancelled" },
+        });
+        return { ...c, messages: msgs };
+      });
+      if (user) saveConvs(user.email, next);
+      return next;
+    });
+    setTimeout(() => scrollToBottom(true), 25);
+  }
+
   async function submitOrganizedSuggestion(convId, msgIndex, payload, idemKey, userConfirmText = "") {
     const targetConv = convs.find((c) => c.id === convId) || null;
-    const refMessages = (targetConv?.messages || []).filter((m) => m && !m.suggestState);
+    const refMessages = filterNonSuggestMessages(targetConv?.messages || []);
     const res = await reqJson("/api/feedback", {
       method: "POST",
       body: JSON.stringify({
@@ -705,6 +736,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         reasoningEffort: "off",
         meta: "0 tokens · feedback submitted",
         streaming: false,
+        suggestTurn: true,
         suggestState: { mode: "submitted", ticket },
         suggestTicketRef: ticket.ticket_ref,
       };
@@ -712,9 +744,11 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         const next = prev.map((c) => {
           if (c.id !== convId) return c;
           const msgs = c.messages.map((m, idx) =>
-            idx === msgIndex && m?.suggestState ? { ...m, suggestState: undefined } : m
+            idx === msgIndex && m?.suggestState
+              ? { ...m, suggestTurn: true, suggestState: { mode: "resolved" } }
+              : m
           );
-          if (userConfirmText) msgs.push({ role: "user", content: userConfirmText });
+          if (userConfirmText) msgs.push({ role: "user", content: userConfirmText, suggestTurn: true });
           msgs.push(submittedMsg);
           return { ...c, messages: msgs };
         });
@@ -816,10 +850,11 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
       : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const promptTurn = {
       role: "assistant",
-      content: "What would you like to suggest or report? Describe your idea, bug, or improvement here — I'll organize it for your confirmation before sending (**0 tokens**).",
+      content: "What would you like to suggest or report? Describe your idea, bug, or improvement here — I'll organize it for your confirmation before sending (**0 tokens**), or reply **cancel** to return to chat.",
       reasoningEffort: "off",
       meta: "0 tokens · /suggest",
       streaming: false,
+      suggestTurn: true,
       suggestState: {
         mode: "prompt",
         categoryHint: categoryHint || "",
@@ -848,7 +883,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     const convId = existing
       ? existing.id
       : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const nonSuggestCount = (existing?.messages || []).filter((m) => m && !m.suggestState).length;
+    const nonSuggestCount = filterNonSuggestMessages(existing?.messages || []).length;
     const draftIdem = `sug_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const organizeInput = mergeDraft
       ? `${mergeDraft.rawText || mergeDraft.description || ""}\n\nRevision requested: ${rawText}`
@@ -886,13 +921,14 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
       summaryLines.push("Reply **confirm** to submit, describe any edits, or say **cancel**.");
     }
 
-    const userMsg = { role: "user", content: rawText };
+    const userMsg = { role: "user", content: rawText, suggestTurn: true };
     const asstMsg = {
       role: "assistant",
       content: summaryLines.join("\n"),
       reasoningEffort: "off",
       meta: "0 tokens · awaiting confirmation",
       streaming: false,
+      suggestTurn: true,
       suggestState: {
         mode: "confirm",
         category: draft.category || mergeDraft?.category || "feature_request",
@@ -917,7 +953,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
       } else {
         const cleanedMsgs = list[idx].messages.map((m) =>
           m?.suggestState?.mode === "prompt" || m?.suggestState?.mode === "confirm"
-            ? { ...m, suggestState: undefined }
+            ? { ...m, suggestTurn: true, suggestState: { mode: "resolved" } }
             : m
         );
         list[idx] = { ...list[idx], messages: [...cleanedMsgs, userMsg, asstMsg] };
@@ -954,6 +990,10 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     }
     if (activeSuggest?.mode === "prompt" && !imgUpload && fileUploads.length === 0) {
       setInputText("");
+      if (SUGGEST_CANCEL_RE.test(text)) {
+        cancelSuggestFlow(activeConv.id, activeConv.messages.length - 1, text);
+        return;
+      }
       await runSuggestOrganizeTurn(text, activeSuggest.categoryHint || "");
       return;
     }
@@ -985,29 +1025,9 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         }
         return;
       }
-      if (/^(?:cancel|discard|never\s*mind|abort|no)[.!]?$/i.test(text)) {
+      if (SUGGEST_CANCEL_RE.test(text)) {
         setInputText("");
-        setConvs((prev) => {
-          const next = prev.map((c) => {
-            if (c.id !== activeConv.id) return c;
-            const msgs = c.messages.map((m, idx) =>
-              idx === activeConv.messages.length - 1 ? { ...m, suggestState: undefined } : m
-            );
-            msgs.push({ role: "user", content: text });
-            msgs.push({
-              role: "assistant",
-              content: "Suggestion cancelled — feel free to keep chatting.",
-              reasoningEffort: "off",
-              meta: "0 tokens · cancelled",
-              streaming: false,
-              suggestState: { mode: "cancelled" },
-            });
-            return { ...c, messages: msgs };
-          });
-          if (user) saveConvs(user.email, next);
-          return next;
-        });
-        setTimeout(() => scrollToBottom(true), 25);
+        cancelSuggestFlow(activeConv.id, activeConv.messages.length - 1, text);
         return;
       }
       setInputText("");
@@ -1075,13 +1095,12 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         ]
       : promptForModel;
 
-    const cleanPrior = priorMessages
+    const cleanPrior = filterNonSuggestMessages(priorMessages)
       .filter(
         (m) =>
           m &&
           (m.role === "user" || m.role === "assistant") &&
           m.tone !== "err" &&
-          !m.suggestState &&
           !m.guestAuthPrompt &&
           ((typeof m.content === "string" && m.content.trim().length > 0) ||
             (Array.isArray(m.stickers) && m.stickers.length > 0))
@@ -2231,7 +2250,13 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
             onOpenRavenCalc={openRavenCalcInline}
             onStartSuggest={() => startSuggestFlow("")}
             streaming={streaming}
-            placeholder={chatUi.placeholder || "Ask Symon anything…"}
+            placeholder={
+              activeConv?.messages?.[activeConv.messages.length - 1]?.suggestState?.mode === "prompt"
+                ? "Describe your suggestion, or type 'cancel' to return to chat…"
+                : activeConv?.messages?.[activeConv.messages.length - 1]?.suggestState?.mode === "confirm"
+                ? "Reply 'confirm' to submit, describe edits, or type 'cancel' to return to chat…"
+                : chatUi.placeholder || "Ask Symon anything…"
+            }
             buildNote={chatUi.composerNote || activeBuildNote}
             inputRef={textareaRef}
             disabled={chatUi.composerDisabled}

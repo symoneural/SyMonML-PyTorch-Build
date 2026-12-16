@@ -536,9 +536,65 @@ class TestSuggestBrowserFlow(unittest.TestCase):
                     snap_r = await cdp.call("Page.captureScreenshot", {"format": "png"})
                     (sd / "09_suggest_submitted_desktop.png").write_bytes(base64.b64decode(snap_r["data"]))
 
-                # Also verify sidebar Feedback button opens interactive prompt & shows My feedback (1)
+                # Also verify sidebar Feedback button opens interactive prompt & can be cancelled cleanly
                 await cdp.eval("document.getElementById('btn-toggle-feedback').click()")
                 await cdp.wait_for("!!document.querySelector('[data-suggest-mode=\"prompt\"]')")
+                await cdp.eval("""(() => {
+                  const ta = document.getElementById('sc-input');
+                  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'cancel');
+                  ta.dispatchEvent(new Event('input', { bubbles: true }));
+                })()""")
+                await cdp.eval("document.getElementById('btn-sc-send').click()")
+                await cdp.wait_for("!!document.querySelector('[data-suggest-mode=\"cancelled\"]')")
+                self.assertEqual(await cdp.eval("document.querySelectorAll('[data-suggest-mode=\"prompt\"]').length"), 0)
+
+                # Verify every /suggest user & assistant turn in localStorage carries suggestTurn=true
+                stored_turns = await cdp.eval("""(() => {
+                  const stored = JSON.parse(localStorage.getItem('symonchat_convs_v2_qa-suggest@example.test') || '[]');
+                  return (stored[0]?.messages || []).map((m) => ({
+                    role: m.role,
+                    suggestTurn: !!m.suggestTurn,
+                    mode: m.suggestState?.mode || '',
+                  }));
+                })()""")
+                self.assertTrue(len(stored_turns) >= 4, f"Expected suggest turns in history, got {stored_turns}")
+                self.assertTrue(
+                    all(t["suggestTurn"] for t in stored_turns),
+                    f"Every /suggest user & assistant turn must have suggestTurn=true: {stored_turns}",
+                )
+
+                # Grant customer tokens in temp DB, reload the same thread, and prove a normal chat turn
+                # sends ONLY the new user message with ZERO leaked /suggest messages in req.messages
+                self.billing.credit_tokens(
+                    user_id=self.customer["id"],
+                    email=self.customer["email"],
+                    tokens=1000,
+                    note="test-credit",
+                )
+                await cdp.call("Page.reload")
+                await cdp.wait_for("!!document.getElementById('sc-chat-view') && document.getElementById('sc-balance-pill')?.textContent?.trim() === '1,000 tok'")
+                await cdp.eval("""(() => {
+                  window.__capturedChatBody = null;
+                  const origFetch = window.fetch.bind(window);
+                  window.fetch = (url, opts) => {
+                    if (typeof url === 'string' && url.includes('/v1/chat/completions') && opts && opts.body) {
+                      window.__capturedChatBody = JSON.parse(opts.body);
+                      return Promise.resolve(new Response('data: [DONE]\\n\\n', { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+                    }
+                    return origFetch(url, opts);
+                  };
+                  const ta = document.getElementById('sc-input');
+                  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'Explain compilation technique');
+                  ta.dispatchEvent(new Event('input', { bubbles: true }));
+                })()""")
+                await cdp.eval("document.getElementById('btn-sc-send').click()")
+                await cdp.wait_for("!!window.__capturedChatBody")
+                captured_msgs = await cdp.eval("window.__capturedChatBody.messages")
+                self.assertEqual(
+                    captured_msgs,
+                    [{"role": "user", "content": "Explain compilation technique"}],
+                    f"/suggest turns leaked into model prompt history: {captured_msgs}",
+                )
 
                 # 5. Customer denied /administration/feedback/
                 await cdp.call("Network.clearBrowserCookies")

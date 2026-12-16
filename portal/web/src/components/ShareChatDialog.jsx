@@ -1,16 +1,18 @@
 import React, { useEffect, useState } from "react";
 import { IconClose, IconCopy } from "./Icons.jsx";
 import { reqJson } from "../utils/api.js";
+import { isSuggestFlowTurn } from "../utils/chatStorage.js";
 
 /** Only what the server keeps anyway; sending less keeps uploads and reasoning off the wire too. */
 function shareableMessages(messages) {
-  return (messages || []).map((m) => ({
+  const list = Array.isArray(messages) ? messages : [];
+  return list.map((m, idx) => ({
     role: m.role,
     content: typeof m.content === "string" ? m.content : "",
     meta: m.meta,
     appCards: m.appCards,
     toolExecutions: m.toolExecutions,
-    suggestState: m.suggestState ? { mode: "x" } : undefined,
+    suggestState: isSuggestFlowTurn(list, idx) ? { mode: "x" } : undefined,
     guestAuthPrompt: m.guestAuthPrompt || undefined,
     uploadPreview: m.uploadPreview ? "1" : undefined,
     attachedFileNames: Array.isArray(m.attachedFileNames) && m.attachedFileNames.length ? ["1"] : undefined,

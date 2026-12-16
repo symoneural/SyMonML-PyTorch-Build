@@ -19,6 +19,21 @@ from .chat_helpers import ChatBillingSession, studio_usage_from_media
 from .chat_media_bridge import execute_unified_media_action
 
 
+def _fallback_decode_tps(
+    completion_tokens: int,
+    *,
+    now: float,
+    stream_t0: float,
+    first_token_t: float | None,
+) -> float:
+    """Estimate decode tok/s without diluting by cold model load or prompt prefill."""
+    if first_token_t is not None and completion_tokens > 1:
+        decode_elapsed = now - first_token_t
+        if decode_elapsed >= 0.01:
+            return round(completion_tokens / decode_elapsed, 1)
+    return round(completion_tokens / max(now - stream_t0, 1e-3), 1)
+
+
 def handle_cpp_backend(
     rt: Any,
     *,
@@ -69,8 +84,10 @@ def handle_cpp_backend(
             generated_chunks = 0
             generated_chars = 0
             reported_usage: dict[str, Any] | None = None
+            usage_emitted = False
             last_model_id = cpp_label
             stream_t0 = time.perf_counter()
+            first_token_t: float | None = None
             p1_prompt_tok = 0
             p1_comp_tok = 0
             t_request = time.perf_counter()
@@ -190,13 +207,22 @@ def handle_cpp_backend(
                         continue
                     payload_str = stripped[5:].strip()
                     if payload_str == "[DONE]":
-                        if not billing.debited and (generated_chunks > 0 or reported_usage is not None):
+                        if not usage_emitted and (generated_chunks > 0 or reported_usage is not None):
                             u = reported_usage or {}
                             p_tok = int(u.get("prompt_tokens") or prompt_est) + p1_prompt_tok
                             c_tok = int(u.get("completion_tokens") or max(1, generated_chunks, generated_chars // 4)) + p1_comp_tok
                             tot = int(p_tok + c_tok)
-                            elapsed = max(time.perf_counter() - stream_t0, 1e-3)
-                            tps = round(c_tok / elapsed, 1)
+                            raw_tps = float(u.get("tok_per_sec") or 0.0)
+                            tps = (
+                                raw_tps
+                                if raw_tps > 0.0
+                                else _fallback_decode_tps(
+                                    c_tok,
+                                    now=time.perf_counter(),
+                                    stream_t0=stream_t0,
+                                    first_token_t=first_token_t,
+                                )
+                            )
                             rem, billed_tok, r_mult = _debit_cpp(tot, last_model_id)
                             usage_out: dict[str, Any] = {
                                 "prompt_tokens": p_tok,
@@ -206,6 +232,7 @@ def handle_cpp_backend(
                                 "reasoning_multiplier": r_mult,
                                 "tok_per_sec": tps,
                             }
+                            usage_emitted = True
                             perf.update(prompt_tokens=p_tok, completion_tokens=c_tok, tok_per_sec=tps)
                             if rem is not None:
                                 usage_out["remaining_tokens"] = rem
@@ -235,7 +262,8 @@ def handle_cpp_backend(
                         txt = (delta.get("content") or "") or (delta.get("reasoning_content") or "")
                         if txt:
                             if "ttft_ms" not in perf:
-                                perf["ttft_ms"] = round((time.perf_counter() - stream_t0) * 1000.0, 1)
+                                first_token_t = time.perf_counter()
+                                perf["ttft_ms"] = round((first_token_t - stream_t0) * 1000.0, 1)
                                 if nvtx_phase_pushed:
                                     nvtx_pop()
                                     nvtx_phase_pushed = False
@@ -250,13 +278,23 @@ def handle_cpp_backend(
                         p_tok = int(reported_usage.get("prompt_tokens") or prompt_est) + p1_prompt_tok
                         c_tok = int(reported_usage.get("completion_tokens") or max(1, generated_chunks, generated_chars // 4)) + p1_comp_tok
                         tot = int(p_tok + c_tok)
-                        elapsed = max(time.perf_counter() - stream_t0, 1e-3)
                         reported_usage["prompt_tokens"] = p_tok
                         reported_usage["completion_tokens"] = c_tok
                         reported_usage["total_tokens"] = tot
-                        reported_usage.setdefault("tok_per_sec", round(c_tok / elapsed, 1))
+                        raw_tps = float(reported_usage.get("tok_per_sec") or 0.0)
+                        reported_usage["tok_per_sec"] = (
+                            raw_tps
+                            if raw_tps > 0.0
+                            else _fallback_decode_tps(
+                                c_tok,
+                                now=time.perf_counter(),
+                                stream_t0=stream_t0,
+                                first_token_t=first_token_t,
+                            )
+                        )
                         perf.update(prompt_tokens=p_tok, completion_tokens=c_tok, tok_per_sec=reported_usage["tok_per_sec"])
                         rem, billed_tok, r_mult = _debit_cpp(tot, last_model_id)
+                        usage_emitted = True
                         reported_usage["billed_tokens"] = billed_tok
                         reported_usage["reasoning_multiplier"] = r_mult
                         if rem is not None:
@@ -445,9 +483,6 @@ def handle_pytorch_backend(
                         yield f"data: {json.dumps(final_chunk)}\n\n"
                         yield "data: [DONE]\n\n"
             finally:
-                if nvtx_phase_pushed:
-                    nvtx_pop()
-                    nvtx_phase_pushed = False
                 if not billing.debited and billing.meter_user is not None and generated_chunks > 0:
                     billing.settle(prompt_est + generated_chunks, note=f"stream:{model_id}:partial")
                 billing.release("" if billing.debited else "pytorch_empty_stream")
