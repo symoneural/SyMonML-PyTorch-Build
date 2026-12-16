@@ -1,0 +1,8 @@
+# llama.cpp source pin for engine/cpp (read by people and scripts; one key=value per line)
+tag=b13358
+commit=08c00f2becc85024ef5cb4d705e402bf9a65b0a0
+upstream=https://github.com/ggml-org/llama.cpp.git
+patch=patches/symon-arch.patch
+patch_sha256=acd0713f2ff0b6c8e87e3eb4d3c6d48cc943403879a7ec5bcc6081491113b80d
+verified=2026-12-16 clean checkout + patch, CUDA 120a-real build, symon-stdio build, CPU gate passed (scripts/verify_engine_build.py)
+live_engine_built_from=8b8662c3707ca0b23bfb8ff69096d34e089e8b3d (b13081 minus one Metal-only commit) until the approved switch

@@ -47,6 +47,7 @@ engine/app/data/
 *.imatrix
 engine/cpp/src/
 engine/cpp/build/
+engine/cpp/build-*/
 training/symon-322m-instruct/sft/data/
 training/**/checkpoints/
 training/**/exports/

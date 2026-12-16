@@ -2,8 +2,8 @@
 set -euo pipefail
 
 CPP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SRC="${CPP_DIR}/src/llama.cpp"
-BLD="${CPP_DIR}/build"
+SRC="${LLAMA_SRC:-${CPP_DIR}/src/llama.cpp}"   # override to build against another checkout
+BLD="${LLAMA_BUILD:-${CPP_DIR}/build}"       # override to build into a side-by-side build folder
 OUT="${BLD}/bin/symon-stdio"
 
 g++ -O3 -std=c++17 -pthread \

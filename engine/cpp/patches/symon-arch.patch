@@ -1,0 +1,144 @@
+diff --git a/conversion/__init__.py b/conversion/__init__.py
+index 879efb2ff..1b3e66f6e 100644
+--- a/conversion/__init__.py
++++ b/conversion/__init__.py
+@@ -287,6 +287,8 @@ TEXT_MODEL_MAP: dict[str, str] = {
+     "Qwen2_5_VLForConditionalGeneration": "qwenvl",
+     "Qwen3ASRForConditionalGeneration": "qwen3vl",
+     "Qwen3ForCausalLM": "qwen",
++    "SymonForCausalLM": "qwen",
++    "SymonModel": "qwen",
+     "Qwen3Model": "qwen",
+     "Qwen3MoeForCausalLM": "qwen",
+     "Qwen3NextForCausalLM": "qwen",
+diff --git a/conversion/base.py b/conversion/base.py
+index 025dc4790..8d6bda81a 100644
+--- a/conversion/base.py
++++ b/conversion/base.py
+@@ -1067,6 +1067,7 @@ class ModelBase:
+         _HADAMARD_ARCHS = {
+             gguf.MODEL_ARCH.LLAMA,
+             gguf.MODEL_ARCH.QWEN3,
++            gguf.MODEL_ARCH.SYMON,
+             gguf.MODEL_ARCH.QWEN3MOE,
+             gguf.MODEL_ARCH.QWEN35,
+             gguf.MODEL_ARCH.QWEN35MOE,
+diff --git a/conversion/qwen.py b/conversion/qwen.py
+index 02e4cb3ed..9851b3323 100644
+--- a/conversion/qwen.py
++++ b/conversion/qwen.py
+@@ -285,6 +285,11 @@ class Qwen3Model(Qwen2Model):
+         yield from super().modify_tensors(data_torch, name, bid)
+ 
+ 
++
++@ModelBase.register("SymonForCausalLM", "SymonModel")
++class SymonModel(Qwen3Model):
++    model_arch = gguf.MODEL_ARCH.SYMON
++
+ @ModelBase.register("Qwen3MoeForCausalLM")
+ @ModelBase.example("Qwen/Qwen3-30B-A3B")
+ class Qwen3MoeModel(Qwen2MoeModel):
+diff --git a/gguf-py/gguf/constants.py b/gguf-py/gguf/constants.py
+index 0bb95dbf3..95b85fb66 100644
+--- a/gguf-py/gguf/constants.py
++++ b/gguf-py/gguf/constants.py
+@@ -642,6 +642,7 @@ class MODEL_ARCH(IntEnum):
+     QWEN2VL          = auto()
+     SENSENOVA_U1     = auto()
+     QWEN3            = auto()
++    SYMON            = auto()
+     QWEN3MOE         = auto()
+     FLINT            = auto()
+     QWEN3NEXT        = auto()
+@@ -1676,6 +1677,7 @@ MODEL_ARCH_NAMES: dict[MODEL_ARCH, str] = {
+     MODEL_ARCH.QWEN2VL:          "qwen2vl",
+     MODEL_ARCH.SENSENOVA_U1:     "sensenova_u1",
+     MODEL_ARCH.QWEN3:            "qwen3",
++    MODEL_ARCH.SYMON:            "symon",
+     MODEL_ARCH.FLINT:            "flint",
+     MODEL_ARCH.QWEN3MOE:         "qwen3moe",
+     MODEL_ARCH.QWEN3NEXT:        "qwen3next",
+@@ -3537,6 +3539,25 @@ MODEL_TENSORS: dict[MODEL_ARCH, list[MODEL_TENSOR]] = {
+         MODEL_TENSOR.FFN_UP,
+         MODEL_TENSOR.DENSE_2_OUT, # voyage-4-nano
+     ],
++    MODEL_ARCH.SYMON: [
++        MODEL_TENSOR.TOKEN_EMBD,
++        MODEL_TENSOR.OUTPUT_NORM,
++        MODEL_TENSOR.OUTPUT,
++        MODEL_TENSOR.ROPE_FREQS,
++        MODEL_TENSOR.ATTN_NORM,
++        MODEL_TENSOR.ATTN_QKV,
++        MODEL_TENSOR.ATTN_Q,
++        MODEL_TENSOR.ATTN_Q_NORM,
++        MODEL_TENSOR.ATTN_K,
++        MODEL_TENSOR.ATTN_K_NORM,
++        MODEL_TENSOR.ATTN_V,
++        MODEL_TENSOR.ATTN_OUT,
++        MODEL_TENSOR.FFN_NORM,
++        MODEL_TENSOR.FFN_GATE,
++        MODEL_TENSOR.FFN_DOWN,
++        MODEL_TENSOR.FFN_UP,
++        MODEL_TENSOR.DENSE_2_OUT, # voyage-4-nano
++    ],
+     MODEL_ARCH.QWEN3MOE: [
+         MODEL_TENSOR.TOKEN_EMBD,
+         MODEL_TENSOR.OUTPUT_NORM,
+diff --git a/src/llama-arch.cpp b/src/llama-arch.cpp
+index 7ce297e19..fb727296d 100644
+--- a/src/llama-arch.cpp
++++ b/src/llama-arch.cpp
+@@ -36,6 +36,7 @@ static const std::map<llm_arch, const char *> LLM_ARCH_NAMES = {
+     { LLM_ARCH_QWEN2VL,          "qwen2vl"          },
+     { LLM_ARCH_SENSENOVA_U1,     "sensenova_u1"     },
+     { LLM_ARCH_QWEN3,            "qwen3"            },
++    { LLM_ARCH_SYMON,            "symon"            },
+     { LLM_ARCH_FLINT,            "flint"            },
+     { LLM_ARCH_QWEN3MOE,         "qwen3moe"         },
+     { LLM_ARCH_CLOVER_MOE,       "clover_moe"       },
+diff --git a/src/llama-arch.h b/src/llama-arch.h
+index 9e7eb99aa..c0881861d 100644
+--- a/src/llama-arch.h
++++ b/src/llama-arch.h
+@@ -40,6 +40,7 @@ enum llm_arch {
+     LLM_ARCH_QWEN2VL,
+     LLM_ARCH_SENSENOVA_U1,
+     LLM_ARCH_QWEN3,
++    LLM_ARCH_SYMON,
+     LLM_ARCH_QWEN3MOE,
+     LLM_ARCH_FLINT,
+     LLM_ARCH_QWEN3NEXT,
+diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
+index a18beb3cc..5396b641a 100644
+--- a/src/llama-graph.cpp
++++ b/src/llama-graph.cpp
+@@ -4677,7 +4677,7 @@ void llm_graph_context::build_pooling(
+                 }
+ 
+                 // softmax for qwen3 reranker
+-                if (arch == LLM_ARCH_QWEN3 || arch == LLM_ARCH_QWEN3VL) {
++                if (arch == LLM_ARCH_SYMON || arch == LLM_ARCH_QWEN3 || arch == LLM_ARCH_QWEN3VL) {
+                     cur = ggml_soft_max(ctx0, cur);
+                 }
+             } break;
+diff --git a/src/llama-model.cpp b/src/llama-model.cpp
+index fc63dcead..988ae5765 100644
+--- a/src/llama-model.cpp
++++ b/src/llama-model.cpp
+@@ -114,6 +114,7 @@ static llama_model * llama_model_mapping(llm_arch arch, const llama_model_params
+         case LLM_ARCH_SENSENOVA_U1:
+             return new llama_model_sensenova_u1(params);
+         case LLM_ARCH_QWEN3:
++        case LLM_ARCH_SYMON:
+             return new llama_model_qwen3(params);
+         case LLM_ARCH_FLINT:
+             return new llama_model_flint(params);
+@@ -3932,6 +3933,7 @@ llama_rope_type llama_model_rope_type(const llama_model * model) {
+         case LLM_ARCH_QWEN2:
+         case LLM_ARCH_DREAM:
+         case LLM_ARCH_QWEN2MOE:
++        case LLM_ARCH_SYMON:
+         case LLM_ARCH_QWEN3:
+         case LLM_ARCH_VLLM_DECISION2:
+         case LLM_ARCH_FLINT:
