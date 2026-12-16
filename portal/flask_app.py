@@ -547,13 +547,21 @@ def _serve_not_found() -> Response:
     )
 
 
-DEFAULT_APPLE_TEAM_ID = "REPLACE_WITH_APPLE_TEAM_ID"
+# Set both in the service environment to turn Universal Links on. xtool-signed builds carry a prefixed
+# bundle ID (e.g. XTL-5203E7BA.com.symonsays.control): list the ID the installed app actually has.
 DEFAULT_AASA_BUNDLE_IDS = ("com.symonsays.control",)
+_APPLE_TEAM_ID_RE = re.compile(r"^[A-Z0-9]{10}$")
 
 
-def build_apple_app_site_association() -> dict[str, Any]:
-    """Build Apple App Site Association (AASA) manifest scoped strictly to /share/*."""
-    team_id = os.environ.get("SYMON_APPLE_TEAM_ID", DEFAULT_APPLE_TEAM_ID).strip() or DEFAULT_APPLE_TEAM_ID
+def build_apple_app_site_association() -> dict[str, Any] | None:
+    """Build the Apple App Site Association (AASA) manifest, scoped strictly to /share/*.
+
+    Returns None until SYMON_APPLE_TEAM_ID holds a real 10-character Team ID, so the site never
+    publishes a placeholder app ID.
+    """
+    team_id = os.environ.get("SYMON_APPLE_TEAM_ID", "").strip()
+    if not _APPLE_TEAM_ID_RE.match(team_id):
+        return None
     raw_bundles = os.environ.get("SYMON_AASA_BUNDLE_IDS", "")
     bundle_ids = [b.strip() for b in raw_bundles.split(",") if b.strip()] if raw_bundles.strip() else list(DEFAULT_AASA_BUNDLE_IDS)
     app_ids = [f"{team_id}.{bid}" for bid in bundle_ids]
@@ -576,7 +584,10 @@ def build_apple_app_site_association() -> dict[str, Any]:
 
 @app.route("/.well-known/apple-app-site-association", methods=["GET", "HEAD"])
 def apple_app_site_association() -> Response:
-    payload = json.dumps(build_apple_app_site_association(), separators=(",", ":"))
+    doc = build_apple_app_site_association()
+    if doc is None:
+        return _serve_not_found()
+    payload = json.dumps(doc, separators=(",", ":"))
     resp = Response(payload, status=200, mimetype="application/json")
     resp.headers["Cache-Control"] = "public, max-age=300"
     resp.headers["X-Content-Type-Options"] = "nosniff"

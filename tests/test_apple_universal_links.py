@@ -20,8 +20,19 @@ class AppleUniversalLinksTests(unittest.TestCase):
     def setUp(self) -> None:
         self.client = flask_app.app.test_client()
 
+    def test_aasa_is_404_until_a_real_team_id_is_configured(self) -> None:
+        for value in (None, "", "REPLACE_WITH_APPLE_TEAM_ID", "abc", "ABCDE1234!"):
+            env = {k: v for k, v in os.environ.items() if k != "SYMON_APPLE_TEAM_ID"}
+            if value is not None:
+                env["SYMON_APPLE_TEAM_ID"] = value
+            with mock.patch.dict(os.environ, env, clear=True):
+                resp = self.client.get("/.well-known/apple-app-site-association")
+            self.assertEqual(resp.status_code, 404, value)
+            self.assertNotIn(b"appIDs", resp.data)
+
     def test_aasa_served_as_json_for_share_only_without_auth(self) -> None:
-        with mock.patch.object(flask_app, "REQUIRE_AUTH_ENV", True):
+        with mock.patch.object(flask_app, "REQUIRE_AUTH_ENV", True), \
+                mock.patch.dict(os.environ, {"SYMON_APPLE_TEAM_ID": "ABCDE12345"}):
             resp = self.client.get("/.well-known/apple-app-site-association")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.mimetype, "application/json")
@@ -32,7 +43,7 @@ class AppleUniversalLinksTests(unittest.TestCase):
         details = doc["applinks"]["details"]
         self.assertEqual(len(details), 1)
         entry = details[0]
-        self.assertEqual(entry["appIDs"], [f"{flask_app.DEFAULT_APPLE_TEAM_ID}.com.symonsays.control"])
+        self.assertEqual(entry["appIDs"], ["ABCDE12345.com.symonsays.control"])
         components = entry["components"]
         self.assertEqual([c["/"] for c in components], ["/share/*"])
 
