@@ -27,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
+from engine.api.hooks.nvtx_markers import nvtx_range
 from engine.api.hooks.open_mcp_catalog import (
     PLAYWRIGHT_OUT_DIR,
     REPO_ROOT,
@@ -479,6 +480,28 @@ class OpenMcpGateway:
         return None
 
     def call_tool(
+        self,
+        server_id: str,
+        tool_name: str,
+        arguments: dict[str, Any] | None = None,
+        *,
+        is_admin: bool = False,
+        approved: bool = False,
+        privacy_mode: str = "standard",
+        allow_fallback: bool = True,
+    ) -> dict[str, Any]:
+        with nvtx_range(f"symon.tool_call:{server_id}::{tool_name}"):
+            return self._call_tool_inner(
+                server_id,
+                tool_name,
+                arguments,
+                is_admin=is_admin,
+                approved=approved,
+                privacy_mode=privacy_mode,
+                allow_fallback=allow_fallback,
+            )
+
+    def _call_tool_inner(
         self,
         server_id: str,
         tool_name: str,

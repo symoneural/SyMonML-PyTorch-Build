@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 
 from engine.api.hooks.billing_hook import apply_reasoning_multiplier
 from engine.api.hooks.chat_perf_log import mcp_summary, record_turn, user_tag
+from engine.api.hooks.nvtx_markers import nvtx_mark, nvtx_pop, nvtx_push, nvtx_range
 from engine.api.hooks.queue_guard import QueueBusyError
 from engine.api.schemas import ChatCompletionRequest
 
@@ -81,6 +82,7 @@ def handle_cpp_backend(
                 "open_mcp": bool(open_mcp_active),
                 "path": "stream",
             }
+            nvtx_phase_pushed = False
 
             try:
                 raw_stream = preopened_stream
@@ -173,7 +175,10 @@ def handle_cpp_backend(
                         p1_prompt_tok = int(tele.get("phase1_prompt_tokens") or 0)
                         p1_comp_tok = int(tele.get("phase1_completion_tokens") or 0)
                         active_payload = mcp_res["prepared_payload"]
+                    nvtx_phase_pushed = nvtx_push("symon.prefill")
                     raw_stream = rt.cpp_chat_completion_stream(active_payload)
+                else:
+                    nvtx_phase_pushed = nvtx_push("symon.prefill")
 
                 for raw_line in raw_stream:
                     text_line = raw_line.decode("utf-8", errors="replace") if isinstance(raw_line, (bytes, bytearray)) else str(raw_line)
@@ -231,6 +236,13 @@ def handle_cpp_backend(
                         if txt:
                             if "ttft_ms" not in perf:
                                 perf["ttft_ms"] = round((time.perf_counter() - stream_t0) * 1000.0, 1)
+                                if nvtx_phase_pushed:
+                                    nvtx_pop()
+                                    nvtx_phase_pushed = False
+                                    nvtx_mark("symon.first_token")
+                                    with nvtx_range("symon.first_token"):
+                                        pass
+                                    nvtx_phase_pushed = nvtx_push("symon.decode")
                             generated_chunks += 1
                             generated_chars += len(txt)
                     if chunk.get("usage"):
@@ -263,6 +275,9 @@ def handle_cpp_backend(
                 yield f"data: {json.dumps({'error': {'status': 503, 'detail': safe_detail}})}\n\n"
                 yield "data: [DONE]\n\n"
             finally:
+                if nvtx_phase_pushed:
+                    nvtx_pop()
+                    nvtx_phase_pushed = False
                 if not billing.debited and billing.meter_user is not None and generated_chunks > 0:
                     est_comp = max(1, generated_chunks, generated_chars // 4)
                     _debit_cpp(prompt_est + p1_prompt_tok + est_comp + p1_comp_tok, f"{last_model_id}:partial")
@@ -322,9 +337,11 @@ def handle_cpp_backend(
                 tele = mcp_res.get("telemetry") or {}
                 p1_prompt_tok = int(tele.get("phase1_prompt_tokens") or 0)
                 p1_comp_tok = int(tele.get("phase1_completion_tokens") or 0)
-                res = rt.cpp_chat_completion(mcp_res["prepared_payload"])
+                with nvtx_range("symon.prefill_decode"):
+                    res = rt.cpp_chat_completion(mcp_res["prepared_payload"])
         else:
-            res = rt.cpp_chat_completion(active_payload)
+            with nvtx_range("symon.prefill_decode"):
+                res = rt.cpp_chat_completion(active_payload)
         u = res.get("usage") or {}
         p_tok = int(u.get("prompt_tokens") or prompt_est) + p1_prompt_tok
         reply_txt = ((res.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
@@ -428,6 +445,9 @@ def handle_pytorch_backend(
                         yield f"data: {json.dumps(final_chunk)}\n\n"
                         yield "data: [DONE]\n\n"
             finally:
+                if nvtx_phase_pushed:
+                    nvtx_pop()
+                    nvtx_phase_pushed = False
                 if not billing.debited and billing.meter_user is not None and generated_chunks > 0:
                     billing.settle(prompt_est + generated_chunks, note=f"stream:{model_id}:partial")
                 billing.release("" if billing.debited else "pytorch_empty_stream")
