@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import live, mining, ravencalc, remix, sigils, streamer, voice
+from . import live, mining, ravencalc, remix, sigils, streamer, symonbuild, voice
 from .shared_theme import PORTFOLIO_SURFACES, SYMON_DESIGN_TOKENS, render_shared_theme_css
 
 
@@ -46,5 +46,6 @@ __all__ = [
     "render_shared_theme_css",
     "sigils",
     "streamer",
+    "symonbuild",
     "voice",
 ]

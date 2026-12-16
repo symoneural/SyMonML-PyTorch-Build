@@ -11,7 +11,7 @@ PNPM := $(shell if [ -x /usr/local/lib/node_modules/pnpm/bin/pnpm.mjs ] || [ -f 
         build-web build-cpp install-deps \
         test test-stack test-training test-unit test-preflight \
         sync-verify sync-push sync-pull sync-cloud sync-cloud-dryrun \
-        cloud-status cloud-guard cloud-verify cloud-catalog eng-preflight \
+        cloud-status cloud-guard cloud-verify cloud-catalog eng-preflight symonbuild symonbuild-cooker-live \
         factory-start factory-stop factory-pause factory-resume factory-status factory-run-once factory-queue factory-install \
         mining-start mining-stop mining-pause mining-resume mining-status mining-run-once mining-queue mining-profitability \
         train-sft-smoke train-sft-full train-overnight train-2day export-gguf \
@@ -34,6 +34,7 @@ help:
 	@echo "   make install-deps     Install/update unified Python deps into .venv"
 	@echo "   make build-web        Build React/Vite frontend into portal/web/dist/"
 	@echo "   make build-cpp        Build native CUDA sm_120a llama-server & llama-quantize"
+	@echo "   make symonbuild       Inspect Yocto/BitBake build capability & R2 cooker guard"
 	@echo ""
 	@echo " Verification & Tests:"
 	@echo "   make test             Run ALL 4 suites (training + stack + unit + preflight)"
@@ -164,6 +165,12 @@ cloud-catalog:
 
 eng-preflight:
 	@bash "$(STACK_ROOT)/scripts/engineering_preflight.sh"
+
+symonbuild:
+	@"$(PY)" "$(STACK_ROOT)/scripts/symonbuild.py" status
+
+symonbuild-cooker-live:
+	@"$(PY)" "$(STACK_ROOT)/scripts/symonbuild.py" cooker-live --fail-if-live
 
 factory-start:
 	@bash "$(STACK_ROOT)/scripts/symon_app_factory.sh" start

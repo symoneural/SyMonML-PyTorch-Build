@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
+from engine.app.symonbuild import status as symonbuild_status
 from engine.api.hooks.telemetry_hook import storage_overview
 from engine.api.hooks.transport_switch import get_local_transport, transport_status
 from engine.api.schemas import BackupRunRequest, BackupVerifyRequest, StartTrainingJobRequest
@@ -387,6 +388,7 @@ def build_router(rt: Any) -> APIRouter:
                 "control": factory_runtime.get("control", {}),
                 "apps": factory_cat.get("apps", []),
             },
+            "symonbuild": symonbuild_status(),
         }
 
     @router.get("/api/admin/mining/overview")
