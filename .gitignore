@@ -54,15 +54,18 @@ training/**/exports/
 training/**/runs/
 training/**/shared_4k_pool/
 
-# Local third-party / generated agent customizations (keep SyMoNeuRaL rules & first-party skills version-controlled)
+# Local third-party / generated agent customizations (keep SyMoNeuRaL rules & first-party skills/plugins version-controlled)
 .agents/*
 !.agents/rules/
 !.agents/skills/
+!.agents/plugins/
 .agents/skills/*
 !.agents/skills/symoneural-architecture/
 !.agents/skills/symoneural-progressive-development/
 !.agents/skills/symoncloud-storage/
 !.agents/skills/symon-cuda-codec/
+.agents/plugins/*
+!.agents/plugins/nvidia-cuda-docs/
 
 # Personal local drive/backup indexers & local residential network sheets
 scripts/gdrive_dedup/output/
