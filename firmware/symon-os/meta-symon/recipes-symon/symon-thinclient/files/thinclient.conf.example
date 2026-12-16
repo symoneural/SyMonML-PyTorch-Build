@@ -1,0 +1,12 @@
+# /etc/symon/thinclient.conf — Stateless Symon_ThinClient configuration.
+# Zero customer DBs, zero GPU drivers, zero model paths live on this machine.
+SYMON_ROLE=thinclient
+SYMON_LOCAL_TRANSPORT=http
+SYMON_REQUIRE_AUTH=1
+PORTAL_HOST=127.0.0.1
+PORTAL_PORT=8000
+PORTAL_WEB_DIST_DIR=/usr/share/symon/web
+
+# Point at Symon_Server over WireGuard (e.g. 10.5.5.2) or private LAN (e.g. 192.168.0.151):
+PORTAL_API_UPSTREAM=http://10.5.5.2:9100
+PORTAL_MCP_UPSTREAM=http://10.5.5.2:9300

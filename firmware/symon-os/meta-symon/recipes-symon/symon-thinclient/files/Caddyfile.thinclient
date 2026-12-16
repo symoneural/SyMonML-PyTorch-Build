@@ -1,0 +1,19 @@
+# /etc/symon/Caddyfile.thinclient — Stateless public TLS edge on Symon_ThinClient.
+# Replace SYMON_SERVER_IP with Symon_Server's WireGuard or private LAN address.
+{
+	admin unix//run/caddy/admin.sock
+}
+
+symoneural.com, www.symoneural.com {
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+	handle /api/billing/webhook {
+		reverse_proxy {$SYMON_SERVER_ADDR:10.5.5.2:9100}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:8000 {
+			flush_interval -1
+		}
+	}
+}

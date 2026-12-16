@@ -1,0 +1,25 @@
+[Unit]
+Description=Symon_ThinClient — Stateless UI & API Edge Proxy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@SYMON_THINCLIENT_DIR@
+Environment=PYTHONPATH=@SYMON_THINCLIENT_DIR@
+Environment=PORTAL_WEB_DIST_DIR=@SYMON_WEB_DIR@
+Environment=SYMON_LOCAL_TRANSPORT=http
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-@SYSCONFDIR@/symon/thinclient.conf
+ExecStart=@BINDIR@/python3 @SYMON_THINCLIENT_DIR@/portal/flask_app.py
+Restart=on-failure
+RestartSec=2
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

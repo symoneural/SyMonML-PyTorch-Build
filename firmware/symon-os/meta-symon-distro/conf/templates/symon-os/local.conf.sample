@@ -1,0 +1,35 @@
+# Symon OS local.conf template
+# Usage:
+#   export SYMON_OS_ROOT=/path/to/SymonStack/firmware/symon-os
+#   TEMPLATECONF="${SYMON_OS_ROOT}/meta-symon-distro/conf/templates/symon-os" \
+#       source /path/to/openembedded-core/oe-init-build-env build-symon
+
+DISTRO = "symon"
+
+# Target machine:
+#   symon-x86-64    -> Symon_ThinClient (stateless edge PC) or CPU-only Symon_Server
+#   symon-rtx5070ti -> Symon_Engine GPU node (or colocated Symon_Server + Symon_Engine)
+MACHINE ??= "symon-x86-64"
+
+# Today (2 physical machines): keep Symon_Engine colocated on Symon_Server ("1").
+# Later (dedicated GPU compute rack): flip to "0" and flash symon-image-engine on rack nodes.
+SYMON_COLOCATE_ENGINE ?= "1"
+
+# Swappable GPU inference engine provider:
+#   "symon-engine-llamacpp" (v1 working compute) or "symon-engine-cuda" (first-party sm_120a)
+PREFERRED_PROVIDER_virtual/symon-engine ?= "symon-engine-llamacpp"
+
+# Proprietary NVIDIA packages require explicit operator license acceptance:
+# LICENSE_FLAGS_ACCEPTED += "nvidia-cuda nvidia-driver"
+# NVIDIA_DRIVER_SHA256 = "<verified sha256 of NVIDIA-Linux-x86_64-615.71.10.run>"
+
+# Optional ptest suite on target images:
+# SYMON_IMAGE_PTEST = "1"
+
+# Shared persistent caches outside build dirs so eSDK and incremental builds stay fast:
+# DL_DIR ?= "${TOPDIR}/../downloads"
+# SSTATE_DIR ?= "${TOPDIR}/../sstate-cache"
+
+BB_NUMBER_THREADS ?= "${@oe.utils.cpu_count()}"
+PARALLEL_MAKE ?= "-j ${@oe.utils.cpu_count()}"
+CONF_VERSION = "2"

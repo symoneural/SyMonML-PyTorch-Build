@@ -1,0 +1,23 @@
+# /etc/symon/engine.conf — Symon_Engine GPU compute & image render configuration.
+# Colocated on Symon_Server: bind 127.0.0.1:9200.
+# Dedicated GPU rack node:   bind your private WireGuard/LAN IP (e.g. 10.5.5.3).
+SYMON_ROLE=engine
+CPP_HOST=127.0.0.1
+CPP_PORT=9200
+
+# Model weights live on the persistent /var/lib/symon/models mount (never inside rootfs):
+SYMON_MODELS_DIR=/var/lib/symon/models
+SYMON_GGUF_MODEL=/var/lib/symon/models/Symon-27B-IQ4_XS.gguf
+SYMON_MMPROJ_MODEL=/var/lib/symon/models/mmproj-BF16.gguf
+SYMON_SD_MODELS_DIR=/var/lib/symon/models/sd
+
+# GPU pinning (keep both on GPU 0 on single-GPU host; set 0 and 1 to split compute vs. render GPUs):
+CUDA_VISIBLE_DEVICES=0
+SYMON_RENDER_CUDA_DEVICE=0
+SYMON_RENDER_BIN=/usr/bin/symon-render
+
+# Runtime tuning (RTX 5070 Ti 15.92 GiB):
+CPP_GPU_LAYERS=999
+CPP_CTX_SIZE=4096
+CPP_PARALLEL=2
+SYMON_NVTX=0

@@ -1,0 +1,25 @@
+[Unit]
+Description=Symon_Server — Stateful API, Auth, Billing & Storage Control Plane
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@SYMON_SERVER_DIR@
+Environment=PYTHONPATH=@SYMON_SERVER_DIR@
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-@SYSCONFDIR@/symon/server.conf
+EnvironmentFile=-@SYSCONFDIR@/symon/secrets.env
+ExecStart=@BINDIR@/python3 -m engine.api.app
+Restart=on-failure
+RestartSec=3
+StateDirectory=symon symon/db symon/storage
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/symon
+PrivateTmp=yes
+NoNewPrivileges=yes
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

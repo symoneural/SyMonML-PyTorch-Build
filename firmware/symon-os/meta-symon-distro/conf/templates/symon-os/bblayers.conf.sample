@@ -1,0 +1,16 @@
+# Symon OS Yocto Factory Layer Stack (Reference Manual 3-layer separation)
+# Upstream Poky/OE-Core and meta-openembedded remain untouched read-only inputs.
+POKY_BBLAYERS_CONF_VERSION = "2"
+
+BBPATH = "${TOPDIR}"
+BBFILES ?= ""
+
+BBLAYERS ?= " \
+  ##OEROOT##/meta \
+  ##OEROOT##/../meta-openembedded/meta-oe \
+  ##OEROOT##/../meta-openembedded/meta-python \
+  ##OEROOT##/../meta-openembedded/meta-networking \
+  ${SYMON_OS_ROOT}/meta-symon-bsp \
+  ${SYMON_OS_ROOT}/meta-symon-distro \
+  ${SYMON_OS_ROOT}/meta-symon \
+  "

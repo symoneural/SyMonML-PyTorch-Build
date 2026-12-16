@@ -1,0 +1,17 @@
+[Unit]
+Description=Symon_Engine (Render) — Optional Dedicated GPU Image Render Slot
+Documentation=https://symoneural.com
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=-@SYSCONFDIR@/symon/engine.conf
+ExecStart=/usr/bin/test -d ${SYMON_SD_MODELS_DIR}
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/var/lib/symon/models
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

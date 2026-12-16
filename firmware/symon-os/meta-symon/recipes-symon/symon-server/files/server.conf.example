@@ -1,0 +1,17 @@
+# /etc/symon/server.conf — Symon_Server control plane configuration.
+# Bind strictly to WireGuard (10.5.5.2) or private LAN so only Symon_ThinClient reaches :9100.
+SYMON_ROLE=server
+API_HOST=10.5.5.2
+SYMON_REQUIRE_AUTH=1
+SYMON_LOCAL_TRANSPORT=http
+
+# Persistent data lives on the mounted /var/lib/symon partition, never inside the OS rootfs:
+SYMON_AUTH_DB=/var/lib/symon/db/symon_auth.sqlite3
+SYMON_CHAT_SHARE_DB=/var/lib/symon/db/chat_shares.sqlite3
+SYMON_MODELS_DIR=/var/lib/symon/models
+SYMON_SIGIL_RENDERS_DIR=/var/lib/symon/storage/sigils
+
+# Symon_Engine endpoint:
+#   Today (colocated on same box):  http://127.0.0.1:9200
+#   Later (dedicated GPU rack):     http://<ENGINE_RACK_IP>:9200
+CPP_BASE_URL=http://127.0.0.1:9200

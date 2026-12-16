@@ -1,0 +1,27 @@
+[Unit]
+Description=Symon_Engine — GPU Text Compute Runtime
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-@SYSCONFDIR@/symon/engine.conf
+ExecStart=@BINDIR@/symon-engine-llm \
+    --model ${SYMON_GGUF_MODEL} \
+    --host ${CPP_HOST} \
+    --port ${CPP_PORT} \
+    --n-gpu-layers ${CPP_GPU_LAYERS} \
+    --ctx-size ${CPP_CTX_SIZE} \
+    --parallel ${CPP_PARALLEL}
+Restart=on-failure
+RestartSec=5
+LimitMEMLOCK=infinity
+LimitNOFILE=65536
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/var/lib/symon/models
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
