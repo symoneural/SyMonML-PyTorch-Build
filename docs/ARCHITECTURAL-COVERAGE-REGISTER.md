@@ -50,13 +50,15 @@ Authoritative classification ledger governed by [`.agents/rules/architecture.md`
 | [`engine/app/voice/`](../engine/app/voice/) (`asr.py`, `tts.py`) | L4 Voice & L5 App | Voice Team | `compliant` | Clean pure ASR/TTS wrappers; HTTP router in `engine/api/routes/voice.py` and tests in `tests/apps/test_voice.py` (R19). |
 | `engine/app/data/` (`sigils/renders/`) | Runtime Scratch | App Runtime | `exempt_with_justification` | Ephemeral generated sigil/render output directory; gitignored runtime state. |
 
-### 2.3 `engine/cpp/` & `engine/storage/`
+### 2.3 `engine/cpp/`, `engine/cuda/` & `engine/storage/`
 
 | Path / Component | Layer | Primary Owner | Status | Architectural Assessment & Action |
 | :--- | :--- | :--- | :--- | :--- |
 | [`engine/cpp/symon_stdio.cpp`](../engine/cpp/symon_stdio.cpp), `apply_symon_arch.py`, `build_*.sh`, `run_llama_server.sh`, `PORT`, `README.md` | L4 Inference Runtime | CUDA / Inference | `compliant` | Thin first-party NDJSON `stdio` host + CUDA `sm_120a` build/patch adapter wrapping upstream `llama.cpp`. |
 | `engine/cpp/src/` (`llama.cpp` upstream tree) | External Upstream | Third-Party Upstream | `exempt_with_justification` | Upstream `ggml-org/llama.cpp` source tree (gitignored). Wrapped rather than restructured; patched solely through controlled adapters (`apply_symon_arch.py`). |
 | `engine/cpp/build/` | Build Output | Generated Binary | `exempt_with_justification` | Generated Ninja/CMake/CUDA binaries (`llama-server`, `symon-stdio`, `llama-quantize`); gitignored compilation output. |
+| [`engine/cuda/`](../engine/cuda/README.md) (`CMakeLists.txt`, `include/symon_cuda/*`, `src/*`) | L4 Inference Runtime | CUDA / Inference | `compliant` | First-party Blackwell `sm_120a` C++20/CUDA 13.4 engine (MXFP8 `SM8M` codec, 4-partition VRAM arena, coalesced GEMV, RMSNorm/SwiGLU/RoPE) wired directly into Yocto `symon-engine-cuda_0.1.0.bb`. |
+| `engine/cuda/build/` | Build Output | Generated Binary | `exempt_with_justification` | Generated CMake/CUDA binaries (`libsymon_cuda.so`, `symon-cuda-bench`); gitignored compilation output. |
 | [`engine/storage/README.md`](../engine/storage/README.md), `PORT` | L2 Storage Spec | Infrastructure | `compliant` | Documents MinIO S3 service contract, loopback isolation, and SHA-256 verification workflow. |
 | `engine/storage/minio-data/` | Legacy Data Backup | Infrastructure | `exempt_with_justification` | Retained rollback backup (`68G`) pending explicit owner deletion sign-off after `/MinIO/minio-data` relocation. |
 
@@ -194,7 +196,7 @@ Every tracked root-level directory (`12` total) plus `.worktrees/` has a single 
 | :--- | :--- | :--- |
 | `.agents/` | Rules, methodology skills, references, Git checkpoint policy | Third-party Stripe vendor skill packs |
 | `shared/` | Zone-neutral IPC (`shared/ipc/`), design token loader (`shared/design/`), and storage CLI (`shared/storage/`) primitives | — |
-| `engine/` | Execution API/routes/hooks (`engine/api/`), integrated apps (`engine/app/`), ML/DL model engines (`engine/training/`), interactive learning (`engine/learning/`), CUDA runtime (`engine/cpp/`), storage config (`engine/storage/`) | Upstream `engine/cpp/src/llama.cpp/`, standalone-packaged `engine/app/remix/` |
+| `engine/` | Execution API/routes/hooks (`engine/api/`), integrated apps (`engine/app/`), ML/DL model engines (`engine/training/`), interactive learning (`engine/learning/`), first-party CUDA `sm_120a` engine (`engine/cuda/`), legacy `llama.cpp` bridge (`engine/cpp/`), storage config (`engine/storage/`) | Upstream `engine/cpp/src/llama.cpp/`, standalone-packaged `engine/app/remix/` |
 | `portal/` | Flask gateway (`portal/flask_app.py`), React web client (`portal/web/`), design tokens (`portal/design/`) | Native Apple apps (`portal/app/apple/*`) |
 | `bridges/` | MCP servers (`bridges/mcp-inputs/`, `bridges/mcp-outputs/`) and client SDKs | Standalone SDK packages (`bridges/sdks/{rs,python,ts,swift}/`) & standalone MCP packages (`symon-{trade,weather}`) |
 | `training/` | Datasets, curated track recipes (`symon-*`), cores/checkpoints/evals (`evals/`, `symon-27b/` keeps `finetune_symon27b.py` + `benchmark_symon27b.py`) | Historical commissioning PDFs/receipts (`training/docs/`) referenced cleanly by `PROJECT-MAP.md` |
@@ -203,7 +205,7 @@ Every tracked root-level directory (`12` total) plus `.worktrees/` has a single 
 | `tests/` | Unit, contract, E2E browser, governance, and cross-stack benchmarks (`tests/benchmarks/`) | — |
 | `docs/` | Canonical architectural coverage ledger, executive dashboard, and specs | — |
 | `systemd/` | Host unit files, env wrappers, hardening drop-ins | — |
-| `firmware/` | Embedded C/DTS/U-Boot/Yocto mining OS (`firmware/symon-mining-os/`) under dual-license rules | Independent embedded BSP target |
+| `firmware/` | Embedded Yocto OS stacks: three-role `firmware/symon-os/` (`meta-symon-{bsp,distro,symon}` + CUDA `13.4.3` redistributables) and mining BSP `firmware/symon-mining-os/` under dual-license rules | Independent embedded BSP targets |
 | `.worktrees/` | Gitignored ephemeral parallel dev checkouts | Exempt sandbox isolation |
 
 **Feature-First Audit Disposition Summary:**

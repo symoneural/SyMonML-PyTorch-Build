@@ -48,6 +48,8 @@ engine/app/data/
 engine/cpp/src/
 engine/cpp/build/
 engine/cpp/build-*/
+engine/cuda/build/
+engine/cuda/build-*/
 training/symon-322m-instruct/sft/data/
 training/**/checkpoints/
 training/**/exports/

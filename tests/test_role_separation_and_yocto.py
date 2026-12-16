@@ -207,6 +207,58 @@ class YoctoThreeLayerStackTests(unittest.TestCase):
             "https://api.copilot.nsight.ngc.nvidia.com/mcp/cuda-docs",
         )
 
+    def test_symon_cuda_engine_and_yocto_wiring(self) -> None:
+        cuda_root = REPO_ROOT / "engine" / "cuda"
+        expected_sources = (
+            "CMakeLists.txt",
+            "README.md",
+            "include/symon_cuda/format.hpp",
+            "include/symon_cuda/vram_arena.hpp",
+            "include/symon_cuda/kernels.hpp",
+            "include/symon_cuda/nvtx_scope.hpp",
+            "src/format_io.cpp",
+            "src/vram_arena.cu",
+            "src/codec_kernels.cu",
+            "src/core_kernels.cu",
+            "src/symon_cuda_bench.cu",
+        )
+        for rel in expected_sources:
+            path = cuda_root / rel
+            self.assertTrue(path.is_file(), f"Missing engine/cuda source file: {rel}")
+            self.assertNotIn("/home/google", path.read_text(encoding="utf-8"), f"Hardcoded path in {rel}")
+
+        eng_dir = REPO_ROOT / "firmware/symon-os/meta-symon/recipes-symon/symon-engine"
+        cuda_bb = (eng_dir / "symon-engine-cuda_0.1.0.bb").read_text(encoding="utf-8")
+        self.assertIn("${SYMONSTACK_ROOT}/engine/cuda", cuda_bb)
+        self.assertIn('SYMON_CUDA_ARCH ?= "120a"', cuda_bb)
+        self.assertIn('DEPENDS = "cuda-runtime-redist"', cuda_bb)
+        self.assertIn("file://run-ptest", cuda_bb)
+        self.assertIn("${libdir}/libsymon_cuda.so.*", cuda_bb)
+
+        run_ptest = eng_dir / "files" / "run-ptest"
+        self.assertTrue(run_ptest.is_file())
+        chk = subprocess.run(["sh", "-n", str(run_ptest)], capture_output=True, text=True)
+        self.assertEqual(chk.returncode, 0, chk.stderr)
+
+        redist_bb = (
+            REPO_ROOT / "firmware/symon-os/meta-symon-bsp/recipes-devtools/cuda-redist/cuda-runtime-redist_13.4.3.bb"
+        ).read_text(encoding="utf-8")
+        self.assertIn("CUDA_UNPACK_ROOT", redist_bb)
+
+        # If libsymon_cuda.so is built locally, confirm its NVIDIA SONAMEs stay strictly inside cuda-runtime-redist.
+        built_so = cuda_root / "build" / "libsymon_cuda.so"
+        if built_so.is_file():
+            rd = subprocess.run(["readelf", "-d", str(built_so)], capture_output=True, text=True, check=True)
+            needed = re.findall(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]", rd.stdout)
+            allowed_nvidia = {"libcudart.so.13", "libcublas.so.13", "libcublasLt.so.13"}
+            nvidia_deps = {lib for lib in needed if lib.startswith(("libcu", "libnv"))}
+            self.assertTrue(nvidia_deps, "libsymon_cuda.so must link CUDA runtime")
+            self.assertLessEqual(
+                nvidia_deps,
+                allowed_nvidia,
+                f"Unexpected NVIDIA shared libs outside cuda-runtime-redist: {nvidia_deps - allowed_nvidia}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

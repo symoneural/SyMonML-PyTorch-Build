@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+
+if ! command -v symon-cuda-bench >/dev/null 2>&1; then
+    echo "FAIL: symon-cuda-bench not installed"
+    exit 1
+fi
+
+if symon-cuda-bench; then
+    echo "PASS: symon-cuda-verify"
+else
+    rc=$?
+    if [ "$rc" -eq 2 ]; then
+        echo "SKIP: symon-cuda-verify (no CUDA GPU present on target)"
+        exit 0
+    fi
+    echo "FAIL: symon-cuda-verify (exit $rc)"
+    exit "$rc"
+fi

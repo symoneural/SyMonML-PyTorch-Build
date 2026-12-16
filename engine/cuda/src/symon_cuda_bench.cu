@@ -1,0 +1,422 @@
+#include "symon_cuda/format.hpp"
+#include "symon_cuda/kernels.hpp"
+#include "symon_cuda/vram_arena.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <limits>
+#include <random>
+#include <string>
+#include <vector>
+
+using namespace symon::cuda;
+
+namespace {
+
+#define CHECK_CUDA(expr)                                                                    \
+    do {                                                                                    \
+        cudaError_t _e = (expr);                                                            \
+        if (_e != cudaSuccess) {                                                            \
+            std::fprintf(stderr, "CUDA error %d (%s) at %s:%d\n", static_cast<int>(_e),     \
+                         cudaGetErrorString(_e), __FILE__, __LINE__);                       \
+            return false;                                                                   \
+        }                                                                                   \
+    } while (0)
+
+struct QualityMetrics {
+    double sqnr_db = 0.0;
+    double cosine = 0.0;
+    double max_abs_err = 0.0;
+};
+
+QualityMetrics compare_vectors(const std::vector<float>& ref, const std::vector<float>& got) {
+    double sig_sq = 0.0;
+    double err_sq = 0.0;
+    double dot = 0.0;
+    double got_sq = 0.0;
+    double max_err = 0.0;
+    for (size_t i = 0; i < ref.size(); ++i) {
+        const double r = ref[i];
+        const double g = got[i];
+        const double d = r - g;
+        sig_sq += r * r;
+        err_sq += d * d;
+        dot += r * g;
+        got_sq += g * g;
+        max_err = std::max(max_err, std::abs(d));
+    }
+    QualityMetrics m;
+    m.max_abs_err = max_err;
+    m.sqnr_db = (err_sq > 0.0) ? 10.0 * std::log10(sig_sq / err_sq) : 120.0;
+    m.cosine = (sig_sq > 0.0 && got_sq > 0.0) ? (dot / (std::sqrt(sig_sq) * std::sqrt(got_sq))) : 0.0;
+    return m;
+}
+
+bool test_mxfp8_codec_and_nan_tail(uint32_t rows, uint32_t cols, bool check_file_roundtrip) {
+    std::mt19937 rng(20261216u + rows + cols);
+    // Realistic BF16 transformer weight scale (~0.02 sigma, where old E4M3 scales underflowed to zero).
+    std::normal_distribution<float> w_dist(0.0f, 0.02f);
+    std::normal_distribution<float> x_dist(0.0f, 1.0f);
+
+    const MatrixSpec spec = MatrixSpec::make(rows, cols);
+    std::vector<float> h_w(static_cast<size_t>(rows) * cols);
+    for (float& v : h_w) v = w_dist(rng);
+    // Force row 0 block 0 to all-zero to verify zero-block scale handling.
+    for (uint32_t c = 0; c < std::min(cols, kBlockSizeK); ++c) h_w[c] = 0.0f;
+
+    // Allocate x with a deliberate NaN-poisoned tail in [cols .. cols_pad) to prove tail masking.
+    std::vector<float> h_x(spec.cols_pad, std::numeric_limits<float>::quiet_NaN());
+    for (uint32_t c = 0; c < cols; ++c) h_x[c] = x_dist(rng);
+
+    // FP64 host reference GEMV.
+    std::vector<float> h_y_ref(rows, 0.0f);
+    for (uint32_t r = 0; r < rows; ++r) {
+        double acc = 0.0;
+        const size_t base = static_cast<size_t>(r) * cols;
+        for (uint32_t c = 0; c < cols; ++c) {
+            acc += static_cast<double>(h_w[base + c]) * static_cast<double>(h_x[c]);
+        }
+        h_y_ref[r] = static_cast<float>(acc);
+    }
+
+    VramPartitionArena arena(PartitionId::Encoder);
+    float* d_w_f32 = static_cast<float*>(arena.allocate(h_w.size() * sizeof(float)));
+    float* d_x = static_cast<float*>(arena.allocate(h_x.size() * sizeof(float)));
+    float* d_y = static_cast<float*>(arena.allocate(rows * sizeof(float)));
+    DeviceMXFP8Matrix dev_mat{};
+    if (!d_w_f32 || !d_x || !d_y || allocate_device_mxfp8(arena, spec, &dev_mat) != cudaSuccess) {
+        std::fprintf(stderr, "FAIL: arena allocation failed for %ux%u\n", rows, cols);
+        return false;
+    }
+
+    CHECK_CUDA(cudaMemcpy(d_w_f32, h_w.data(), h_w.size() * sizeof(float), cudaMemcpyHostToDevice));
+    CHECK_CUDA(cudaMemcpy(d_x, h_x.data(), h_x.size() * sizeof(float), cudaMemcpyHostToDevice));
+    CHECK_CUDA(launch_encode_mxfp8(d_w_f32, dev_mat.d_weights, dev_mat.d_scales, rows, cols));
+
+    // Verify 128-byte alignment invariant on separate arrays.
+    if ((reinterpret_cast<uintptr_t>(dev_mat.d_weights) % kVramAlignBytes) != 0 ||
+        (reinterpret_cast<uintptr_t>(dev_mat.d_scales) % kVramAlignBytes) != 0) {
+        std::fprintf(stderr, "FAIL: device MXFP8 arrays are not 128-byte aligned\n");
+        return false;
+    }
+
+    if (check_file_roundtrip) {
+        HostMXFP8Matrix saved;
+        CHECK_CUDA(download_mxfp8_matrix(dev_mat, &saved));
+        // Confirm zero block stored scale 0x00 and no scale is 0xFF (NaN).
+        if (saved.scales[0] != 0u) {
+            std::fprintf(stderr, "FAIL: all-zero block scale expected 0x00, got 0x%02X\n", saved.scales[0]);
+            return false;
+        }
+        for (uint8_t s : saved.scales) {
+            if (s == 0xFFu) {
+                std::fprintf(stderr, "FAIL: forbidden UE8M0 NaN scale 0xFF emitted\n");
+                return false;
+            }
+        }
+        const std::string tmp_path = "/tmp/symon_mxfp8_verify.sm8m";
+        std::string io_err;
+        if (!save_mxfp8_file(tmp_path, saved, &io_err)) {
+            std::fprintf(stderr, "FAIL: save_mxfp8_file: %s\n", io_err.c_str());
+            return false;
+        }
+        HostMXFP8Matrix loaded;
+        if (!load_mxfp8_file(tmp_path, &loaded, &io_err)) {
+            std::fprintf(stderr, "FAIL: load_mxfp8_file: %s\n", io_err.c_str());
+            std::filesystem::remove(tmp_path);
+            return false;
+        }
+        std::filesystem::remove(tmp_path);
+        if (loaded.weights != saved.weights || loaded.scales != saved.scales) {
+            std::fprintf(stderr, "FAIL: SM8M file round-trip byte mismatch\n");
+            return false;
+        }
+        CHECK_CUDA(cudaMemset(dev_mat.d_weights, 0, dev_mat.spec.weights_bytes()));
+        CHECK_CUDA(cudaMemset(dev_mat.d_scales, 0, dev_mat.spec.scales_bytes()));
+        CHECK_CUDA(upload_mxfp8_matrix(loaded, dev_mat));
+    }
+
+    CHECK_CUDA(launch_gemv_mxfp8_f32(dev_mat.d_weights, dev_mat.d_scales, d_x, d_y, rows, cols));
+    std::vector<float> h_y_got(rows, 0.0f);
+    CHECK_CUDA(cudaMemcpy(h_y_got.data(), d_y, rows * sizeof(float), cudaMemcpyDeviceToHost));
+
+    for (float v : h_y_got) {
+        if (!std::isfinite(v)) {
+            std::fprintf(stderr, "FAIL: non-finite GEMV output (NaN tail leaked or overflow)\n");
+            return false;
+        }
+    }
+
+    const QualityMetrics q = compare_vectors(h_y_ref, h_y_got);
+    std::printf("[VERIFY] MXFP8 %ux%u (K_pad=%u): SQNR=%.2f dB  cos=%.6f  max_err=%.5f  VRAM=%.2f MiB\n",
+                rows, cols, spec.cols_pad, q.sqnr_db, q.cosine, q.max_abs_err,
+                static_cast<double>(dev_mat.total_vram_bytes()) / static_cast<double>(kMiB));
+
+    if (q.sqnr_db < 30.0 || q.cosine < 0.999) {
+        std::fprintf(stderr, "FAIL: MXFP8 accuracy below threshold (SQNR=%.2f dB, cos=%.6f)\n",
+                     q.sqnr_db, q.cosine);
+        return false;
+    }
+
+    free_device_mxfp8(arena, &dev_mat);
+    arena.deallocate(d_w_f32);
+    arena.deallocate(d_x);
+    arena.deallocate(d_y);
+    return true;
+}
+
+bool test_core_ops() {
+    constexpr uint32_t kRows = 8;
+    constexpr uint32_t kDim = 256;
+    constexpr float kEps = 1e-6f;
+    std::mt19937 rng(42u);
+    std::normal_distribution<float> dist(0.0f, 1.0f);
+
+    std::vector<float> h_x(kRows * kDim), h_w(kDim), h_up(kRows * kDim);
+    for (float& v : h_x) v = dist(rng);
+    for (float& v : h_w) v = 0.5f + 0.5f * dist(rng);
+    for (float& v : h_up) v = dist(rng);
+
+    // Reference RMSNorm
+    std::vector<float> ref_rms(kRows * kDim);
+    for (uint32_t r = 0; r < kRows; ++r) {
+        double ss = 0.0;
+        for (uint32_t i = 0; i < kDim; ++i) {
+            const double v = h_x[r * kDim + i];
+            ss += v * v;
+        }
+        const double inv = 1.0 / std::sqrt(ss / kDim + kEps);
+        for (uint32_t i = 0; i < kDim; ++i) {
+            ref_rms[r * kDim + i] = static_cast<float>(h_x[r * kDim + i] * inv * h_w[i]);
+        }
+    }
+
+    // Reference SwiGLU
+    std::vector<float> ref_swiglu(kRows * kDim);
+    for (size_t i = 0; i < ref_swiglu.size(); ++i) {
+        const double g = h_x[i];
+        ref_swiglu[i] = static_cast<float>((g / (1.0 + std::exp(-g))) * h_up[i]);
+    }
+
+    // Reference RoPE (4 heads x 64 dim, pos=17, theta=1000000)
+    constexpr uint32_t kHeads = 4;
+    constexpr uint32_t kHeadDim = 64;
+    constexpr uint32_t kPos = 17;
+    constexpr float kTheta = 1000000.0f;
+    std::vector<float> h_qk(kHeads * kHeadDim);
+    for (float& v : h_qk) v = dist(rng);
+    std::vector<float> ref_rope = h_qk;
+    for (uint32_t h = 0; h < kHeads; ++h) {
+        for (uint32_t d = 0; d < kHeadDim / 2; ++d) {
+            const double freq = std::pow(static_cast<double>(kTheta), -2.0 * d / kHeadDim);
+            const double ang = kPos * freq;
+            const double c = std::cos(ang);
+            const double s = std::sin(ang);
+            const double x0 = h_qk[h * kHeadDim + d];
+            const double x1 = h_qk[h * kHeadDim + d + kHeadDim / 2];
+            ref_rope[h * kHeadDim + d] = static_cast<float>(x0 * c - x1 * s);
+            ref_rope[h * kHeadDim + d + kHeadDim / 2] = static_cast<float>(x0 * s + x1 * c);
+        }
+    }
+
+    VramPartitionArena arena(PartitionId::Auxiliary);
+    float* d_x = static_cast<float*>(arena.allocate(h_x.size() * sizeof(float)));
+    float* d_w = static_cast<float*>(arena.allocate(h_w.size() * sizeof(float)));
+    float* d_up = static_cast<float*>(arena.allocate(h_up.size() * sizeof(float)));
+    float* d_out = static_cast<float*>(arena.allocate(h_x.size() * sizeof(float)));
+    float* d_qk = static_cast<float*>(arena.allocate(h_qk.size() * sizeof(float)));
+    if (!d_x || !d_w || !d_up || !d_out || !d_qk) {
+        std::fprintf(stderr, "FAIL: core ops arena alloc failed\n");
+        return false;
+    }
+
+    CHECK_CUDA(cudaMemcpy(d_x, h_x.data(), h_x.size() * sizeof(float), cudaMemcpyHostToDevice));
+    CHECK_CUDA(cudaMemcpy(d_w, h_w.data(), h_w.size() * sizeof(float), cudaMemcpyHostToDevice));
+    CHECK_CUDA(cudaMemcpy(d_up, h_up.data(), h_up.size() * sizeof(float), cudaMemcpyHostToDevice));
+    CHECK_CUDA(cudaMemcpy(d_qk, h_qk.data(), h_qk.size() * sizeof(float), cudaMemcpyHostToDevice));
+
+    std::vector<float> got(h_x.size());
+    CHECK_CUDA(launch_rmsnorm_f32(d_x, d_w, d_out, kRows, kDim, kEps));
+    CHECK_CUDA(cudaMemcpy(got.data(), d_out, got.size() * sizeof(float), cudaMemcpyDeviceToHost));
+    const QualityMetrics q_rms = compare_vectors(ref_rms, got);
+
+    CHECK_CUDA(launch_swiglu_f32(d_x, d_up, d_out, static_cast<uint32_t>(h_x.size())));
+    CHECK_CUDA(cudaMemcpy(got.data(), d_out, got.size() * sizeof(float), cudaMemcpyDeviceToHost));
+    const QualityMetrics q_swi = compare_vectors(ref_swiglu, got);
+
+    std::vector<float> got_rope(h_qk.size());
+    CHECK_CUDA(launch_rope_f32(d_qk, kHeads, kHeadDim, kPos, kTheta));
+    CHECK_CUDA(cudaMemcpy(got_rope.data(), d_qk, got_rope.size() * sizeof(float), cudaMemcpyDeviceToHost));
+    const QualityMetrics q_rope = compare_vectors(ref_rope, got_rope);
+
+    std::printf("[VERIFY] Core ops max_err: RMSNorm=%.2e  SwiGLU=%.2e  RoPE=%.2e\n",
+                q_rms.max_abs_err, q_swi.max_abs_err, q_rope.max_abs_err);
+    if (q_rms.max_abs_err > 1e-4 || q_swi.max_abs_err > 1e-4 || q_rope.max_abs_err > 1e-4) {
+        std::fprintf(stderr, "FAIL: core op numerical error exceeded 1e-4\n");
+        return false;
+    }
+
+    // Verify strict VRAM partition ceiling enforcement.
+    VramPartitionArena tight(PartitionId::Encoder, 1ull * kMiB, 0);
+    void* ok_ptr = tight.allocate(512ull * 1024ull);
+    void* fail_ptr = tight.allocate(768ull * 1024ull);
+    if (ok_ptr == nullptr || fail_ptr != nullptr) {
+        std::fprintf(stderr, "FAIL: VRAM partition budget ceiling was not enforced\n");
+        return false;
+    }
+    tight.deallocate(ok_ptr);
+    std::printf("[VERIFY] VRAM partition ceiling enforced (1.00 MiB cap blocked over-budget alloc)\n");
+    return true;
+}
+
+bool run_benchmark(uint32_t rows, uint32_t cols, int iters) {
+    // Rotate across 4 distinct weight matrices (> 100 MiB > RTX 5070 Ti 48 MiB L2)
+    // so we measure true cold-L2 GDDR7 DRAM bandwidth rather than L2 cache hits.
+    constexpr int kLayers = 4;
+    const MatrixSpec spec = MatrixSpec::make(rows, cols);
+    VramPartitionArena arena(PartitionId::LlmDecoder);
+    DeviceMXFP8Matrix layers[kLayers]{};
+    float* d_x = static_cast<float*>(arena.allocate(spec.cols_pad * sizeof(float)));
+    float* d_y = static_cast<float*>(arena.allocate(rows * sizeof(float)));
+    if (!d_x || !d_y) {
+        std::fprintf(stderr, "FAIL: benchmark vector allocation failed\n");
+        return false;
+    }
+    for (int l = 0; l < kLayers; ++l) {
+        if (allocate_device_mxfp8(arena, spec, &layers[l]) != cudaSuccess) {
+            std::fprintf(stderr, "FAIL: benchmark layer %d allocation failed\n", l);
+            return false;
+        }
+        CHECK_CUDA(cudaMemset(layers[l].d_weights, static_cast<int>(0x38 + l), spec.weights_bytes()));
+        CHECK_CUDA(cudaMemset(layers[l].d_scales, 120 + l, spec.scales_bytes()));
+    }
+    CHECK_CUDA(cudaMemset(d_x, 0, spec.cols_pad * sizeof(float)));
+
+    cudaStream_t stream = nullptr;
+    CHECK_CUDA(cudaStreamCreate(&stream));
+
+    // Warmup
+    for (int i = 0; i < kLayers * 2; ++i) {
+        const auto& m = layers[i % kLayers];
+        CHECK_CUDA(launch_gemv_mxfp8_f32(m.d_weights, m.d_scales, d_x, d_y, rows, cols, stream));
+    }
+    CHECK_CUDA(cudaStreamSynchronize(stream));
+
+    cudaEvent_t t0, t1;
+    CHECK_CUDA(cudaEventCreate(&t0));
+    CHECK_CUDA(cudaEventCreate(&t1));
+
+    // Round iters to a multiple of kLayers so stream and graph execute the exact same sequence.
+    const int total_calls = std::max(kLayers, (iters / kLayers) * kLayers);
+    const int graph_launches = total_calls / kLayers;
+
+    // Stream launch timing (rotating across all 4 layers -> cold L2 / true GDDR7)
+    CHECK_CUDA(cudaEventRecord(t0, stream));
+    for (int i = 0; i < total_calls; ++i) {
+        const auto& m = layers[i % kLayers];
+        CHECK_CUDA(launch_gemv_mxfp8_f32(m.d_weights, m.d_scales, d_x, d_y, rows, cols, stream));
+    }
+    CHECK_CUDA(cudaEventRecord(t1, stream));
+    CHECK_CUDA(cudaEventSynchronize(t1));
+    float stream_ms = 0.0f;
+    CHECK_CUDA(cudaEventElapsedTime(&stream_ms, t0, t1));
+
+    // CUDA Graph capture + replay timing (4-layer decode micro-graph, cold L2)
+    cudaGraph_t graph = nullptr;
+    cudaGraphExec_t graph_exec = nullptr;
+    CHECK_CUDA(cudaStreamBeginCapture(stream, cudaStreamCaptureModeGlobal));
+    for (int l = 0; l < kLayers; ++l) {
+        CHECK_CUDA(launch_gemv_mxfp8_f32(layers[l].d_weights, layers[l].d_scales, d_x, d_y, rows, cols, stream));
+    }
+    CHECK_CUDA(cudaStreamEndCapture(stream, &graph));
+    CHECK_CUDA(cudaGraphInstantiate(&graph_exec, graph, 0));
+
+    CHECK_CUDA(cudaEventRecord(t0, stream));
+    for (int i = 0; i < graph_launches; ++i) {
+        CHECK_CUDA(cudaGraphLaunch(graph_exec, stream));
+    }
+    CHECK_CUDA(cudaEventRecord(t1, stream));
+    CHECK_CUDA(cudaEventSynchronize(t1));
+    float graph_ms = 0.0f;
+    CHECK_CUDA(cudaEventElapsedTime(&graph_ms, t0, t1));
+
+    const double bytes_per_call = static_cast<double>(spec.weights_bytes() + spec.scales_bytes() +
+                                                      cols * sizeof(float) + rows * sizeof(float));
+    const double stream_us = (stream_ms * 1000.0) / total_calls;
+    const double graph_us = (graph_ms * 1000.0) / total_calls;
+    const double stream_gbps = (bytes_per_call / 1e9) / (stream_us / 1e6);
+    const double graph_gbps = (bytes_per_call / 1e9) / (graph_us / 1e6);
+
+    const VramUsageSnapshot snap = arena.snapshot();
+    std::printf("[BENCH] Cold-L2 MXFP8 GEMV %d x (%ux%u) (%.2f MiB working set > 48 MiB L2):\n"
+                "        Stream:     %7.2f us/layer  |  %6.1f GB/s effective GDDR7\n"
+                "        CUDA Graph: %7.2f us/layer  |  %6.1f GB/s effective GDDR7\n"
+                "        Partition '%s' peak VRAM: %.2f / %.2f MiB (device free: %.0f / %.0f MiB)\n",
+                kLayers, rows, cols,
+                static_cast<double>(kLayers * (spec.weights_bytes() + spec.scales_bytes())) / static_cast<double>(kMiB),
+                stream_us, stream_gbps,
+                graph_us, graph_gbps,
+                partition_name(arena.id()),
+                static_cast<double>(snap.peak_bytes) / static_cast<double>(kMiB),
+                static_cast<double>(snap.budget_bytes) / static_cast<double>(kMiB),
+                static_cast<double>(snap.device_free_bytes) / static_cast<double>(kMiB),
+                static_cast<double>(snap.device_total_bytes) / static_cast<double>(kMiB));
+
+    cudaGraphExecDestroy(graph_exec);
+    cudaGraphDestroy(graph);
+    cudaEventDestroy(t0);
+    cudaEventDestroy(t1);
+    cudaStreamDestroy(stream);
+    for (int l = 0; l < kLayers; ++l) {
+        free_device_mxfp8(arena, &layers[l]);
+    }
+    arena.deallocate(d_x);
+    arena.deallocate(d_y);
+    return true;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    bool do_verify = true;
+    bool do_bench = false;
+    int iters = 200;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--bench") == 0) {
+            do_bench = true;
+        } else if (std::strcmp(argv[i], "--bench-only") == 0) {
+            do_verify = false;
+            do_bench = true;
+        } else if (std::strcmp(argv[i], "--iters") == 0 && i + 1 < argc) {
+            iters = std::max(10, std::atoi(argv[++i]));
+        }
+    }
+
+    int dev_count = 0;
+    if (cudaGetDeviceCount(&dev_count) != cudaSuccess || dev_count <= 0) {
+        std::fprintf(stderr, "No CUDA GPU detected.\n");
+        return 2;
+    }
+    cudaDeviceProp prop{};
+    cudaGetDeviceProperties(&prop, 0);
+    std::printf("Symon CUDA Engine v0.1.0 | GPU: %s (sm_%d%d, %.2f GiB VRAM)\n",
+                prop.name, prop.major, prop.minor,
+                static_cast<double>(prop.totalGlobalMem) / (1024.0 * 1024.0 * 1024.0));
+
+    if (do_verify) {
+        // Test exact multiple-of-128 shape + ViT non-multiple-of-32 shape (K=4304 -> K_pad=4320) with NaN tail.
+        if (!test_mxfp8_codec_and_nan_tail(512, 1024, true)) return 1;
+        if (!test_mxfp8_codec_and_nan_tail(256, 4304, false)) return 1;
+        if (!test_core_ops()) return 1;
+    }
+
+    if (do_bench) {
+        if (!run_benchmark(5120, 5120, iters)) return 1;
+    }
+
+    std::printf("SYMON_CUDA_OK\n");
+    return 0;
+}

@@ -24,7 +24,9 @@ SRC_URI = "\
 SRC_URI[cudart.sha256sum] = "0ac5dbc538d04e9983bc493b410cce4b459e1ee9f5f6654b6464ef7b3e14a8b5"
 SRC_URI[cublas.sha256sum] = "bd6ffcce561672da6abb928214a6694f392741e7d1e2d7dfde0da4bd651706b6"
 
-S = "${WORKDIR}/cuda-redist"
+# Support both scarthgap (WORKDIR) and styhead+/wrynose/blacksail (UNPACKDIR)
+CUDA_UNPACK_ROOT = "${@d.getVar('UNPACKDIR') or d.getVar('WORKDIR')}"
+S = "${CUDA_UNPACK_ROOT}/cuda-redist"
 
 do_configure[noexec] = "1"
 do_compile[noexec] = "1"
