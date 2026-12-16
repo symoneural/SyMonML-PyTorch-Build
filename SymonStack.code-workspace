@@ -3,10 +3,44 @@
 		{
 			"name": "SymonStack",
 			"path": "."
+		},
+		{
+			"path": "../.claude"
+		},
+		{
+			"path": "../.gemini"
+		},
+		{
+			"path": "../SymonBuilds"
 		}
 	],
 	"settings": {
 		"neo-git-graph.showCurrentBranchByDefault": true,
-		"neo-git-graph.fetchAvatars": true
+		"neo-git-graph.fetchAvatars": true,
+		"files.watcherExclude": {
+			"**/tmp-glibc/**": true,
+			"**/tmp/**": true,
+			"**/sstate-cache/**": true,
+			"**/downloads/**": true,
+			"**/build-symon-os/cache/**": true,
+			"**/engine/cpp/build*/**": true,
+			"**/engine/cpp/src/**": true,
+			"**/engine/cuda/build*/**": true,
+			"**/.venv/**": true,
+			"**/node_modules/**": true,
+			"**/.build/**": true,
+			"**/target/**": true
+		},
+		"search.exclude": {
+			"**/tmp-glibc/**": true,
+			"**/sstate-cache/**": true,
+			"**/downloads/**": true,
+			"**/build-symon-os/cache/**": true,
+			"**/engine/cpp/build*/**": true,
+			"**/engine/cpp/src/**": true,
+			"**/engine/cuda/build*/**": true,
+			"**/.venv/**": true,
+			"**/node_modules/**": true
+		}
 	}
 }
