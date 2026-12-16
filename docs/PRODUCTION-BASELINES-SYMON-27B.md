@@ -1,7 +1,14 @@
 # Symon 27B — Production Performance, Reliability & Usage Baselines
 
 **Recorded:** `2026-12-12T12:23:00Z` · Raw JSON artifact: [training/symon-27b/production_baseline.json](file:///home/google/SymonStack/training/symon-27b/production_baseline.json)  
-**Serving Stack:** `symonstack.service` -> Caddy TLS -> Flask Portal (`127.0.0.1:8000`) -> UDS `symon-api.sock` (`0600`) -> FastAPI Engine -> `symon-stdio` (`Symon-27B-IQ4_XS.gguf`, `Qwen3.8-27B` Apache-2.0 QLoRA + IMatrix) on `NVIDIA GeForce RTX 5070 Ti` (`16,303 MiB`).
+**Serving Stack:** Caddy TLS (system service) -> Flask Portal (`127.0.0.1:8000`, `symonstack.service`) -> FastAPI engine API on the Unix socket `engine/api/data/symon-api.sock` (`0600`) -> `symon-stdio` over stdin/stdout (`Symon-27B-IQ4_XS.gguf`, fine-tuned from `Qwen/Qwen3.8-27B`, Apache-2.0) on `NVIDIA GeForce RTX 5070 Ti` (`16,303 MiB`). Live settings: [symon-27b.md §4](symon-27b.md#4-what-is-live-and-how-to-check-it).
+
+> **2026-12-16 baseline (commit `462f6df`, four prompts sent through symoneural.com, reasoning `auto`):**
+> tank (multi-part calculus): first token 16.2 s, total 33.0 s, 48.6 tok/s, `ravencalc_compute` ×1 ·
+> Basel (Wikipedia + calculator): 17.6 s, 38.9 s, 44.5 tok/s, `wikipedia_search_articles` only ·
+> polynomial code: 1.5 s, 14.7 s, 43.8 tok/s, no tools · Kalshi: not logged (legacy connector reply).
+> Time to first token here includes tool selection and thinking, so it is not comparable to the `reasoning=off`
+> direct TTFT below. The `p50 TTFT <= 0.30s` target in §3 is a single-stream, reasoning-off figure.
 
 ---
 

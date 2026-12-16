@@ -12,7 +12,7 @@ Flask Portal (127.0.0.1:8000 · CSP + Security Headers + React/Vite SPA)
    │  Private Unix Domain Socket (symon-api.sock, mode 0600)
    ▼
 FastAPI Engine (engine/api/app.py · Hybrid UDS + stdio)
-   ├─► Native C++/CUDA LLM (`engine/cpp/symon-stdio` · `Symon 27B` `IQ4_XS` on RTX 5070 Ti 16GB)
+   ├─► Native C++/CUDA LLM (`engine/cpp/build/bin/symon-stdio` over stdin/stdout, started on the first chat · `Symon 27B` `IQ4_XS` on RTX 5070 Ti 16GB)
    ├─► Visual CUDA Lease (`gpu_changer.py` · `SSD-1B` Imager & Sigils transparent cutout)
    ├─► Open MCP Gateway + `stdio` Public Intelligence (`bridges/mcp-inputs/symon-public-intel`)
    ├─► Atomic SQLite WAL Wallets & Stripe Webhook/Clawback (`billing_hook.py`)
@@ -25,7 +25,7 @@ FastAPI Engine (engine/api/app.py · Hybrid UDS + stdio)
 | :--- | :--- |
 | [portal/](portal/flask_app.py) & [portal/web/](portal/web/src/App.jsx) | React 19 / Vite editorial dark UI, offline-bundled KaTeX math (`katex@0.19.1`), GFM tables, pure-React syntax highlighting, `/` Chat/Code/Sigil landing, `/symonchat/`, `/gallery/`, `/pricing/`, `/terms/`, `/privacy/`, and `/administration/`. |
 | [engine/api/](engine/api/app.py) | FastAPI control & inference gateway over UDS/stdio (`symon-api.sock`), Stripe Checkout + signed HMAC webhook/refund clawback (`$9` Starter 350K / `$24` Pro 1.2M / `$59` Studio 3.5M), fair queueing, Ultra (`1.5x`) reasoning lane, `/api/feedback/*` (`/suggest`), and `/api/images/*` + `/api/sigils/*`. |
-| [engine/cpp/](engine/cpp/README.md) | Native C++/CUDA inference server (`llama.cpp` `sm_120a` + `symon_stdio.cpp`) serving **`Symon 27B`** (`Symon-27B-IQ4_XS.gguf`, `Qwen3.8-27B` `Apache-2.0` QLoRA + IMatrix calibration) with zero unnecessary TCP loopback proxies. |
+| [engine/cpp/](engine/cpp/README.md) | Native C++/CUDA inference engine (`llama.cpp` `sm_120a` + `symon_stdio.cpp`, driven over stdin/stdout, no TCP port) serving **`Symon 27B`** (`Symon-27B-IQ4_XS.gguf`, `Qwen3.8-27B` `Apache-2.0` QLoRA + IMatrix calibration) with zero unnecessary TCP loopback proxies. |
 | [bridges/](bridges/sdks/README.md) | `stdio` MCP gateways (`symon-mcp` & `symon-public-intel`), plus multi-language Symon SDKs (`python`, `ts`, `rs`, `swift`, and experimental `go`/`cpp`/`wasm`). |
 | [training/](training/README.md) | Model-first sovereign training (`Symon 27B` QLoRA/IMatrix pipeline, 6 model engines, 20 model family architectures, MinIO artifact sync). Large weights & checkpoints are kept outside Git via `.gitignore` and MinIO S3. |
 | [tests/](tests/) & [scripts/](scripts/) | Comprehensive FastAPI/Flask/Billing/Security/Browser/MCP/SDK verification suites and safe in-place deploy (`deploy-react-flask.sh` + `rollback-react-flask.sh`). |

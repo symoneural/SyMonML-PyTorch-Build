@@ -45,7 +45,7 @@ Prioritized ASAP build order (`scripts/symon_watchdog.py --pipeline imager_asap_
 3. Once verified, activate the model in **Administration -> Models** (`/administration/models/`).
 
 ## Platform Architecture, Network & Client Guides
-- [ARCHITECTURE.md](ARCHITECTURE.md) — Current workstation topology, Two-Track architecture (`gpt-oss-20b` MXFP4 CPU chat on `:9200` + `Symon-Coder-E` 2.96B GPU training), host ports (`:8000`, `:9000/:9001`, `:9100`, `:9200`, `:9300`, `:65080`, Caddy `:80/:443`), systemd services, storage drives, and rclone mounts.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Current serving topology: Caddy -> Flask portal `:8000` -> FastAPI engine on a Unix socket -> `Symon 27B` in `symon-stdio` over stdin/stdout; Stripe webhook edge `:9100`; MCP gateways over `stdio`. For what is loaded right now, see [symon-27b.md §4](symon-27b.md#4-what-is-live-and-how-to-check-it).
 - `docs/NETWORK-INFO.md` *(local gitignored host network guide)* — Verified WireGuard (`wg0` / TP-Link Archer BE11000 Pro) split-route fix (`pref 10151`/`10152`), Spectrum WAN gateway/ports, DNS records (`*.symoneural.com`), Caddy routes, and remote client access matrix (secrets redacted).
 - [LOCAL-AI-DECISION.md](LOCAL-AI-DECISION.md) — Intermediate-level tensor/transformer engineering breakdown comparing `gpt-oss-20b` MXFP4 (`:9200`) vs `Symon-Coder-E` 2.96B PyTorch training, quantization, inherited guardrails, and parameter choices.
 - Companion Native Apps & Blueprints:
