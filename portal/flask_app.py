@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-from flask import Flask, Response, make_response, redirect, request, send_from_directory, stream_with_context
+from flask import Flask, Response, abort, make_response, redirect, request, send_from_directory, stream_with_context
 
 _ORIG_HTTP_CONNECTION = http.client.HTTPConnection
 _ORIG_HTTPS_CONNECTION = http.client.HTTPSConnection
@@ -53,6 +53,12 @@ MCP_UPSTREAM_EXPLICIT = bool(os.environ.get("PORTAL_MCP_UPSTREAM", "").strip())
 API_UPSTREAM = os.environ.get("PORTAL_API_UPSTREAM", "http://127.0.0.1:9100").rstrip("/")
 MCP_UPSTREAM = os.environ.get("PORTAL_MCP_UPSTREAM", "http://127.0.0.1:9300").rstrip("/")
 REQUIRE_AUTH_ENV = os.environ.get("SYMON_REQUIRE_AUTH", "0") == "1"
+DEFAULT_PORTAL_MAX_CONTENT_BYTES = 25 * 1024 * 1024  # 25 MiB (covers 20 MiB IDE uploads + framing)
+PORTAL_MAX_CONTENT_BYTES = max(
+    1024,
+    int(os.environ.get("SYMON_PORTAL_MAX_BODY_BYTES", str(DEFAULT_PORTAL_MAX_CONTENT_BYTES))),
+)
+SHARE_WRITE_MAX_BODY_BYTES = 4_000_000  # mirrors engine/api/hooks/chat_share_store.MAX_REQUEST_BYTES
 
 LEGACY_ALIASES = {
     "/overview": "/",
@@ -201,6 +207,49 @@ CSP_HEADER = (
 )
 
 app = Flask(__name__, static_folder=None)
+app.config["MAX_CONTENT_LENGTH"] = PORTAL_MAX_CONTENT_BYTES
+
+
+@app.errorhandler(413)
+def _handle_payload_too_large(_exc: Exception) -> Response:
+    return Response(
+        json.dumps({"error": "Payload Too Large", "detail": "Request body exceeds the maximum allowed size."}),
+        status=413,
+        mimetype="application/json",
+    )
+
+
+def _route_max_body_bytes(stripped_path: str) -> int | None:
+    if stripped_path == "/api/chat/shares" or stripped_path.startswith("/api/chat/shares/"):
+        return SHARE_WRITE_MAX_BODY_BYTES
+    return None
+
+
+def _read_request_body(max_bytes: int | None = None) -> bytes | None:
+    if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
+        return None
+    limits = [lim for lim in (app.config.get("MAX_CONTENT_LENGTH"), max_bytes) if lim is not None]
+    effective_limit = min(limits) if limits else None
+    if effective_limit is not None and request.content_length is not None and request.content_length > effective_limit:
+        abort(413)
+    if max_bytes is None:
+        return request.get_data()
+    if request.content_length is not None:
+        data = request.get_data()
+        if effective_limit is not None and len(data) > effective_limit:
+            abort(413)
+        return data
+    assert effective_limit is not None
+    buf = bytearray()
+    stream = request.stream
+    while True:
+        chunk = stream.read(65536)
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if len(buf) > effective_limit:
+            abort(413)
+    return bytes(buf)
 
 
 @app.after_request
@@ -349,13 +398,15 @@ def _check_upstream_auth(route_slug: str) -> int:
         conn.close()
 
 
-def _proxy_upstream(upstream_base: str, target_path_and_query: str) -> Response:
+def _proxy_upstream(
+    upstream_base: str, target_path_and_query: str, *, max_body_bytes: int | None = None
+) -> Response:
     parsed = urlsplit(upstream_base)
     host = parsed.hostname or "127.0.0.1"
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
     conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
 
-    body = request.get_data() if request.method in ("POST", "PUT", "PATCH", "DELETE") else None
+    body = _read_request_body(max_body_bytes)
     fwd_headers = _build_forward_headers()
 
     conn = conn_cls(host, port, timeout=300)
@@ -401,7 +452,7 @@ def _proxy_upstream(upstream_base: str, target_path_and_query: str) -> Response:
 
 def _proxy_api_bridge(bridge: Any, label: str, mode: str, stripped_path: str, query_str: str) -> Response:
     _reconcile_transport_workers(mode)
-    body = request.get_data() if request.method in ("POST", "PUT", "PATCH", "DELETE") else None
+    body = _read_request_body(_route_max_body_bytes(stripped_path))
     fwd_headers = _build_forward_headers()
     try:
         status, raw_hdrs, chunk_iter = bridge.request_stream(
@@ -449,7 +500,7 @@ def _proxy_mcp_stdio(target_path: str) -> Response:
             status=200,
             headers=[("Content-Type", "text/event-stream"), ("Cache-Control", "no-cache")],
         )
-    body = request.get_data() if request.method in ("POST", "PUT", "PATCH", "DELETE") else None
+    body = _read_request_body()
     try:
         status, doc = get_mcp_stdio_bridge().handle_http_surface(target_path, request.method, body)
         return Response(json.dumps(doc), status=status, mimetype="application/json")
@@ -660,7 +711,7 @@ def dispatch(subpath: str) -> Response:
             if (API_UPSTREAM_EXPLICIT or _http_client_patched())
             else get_http_supervisor().ensure_api_http_url(API_UPSTREAM)
         )
-        return _proxy_upstream(api_url, stripped + query)
+        return _proxy_upstream(api_url, stripped + query, max_body_bytes=_route_max_body_bytes(stripped))
 
     if request.method not in ("GET", "HEAD"):
         return Response("Method Not Allowed", status=405)

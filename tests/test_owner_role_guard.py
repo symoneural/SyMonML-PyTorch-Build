@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import sys
 import tempfile
+import threading
 import unittest
 from functools import partial
 from pathlib import Path
@@ -141,6 +142,40 @@ class OwnerRoleGuardTests(unittest.TestCase):
     def test_update_user_requires_an_actor(self) -> None:
         with self.assertRaises(TypeError):
             self.auth.update_user(self.member["id"], role="admin")  # type: ignore[call-arg]
+
+    def test_concurrent_owner_demotion_never_leaves_zero_owners(self) -> None:
+        """Two active owners racing to demote each other cannot both succeed under BEGIN IMMEDIATE."""
+        self.assertEqual(self.patch(self.owner_session, self.admin["id"], role="owner"), 200)
+        owner_a = {"id": self.owner["id"], "role": "owner", "email": self.owner["email"]}
+        owner_b = {"id": self.admin["id"], "role": "owner", "email": self.admin["email"]}
+        barrier = threading.Barrier(2)
+        outcomes: list[tuple[str, str]] = []
+        lock = threading.Lock()
+
+        def _demote(actor: dict[str, object], target_id: int) -> None:
+            barrier.wait()
+            try:
+                self.auth.update_user(target_id, actor=actor, role="admin")
+                result = ("ok", "")
+            except (ValueError, PermissionError) as exc:
+                result = ("blocked", str(exc))
+            with lock:
+                outcomes.append(result)
+
+        t1 = threading.Thread(target=_demote, args=(owner_a, self.admin["id"]))
+        t2 = threading.Thread(target=_demote, args=(owner_b, self.owner["id"]))
+        t1.start()
+        t2.start()
+        t1.join(timeout=10)
+        t2.join(timeout=10)
+
+        self.assertEqual(len(outcomes), 2, outcomes)
+        ok_count = sum(1 for status, _ in outcomes if status == "ok")
+        blocked_count = sum(1 for status, _ in outcomes if status == "blocked")
+        self.assertEqual(ok_count, 1, outcomes)
+        self.assertEqual(blocked_count, 1, outcomes)
+        active_owners = [u for u in self.auth.list_users() if u["role"] == "owner" and u["active"]]
+        self.assertEqual(len(active_owners), 1, active_owners)
 
 
 if __name__ == "__main__":

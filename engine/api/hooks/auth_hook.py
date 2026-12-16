@@ -78,6 +78,26 @@ class AuthAccessHook:
         finally:
             conn.close()
 
+    @contextmanager
+    def _tx_immediate(self):
+        """Acquire a SQLite RESERVED write lock at transaction start so read-then-write invariants cannot race."""
+        conn = sqlite3.connect(str(self.db_path), timeout=30.0, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA busy_timeout = 30000")
+        conn.execute("PRAGMA synchronous = NORMAL")
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
+                conn.execute("COMMIT")
+            except BaseException:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                raise
+        finally:
+            conn.close()
+
     def _init_db(self) -> None:
         with self._tx() as conn:
             init_auth_db(conn)
@@ -677,7 +697,7 @@ class AuthAccessHook:
         role: str | None = None,
         active: bool | None = None,
     ) -> dict[str, Any]:
-        with self._tx() as conn:
+        with self._tx_immediate() as conn:
             row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
             if not row:
                 raise KeyError(f"User not found: {user_id}")
@@ -704,7 +724,6 @@ class AuthAccessHook:
                 grant_admin_defaults(conn, user_id)
             if not new_active:
                 conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
-            conn.commit()
             updated = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
             return self._format_user(conn, updated)
 

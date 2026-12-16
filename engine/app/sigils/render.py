@@ -88,7 +88,7 @@ def set_gpu_hooks(before_fn=None, after_fn=None) -> None:
     _GPU_HOOKS["before"] = before_fn
     _GPU_HOOKS["after"] = after_fn
 
-MODEL_NAME = "Symon-Sticker (First-Party Alpha Vision CNN)"
+MODEL_NAME = "Symon-Sticker (SSD-1B + Alpha Matte)"
 
 #: Appended to the subject the caller asks for. This is the constraint that makes the whole
 #: surface work, and it is not a hidden edit: "no background" alone produces nothing useful

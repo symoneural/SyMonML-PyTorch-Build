@@ -297,6 +297,9 @@ def discover_models() -> list[dict[str, Any]]:
             scripts_dir_rel = f"scripts/{mid}"
             scripts_list = []
 
+        doc_candidates = (f"docs/{mid}.md", f"training/{mid}/README.md")
+        resolved_doc_path = next((rel for rel in doc_candidates if (STACK_ROOT / rel).is_file()), "")
+
         out.append(
             {
                 "lineup": entry.get("lineup") or "llm",
@@ -308,8 +311,8 @@ def discover_models() -> list[dict[str, Any]]:
                 "has_recipe": (mdir / "recipe.json").is_file(),
                 "scripts_dir": scripts_dir_rel,
                 "scripts": scripts_list,
-                "doc_path": f"docs/{mid}.md",
-                "has_doc": (STACK_ROOT / "docs" / f"{mid}.md").is_file(),
+                "doc_path": resolved_doc_path,
+                "has_doc": bool(resolved_doc_path),
                 "subdirs": subdirs,
                 "checkpoint_count": ckpt_count,
                 "export_count": export_count,

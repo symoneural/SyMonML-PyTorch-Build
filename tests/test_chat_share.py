@@ -238,6 +238,34 @@ class ChatShareHardeningTests(ChatShareTests):
             self.assertEqual(self.as_(self.alice_session).delete(f"/api/chat/shares/{first['id']}").status_code, 200,
                              "stopping sharing is never rate limited")
 
+    def test_global_total_storage_cap_enforced_and_reclaimed_on_revoke(self) -> None:
+        msg_a = [{"role": "user", "content": "a" * 600}]
+        msg_b = [{"role": "user", "content": "b" * 600}]
+        with mock.patch.dict(os.environ, {"SYMON_CHAT_SHARE_MAX_TOTAL_BYTES": "1000"}):
+            r1 = self.as_(self.alice_session).post("/api/chat/shares", json={"title": "first", "messages": msg_a})
+            self.assertEqual(r1.status_code, 200, r1.text)
+            first_id = r1.json()["id"]
+
+            r2 = self.as_(self.bob_session).post("/api/chat/shares", json={"title": "second", "messages": msg_b})
+            self.assertEqual(r2.status_code, 400, r2.text)
+            self.assertIn("storage is full", r2.json()["detail"].lower())
+
+            r_upd = self.as_(self.alice_session).put(
+                f"/api/chat/shares/{first_id}",
+                json={"title": "updated", "messages": [{"role": "user", "content": "c" * 650}]},
+            )
+            self.assertEqual(r_upd.status_code, 200, r_upd.text)
+
+            r_big = self.as_(self.alice_session).put(
+                f"/api/chat/shares/{first_id}",
+                json={"title": "too big", "messages": [{"role": "user", "content": "d" * 1050}]},
+            )
+            self.assertEqual(r_big.status_code, 400, r_big.text)
+
+            self.assertEqual(self.as_(self.alice_session).delete(f"/api/chat/shares/{first_id}").status_code, 200)
+            r3 = self.as_(self.bob_session).post("/api/chat/shares", json={"title": "second", "messages": msg_b})
+            self.assertEqual(r3.status_code, 200, r3.text)
+
 
 class SharePortalRouteTests(unittest.TestCase):
     """The portal serves /share/<22-char id>/ as the React page with noindex + no-referrer, and 404s the rest."""

@@ -36,7 +36,21 @@ MAX_ACTIVE_PER_USER = 500
 MAX_TITLE_CHARS = 120
 MAX_WRITES_PER_HOUR = 30  # link creates + updates, per user
 MAX_REQUEST_BYTES = 4_000_000  # raw request body cap, enforced by the route before parsing
+DEFAULT_MAX_TOTAL_BYTES = 256 * 1024 * 1024  # 256 MiB total active snapshot storage across all users
 SHARE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{22}$")
+
+
+def max_total_bytes() -> int:
+    """Global cap on total active snapshot bytes across all users (SYMON_CHAT_SHARE_MAX_TOTAL_BYTES)."""
+    raw = os.environ.get("SYMON_CHAT_SHARE_MAX_TOTAL_BYTES", "").strip()
+    if raw:
+        try:
+            val = int(raw)
+            if val > 0:
+                return val
+        except ValueError:
+            pass
+    return DEFAULT_MAX_TOTAL_BYTES
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS chat_shares (
@@ -152,7 +166,22 @@ class ChatShareStore:
                          "WHERE revoked_at IS NOT NULL AND (snapshot_json != '' OR title != '')")
 
     @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
+    def _connect(self, *, immediate: bool = False) -> Iterator[sqlite3.Connection]:
+        if immediate:
+            conn = sqlite3.connect(self.db_path, timeout=10, isolation_level=None)
+            conn.row_factory = sqlite3.Row
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    yield conn
+                    conn.execute("COMMIT")
+                except BaseException:
+                    if conn.in_transaction:
+                        conn.execute("ROLLBACK")
+                    raise
+            finally:
+                conn.close()
+            return
         conn = sqlite3.connect(self.db_path, timeout=10)
         conn.row_factory = sqlite3.Row
         try:
@@ -160,6 +189,23 @@ class ChatShareStore:
                 yield conn
         finally:
             conn.close()
+
+    @staticmethod
+    def _enforce_total_storage_cap(
+        conn: sqlite3.Connection, *, adding_bytes: int, replacing_bytes: int = 0
+    ) -> None:
+        cap = max_total_bytes()
+        used = int(
+            conn.execute(
+                "SELECT COALESCE(SUM(LENGTH(CAST(snapshot_json AS BLOB))), 0) "
+                "FROM chat_shares WHERE revoked_at IS NULL"
+            ).fetchone()[0]
+        )
+        projected = max(0, used - replacing_bytes) + adding_bytes
+        if projected > cap:
+            raise ChatShareError(
+                "shared chat storage is full; stop sharing older links or raise SYMON_CHAT_SHARE_MAX_TOTAL_BYTES"
+            )
 
     @staticmethod
     def _record_write(conn: sqlite3.Connection, user_id: int, now: float) -> None:
@@ -183,13 +229,15 @@ class ChatShareStore:
 
     def create(self, owner_user_id: int, *, title: Any, messages: Any) -> dict[str, Any]:
         clean_title, snapshot = self._snapshot(title, messages)
+        snapshot_bytes = len(snapshot.encode("utf-8"))
         now = time.time()
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connect(immediate=True) as conn:
             active = conn.execute(
                 "SELECT COUNT(*) FROM chat_shares WHERE owner_user_id = ? AND revoked_at IS NULL", (owner_user_id,)
             ).fetchone()[0]
             if active >= MAX_ACTIVE_PER_USER:
                 raise ChatShareError(f"you have {active} shared links; stop sharing some before adding more")
+            self._enforce_total_storage_cap(conn, adding_bytes=snapshot_bytes)
             self._record_write(conn, owner_user_id, now)
             share_id = secrets.token_urlsafe(16)  # 22 url-safe characters, 128 bits
             conn.execute(
@@ -213,9 +261,12 @@ class ChatShareStore:
         Admins get no override here: they may stop someone's link (revoke), never put their own words behind it.
         """
         clean_title, snapshot = self._snapshot(title, messages)
+        snapshot_bytes = len(snapshot.encode("utf-8"))
         now = time.time()
-        with self._lock, self._connect() as conn:
+        with self._lock, self._connect(immediate=True) as conn:
             row = self._owned(conn, share_id, user_id, is_admin=False)
+            old_bytes = len(str(row["snapshot_json"] or "").encode("utf-8"))
+            self._enforce_total_storage_cap(conn, adding_bytes=snapshot_bytes, replacing_bytes=old_bytes)
             self._record_write(conn, user_id, now)
             conn.execute("UPDATE chat_shares SET title = ?, snapshot_json = ?, updated_at = ? WHERE id = ?",
                          (clean_title, snapshot, now, share_id))

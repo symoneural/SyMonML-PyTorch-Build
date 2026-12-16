@@ -77,7 +77,7 @@ export default function AdminModelsTab({
                       {m.export_count > 0 && <span className="badge up">{m.export_count} safetensors</span>}
                     </div>
                     <div className="mono" style={{ fontSize: 11.5, color: "var(--fg-tertiary)", marginTop: 4 }}>
-                      Guide: {m.doc_path} · Scripts: {m.scripts_dir}/ ({(m.scripts || []).length})
+                      {m.doc_path ? `Guide: ${m.doc_path} · ` : ""}Scripts: {m.scripts_dir}/ ({(m.scripts || []).length})
                     </div>
                   </div>
                   <div className="admin-row-actions">

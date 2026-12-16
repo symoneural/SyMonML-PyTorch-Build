@@ -446,7 +446,7 @@ export default function ModelMonitorView({ modelId = "symon-27b", allModels = []
           {model.shared_core && (
             <div><span className="ts-spec-k">Shared Core Weights:</span> <span className="mono">{model.shared_core}</span></div>
           )}
-          <div><span className="ts-spec-k">Guide Doc:</span> <span className="mono">{model.doc_path || `docs/${modelId}.md`}</span></div>
+          <div><span className="ts-spec-k">Guide Doc:</span> <span className="mono">{model.doc_path || "—"}</span></div>
           <div><span className="ts-spec-k">Scripts Dir:</span> <span className="mono">{model.scripts_dir || `scripts/${modelId}`}/</span></div>
         </div>
 
@@ -461,7 +461,9 @@ export default function ModelMonitorView({ modelId = "symon-27b", allModels = []
 
         {(model.scripts || []).length > 0 && (
           <div style={{ marginTop: 12 }}>
-            <div className="kicker" style={{ marginBottom: 6 }}>Run From Terminal Following {model.doc_path}</div>
+            <div className="kicker" style={{ marginBottom: 6 }}>
+              {model.doc_path ? `Run From Terminal Following ${model.doc_path}` : "Run From Terminal"}
+            </div>
             <pre className="eval-reply-pre" style={{ margin: 0 }}>
               {model.scripts.map((s) => `bash ${model.scripts_dir}/${s}`).join("\n")}
             </pre>

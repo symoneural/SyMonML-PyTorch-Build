@@ -535,7 +535,7 @@ export default function TrainingStudio({
                 {selectedModel.shared_core && (
                   <div><span className="ts-spec-k">Shared Core:</span> <span className="mono">{selectedModel.shared_core}</span></div>
                 )}
-                <div><span className="ts-spec-k">Setup Guide:</span> <span className="mono">{selectedModel.doc_path || `docs/${selectedModel.id}.md`}</span></div>
+                <div><span className="ts-spec-k">Setup Guide:</span> <span className="mono">{selectedModel.doc_path || "—"}</span></div>
                 <div><span className="ts-spec-k">Scripts:</span> <span className="mono">{selectedModel.scripts_dir || `scripts/${selectedModel.id}`}/</span></div>
               </div>
 

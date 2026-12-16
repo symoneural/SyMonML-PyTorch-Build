@@ -116,7 +116,7 @@ export default function SharedChatPage({ shareId }) {
                         <details className="tool-disclosure" open={m.toolExecutions.length <= 2}>
                           <summary>
                             <span>
-                              Verified tools · {m.toolExecutions.length} run{m.toolExecutions.length > 1 ? "s" : ""}
+                              Tools recorded in snapshot · {m.toolExecutions.length} run{m.toolExecutions.length > 1 ? "s" : ""}
                             </span>
                           </summary>
                           <div className="tool-attr-list" data-tool-executions="true">
