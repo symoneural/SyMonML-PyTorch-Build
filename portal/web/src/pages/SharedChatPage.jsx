@@ -21,7 +21,12 @@ export default function SharedChatPage({ shareId }) {
   const [railOpen, setRailOpen] = useState(false);
   const [user, setUser] = useState(null);
   const [state, setState] = useState({ loading: true, doc: null, missing: false });
-  const [activeArtifact, setActiveArtifact] = useState(null);
+  const [activeArtifact, setActiveArtifactRaw] = useState(null);
+  // A public page never runs someone else's HTML/JS, not even in the sandboxed preview frame.
+  const setActiveArtifact = (a) => {
+    if (a && /^(html?|xhtml)$/i.test(String(a.lang || ""))) return;
+    setActiveArtifactRaw(a);
+  };
 
   useEffect(() => {
     let alive = true;
@@ -134,7 +139,7 @@ export default function SharedChatPage({ shareId }) {
                           m.appCards.map((ac, ai) => (
                             <FirstPartyAppCard key={`app-${ai}`} card={ac} onOpenArtifact={setActiveArtifact} />
                           ))}
-                        <RichMarkdown content={m.content} onOpenArtifact={setActiveArtifact} />
+                        <RichMarkdown content={m.content} onOpenArtifact={setActiveArtifact} allowHtmlPreview={false} />
                       </div>
                       {m.meta && (
                         <div className="asst-meta">
@@ -148,7 +153,7 @@ export default function SharedChatPage({ shareId }) {
             </div>
           )}
         </div>
-        <ArtifactDrawer artifact={activeArtifact} onClose={() => setActiveArtifact(null)} />
+        <ArtifactDrawer artifact={activeArtifact} onClose={() => setActiveArtifactRaw(null)} />
       </div>
     </AppShell>
   );

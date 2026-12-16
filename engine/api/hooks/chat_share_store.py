@@ -34,6 +34,8 @@ MAX_MESSAGE_CHARS = 100_000
 MAX_SNAPSHOT_BYTES = 1_500_000
 MAX_ACTIVE_PER_USER = 500
 MAX_TITLE_CHARS = 120
+MAX_WRITES_PER_HOUR = 30  # link creates + updates, per user
+MAX_REQUEST_BYTES = 4_000_000  # raw request body cap, enforced by the route before parsing
 SHARE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{22}$")
 
 _SCHEMA = """
@@ -47,11 +49,20 @@ CREATE TABLE IF NOT EXISTS chat_shares (
     revoked_at REAL
 );
 CREATE INDEX IF NOT EXISTS chat_shares_owner ON chat_shares (owner_user_id, revoked_at);
+CREATE TABLE IF NOT EXISTS chat_share_writes (
+    owner_user_id INTEGER NOT NULL,
+    at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_share_writes_owner ON chat_share_writes (owner_user_id, at);
 """
 
 
 class ChatShareError(ValueError):
     """A share request the caller can fix (too large, malformed, over the limit)."""
+
+
+class ChatShareRateLimited(ChatShareError):
+    """Too many link creates/updates in the last hour."""
 
 
 def _text(value: Any, limit: int) -> str:
@@ -148,6 +159,18 @@ class ChatShareStore:
             conn.close()
 
     @staticmethod
+    def _record_write(conn: sqlite3.Connection, user_id: int, now: float) -> None:
+        """Count this create/update against the user's hourly allowance (durable across restarts)."""
+        conn.execute("DELETE FROM chat_share_writes WHERE at < ?", (now - 86400,))
+        recent = conn.execute(
+            "SELECT COUNT(*) FROM chat_share_writes WHERE owner_user_id = ? AND at > ?", (int(user_id), now - 3600)
+        ).fetchone()[0]
+        if recent >= MAX_WRITES_PER_HOUR:
+            raise ChatShareRateLimited(
+                f"you've shared or updated {recent} links in the last hour; please wait a while and try again")
+        conn.execute("INSERT INTO chat_share_writes (owner_user_id, at) VALUES (?, ?)", (int(user_id), now))
+
+    @staticmethod
     def _snapshot(title: Any, messages: Any) -> tuple[str, str]:
         clean_title = " ".join(_text(title, MAX_TITLE_CHARS * 2).split())[:MAX_TITLE_CHARS] or "SymonChat conversation"
         snapshot = json.dumps({"messages": clean_messages(messages)}, ensure_ascii=False, separators=(",", ":"))
@@ -164,6 +187,7 @@ class ChatShareStore:
             ).fetchone()[0]
             if active >= MAX_ACTIVE_PER_USER:
                 raise ChatShareError(f"you have {active} shared links; stop sharing some before adding more")
+            self._record_write(conn, owner_user_id, now)
             share_id = secrets.token_urlsafe(16)  # 22 url-safe characters, 128 bits
             conn.execute(
                 "INSERT INTO chat_shares (id, owner_user_id, title, snapshot_json, created_at, updated_at) "
@@ -186,6 +210,7 @@ class ChatShareStore:
         now = time.time()
         with self._lock, self._connect() as conn:
             row = self._owned(conn, share_id, user_id, is_admin)
+            self._record_write(conn, user_id, now)
             conn.execute("UPDATE chat_shares SET title = ?, snapshot_json = ?, updated_at = ? WHERE id = ?",
                          (clean_title, snapshot, now, share_id))
         return {"id": share_id, "title": clean_title, "created_at": float(row["created_at"]), "updated_at": now}

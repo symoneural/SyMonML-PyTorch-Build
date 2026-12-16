@@ -5,6 +5,7 @@ Through the real HTTP routes with real sessions on a fresh auth database, plus t
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -141,6 +142,65 @@ class ChatShareTests(unittest.TestCase):
         self.share(self.alice_session)
         mode = os.stat(os.environ["SYMON_CHAT_SHARE_DB"]).st_mode & 0o777
         self.assertEqual(oct(mode), "0o600")
+
+
+class ChatShareHardeningTests(ChatShareTests):
+    """The checks asked for before merging: id entropy, an exact public field list, size cap, rate limit."""
+
+    def test_ids_are_128_bit_random_tokens(self) -> None:
+        store = chat_share_store.get_chat_share_store()
+        with mock.patch.object(chat_share_store, "MAX_WRITES_PER_HOUR", 1000):
+            ids = [store.create(1, title="t", messages=[{"role": "user", "content": "x"}])["id"] for _ in range(200)]
+        self.assertEqual(len(set(ids)), 200)
+        self.assertTrue(all(re.fullmatch(r"[A-Za-z0-9_-]{22}", i) for i in ids))
+        # secrets.token_urlsafe(16): 16 random bytes = 128 bits. No shared prefix, no ordering.
+        self.assertLess(len(os.path.commonprefix(ids)), 3)
+        self.assertNotEqual(ids, sorted(ids))
+
+    def test_public_read_has_exactly_these_fields(self) -> None:
+        made = self.share(self.alice_session)
+        doc = self.as_(None).get(f"/api/public/chat-shares/{made['id']}").json()
+        self.assertEqual(set(doc), {"id", "title", "created_at", "updated_at", "messages"})
+        allowed_msg = {"role", "content", "meta", "appCards", "toolExecutions", "attachment_note"}
+        allowed_run = {"connector_label", "tool_name", "status", "connector_state", "read_only", "latency_ms"}
+        allowed_card = {"app_id", "kind", "title", "standalone_href", "request", "input", "result", "plot", "check",
+                        "derivation", "assumed", "note", "approx", "engine", "exact"}
+        for m in doc["messages"]:
+            self.assertLessEqual(set(m), allowed_msg, m)
+            for run in m.get("toolExecutions", []):
+                self.assertEqual(set(run), allowed_run)
+            for card in m.get("appCards", []):
+                self.assertLessEqual(set(card), allowed_card)
+        flat = json.dumps(doc).lower()
+        for leaked in ("user_id", "owner", "email", "role\": \"owner", "token", "api_key", "arguments", "@example"):
+            self.assertNotIn(leaked, flat, leaked)
+
+    def test_oversized_request_is_refused_before_parsing(self) -> None:
+        with mock.patch.object(chat_share, "MAX_REQUEST_BYTES", 2048):
+            big = {"title": "t", "messages": [{"role": "user", "content": "x" * 5000}]}
+            r = self.as_(self.alice_session).post("/api/chat/shares", json=big)
+            self.assertEqual(r.status_code, 413)
+            r = self.as_(self.alice_session).post("/api/chat/shares", content=b"{" * 4000,
+                                                  headers={"Content-Type": "application/json"})
+            self.assertEqual(r.status_code, 413)
+        r = self.as_(self.alice_session).post("/api/chat/shares", content=b"not json",
+                                              headers={"Content-Type": "application/json"})
+        self.assertEqual(r.status_code, 400)
+
+    def test_creating_and_updating_links_is_rate_limited(self) -> None:
+        with mock.patch.object(chat_share_store, "MAX_WRITES_PER_HOUR", 3):
+            first = self.share(self.alice_session)
+            self.share(self.alice_session)
+            r = self.as_(self.alice_session).put(f"/api/chat/shares/{first['id']}",
+                                                 json={"title": "u", "messages": CONVERSATION})
+            self.assertEqual(r.status_code, 200)
+            r = self.as_(self.alice_session).post("/api/chat/shares", json={"title": "x", "messages": CONVERSATION})
+            self.assertEqual(r.status_code, 429, r.text)
+            self.assertIn("last hour", r.json()["detail"])
+            self.assertEqual(self.as_(self.bob_session).post(
+                "/api/chat/shares", json={"title": "x", "messages": CONVERSATION}).status_code, 200, "per user")
+            self.assertEqual(self.as_(self.alice_session).delete(f"/api/chat/shares/{first['id']}").status_code, 200,
+                             "stopping sharing is never rate limited")
 
 
 class SharePortalRouteTests(unittest.TestCase):

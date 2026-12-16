@@ -279,6 +279,37 @@ async def open_cdp_page(
     return ws, cdp, info["id"]
 
 
+async def open_private_cdp_page(cdp_port: int, url: str, width: int = 390, height: int = 844, mobile: bool = True):
+    """Open `url` in a fresh, isolated browser context (no cookies or storage): a private window."""
+    import websockets
+
+    version = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{cdp_port}/json/version", timeout=5).read())
+    bws = await websockets.connect(version["webSocketDebuggerUrl"], max_size=10_000_000)
+    browser = AsyncCDPClient(bws, call_timeout=20.0)
+    context_id = (await browser.call("Target.createBrowserContext", {"disposeOnDetach": True}))["browserContextId"]
+    target_id = (await browser.call("Target.createTarget", {"url": "about:blank", "browserContextId": context_id}))["targetId"]
+    ws = await websockets.connect(f"ws://127.0.0.1:{cdp_port}/devtools/page/{target_id}", max_size=10_000_000)
+    cdp = AsyncCDPClient(ws, call_timeout=20.0)
+    await cdp.call("Runtime.enable")
+    await cdp.call("Network.enable")
+    await cdp.call("Emulation.setDeviceMetricsOverride",
+                   {"width": width, "height": height, "deviceScaleFactor": 2 if mobile else 1, "mobile": mobile})
+    await cdp.call("Page.navigate", {"url": url})
+    await asyncio.sleep(0.3)
+    await cdp.wait_for("document.readyState === 'complete'")
+
+    async def close() -> None:
+        await cdp.close()
+        await ws.close()
+        try:
+            await browser.call("Target.disposeBrowserContext", {"browserContextId": context_id})
+        finally:
+            await browser.close()
+            await bws.close()
+
+    return cdp, close
+
+
 async def close_cdp_page(cdp_port: int, ws: Any, cdp: AsyncCDPClient, target_id: str) -> None:
     """Shut down a CDP tab and clean up its websocket cleanly."""
     await cdp.close()

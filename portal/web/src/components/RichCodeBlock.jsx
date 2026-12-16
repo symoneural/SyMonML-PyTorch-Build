@@ -94,7 +94,14 @@ function highlightCodeLines(code, lang) {
   return nodes;
 }
 
-export default function RichCodeBlock({ lang, code, onOpenArtifact, streamingBlock = false, messageStreaming = false }) {
+export default function RichCodeBlock({
+  lang,
+  code,
+  onOpenArtifact,
+  streamingBlock = false,
+  messageStreaming = false,
+  allowHtmlPreview = true,
+}) {
   const [copied, setCopied] = useState(false);
   const [pngSaved, setPngSaved] = useState(false);
   const [showSource, setShowSource] = useState(false);
@@ -240,7 +247,7 @@ export default function RichCodeBlock({ lang, code, onOpenArtifact, streamingBlo
       <div className="code-card-head">
         <span>{cleanLang}</span>
         <div className="code-card-actions">
-          {previewable && onOpenArtifact && (
+          {previewable && onOpenArtifact && (allowHtmlPreview || !isHtml) && (
             <button
               type="button"
               className="code-card-btn icon-only accent"

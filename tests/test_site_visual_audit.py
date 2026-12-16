@@ -429,6 +429,63 @@ class SiteVisualAuditTests(unittest.TestCase):
         terminate_procs(getattr(cls, "chrome_proc", None), getattr(cls, "portal_proc", None), getattr(cls, "api_proc", None))
         cleanup_dirs(getattr(cls, "user_data", None))  # the temp dir holding the report is kept for review
 
+    def test_shared_link_is_inert_and_opens_in_a_private_window(self) -> None:
+        """A shared chat full of HTML/script payloads opens in a private window and nothing in it runs."""
+        from tests._browser_harness import open_private_cdp_page
+
+        payloads = [
+            {"role": "user", "content": "<script>window.__xss='user-script'</script><img src=x onerror=\"window.__xss='img'\">"},
+            {"role": "assistant", "content": (
+                "Try [click me](javascript:window.__xss='link') and <b onmouseover=\"window.__xss='b'\">bold</b>.\n\n"
+                "<svg onload=\"window.__xss='svg'\"><circle r='5'/></svg>\n\n"
+                "```html\n<script>window.__xss='html-block'</script>\n```\n\n"
+                "$$\\href{javascript:window.__xss='katex'}{x}$$"
+            ), "appCards": [{"app_id": "ravencalc", "kind": "compute", "title": "<img src=x onerror=\"window.__xss='card'\">",
+                              "result": {"text": "x", "latex": "\\href{javascript:alert(1)}{x}"}}]},
+        ]
+        base = f"http://127.0.0.1:{self.portal_port}"
+
+        async def run() -> None:
+            ws, cdp, tid = await open_cdp_page(self.cdp_port, f"{base}/symonchat/", width=1280, height=860)
+            try:
+                made = await cdp.eval(
+                    "fetch('/api/auth/login', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'},"
+                    " body: JSON.stringify({email:'audit-owner@example.test', password:'AuditOwnerPass!123'})})"
+                    f".then(() => fetch('/api/chat/shares', {{method:'POST', credentials:'same-origin',"
+                    f" headers:{{'Content-Type':'application/json'}}, body: JSON.stringify({{title: 'XSS probe', messages: {json.dumps(payloads)}}})}}))"
+                    ".then(r => r.json())")
+            finally:
+                await close_cdp_page(self.cdp_port, ws, cdp, tid)
+            self.assertRegex(made.get("id", ""), r"^[A-Za-z0-9_-]{22}$", made)
+
+            pcdp, close = await open_private_cdp_page(self.cdp_port, f"{base}{made['url']}")
+            try:
+                await pcdp.wait_for("!!document.getElementById('shared-chat-log')", timeout=10.0)
+                await asyncio.sleep(0.8)
+                # Hover everything in the shared log: no handler may fire. (Links are checked by href, not clicked:
+                # clicking the RavenCalc card's own link navigates away and would leave nothing to check.)
+                await pcdp.eval("""(() => { for (const el of document.querySelectorAll('#shared-chat-log *')) {
+                    el.dispatchEvent(new MouseEvent('mouseover', {bubbles: true})); } })()""")
+                await asyncio.sleep(0.4)
+                state = await pcdp.eval("""(async () => ({
+                  logShown: document.querySelectorAll('#shared-chat-log .turn').length,
+                  xss: window.__xss || null,
+                  signedIn: !!(await (await fetch('/api/auth/status')).json()).user,
+                  cookies: document.cookie,
+                  scripts: document.querySelectorAll('#shared-chat-log script').length,
+                  iframes: document.querySelectorAll('#shared-chat-log iframe').length,
+                  handlers: document.querySelectorAll('#shared-chat-log [onerror],#shared-chat-log [onload],#shared-chat-log [onmouseover]').length,
+                  jsLinks: [...document.querySelectorAll('#shared-chat-log a')].filter(a => /^\\s*javascript:/i.test(a.getAttribute('href') || '')).length,
+                  livePreview: document.querySelectorAll('#shared-chat-log [aria-label="Live Preview"]').length,
+                  literal: document.querySelector('#shared-chat-log .turn.user .bubble')?.textContent?.includes('<script>'),
+                }))()""")
+            finally:
+                await close()
+            self.assertEqual(state, {"logShown": 2, "xss": None, "signedIn": False, "cookies": "", "scripts": 0, "iframes": 0,
+                                     "handlers": 0, "jsLinks": 0, "livePreview": 0, "literal": True})
+
+        asyncio.run(run())
+
     def test_full_site_visual_audit(self) -> None:
         audit = SiteAudit(self.cdp_port, f"http://127.0.0.1:{self.portal_port}", self.out)
 

@@ -508,7 +508,7 @@ function renderProseSegment(segment, keyPrefix) {
   return blocks;
 }
 
-export default function RichMarkdown({ content, onOpenArtifact, streaming = false }) {
+export default function RichMarkdown({ content, onOpenArtifact, streaming = false, allowHtmlPreview = true }) {
   const raw = String(content || "");
   if (!raw) return null;
 
@@ -565,6 +565,7 @@ export default function RichMarkdown({ content, onOpenArtifact, streaming = fals
             lang={part.lang}
             code={part.code}
             onOpenArtifact={onOpenArtifact}
+            allowHtmlPreview={allowHtmlPreview}
             streamingBlock={Boolean(part.streamingBlock)}
             messageStreaming={Boolean(streaming)}
           />
