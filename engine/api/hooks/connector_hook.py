@@ -43,10 +43,52 @@ KALSHI_REFERENCE_ENDPOINT = "https://api.elections.kalshi.com/mcp"
 
 # Patterns evaluated ONLY against the latest user message (never prior turns)
 _KALSHI_MENTION_RE = re.compile(r"\bkalshi\b", re.IGNORECASE)
-_MCP_OR_CONNECTOR_MENTION_RE = re.compile(
-    r"\b(mcp|connector|connectors|plugin|plugins|integration|integrations|tool|tools)\b",
+_URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+_TOOLCHAIN_RE = re.compile(r"\btool\s*chains?\b", re.IGNORECASE)
+_CONNECTOR_NOUN = r"(?:mcp(?:\s+servers?)?|connectors?|plugins?|integrations?|tools?)"
+_CONNECTOR_STATUS_LIST_RE = re.compile(
+    rf"\b(?:list|show|check)\s+(?:all\s+|my\s+|the\s+|current\s+|session\s+|connected\s+|available\s+|enabled\s+)?{_CONNECTOR_NOUN}(?:\s+status)?\b",
     re.IGNORECASE,
 )
+_CONNECTOR_VISIBILITY_RE = re.compile(
+    rf"\b(?:can\s+you\s+see|do\s+you\s+see|do\s+you\s+have\s+access\s+to|have\s+access\s+to)\b[^.!?\n]{{0,36}}\b(?:my\s+|the\s+|any\s+)?{_CONNECTOR_NOUN}\b",
+    re.IGNORECASE,
+)
+_CONNECTOR_WHICH_STATUS_RE = re.compile(
+    rf"\b(?:what|which|are)\b[^.!?\n]{{0,32}}\b{_CONNECTOR_NOUN}\b[^.!?\n]{{0,32}}\b(?:connected|configured|wired|available|enabled|active|loaded|status|in\s+this\s+session)\b",
+    re.IGNORECASE,
+)
+_CONNECTOR_NOUN_STATUS_RE = re.compile(
+    rf"\b{_CONNECTOR_NOUN}\s+(?:status|are\s+(?:connected|configured|wired|available|enabled|active))\b",
+    re.IGNORECASE,
+)
+_CONNECTOR_TECHNICAL_QUESTION_RE = re.compile(
+    r"\b(?:how\s+(?:do|to|can)|build\s+an?|write\s+an?|implement\s+an?|python-sdk|fastmcp|yocto|bitbake)\b",
+    re.IGNORECASE,
+)
+MAX_CONNECTOR_STATUS_QUERY_CHARS = 260
+
+
+def is_connector_status_inquiry(text: str) -> bool:
+    """Return True only for concise, direct questions about this session's connectors/tools.
+
+    Strips URLs (so query parameters like `&list=...` never match), ignores `toolchain`/`tool chain`,
+    and declines long pasted transcripts or general software-engineering questions so they always
+    reach the model instead of short-circuiting at 0 tokens.
+    """
+    cleaned = _URL_RE.sub(" ", text or "")
+    cleaned = _TOOLCHAIN_RE.sub(" ", cleaned)
+    cleaned = " ".join(cleaned.split())
+    if not cleaned or len(cleaned) > MAX_CONNECTOR_STATUS_QUERY_CHARS:
+        return False
+    if _CONNECTOR_TECHNICAL_QUESTION_RE.search(cleaned):
+        return False
+    return bool(
+        _CONNECTOR_STATUS_LIST_RE.search(cleaned)
+        or _CONNECTOR_VISIBILITY_RE.search(cleaned)
+        or _CONNECTOR_WHICH_STATUS_RE.search(cleaned)
+        or _CONNECTOR_NOUN_STATUS_RE.search(cleaned)
+    )
 _STATUS_QUERY_RE = re.compile(
     r"\b(can you see|do you see|see my|connected|connect|status|available|enabled|"
     r"configured|wired|access to|have access|list|what\s+(?:mcp|connector|plugin|tool))\b",
@@ -816,7 +858,7 @@ class ConnectorRegistry:
             }
 
         # 4. General Tool / MCP / Connector / Plugin / Agent status inquiry
-        if _MCP_OR_CONNECTOR_MENTION_RE.search(last_user) and _STATUS_QUERY_RE.search(last_user):
+        if is_connector_status_inquiry(last_user):
             connectors = self.list_session_connectors(user=user, authenticated=authenticated)
             t0 = time.perf_counter()
             lines = ["Server-verified Tools status for this SymonChat session:"]

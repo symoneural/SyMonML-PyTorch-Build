@@ -44,7 +44,7 @@ from engine.api.hooks.chat_guard import (  # noqa: E402
     format_symon_prompt,
     strip_at_stop,
 )
-from engine.api.hooks.connector_hook import ConnectorRegistry  # noqa: E402
+from engine.api.hooks.connector_hook import ConnectorRegistry, is_connector_status_inquiry  # noqa: E402
 
 
 class _FakeModelServer(BaseHTTPRequestHandler):
@@ -477,6 +477,54 @@ class ConnectorGroundingApiTests(unittest.TestCase):
         self.assertIn(UNVERIFIED_TOOL_CLAIM_NOTICE, g_text)
         self.assertNotIn("Kalshi:", g_text)
         self.assertNotIn("Machine:", g_text)
+
+    def test_5_connector_status_guard_does_not_hijack_technical_prompts(self) -> None:
+        # Legitimate concise status checks still short-circuit to server-verified connectors.
+        for q in (
+            "What tools are connected?",
+            "List my MCP connectors",
+            "Can you see my plugins?",
+            "Check connector status",
+            "Which MCP servers are enabled?",
+        ):
+            self.assertTrue(is_connector_status_inquiry(q), f"Expected status inquiry: {q!r}")
+
+        # Long transcripts, URL `&list=` params, toolchains, and technical MCP SDK questions must reach the model.
+        transcript = (
+            "I believe we need to do something like this "
+            "(https://www.youtube.com/watch?v=u1rzYRz83kc&list=PLD4M5FoHz-TxMfBFrDKfIS_GLY25Qsfyj&index=4) "
+            "we will need a tool chain that allows cross compiling with other tools, "
+            "the integration folks hand you an image and I am sure I want to connect over SSH "
+            + ("populate_sdk sysroot details " * 12)
+        )
+        for q in (
+            transcript,
+            "What MCP Python SDK should I use, fastmcp or python-sdk?",
+            "How do I list tools in an MCP server?",
+            "Can you build a Yocto toolchain and connect over SSH?",
+        ):
+            self.assertFalse(is_connector_status_inquiry(q), f"Must not hijack technical prompt: {q[:80]!r}")
+
+        c = self._client(self.tok_a)
+        _FakeModelServer.calls = []
+        _FakeModelServer.reply_text = "Yes, populate_sdk generates the matching Standard SDK."
+        r = c.post(
+            "/v1/chat/completions",
+            json={"messages": [{"role": "user", "content": transcript}], "stream": False},
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(len(_FakeModelServer.calls), 1, "Transcript must invoke the model, not list_session_connectors")
+        self.assertIn("populate_sdk", r.json()["choices"][0]["message"]["content"])
+
+        # Confirm a genuine status check still short-circuits without calling the model.
+        _FakeModelServer.calls = []
+        r_status = c.post(
+            "/v1/chat/completions",
+            json={"messages": [{"role": "user", "content": "What tools are connected?"}], "stream": False},
+        )
+        self.assertEqual(r_status.status_code, 200)
+        self.assertEqual(len(_FakeModelServer.calls), 0)
+        self.assertEqual(r_status.json()["tool_executions"][0]["tool_name"], "list_session_connectors")
 
 
 if __name__ == "__main__":
