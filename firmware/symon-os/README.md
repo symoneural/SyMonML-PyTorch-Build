@@ -19,6 +19,7 @@ Textbook **Yocto Project Reference Manual** layering for Symon Says LLC — stri
 ```bash
 # Lane 1 — Factory (occasionally): build images and stamp out the frozen eSDK
 export SYMON_OS_ROOT=/home/google/SymonStack/firmware/symon-os
+export BB_ENV_PASSTHROUGH_ADDITIONS="${BB_ENV_PASSTHROUGH_ADDITIONS:-} SYMON_OS_ROOT"
 TEMPLATECONF="${SYMON_OS_ROOT}/meta-symon-distro/conf/templates/symon-os" \
     source /path/to/openembedded-core/oe-init-build-env build-symon
 

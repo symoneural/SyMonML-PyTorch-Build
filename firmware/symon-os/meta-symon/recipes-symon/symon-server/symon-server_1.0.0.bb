@@ -46,8 +46,9 @@ do_install() {
            ${D}${SYMON_SERVER_DIR}/engine/app/data \
            ${D}${SYMON_SERVER_DIR}/engine/storage/minio-data
 
-    install -m 0640 ${UNPACKDIR}/server.conf.example ${D}${sysconfdir}/symon/
-    install -m 0644 ${UNPACKDIR}/symon-server.service ${D}${systemd_system_unitdir}/
+    UNPACK_DIR="${@d.getVar('UNPACKDIR') or d.getVar('WORKDIR')}"
+    install -m 0640 ${UNPACK_DIR}/server.conf.example ${D}${sysconfdir}/symon/
+    install -m 0644 ${UNPACK_DIR}/symon-server.service ${D}${systemd_system_unitdir}/
     sed -i -e "s,@SYMON_SERVER_DIR@,${SYMON_SERVER_DIR},g" \
            -e "s,@SYSCONFDIR@,${sysconfdir},g" \
            -e "s,@BINDIR@,${bindir},g" \

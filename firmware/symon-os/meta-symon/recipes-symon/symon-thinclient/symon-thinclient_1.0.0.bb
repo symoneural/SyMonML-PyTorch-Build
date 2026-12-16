@@ -45,9 +45,10 @@ do_install() {
         cp -r ${SYMONSTACK_ROOT}/portal/web/dist/* ${D}${SYMON_WEB_DIR}/
     fi
 
-    install -m 0644 ${UNPACKDIR}/Caddyfile.thinclient ${D}${sysconfdir}/symon/
-    install -m 0644 ${UNPACKDIR}/thinclient.conf.example ${D}${sysconfdir}/symon/
-    install -m 0644 ${UNPACKDIR}/symon-thinclient.service ${D}${systemd_system_unitdir}/
+    UNPACK_DIR="${@d.getVar('UNPACKDIR') or d.getVar('WORKDIR')}"
+    install -m 0644 ${UNPACK_DIR}/Caddyfile.thinclient ${D}${sysconfdir}/symon/
+    install -m 0644 ${UNPACK_DIR}/thinclient.conf.example ${D}${sysconfdir}/symon/
+    install -m 0644 ${UNPACK_DIR}/symon-thinclient.service ${D}${systemd_system_unitdir}/
     sed -i -e "s,@SYMON_THINCLIENT_DIR@,${SYMON_THINCLIENT_DIR},g" \
            -e "s,@SYMON_WEB_DIR@,${SYMON_WEB_DIR},g" \
            -e "s,@SYSCONFDIR@,${sysconfdir},g" \

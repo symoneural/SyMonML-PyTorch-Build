@@ -1,6 +1,7 @@
 # Symon OS local.conf template
 # Usage:
 #   export SYMON_OS_ROOT=/path/to/SymonStack/firmware/symon-os
+#   export BB_ENV_PASSTHROUGH_ADDITIONS="${BB_ENV_PASSTHROUGH_ADDITIONS:-} SYMON_OS_ROOT"
 #   TEMPLATECONF="${SYMON_OS_ROOT}/meta-symon-distro/conf/templates/symon-os" \
 #       source /path/to/openembedded-core/oe-init-build-env build-symon
 
@@ -19,9 +20,9 @@ SYMON_COLOCATE_ENGINE ?= "1"
 #   "symon-engine-llamacpp" (v1 working compute) or "symon-engine-cuda" (first-party sm_120a)
 PREFERRED_PROVIDER_virtual/symon-engine ?= "symon-engine-llamacpp"
 
-# Proprietary NVIDIA packages require explicit operator license acceptance:
+# Proprietary NVIDIA packages require explicit operator license acceptance
+# (615.71.10 tesla URL + SHA-256 are pinned in nvidia-driver_615.71.10.bb):
 # LICENSE_FLAGS_ACCEPTED += "nvidia-cuda nvidia-driver"
-# NVIDIA_DRIVER_SHA256 = "<verified sha256 of NVIDIA-Linux-x86_64-615.71.10.run>"
 
 # Optional ptest suite on target images:
 # SYMON_IMAGE_PTEST = "1"

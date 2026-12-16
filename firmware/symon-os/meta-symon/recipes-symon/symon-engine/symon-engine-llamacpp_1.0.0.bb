@@ -9,7 +9,6 @@ LICENSE = "MIT"
 LIC_FILES_CHKSUM = ""
 
 PROVIDES = "virtual/symon-engine"
-RPROVIDES:${PN} = "virtual/symon-engine"
 
 inherit systemd
 
@@ -39,9 +38,10 @@ do_install() {
         install -m 0755 ${SYMONSTACK_ROOT}/engine/cpp/build/bin/symon-stdio ${D}${bindir}/symon-stdio
     fi
 
-    install -m 0644 ${UNPACKDIR}/engine.conf.example ${D}${sysconfdir}/symon/
-    install -m 0644 ${UNPACKDIR}/symon-engine.service ${D}${systemd_system_unitdir}/
-    install -m 0644 ${UNPACKDIR}/symon-engine-render.service ${D}${systemd_system_unitdir}/
+    UNPACK_DIR="${@d.getVar('UNPACKDIR') or d.getVar('WORKDIR')}"
+    install -m 0644 ${UNPACK_DIR}/engine.conf.example ${D}${sysconfdir}/symon/
+    install -m 0644 ${UNPACK_DIR}/symon-engine.service ${D}${systemd_system_unitdir}/
+    install -m 0644 ${UNPACK_DIR}/symon-engine-render.service ${D}${systemd_system_unitdir}/
     sed -i -e "s,@SYSCONFDIR@,${sysconfdir},g" \
            -e "s,@BINDIR@,${bindir},g" \
            ${D}${systemd_system_unitdir}/symon-engine.service \

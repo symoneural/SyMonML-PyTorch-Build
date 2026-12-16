@@ -148,12 +148,16 @@ class YoctoThreeLayerStackTests(unittest.TestCase):
             "meta-symon-bsp/conf/machine/symon-rtx5070ti.conf",
             "meta-symon-bsp/recipes-devtools/cuda-redist/cuda-runtime-redist_13.4.3.bb",
             "meta-symon-bsp/recipes-graphics/nvidia-driver/nvidia-driver_615.71.10.bb",
+            "meta-symon-bsp/recipes-kernel/linux/linux-yocto_%.bbappend",
             "meta-symon-distro/conf/layer.conf",
             "meta-symon-distro/conf/distro/symon.conf",
             "meta-symon-distro/conf/templates/symon-os/bblayers.conf.sample",
             "meta-symon-distro/conf/templates/symon-os/local.conf.sample",
             "meta-symon-distro/conf/templates/symon-os/conf-notes.txt",
             "meta-symon/conf/layer.conf",
+            "meta-symon/recipes-devtools/python/python3-starlette_0.41.3.bb",
+            "meta-symon/recipes-devtools/python/python3-fastapi_0.115.6.bb",
+            "meta-symon/recipes-devtools/python/python3-uvicorn_0.32.1.bb",
             "meta-symon/recipes-core/packagegroups/packagegroup-symon-thinclient.bb",
             "meta-symon/recipes-core/packagegroups/packagegroup-symon-server.bb",
             "meta-symon/recipes-core/packagegroups/packagegroup-symon-engine.bb",
@@ -180,10 +184,25 @@ class YoctoThreeLayerStackTests(unittest.TestCase):
         sha_matches = re.findall(r'SRC_URI\[(?:cudart|cublas)\.sha256sum\]\s*=\s*"([0-9a-f]{64})"', cuda_bb)
         self.assertEqual(len(sha_matches), 2, "Expected verified 64-hex SHA-256 sums for cudart and cublas")
 
-        # Verify both Symon_Engine recipes provide virtual/symon-engine.
+        # Verify both Symon_Engine recipes provide virtual/symon-engine without triggering QA [virtual-slash].
         for eng in ("symon-engine-llamacpp_1.0.0.bb", "symon-engine-cuda_0.1.0.bb"):
             txt = (os_root / "meta-symon/recipes-symon/symon-engine" / eng).read_text(encoding="utf-8")
             self.assertIn('PROVIDES = "virtual/symon-engine"', txt)
+            self.assertNotIn("RPROVIDES:${PN} = \"virtual/", txt)
+        eng_pg = (os_root / "meta-symon/recipes-core/packagegroups/packagegroup-symon-engine.bb").read_text(encoding="utf-8")
+        self.assertIn("${VIRTUAL-RUNTIME_symon-engine}", eng_pg)
+        self.assertNotRegex(eng_pg, r'RDEPENDS:[^"]*virtual/')
+
+        # Verify NVIDIA 615.71.10 driver recipe uses live tesla URL and pinned 64-hex SHA-256.
+        drv_bb = (os_root / "meta-symon-bsp/recipes-graphics/nvidia-driver/nvidia-driver_615.71.10.bb").read_text(encoding="utf-8")
+        self.assertIn("us.download.nvidia.com/tesla/${PV}/NVIDIA-Linux-x86_64-${PV}.run", drv_bb)
+        self.assertRegex(drv_bb, r'NVIDIA_DRIVER_SHA256\s*\?=\s*"[0-9a-f]{64}"')
+
+        # Verify pure-Python ASGI recipes pin SHA-256 and LICENSE MD5.
+        for py_bb in ("python3-starlette_0.41.3.bb", "python3-fastapi_0.115.6.bb", "python3-uvicorn_0.32.1.bb"):
+            ptxt = (os_root / "meta-symon/recipes-devtools/python" / py_bb).read_text(encoding="utf-8")
+            self.assertRegex(ptxt, r'SRC_URI\[sha256sum\]\s*=\s*"[0-9a-f]{64}"', py_bb)
+            self.assertRegex(ptxt, r'md5=[0-9a-f]{32}', py_bb)
 
         # Verify Symon_Server image has SYMON_COLOCATE_ENGINE toggle for single-box vs rack split.
         srv_img = (os_root / "meta-symon/recipes-core/images/symon-image-server.bb").read_text(encoding="utf-8")

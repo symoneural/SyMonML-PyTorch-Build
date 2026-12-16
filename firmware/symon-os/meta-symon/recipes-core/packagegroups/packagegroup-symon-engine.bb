@@ -7,6 +7,6 @@ LICENSE = "MIT"
 inherit packagegroup
 
 RDEPENDS:${PN} = "\
-    virtual/symon-engine \
+    ${VIRTUAL-RUNTIME_symon-engine} \
     cuda-runtime-redist \
 "

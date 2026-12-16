@@ -10,7 +10,6 @@ LICENSE = "CLOSED"
 LIC_FILES_CHKSUM = ""
 
 PROVIDES = "virtual/symon-engine"
-RPROVIDES:${PN} = "virtual/symon-engine"
 
 SYMON_CUDA_SRC ?= "${SYMONSTACK_ROOT}/engine/cuda"
 EXTERNALSRC ?= "${SYMON_CUDA_SRC}"
@@ -38,14 +37,10 @@ EXTRA_OECMAKE = "\
 SYSTEMD_SERVICE:${PN} = "symon-engine.service"
 SYSTEMD_AUTO_ENABLE ?= "disable"
 
-python do_configure:prepend() {
-    import os
-    src = d.getVar("EXTERNALSRC") or ""
-    if not os.path.isfile(os.path.join(src, "CMakeLists.txt")):
-        bb.fatal(
-            "symon-engine-cuda requires a valid CMake source tree at EXTERNALSRC=%s "
-            "(expected engine/cuda/CMakeLists.txt)." % src
-        )
+do_configure:prepend() {
+    if [ ! -f "${EXTERNALSRC}/CMakeLists.txt" ]; then
+        bbfatal "symon-engine-cuda requires a valid CMake source tree at EXTERNALSRC=${EXTERNALSRC} (expected engine/cuda/CMakeLists.txt)."
+    fi
 }
 
 do_install:append() {
