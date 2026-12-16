@@ -11,6 +11,7 @@ const LearnPage = lazy(() => import("./pages/LearnPage.jsx"));
 const NotFoundPage = lazy(() => import("./pages/NotFoundPage.jsx"));
 const PortalPage = lazy(() => import("./pages/PortalPage.jsx"));
 const RavenCalcPage = lazy(() => import("./pages/RavenCalcPage.jsx"));
+const SharedChatPage = lazy(() => import("./pages/SharedChatPage.jsx"));
 
 function readLocation() {
   return {
@@ -58,6 +59,8 @@ export default function App() {
     } else if (route.page === "ravencalc") {
       document.title = "RavenCalc — SyMoNeuRaL";
       document.body.className = "chat-page";
+    } else if (route.page === "share") {
+      document.body.className = "chat-page"; // the page sets its own title from the shared chat
     } else if (route.page === "apps") {
       document.title = "Symon Portal — SyMoNeuRaL";
       document.body.className = "chat-page";
@@ -89,6 +92,8 @@ export default function App() {
     viewNode = <SymonChatPage homeMode />;
   } else if (route.page === "suggest") {
     viewNode = <SymonChatPage homeMode initialSuggest />;
+  } else if (route.page === "share") {
+    viewNode = <SharedChatPage shareId={route.shareId} />;
   } else if (route.page === "apps") {
     viewNode = <AppPortalPage deepLinkAppId={route.deepLinkAppId || ""} search={loc.search} />;
   } else if (route.page === "administration") {

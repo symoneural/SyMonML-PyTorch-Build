@@ -105,7 +105,7 @@ def clean_messages(messages: Any) -> list[dict[str, Any]]:
         if len(content) > MAX_MESSAGE_CHARS:
             raise ChatShareError(f"a message is over {MAX_MESSAGE_CHARS:,} characters")
         item: dict[str, Any] = {"role": m["role"], "content": content}
-        if m.get("uploadPreview") or m.get("attachments") or m.get("files"):
+        if m.get("uploadPreview") or m.get("attachedFileNames") or m.get("attachments") or m.get("files"):
             item["attachment_note"] = "An attachment was sent with this message; it isn't included in shared links."
         if m["role"] == "assistant":
             if isinstance(m.get("meta"), str):

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppShell, { DrawerSessionFooter } from "../components/AppShell.jsx";
 import GpuHealthCard from "../components/GpuHealthCard.jsx";
-import { IconCalculator } from "../components/Icons.jsx";
+import { IconCalculator, IconShare } from "../components/Icons.jsx";
 import SiteDrawerNav, { PublicBottomBar, PublicTopRight } from "../components/SiteDrawerNav.jsx";
 import { Toolbar } from "../components/TopBar.jsx";
 import ChatComposer from "../components/ChatComposer.jsx";
@@ -12,6 +12,7 @@ import WaitingLoungeCard from "../components/WaitingLoungeCard.jsx";
 import CreditsDialog from "../components/CreditsDialog.jsx";
 import HistoryDialog from "../components/HistoryDialog.jsx";
 import ApiKeysDialog from "../components/ApiKeysDialog.jsx";
+import ShareChatDialog from "../components/ShareChatDialog.jsx";
 import SymonDotDialog from "../components/SymonDotDialog.jsx";
 import ToolsPage from "../components/ToolsPage.jsx";
 import {
@@ -102,6 +103,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
   const [buyingPack, setBuyingPack] = useState("");
   const [manageSubBusy, setManageSubBusy] = useState(false);
   const [ledgerOpen, setLedgerOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [apiKeysOpen, setApiKeysOpen] = useState(() => {
     try {
       return new URLSearchParams(window.location.search).get("view") === "keys";
@@ -549,6 +551,15 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     setLedgerOpen(false);
     setSettingsOpen(false);
     setAccountOpen(false);
+  }
+
+  /** Remember (or forget) the shared link for a conversation; it lives with the chat in this browser. */
+  function setConversationShare(convId, share) {
+    setConvs((prev) => {
+      const next = prev.map((c) => (c.id === convId ? { ...c, share: share || undefined } : c));
+      if (user) saveConvs(user.email, next);
+      return next;
+    });
   }
 
   function handleNewChat() {
@@ -2139,6 +2150,18 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         }
         topRight={
           <>
+            {activeConv && activeConv.messages.length > 0 && (
+              <button
+                id="btn-share-chat"
+                type="button"
+                className={`bar-icon-btn ${activeConv.share ? "active" : ""}`}
+                title={activeConv.share ? "Shared — manage link" : "Share chat"}
+                aria-label={activeConv.share ? "Shared chat: manage link" : "Share chat"}
+                onClick={() => setShareOpen(true)}
+              >
+                <IconShare />
+              </button>
+            )}
             <button
               id="btn-new-chat"
               type="button"
@@ -2565,6 +2588,12 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
 
       <HistoryDialog open={ledgerOpen} onClose={() => setLedgerOpen(false)} ledger={wallet.ledger || []} />
       <ApiKeysDialog open={apiKeysOpen} onClose={() => setApiKeysOpen(false)} />
+      <ShareChatDialog
+        open={shareOpen}
+        conversation={activeConv}
+        onClose={() => setShareOpen(false)}
+        onShareChange={setConversationShare}
+      />
       <SymonDotDialog
         open={dotOpen}
         onClose={() => setDotOpen(false)}

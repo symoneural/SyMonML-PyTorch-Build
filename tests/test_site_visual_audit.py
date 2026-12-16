@@ -202,6 +202,8 @@ class SiteAudit:
                 status, url = int(resp.get("status") or 0), str(resp.get("url") or "")
                 same = urllib.parse.urlparse(url).netloc == self.origin
                 expected_auth = "/api/" in url and status in (401, 403)
+                # "This chat isn't shared" is answered by a 404 from the public share API: the expected reply.
+                expected_auth = expected_auth or ("/api/public/chat-shares/" in url and status == 404)
                 if same and (status == 404 or status >= 500) and not expected_auth:
                     self._add(label, "http_error", url.replace(self.base, ""), f"HTTP {status}")
 
@@ -321,6 +323,30 @@ async def audit_signed_in(audit: SiteAudit, email: str, password: str) -> None:
                 audit._add(f"chat math [{vp}]", "flow_failed", ".md-math-block", "seeded display math did not render")
             await audit.check(cdp, f"chat math+code+table+calc card [{vp}]")
 
+            # Share the seeded chat, then open the link: the read-only copy must render the same content.
+            await cdp.eval("document.getElementById('btn-share-chat')?.click()")
+            try:
+                await cdp.wait_for("!!document.getElementById('btn-share-create')", timeout=6.0)
+                await audit.check(cdp, f"share dialog [{vp}]")
+                await cdp.eval("document.getElementById('btn-share-create').click()")
+                await cdp.wait_for("!!document.getElementById('sc-share-link')?.value", timeout=8.0)
+                await audit.check(cdp, f"share dialog link [{vp}]")
+                link = await cdp.eval("new URL(document.getElementById('sc-share-link').value).pathname")
+                await audit.goto(cdp, link, settle=2.5)
+                rendered = await cdp.eval(
+                    "({turns: document.querySelectorAll('#shared-chat-log .turn').length,"
+                    " math: !!document.querySelector('#shared-chat-log .md-math-block'),"
+                    " card: !!document.querySelector('#shared-chat-log .rc-card')})")
+                if rendered != {"turns": 2, "math": True, "card": True}:
+                    audit._add(f"shared chat [{vp}]", "flow_failed", "#shared-chat-log", f"rendered {rendered}")
+                await audit.check(cdp, f"shared chat [{vp}]")
+                await audit.goto(cdp, "/share/AAAAAAAAAAAAAAAAAAAAAA/", settle=1.5)
+                if not await cdp.eval("!!document.getElementById('shared-chat-missing')"):
+                    audit._add(f"shared chat missing [{vp}]", "flow_failed", "#shared-chat-missing", "unknown link did not say so")
+                await audit.check(cdp, f"shared chat missing [{vp}]")
+            except AssertionError as exc:
+                audit._add(f"share flow [{vp}]", "flow_failed", "#btn-share-chat", str(exc)[:200])
+
             # RavenCalc standalone: compute an integral and plot a function through the real UI.
             await audit.goto(cdp, "/calculate/", settle=2.0)
             await audit.check(cdp, f"ravencalc empty [{vp}]")
@@ -380,6 +406,7 @@ class SiteVisualAuditTests(unittest.TestCase):
         api_env = {**os.environ, "API_PORT": str(cls.api_port), "SYMON_AUTOLOAD": "0", "SYMON_REQUIRE_AUTH": "1",
                    "SYMON_AUTH_DB": str(cls.tmp / "auth.sqlite3"), "SYMON_BILLING_DB": str(cls.tmp / "billing.sqlite3"),
                    "SYMON_CUSTOM_MCP_DB": str(cls.tmp / "custom_mcp.sqlite3"),
+                   "SYMON_CHAT_SHARE_DB": str(cls.tmp / "chat_shares.sqlite3"),
                    "SYMON_OPEN_MCP_REGISTRY": str(cls.tmp / "open_mcp_registry.json"),
                    "SYMON_OPEN_MCP_CACHE_DB": str(cls.tmp / "open_mcp_cache.sqlite3"),
                    "SYMON_STRIPE_ENV": str(cls.tmp / "no_stripe.env"), "CUDA_VISIBLE_DEVICES": ""}

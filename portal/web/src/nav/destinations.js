@@ -224,6 +224,10 @@ export function parseRoute(rawPathname) {
   if (norm === "/privacy") {
     return { page: "landing", view: "privacy", activeId: "pricing" };
   }
+  if (norm.startsWith("/share/")) {
+    const shareId = norm.slice("/share/".length);
+    if (/^[A-Za-z0-9_-]{22}$/.test(shareId)) return { page: "share", shareId, activeId: "" };
+  }
   if (norm === "/symonchat") {
     return { page: "symonchat", view: "chat", activeId: "symonchat" };
   }
