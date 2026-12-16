@@ -27,11 +27,11 @@ Do **not** delete `/home/google/SymonStack/engine/storage/minio-data` before exe
 
 ```bash
 # 1. Re-verify source parity cleanly before live recovery (non-destructive)
-bash /home/google/SymonStack/scripts/recover_minio_artifacts.sh --verify-source
+cd /home/google/SymonStack && .venv/bin/python -m shared.storage.minio_recovery --verify-source
 
 # 2. After explicit owner approval, restore all verified missing objects to local/symon-model-training
 #    without overwriting any existing live object or modifying source backup files:
-bash /home/google/SymonStack/scripts/recover_minio_artifacts.sh --apply --confirm-live-recovery
+cd /home/google/SymonStack && .venv/bin/python -m shared.storage.minio_recovery --apply --confirm-live-recovery
 
 # 3. Confirm full byte-stream SHA-256 verification against live MinIO and mirror to SymonCloud
 VERIFY_SHA256=1 make sync-verify

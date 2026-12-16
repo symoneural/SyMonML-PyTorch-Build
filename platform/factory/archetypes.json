@@ -35,7 +35,7 @@
       "build_command": "./gradlew assembleRelease bundleRelease",
       "test_command": "./gradlew test + adb / Compose UI test",
       "symoncloud_category": "apps/android",
-      "pilot_reference": "portal/app/android/SymonTV"
+      "pilot_reference": "/home/google/SymonBuilds/SymonTV.apk (built APK; source removed 2026-12-16)"
     },
     {
       "id": "windows-desktop",

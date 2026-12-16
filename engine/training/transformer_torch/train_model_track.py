@@ -4,10 +4,10 @@ engine/training/transformer_torch/train_model_track.py
 =======================================================
 Unified training & verification runner for specialized Transformer tracks under
 `training/symon-*`:
-  - `distill`    : Student distillation (symon-0.5b-nano)
-  - `lora`       : Low-Rank Adapter fine-tuning + FIM coding tags (symon-14b-core, symon-14b-coder)
-  - `grpo`       : Group Relative Policy Optimization with verifiable reward (symon-14b-think)
-  - `sparse_moe` : Top-K Sparse Mixture-of-Experts with aux load-balancing loss (symon-21b-a3.6b-pro)
+  - `distill`    : Student distillation
+  - `lora`       : Low-Rank Adapter fine-tuning + FIM coding tags (symon-14b-coder)
+  - `grpo`       : Group Relative Policy Optimization with verifiable reward
+  - `sparse_moe` : Top-K Sparse Mixture-of-Experts with aux load-balancing loss
 """
 
 from __future__ import annotations

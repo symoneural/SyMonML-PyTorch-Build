@@ -16,7 +16,7 @@ Verifies 11 guarantees across training/:
   8. engine/training/transformer_torch/serve_api.py live OpenAI HTTP API server
   9. docs/ markdown & illustrated %PDF- guides intact
  10. registry.json + all symon-* model recipes, engine/training/, evals/, and active local paths verified
- 11. All 6 engines (LLM + Imager + Vision tracks) forward/backward checks
+ 11. transformer_torch tracks forward/backward checks
 """
 
 from __future__ import annotations
@@ -37,7 +37,6 @@ PYTHON = sys.executable
 ENGINE_TRAINING_ROOT = STACK_ROOT / "engine" / "training"
 ENGINE_LEARNING_ROOT = STACK_ROOT / "engine" / "learning"
 ENGINE_TORCH = ENGINE_TRAINING_ROOT / "transformer_torch"
-ENGINE_OMNI = ENGINE_TRAINING_ROOT / "multimodal_omni"
 MODEL_322M = TRAINING_ROOT / "symon-322m-instruct"
 
 
@@ -326,15 +325,8 @@ def test_10_docs_and_pdfs_intact() -> None:
 
 
 def test_11_root_models_engines_and_evals() -> None:
-    """Verify core engines, symon-* model folders (20 root + symon-27b flagship), evals/, and active paths."""
-    expected_engines = {
-        "transformer_torch",
-        "bitnet_158",
-        "hybrid_mamba",
-        "multimodal_omni",
-        "vision_cnn",
-        "latent_diffusion",
-    }
+    """Verify the core engine, symon-* model folders (symon-14b-coder + symon-27b flagship), evals/, and active paths."""
+    expected_engines = {"transformer_torch"}
     registry_allowed_engines = expected_engines | {"qwen35_qlora_gguf"}
     engines_dir = ENGINE_TRAINING_ROOT
     evals_dir = TRAINING_ROOT / "evals"
@@ -347,7 +339,7 @@ def test_11_root_models_engines_and_evals() -> None:
 
     reg = json.loads((TRAINING_ROOT / "registry.json").read_text(encoding="utf-8"))
     entries = reg.get("models") or []
-    assert len(entries) >= 20, f"Expected >= 20 models in registry.json, got {len(entries)}"
+    assert len(entries) >= 2, f"Expected >= 2 models in registry.json, got {len(entries)}"
     for item in entries:
         mid = item["id"]
         eng = item["engine"]
@@ -370,23 +362,14 @@ def test_11_root_models_engines_and_evals() -> None:
 
 
 def test_12_all_four_engines_and_nine_tracks() -> None:
-    """Verify all 4 engines (bitnet_158, hybrid_mamba, multimodal_omni, transformer_torch tracks) run forward/backward."""
+    """Verify the four transformer_torch tracks (distill, lora, grpo, sparse_moe) run forward/backward."""
     with tempfile.TemporaryDirectory() as tmp:
         td = Path(tmp)
         checks = [
-            [PYTHON, str(ENGINE_TRAINING_ROOT / "bitnet_158/bitnet_model.py"), "--mode", "check", "--model-dir", str(td / "bit")],
-            [PYTHON, str(ENGINE_TRAINING_ROOT / "hybrid_mamba/hybrid_mamba_model.py"), "--mode", "check", "--model-dir", str(td / "mamba")],
-            [PYTHON, str(ENGINE_TRAINING_ROOT / "multimodal_omni/omni_model.py"), "--mode", "check", "--no-audio", "--model-dir", str(td / "vision")],
-            [PYTHON, str(ENGINE_TRAINING_ROOT / "multimodal_omni/omni_model.py"), "--mode", "check", "--model-dir", str(td / "omni")],
             [PYTHON, str(ENGINE_TORCH / "train_model_track.py"), "--track", "distill", "--mode", "check", "--model-dir", str(td / "nano")],
             [PYTHON, str(ENGINE_TORCH / "train_model_track.py"), "--track", "lora", "--mode", "check", "--model-dir", str(td / "lora")],
             [PYTHON, str(ENGINE_TORCH / "train_model_track.py"), "--track", "grpo", "--mode", "check", "--model-dir", str(td / "grpo")],
             [PYTHON, str(ENGINE_TORCH / "train_model_track.py"), "--track", "sparse_moe", "--mode", "check", "--model-dir", str(td / "moe")],
-            [PYTHON, str(ENGINE_TRAINING_ROOT / "vision_cnn/vision_cnn_model.py"), "--task", "sticker", "--mode", "check", "--model-dir", str(td / "sticker"), "--device", "cpu"],
-            [PYTHON, str(ENGINE_TRAINING_ROOT / "vision_cnn/vision_cnn_model.py"), "--task", "upscale", "--mode", "check", "--model-dir", str(td / "upscale"), "--device", "cpu"],
-            [PYTHON, str(ENGINE_TRAINING_ROOT / "latent_diffusion/diffusion_model.py"), "--task", "generate", "--mode", "check", "--model-dir", str(td / "generate"), "--device", "cpu"],
-            [PYTHON, str(ENGINE_TRAINING_ROOT / "latent_diffusion/diffusion_model.py"), "--task", "repair", "--mode", "check", "--model-dir", str(td / "repair"), "--device", "cpu"],
-            [PYTHON, str(ENGINE_OMNI / "vlm_describe.py"), "--mode", "check", "--model-dir", str(td / "describe"), "--device", "cpu"],
         ]
         for cmd in checks:
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
@@ -400,12 +383,12 @@ def main() -> None:
         ("3. Bash syntax & clean refs across all .sh", test_03_shell_scripts_syntax_and_clean_refs),
         ("4. Raw 64.0 MB BF16 CUDA matmul proof", test_04_cuda_bf16_matmul_proof),
         ("5. transformer_torch sanity CUDA suite", test_05_transformer_torch_sanity_suite),
-        ("7. live_teach + multimodal_omni modalities", test_07_live_teach_and_modalities),
+        ("7. live_teach + modalities", test_07_live_teach_and_modalities),
         ("8. transformer_torch Symon SafeTensors export mapping", test_08_symon_export_mapping),
         ("9. transformer_torch live OpenAI HTTP API server", test_09_serve_api_live_http),
         ("10. docs/ markdown & both illustrated PDFs", test_10_docs_and_pdfs_intact),
-        ("11. 20 root models, 6 engines & evals/", test_11_root_models_engines_and_evals),
-        ("12. All 6 engines (LLM + Imager + Vision tracks)", test_12_all_four_engines_and_nine_tracks),
+        ("11. Registry models, engine & evals/", test_11_root_models_engines_and_evals),
+        ("12. transformer_torch tracks", test_12_all_four_engines_and_nine_tracks),
     ]
     print("=" * 74)
     print("SYMON TRAINING — FULL MODEL-FIRST & END-TO-END VERIFICATION SUITE")

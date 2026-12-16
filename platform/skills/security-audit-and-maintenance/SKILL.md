@@ -11,7 +11,6 @@ license: SymonSaysLLC Proprietary License 1.0
 - **Classification:** Class B/D (audit read-only safe; remediation changes require approval)
 
 ## Verified SymonStack References
-- `docs/HOST-SECURITY-AUDIT-2026-12-12.md`
 - `docs/SECURITY-AND-PERMISSIONS.md`
 - `scripts/engineering_preflight.py`
 

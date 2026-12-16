@@ -1,6 +1,0 @@
-version: 1
-bundleID: com.symonsays.fieldsnap
-product: FieldSnap
-iconPath: Sources/FieldSnap/Resources/fieldsnapicon.png
-infoPath: Info.plist
-skipLSP: true

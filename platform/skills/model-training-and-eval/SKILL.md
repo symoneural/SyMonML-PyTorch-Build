@@ -14,7 +14,6 @@ license: SymonSaysLLC Proprietary License 1.0
 - `training/registry.json`
 - `training/symon-27b/finetune_symon27b.py`
 - `scripts/verify_fresh_holdout_no_overlap.py`
-- `docs/MODEL-ENGINEERING-ROADMAP.md`
 
 ## Procedure
 1. Check `nvidia-smi` free VRAM and run `bash scripts/symoncloud_storage.sh guard --needed-gb 15` before launching training.

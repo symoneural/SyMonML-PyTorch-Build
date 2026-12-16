@@ -180,11 +180,9 @@ class OpenMcpUnitAndSecurityTests(unittest.TestCase):
     def test_privacy_modes_curated_defaults_and_fallback_circuit_breaker(self) -> None:
         from unittest import mock
 
-        # Curated registry retains all 22 servers while noisy/slow ones default disabled
+        # Curated registry: 16 servers after the 2026-12-16 removal of the six disabled ones
         reg_map = {s["id"]: s for s in self.gw.list_registry(include_admin=True)["servers"]}
-        self.assertEqual(len(reg_map), 22)
-        self.assertFalse(reg_map["gitmcp_docs"]["enabled"])
-        self.assertFalse(reg_map["weather_openmeteo_mcp"]["enabled"])
+        self.assertEqual(len(reg_map), 16)
         self.assertTrue(reg_map["exa_mcp"]["enabled"])
         self.assertTrue(reg_map["symon_public_intel"]["enabled"])
 
@@ -320,18 +318,17 @@ class OpenMcpAdminApiTests(unittest.TestCase):
             cat_ids = {s["id"] for s in cat_r.json()["servers"]}
             self.assertIn("exa_mcp", cat_ids)
             self.assertIn("symon_public_intel", cat_ids)
-            self.assertNotIn("mcp_ref_git", cat_ids)
-            self.assertNotIn("mcp_ref_filesystem", cat_ids)
+            self.assertNotIn("mcp_ref_memory", cat_ids)
 
             # Owner sees full admin registry & can toggle/probe/budget
             adm_r = owner.get("/api/admin/open-mcp/registry")
             self.assertEqual(adm_r.status_code, 200)
             adm_ids = {s["id"] for s in adm_r.json()["servers"]}
-            self.assertIn("mcp_ref_git", adm_ids)
+            self.assertIn("mcp_ref_memory", adm_ids)
 
             # Update category & rate limit & toggle server
             upd = owner.put(
-                "/api/admin/open-mcp/servers/astro_docs_mcp",
+                "/api/admin/open-mcp/servers/cloudflare_docs_mcp",
                 json={"enabled": False, "categories": ["code", "chat"], "rate_limit_rpm": 42},
             )
             self.assertEqual(upd.status_code, 200)

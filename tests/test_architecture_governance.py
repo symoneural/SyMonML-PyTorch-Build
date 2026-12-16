@@ -162,7 +162,6 @@ class ArchitectureGovernanceTests(unittest.TestCase):
             "portal/web/src/pages/SymonChatPage.jsx",
             "portal/web/src/styles/apple-dark.css",
             "portal/app/apple/SymonKit/",
-            "portal/app/android/SymonTV/",
             "bridges/mcp-inputs/",
             "bridges/mcp-outputs/symon-mcp/",
             "bridges/sdks/",

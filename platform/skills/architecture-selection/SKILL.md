@@ -13,7 +13,6 @@ license: SymonSaysLLC Proprietary License 1.0
 ## Verified SymonStack References
 - `docs/ARCHITECTURE.md`
 - `docs/ARCHITECTURAL-COVERAGE-REGISTER.md`
-- `docs/STDIO-VS-HTTP-BENCHMARK.md`
 - `platform/factory/component-registry.json`
 - `.agents/skills/symoneural-architecture/SKILL.md`
 - `.agents/skills/symoneural-progressive-development/SKILL.md`

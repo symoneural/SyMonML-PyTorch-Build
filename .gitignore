@@ -74,9 +74,6 @@ docs/SYMONFLEX/
 bridges/sdks/rs/target/
 bridges/sdks/swift/.build/
 bridges/sdks/swift/bin/
-bridges/sdks/experimental/cpp/build/
-bridges/sdks/experimental/go/bin/
-bridges/sdks/experimental/wasm/build/
 
 # React / Vite frontend build artifacts & local deploy rollback snapshots
 portal/web/node_modules/

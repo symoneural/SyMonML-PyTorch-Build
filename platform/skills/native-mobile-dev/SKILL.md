@@ -12,7 +12,6 @@ license: SymonSaysLLC Proprietary License 1.0
 
 ## Verified SymonStack References
 - `portal/app/apple/SymonKit`
-- `portal/app/android/SymonTV`
 - `scripts/install_ios_portfolio.sh`
 
 ## Procedure

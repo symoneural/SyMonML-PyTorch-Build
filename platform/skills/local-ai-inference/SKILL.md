@@ -16,7 +16,7 @@ license: SymonSaysLLC Proprietary License 1.0
 - `engine/api/hooks/cpp_openweight.py`
 
 ## Procedure
-1. Route local API calls over hybrid `uds` + `stdio` rather than adding extra TCP proxy layers (`docs/STDIO-VS-HTTP-BENCHMARK.md`).
+1. Route local API calls over hybrid `uds` + `stdio` rather than adding extra TCP proxy layers.
 2. Enforce per-tier `reasoning_budget_tokens`, `StreamingStopGuard` tag sanitization, and queue concurrency guards (`queue_guard.py`).
 3. Never saturate or evict live production `Symon 27B` without explicit commissioning approval.
 

@@ -158,7 +158,8 @@ class MinioRecoveryTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             apply_recovery(confirm_live_recovery=False)
         proc = subprocess.run(
-            ["bash", str(REPO_ROOT / "scripts/recover_minio_artifacts.sh"), "--apply"],
+            [sys.executable, "-m", "shared.storage.minio_recovery", "--apply"],
+            cwd=str(REPO_ROOT),
             capture_output=True,
             text=True,
             timeout=20,

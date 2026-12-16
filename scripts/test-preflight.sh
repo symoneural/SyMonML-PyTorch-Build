@@ -618,7 +618,6 @@ mkdir -p "${FAKE_WT_T17}/portal/web/dist" "${FAKE_WT_T17}/portal" \
 # dist/index.html for the deploy's dist-freshness preflight
 echo "<html>fake</html>" > "${FAKE_WT_T17}/portal/web/dist/index.html"
 echo "fake-flask-v2" > "${FAKE_WT_T17}/portal/flask_app.py"
-echo "fake-req"      > "${FAKE_WT_T17}/portal/requirements-flask.txt"
 echo "fake-app-py"   > "${FAKE_WT_T17}/engine/api/app.py"
 echo "fake-auth"     > "${FAKE_WT_T17}/engine/api/hooks/auth_hook.py"
 echo "fake-billing"  > "${FAKE_WT_T17}/engine/api/hooks/billing_hook.py"
@@ -684,7 +683,6 @@ sleep 0.05
 echo "<html id='root'></html>" > "${FAKE_INPLACE_T18}/portal/web/dist/index.html"
 echo "bundle-v2" > "${FAKE_INPLACE_T18}/portal/web/dist/assets/index-v2.js"
 echo "flask-v2" > "${FAKE_INPLACE_T18}/portal/flask_app.py"
-echo "req" > "${FAKE_INPLACE_T18}/portal/requirements-flask.txt"
 echo "start-stack" > "${FAKE_INPLACE_T18}/scripts/start_stack.sh"
 echo "app-v2" > "${FAKE_INPLACE_T18}/engine/api/app.py"
 echo "auth-v2" > "${FAKE_INPLACE_T18}/engine/api/hooks/auth_hook.py"
@@ -736,7 +734,6 @@ echo "AUTH_V1" > "${FAKE_LIVE_T19}/engine/api/hooks/auth_hook.py"
 echo "BILL_V1" > "${FAKE_LIVE_T19}/engine/api/hooks/billing_hook.py"
 echo "CPP_V1" > "${FAKE_LIVE_T19}/engine/api/hooks/cpp_hook.py"
 echo "FLASK_V1" > "${FAKE_LIVE_T19}/portal/flask_app.py"
-echo "REQ_V1" > "${FAKE_LIVE_T19}/portal/requirements-flask.txt"
 echo "RUN_PORTAL_V1" > "${FAKE_LIVE_T19}/portal/run_portal.sh"
 echo "START_STACK_V1" > "${FAKE_LIVE_T19}/scripts/start_stack.sh"
 echo "LANDING_SRC_V1" > "${FAKE_LIVE_T19}/portal/web/src/pages/LandingPage.jsx"
@@ -750,7 +747,6 @@ echo "AUTH_V2" > "${FAKE_WT_T19}/engine/api/hooks/auth_hook.py"
 echo "BILL_V2" > "${FAKE_WT_T19}/engine/api/hooks/billing_hook.py"
 echo "CPP_V2" > "${FAKE_WT_T19}/engine/api/hooks/cpp_hook.py"
 echo "FLASK_V2" > "${FAKE_WT_T19}/portal/flask_app.py"
-echo "REQ_V2" > "${FAKE_WT_T19}/portal/requirements-flask.txt"
 echo "GITIGNORE_V2" > "${FAKE_WT_T19}/.gitignore"
 echo "RUN_PORTAL_V2_VENV" > "${FAKE_WT_T19}/portal/run_portal.sh"
 echo "DEST_SRC_V2" > "${FAKE_WT_T19}/portal/web/src/nav/destinations.js"
@@ -768,7 +764,6 @@ t19_ok=1
 [[ "${rc_d}" == "0" ]] || t19_ok=0
 grep -q '^APP_V2$' "${FAKE_LIVE_T19}/engine/api/app.py" || t19_ok=0
 grep -q '^AUTH_V2$' "${FAKE_LIVE_T19}/engine/api/hooks/auth_hook.py" || t19_ok=0
-grep -q '^REQ_V2$' "${FAKE_LIVE_T19}/portal/requirements-flask.txt" || t19_ok=0
 grep -q '^RUN_PORTAL_V2_VENV$' "${FAKE_LIVE_T19}/portal/run_portal.sh" || t19_ok=0
 [[ -f "${FAKE_LIVE_T19}/portal/web/src/nav/destinations.js" ]] || t19_ok=0
 [[ -f "${FAKE_LIVE_T19}/portal/web/dist/assets/index-v2.js" ]] || t19_ok=0
@@ -782,7 +777,6 @@ rc_r=$?
 grep -q '^APP_V1$' "${FAKE_LIVE_T19}/engine/api/app.py" || t19_ok=0
 grep -q '^AUTH_V1$' "${FAKE_LIVE_T19}/engine/api/hooks/auth_hook.py" || t19_ok=0
 grep -q '^FLASK_V1$' "${FAKE_LIVE_T19}/portal/flask_app.py" || t19_ok=0
-grep -q '^REQ_V1$' "${FAKE_LIVE_T19}/portal/requirements-flask.txt" || t19_ok=0
 grep -q '^RUN_PORTAL_V1$' "${FAKE_LIVE_T19}/portal/run_portal.sh" || t19_ok=0
 grep -q '^LANDING_SRC_V1$' "${FAKE_LIVE_T19}/portal/web/src/pages/LandingPage.jsx" || t19_ok=0
 [[ ! -e "${FAKE_LIVE_T19}/portal/web/src/nav/destinations.js" ]] || t19_ok=0
@@ -810,7 +804,6 @@ echo "APP_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/engine/api/app.py"
 echo "AUTH_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/engine/api/hooks/auth_hook.py"
 echo "CPP_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/engine/api/hooks/cpp_hook.py"
 echo "FLASK_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/portal/flask_app.py"
-echo "REQ_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/portal/requirements-flask.txt"
 echo "RUN_PRIOR_ACTIVE" > "${FAKE_GIT_T20}/portal/run_portal.sh"
 echo "PREVIEW_SRC_PRIOR" > "${FAKE_GIT_T20}/portal/web/src/pages/DesignPreviewPage.jsx"
 echo "START_PRIOR" > "${FAKE_GIT_T20}/scripts/start_stack.sh"
@@ -824,7 +817,6 @@ echo "DIST_PRIOR_JS" > "${FAKE_GIT_T20}/portal/web/dist/assets/index-prior.js"
 echo "APP_CANDIDATE_V2" > "${FAKE_GIT_T20}/engine/api/app.py"
 echo "CHAT_GUARD_NEW_V2" > "${FAKE_GIT_T20}/engine/api/hooks/chat_guard.py"
 echo "FLASK_CANDIDATE_V2" > "${FAKE_GIT_T20}/portal/flask_app.py"
-echo "REQ_CANDIDATE_V2" > "${FAKE_GIT_T20}/portal/requirements-flask.txt"
 rm -f "${FAKE_GIT_T20}/portal/web/src/pages/DesignPreviewPage.jsx"
 echo "PORTAL_NEW_V2" > "${FAKE_GIT_T20}/portal/web/src/pages/PortalPage.jsx"
 git -C "${FAKE_GIT_T20}" add -A
@@ -865,7 +857,6 @@ t20_ok=1
 [[ "${rc_s}" == "0" && "${t20_dry_ok}" == "1" && "${rc_rb}" == "0" ]] || t20_ok=0
 grep -q '^APP_PRIOR_ACTIVE$' "${FAKE_GIT_T20}/engine/api/app.py" || t20_ok=0
 grep -q '^FLASK_PRIOR_ACTIVE$' "${FAKE_GIT_T20}/portal/flask_app.py" || t20_ok=0
-grep -q '^REQ_PRIOR_ACTIVE$' "${FAKE_GIT_T20}/portal/requirements-flask.txt" || t20_ok=0
 grep -q '^RUN_PRIOR_ACTIVE$' "${FAKE_GIT_T20}/portal/run_portal.sh" || t20_ok=0
 [[ ! -e "${FAKE_GIT_T20}/engine/api/hooks/chat_guard.py" ]] || t20_ok=0
 [[ -f "${FAKE_GIT_T20}/portal/web/src/pages/DesignPreviewPage.jsx" ]] || t20_ok=0

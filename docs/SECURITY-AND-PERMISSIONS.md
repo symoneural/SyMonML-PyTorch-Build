@@ -1,6 +1,6 @@
 # SyMoNeuRaL Security, Authorization & Permission Architecture
 
-Reference security baseline implementing least privilege, customer isolation, supply-chain provenance, and safe autonomous operation across SymonStack. Complements [HOST-SECURITY-AUDIT-2026-12-12.md](HOST-SECURITY-AUDIT-2026-12-12.md) and [AGENTS.md](../AGENTS.md).
+Reference security baseline implementing least privilege, customer isolation, supply-chain provenance, and safe autonomous operation across SymonStack. Complements [AGENTS.md](../AGENTS.md).
 
 ---
 

@@ -11,9 +11,6 @@
       ],
       "apple_sources": [
         "portal/app/apple/SymonKit/Sources/SymonInference/SymonInference.swift"
-      ],
-      "android_sources": [
-        "portal/app/android/SymonTV/app/src/main/kotlin"
       ]
     },
     {
@@ -92,15 +89,6 @@
         "scripts/deploy-react-flask.sh",
         "scripts/install_ios_portfolio.sh",
         "scripts/symoncloud_storage.sh"
-      ]
-    },
-    {
-      "id": "linux_distro_build",
-      "name": "Isolated Debian Live-Build & Yocto Scarthgap Distribution Assets",
-      "sources": [
-        "platform/linux/workstation-packages.list",
-        "platform/linux/server-packages.list",
-        "platform/linux/meta-symoneural-layer.conf"
       ]
     },
     {

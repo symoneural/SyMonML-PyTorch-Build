@@ -1,6 +1,6 @@
 # SyMoNeuRaL First-Party Multi-Runtime SDKs (`bridges/sdks/`)
 
-Consolidated from empirical transport benchmarks (`docs/STDIO-VS-HTTP-BENCHMARK.md`, `tests/benchmarks/uds_hybrid_benchmark.json`): core production support focuses on **Rust**, **Python**, **TypeScript**, and native platform apps (**Swift 6.4 / Apple** & **Kotlin / Android TV**). Redundant C++20, Go, and WASI targets were retired after benchmark evaluation and remain recoverable from Git history (`c784901` / tag `pre-release-2026-12-12`).
+Consolidated from empirical transport benchmarks (`tests/benchmarks/uds_hybrid_benchmark.json`): core production support focuses on **Rust**, **Python**, **TypeScript**, and native platform apps (**Swift 6.4 / Apple** & **Kotlin / Android TV**). Redundant C++20, Go, and WASI targets were retired after benchmark evaluation and remain recoverable from Git history (`c784901` / tag `pre-release-2026-12-12`).
 
 ## Core Supported SDKs
 

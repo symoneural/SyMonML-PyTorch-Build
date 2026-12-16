@@ -225,8 +225,7 @@ build_and_sign_app() {
 print_skipped_portfolio() {
   cat <<'EOF'
 === Skipped / Non-Installable Portfolio Targets (Isolated Cleanly) ===
-  - SymonSays (portal/app/apple/SymonSays): SKIPPED — incomplete hello-world skeleton (no xtool.yml, Info.plist, or @main target).
-  - SymonTV / Streamer / SymoNeuralTVRestream: SKIPPED — SymonTV is Android TV Kotlin (/home/google/SymonBuilds/SymonTV.apk); Streamer is Python backend only; SymoNeuralTVRestream targets macOS .v13 only and references removed HummingbirdFoundation.
+  - Streamer: SKIPPED — Python backend only.
   - SymonRemix / DJ (engine/app/remix): SKIPPED — Python FastAPI backend only (no iOS target) AND held behind SYMON_REMIX_ENABLED=0 pending GPL-2.0-or-later license confirmation.
 EOF
 }

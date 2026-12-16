@@ -13,7 +13,6 @@ license: SymonSaysLLC Proprietary License 1.0
 ## Verified SymonStack References
 - `scripts/install_ios_portfolio.sh`
 - `scripts/symoncloud_storage.sh`
-- `portal/app/android/SymonTV`
 
 ## Procedure
 1. Build in Release configuration (`xtool dev build --configuration release --sign --ipa`, Gradle `assembleRelease`, Vite `build`).

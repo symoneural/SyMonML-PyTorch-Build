@@ -13,7 +13,7 @@ SKILLS = [
     ("spec-and-requirements",
      "Convert product ideas into scoped technical specifications, commercial assessments, and non-goals before coding.",
      "Class B (read-only repo/docs)",
-     ["docs/EXECUTIVE-DASHBOARD.md", "docs/COMMERCIAL-ARCHITECTURE-AND-PRICING-REPORT.md"],
+     ["docs/EXECUTIVE-DASHBOARD.md"],
      [
          "Search `docs/EXECUTIVE-DASHBOARD.md` and `platform/factory/component-registry.json` to ensure no duplicate product exists.",
          "Define user problem, target platform archetype (`platform/factory/archetypes.json`), monetization vs token billing fit, and license boundary.",
@@ -24,7 +24,7 @@ SKILLS = [
      ("architecture-selection",
      "Select the simplest proven runtime, transport, and data architecture reusing SymonStack core services.",
      "Class A/B (read-only analysis)",
-     ["docs/ARCHITECTURE.md", "docs/ARCHITECTURAL-COVERAGE-REGISTER.md", "docs/STDIO-VS-HTTP-BENCHMARK.md", "platform/factory/component-registry.json", ".agents/skills/symoneural-architecture/SKILL.md", ".agents/skills/symoneural-progressive-development/SKILL.md"],
+     ["docs/ARCHITECTURE.md", "docs/ARCHITECTURAL-COVERAGE-REGISTER.md", "platform/factory/component-registry.json", ".agents/skills/symoneural-architecture/SKILL.md", ".agents/skills/symoneural-progressive-development/SKILL.md"],
      [
          "Prefer SymonStack's shared FastAPI/UDS core (`engine/api/app.py`) over spawning duplicate auth, billing, or inference backends.",
          "Choose transport by boundary: `stdio` or `AF_UNIX` `0600` (`symon-api.sock`) for local IPC; FastAPI HTTPS over Caddy for network clients (`bridges/sdks/README.md`).",
@@ -82,7 +82,7 @@ SKILLS = [
     ("native-mobile-dev",
      "Develop and maintain native iOS (Swift 6.4 / xtool) and Android/TV (Kotlin / Jetpack Compose / Gradle) clients.",
      "Class A (Swift/xtool & Android SDK)",
-     ["portal/app/apple/SymonKit", "portal/app/android/SymonTV", "scripts/install_ios_portfolio.sh"],
+     ["portal/app/apple/SymonKit", "scripts/install_ios_portfolio.sh"],
      [
          "Share networking, streaming SSE, auth, and model descriptors cleanly through `SymonKit` and `SymonInference`.",
          "Ensure iOS payloads match FastAPI schema (`studio_mode`, `reasoning`, `privacy_mode`, `open_mcp_enabled`) and run `swift test`.",
@@ -104,7 +104,7 @@ SKILLS = [
     ("model-training-and-eval",
      "Execute reproducible dataset curation, overlap validation, QLoRA SFT/GRPO, GGUF export, and held-out evaluations.",
      "Class A/B (training/ scripts & GPU budget guard)",
-     ["training/registry.json", "training/symon-27b/finetune_symon27b.py", "scripts/verify_fresh_holdout_no_overlap.py", "docs/MODEL-ENGINEERING-ROADMAP.md"],
+     ["training/registry.json", "training/symon-27b/finetune_symon27b.py", "scripts/verify_fresh_holdout_no_overlap.py"],
      [
          "Check `nvidia-smi` free VRAM and run `bash scripts/symoncloud_storage.sh guard --needed-gb 15` before launching training.",
          "Verify base model & dataset license eligibility and run train/validation decontamination (`verify_fresh_holdout_no_overlap.py`).",
@@ -117,7 +117,7 @@ SKILLS = [
      "Class A (local GPU/CPU)",
      ["engine/cpp/build/bin/llama-server", "engine/cpp/build/bin/symon-stdio", "engine/api/hooks/cpp_openweight.py"],
      [
-         "Route local API calls over hybrid `uds` + `stdio` rather than adding extra TCP proxy layers (`docs/STDIO-VS-HTTP-BENCHMARK.md`).",
+         "Route local API calls over hybrid `uds` + `stdio` rather than adding extra TCP proxy layers.",
          "Enforce per-tier `reasoning_budget_tokens`, `StreamingStopGuard` tag sanitization, and queue concurrency guards (`queue_guard.py`).",
          "Never saturate or evict live production `Symon 27B` without explicit commissioning approval.",
      ],
@@ -171,7 +171,7 @@ SKILLS = [
     ("app-packaging",
      "Package versioned IPAs, APKs, web dist bundles, `.deb` packages, checksums, and SymonCloud-verified artifacts.",
      "Class A/B (local build + SymonCloud push)",
-     ["scripts/install_ios_portfolio.sh", "scripts/symoncloud_storage.sh", "portal/app/android/SymonTV"],
+     ["scripts/install_ios_portfolio.sh", "scripts/symoncloud_storage.sh"],
      [
          "Build in Release configuration (`xtool dev build --configuration release --sign --ipa`, Gradle `assembleRelease`, Vite `build`).",
          "Verify binary architecture (`cffaedfe` arm64 / APK signatures), icons, privacy manifests, and SHA-256 digests.",
@@ -182,7 +182,7 @@ SKILLS = [
     ("mobile-store-prep",
      "Prepare compliant iOS App Store / TestFlight and Google Play Internal/Closed track packages without auto-publishing.",
      "Class D (explicit founder release approval mandatory)",
-     ["docs/MOBILE-DISTRIBUTION-ROADMAP.md", "platform/mobile/"],
+     ["scripts/install_ios_portfolio.sh"],
      [
          "Verify `PrivacyInfo.xcprivacy`, account deletion flow compliance, non-empty usage descriptions, and StoreKit/Play Billing alignment.",
          "Hand off Linux-verified Swift packages cleanly to authorized macOS Xcode runners for `.xcarchive` -> TestFlight submission.",
@@ -193,7 +193,7 @@ SKILLS = [
     ("linux-distro-build",
      "Build and QEMU-verify Symon Linux Workstation, Lightweight Server, and Yocto/Embedded OS images in isolated containers.",
      "Class B/D (strictly isolated build dir/Podman; NEVER touch prod host)",
-     ["docs/LINUX-DISTRIBUTION-ROADMAP.md", "platform/linux/", "/SymonCloud/KEEP/symoneural-os-main"],
+     ["/SymonCloud/KEEP/symoneural-os-main"],
      [
          "Check disk guard (`needed-gb 40+`) and build ONLY inside Podman/isolated chroot — never modify live `/` or reboot prod host.",
          "Generate SPDX SBOM (`syft`), track kernel/firmware GPL compliance via `placement-triage`, and sign boot artifacts safely.",
@@ -204,7 +204,7 @@ SKILLS = [
     ("docs-and-reproducibility",
      "Maintain accurate, non-duplicated documentation, runbooks, locked dependencies, and verified GitHub checkpoints.",
      "Class A (docs & repo metadata)",
-     ["AGENTS.md", ".agents/rules/architecture.md", ".agents/rules/git-checkpoints.md", ".agents/skills/symoneural-progressive-development/SKILL.md", "docs/ARCHITECTURAL-COVERAGE-REGISTER.md", "docs/EXECUTIVE-DASHBOARD.md", "RELEASE-NOTES.md", "PROJECT-MAP.md"],
+     ["AGENTS.md", ".agents/rules/architecture.md", ".agents/rules/git-checkpoints.md", ".agents/skills/symoneural-progressive-development/SKILL.md", "docs/ARCHITECTURAL-COVERAGE-REGISTER.md", "docs/EXECUTIVE-DASHBOARD.md", "PROJECT-MAP.md"],
      [
          "Update single authoritative specs (`EXECUTIVE-DASHBOARD.md`, `ARCHITECTURAL-COVERAGE-REGISTER.md`, `CAPABILITY-REGISTRY.json`) instead of spawning redundant summaries.",
          "Record only directly observed versions, SHA-256 hashes, timings, and test outputs; clearly mark `[Estimate]` and `[Proposal]` items.",
@@ -226,7 +226,7 @@ SKILLS = [
     ("security-audit-and-maintenance",
      "Continuously audit host hardening, dependencies, secret hygiene, licensing compliance, and system resource limits.",
      "Class B/D (audit read-only safe; remediation changes require approval)",
-     ["docs/HOST-SECURITY-AUDIT-2026-12-12.md", "docs/SECURITY-AND-PERMISSIONS.md", "scripts/engineering_preflight.py"],
+     ["docs/SECURITY-AND-PERMISSIONS.md", "scripts/engineering_preflight.py"],
      [
          "Run `scripts/engineering_preflight.py` and verify SymonCloud secret denylist (`tests/test_symoncloud_storage.py`) regularly.",
          "Validate license provenance (`placement-triage` / `copyleft-trace`) before importing upstream repos or binaries.",

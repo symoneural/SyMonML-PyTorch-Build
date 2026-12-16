@@ -51,7 +51,7 @@ Concrete before/after transformations aligned with Mariya's 9-step progressive c
 - **Before:** Putting `#if canImport(PhotosUI)` only around property declarations inside `@Observable`/`@State` views breaks Swift macro expansion during Linux/xtool iOS cross-compilation when frameworks differ across platforms, or hardcoding `"/ravencalc/"` URLs inside SwiftUI views.
 - **After:** Wrap platform UI pickers and helper views inside cohesive `#if canImport(PhotosUI) ... #endif` extensions/components or `SymonKit` protocol abstractions; source endpoints and design tokens strictly from `SymonKit` (`SymonDesignTokens`, `SymonTransport`), and test cleanly with `--scratch-path /tmp/symon-swift-...`.
 
-## 5. Kotlin & Java (`portal/app/android/SymonTV/`)
+## 5. Kotlin & Java (Android clients)
 
 - **Before:** Executing `HttpURLConnection` calls inside `@Composable` lambdas and embedding JSON key parsing next to Jetpack Compose color definitions.
 - **After:** Immutable `@Serializable` / `data class` DTOs in `model/`, async suspend API clients in `data/`, `ViewModel` state holders in `ui/main/`, design tokens in `ui/theme/`, and pure stateless Composables in UI views.
@@ -65,7 +65,7 @@ Concrete before/after transformations aligned with Mariya's 9-step progressive c
 
 - **Before:** Storing neural model definitions & live-teaching code under `training/engines/` while maintaining forked `config_322m.py` / `transformer_322m.py` copies inside `engine/api/`.
 - **After:**
-  - `engine/training/` owns canonical model architectures & training code (`transformer_torch`, `bitnet_158`, `hybrid_mamba`, `latent_diffusion`, `vision_cnn`, `multimodal_omni`).
+  - `engine/training/` owns canonical model architectures & training code (`transformer_torch`).
   - `engine/learning/` owns live-learning & adaptive capability modules (`live_teach.py`, `capacity_monitor.py`, multimodal learning adapters).
   - `training/` owns datasets, `recipe.json` configs, checkpoints, evals, and GGUF exports cleanly via `sync_artifacts.sh`.
 

@@ -26,7 +26,7 @@ ZERO_EGRESS_TOOL_PAIRS: set[tuple[str, str]] = {
     ("mcp_ref_time", "convert_time"),
     ("mcp_ref_time", "get_time_ago"),
 }
-ZERO_EGRESS_ADMIN_SERVERS: set[str] = {"mcp_ref_memory", "mcp_ref_git", "mcp_ref_filesystem"}
+ZERO_EGRESS_ADMIN_SERVERS: set[str] = {"mcp_ref_memory"}
 
 _CONTROL_INJECT_RE = re.compile(
     r"(?:<\|im_start\|>|<\|im_end\|>|<\|endoftext\|>|<\|tool_call\|>|<tool_call>|</tool_call>|<\|thought\|>|<\/\|thought\|>)"

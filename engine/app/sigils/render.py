@@ -72,24 +72,13 @@ SDXL_VAE = _SYMON_SD_DIR / "sdxl.vae.safetensors"
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 GOVERNOR = pathlib.Path(os.environ.get("SYMON_GOVERNOR_PATH") or (ROOT / "scripts" / "gpu-governor.sh"))
 DIFFUSE_ENGINE = pathlib.Path(
-    os.environ.get("SYMON_SIGIL_ENGINE")
-    or (_DEFAULT_SYMON_RENDER if _DEFAULT_SYMON_RENDER.is_file() else (ROOT / "training" / "symon-sticker" / "run.sh"))
-)
-MODELS = pathlib.Path(
-    os.environ.get("SYMON_SIGIL_MODELS_DIR") or (ROOT / "training" / "symon-sticker" / "checkpoints")
+    os.environ.get("SYMON_SIGIL_ENGINE") or _DEFAULT_SYMON_RENDER
 )
 RENDERS = pathlib.Path(
     os.environ.get("SYMON_SIGIL_RENDERS_DIR") or (ROOT / "engine" / "app" / "data" / "sigils" / "renders")
 )
 
 SURFACE = "sigil"
-
-WEIGHTS = {
-    "unet": MODELS / "best.pt",
-    "vae": MODELS / "latest.pt",
-    "clip": MODELS / "best.pt",
-    "t5": MODELS / "best.pt",
-}
 
 _GPU_HOOKS: dict[str, object] = {"before": None, "after": None}
 
@@ -144,9 +133,7 @@ def compose_redraw(subject: str) -> str:
 
 
 def weights_present() -> bool:
-    has_sd = SSD1B_CKPT.is_file() and SDXL_VAE.is_file()
-    has_legacy = all(p.is_file() for p in WEIGHTS.values())
-    return DIFFUSE_ENGINE.is_file() and (has_sd or has_legacy)
+    return DIFFUSE_ENGINE.is_file() and SSD1B_CKPT.is_file() and SDXL_VAE.is_file()
 
 
 def output_name(stamp_ms: int, seed: int) -> str:
@@ -194,22 +181,13 @@ def build_argv(prompt: str, out: pathlib.Path, seed: int, steps: int, size: int,
       produced byte-identical PNGs. `upload.MAX_STRENGTH` caps below that, and the cap
       exists to stop the surface claiming to use a picture it is ignoring.
     """
-    if SSD1B_CKPT.is_file() and SDXL_VAE.is_file():
-        eff_steps = max(steps, 10) if init is None else max(steps, 12)
-        argv = [str(DIFFUSE_ENGINE),
-                "-m", str(SSD1B_CKPT), "--vae", str(SDXL_VAE),
-                "-p", prompt, "--cfg-scale", "5.5", "--sampling-method", "euler_a",
-                "--steps", str(eff_steps), "-W", str(size), "-H", str(size),
-                "--seed", str(seed), "-o", str(out),
-                "--backend", "te=cpu", "--vae-tiling", "--diffusion-fa"]
-    else:
-        argv = [str(DIFFUSE_ENGINE),
-                "--diffusion-model", str(WEIGHTS["unet"]), "--vae", str(WEIGHTS["vae"]),
-                "--clip_l", str(WEIGHTS["clip"]), "--t5xxl", str(WEIGHTS["t5"]),
-                "-p", prompt, "--cfg-scale", "1.0", "--sampling-method", "euler",
-                "--steps", str(steps), "-W", str(size), "-H", str(size),
-                "--seed", str(seed), "-o", str(out),
-                "--backend", "te=cpu", "--vae-tiling", "--diffusion-fa"]
+    eff_steps = max(steps, 10) if init is None else max(steps, 12)
+    argv = [str(DIFFUSE_ENGINE),
+            "-m", str(SSD1B_CKPT), "--vae", str(SDXL_VAE),
+            "-p", prompt, "--cfg-scale", "5.5", "--sampling-method", "euler_a",
+            "--steps", str(eff_steps), "-W", str(size), "-H", str(size),
+            "--seed", str(seed), "-o", str(out),
+            "--backend", "te=cpu", "--vae-tiling", "--diffusion-fa"]
     if init is not None:
         argv += ["-i", str(init)]
         if strength is not None:

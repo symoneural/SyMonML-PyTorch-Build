@@ -131,10 +131,6 @@ class TestAppleWorkspaceCleanliness(unittest.TestCase):
             "SymonControl/Sources/SymonControl/AdminConsoleTabView.swift",
             "RavenCalc/Package.swift",
             "RavenCalc/Sources/RavenCalc/RavenCalcRootView.swift",
-            "SymonSays/Package.swift",
-            "SymonSays/Sources/symonsays/ContentView.swift",
-            "SymoNeuralTVRestream/Package.swift",
-            "SymoNeuralTVRestream/Sources/SymoNeuralTVRestream/main.swift",
         }
         for rel in expected:
             self.assertTrue((APPLE_ROOT / rel).is_file(), f"missing {rel}")

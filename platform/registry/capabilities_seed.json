@@ -1332,7 +1332,7 @@
     "id": "kotlin",
     "name": "Kotlin + Jetpack Compose",
     "division": "android",
-    "purpose": "Modern Android & Android TV UI stack powering `portal/app/android/SymonTV`.",
+    "purpose": "Modern Android & Android TV UI stack for Android clients.",
     "official_source_and_docs": "https://developer.android.com/compose",
     "current_version_and_pin": "Compose BOM via SymonTV Gradle + JDK 21",
     "kind": "sdk",
@@ -1344,7 +1344,7 @@
     "environment_compatibility": "debian13_amd64_compatible",
     "authorization_class": "A",
     "recommended_priority": "P0",
-    "install_and_auth_procedure": "Configured in portal/app/android/SymonTV/app/build.gradle.kts.",
+    "install_and_auth_procedure": "Configured per Android project in app/build.gradle.kts.",
     "verification_status": "verified_repo"
   },
   {
@@ -1382,7 +1382,7 @@
     "environment_compatibility": "debian13_amd64_compatible",
     "authorization_class": "A",
     "recommended_priority": "P0",
-    "install_and_auth_procedure": "Verified `./gradlew` present in portal/app/android/SymonTV with JDK 21.",
+    "install_and_auth_procedure": "Uses each Android project's `./gradlew` wrapper with JDK 21.",
     "verification_status": "verified_installed"
   },
   {
@@ -1504,7 +1504,7 @@
     "name": "SymonTV Android TV Codebase",
     "division": "android",
     "purpose": "Existing Jetpack Compose Android TV client (`com.symonsays.tv`, API 28\u201336) producing `SymonTV.apk`.",
-    "official_source_and_docs": "/home/google/SymonStack/portal/app/android/SymonTV/app/build.gradle.kts",
+    "official_source_and_docs": "/home/google/SymonBuilds/SymonTV.apk (source removed from SymonStack 2026-12-16)",
     "current_version_and_pin": "v1.0.0 (SymonBuilds/SymonTV.apk 2.36 MB verified)",
     "kind": "sdk",
     "authentication_requirements": "Debug keystore local; upload keystore required for Play",
@@ -1515,7 +1515,7 @@
     "environment_compatibility": "debian13_amd64_compatible",
     "authorization_class": "A",
     "recommended_priority": "P1",
-    "install_and_auth_procedure": "Build via `./gradlew assembleDebug` / `assembleRelease` in portal/app/android/SymonTV.",
+    "install_and_auth_procedure": "Build via `./gradlew assembleDebug` / `assembleRelease` in the Android project.",
     "verification_status": "verified_repo"
   },
   {
@@ -1553,7 +1553,7 @@
     "environment_compatibility": "debian13_amd64_compatible",
     "authorization_class": "B",
     "recommended_priority": "P0",
-    "install_and_auth_procedure": "Install `live-build` ONLY inside isolated builder container/chroot (`platform/linux/`), never alter host OS.",
+    "install_and_auth_procedure": "Install `live-build` ONLY inside isolated builder container/chroot, never alter host OS.",
     "verification_status": "not_installed"
   },
   {

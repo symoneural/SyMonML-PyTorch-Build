@@ -87,8 +87,6 @@ def run_preflight(quick: bool = False) -> dict[str, Any]:
         "platform/factory/component-registry.json",
         "platform/factory/archetypes.json",
         "platform/factory/pilot-benchmarks.json",
-        "platform/mobile/apple-appstore-checklist.json",
-        "platform/mobile/google-play-checklist.json",
     ):
         p = REPO_ROOT / rel
         if p.is_file():

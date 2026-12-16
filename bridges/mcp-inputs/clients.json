@@ -4,12 +4,10 @@
   "clients": [
     {
       "id": "kalshi_mcp",
-      "name": "Kalshi Read-Only Market MCP (symon-trade)",
+      "name": "Kalshi Read-Only Market MCP",
       "direction": "input",
       "transport": "streamable_http",
       "reference_endpoint": "https://api.elections.kalshi.com/mcp",
-      "local_bridge_dir": "bridges/mcp-inputs/symon-trade",
-      "package": "symon-trade",
       "reserved_bridge_port": 9301,
       "read_only": true,
       "default_state": "not_configured",

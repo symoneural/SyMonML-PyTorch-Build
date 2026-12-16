@@ -11,8 +11,6 @@ license: SymonSaysLLC Proprietary License 1.0
 - **Classification:** Class B/D (strictly isolated build dir/Podman; NEVER touch prod host)
 
 ## Verified SymonStack References
-- `docs/LINUX-DISTRIBUTION-ROADMAP.md`
-- `platform/linux/`
 - `/SymonCloud/KEEP/symoneural-os-main`
 
 ## Procedure

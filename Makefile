@@ -10,7 +10,6 @@ PNPM := $(shell if [ -x /usr/local/lib/node_modules/pnpm/bin/pnpm.mjs ] || [ -f 
 .PHONY: help status ports start restart stop logs gpu-status \
         build-web build-cpp install-deps \
         test test-stack test-training test-unit test-preflight \
-        visual-check visual-asap-dry \
         sync-verify sync-push sync-pull sync-cloud sync-cloud-dryrun \
         cloud-status cloud-guard cloud-verify cloud-catalog eng-preflight \
         factory-start factory-stop factory-pause factory-resume factory-status factory-run-once factory-queue factory-install \
@@ -112,15 +111,6 @@ test-unit:
 
 test-preflight:
 	@bash "$(STACK_ROOT)/scripts/test-preflight.sh"
-
-visual-check:
-	@"$(PY)" -m unittest "$(STACK_ROOT)/tests/test_visual_engines.py" -v
-
-visual-asap-dry:
-	@for mid in symon-sticker symon-upscale symon-generate symon-restyle; do \
-		SYMON_TRAINING_DEVICE=cpu bash "$(STACK_ROOT)/scripts/symon_model_ops.sh" "$${mid}" preflight && \
-		SYMON_TRAINING_DEVICE=cpu bash "$(STACK_ROOT)/scripts/symon_model_ops.sh" "$${mid}" train check || exit 1; \
-	done
 
 test: test-training test-stack test-unit test-preflight
 

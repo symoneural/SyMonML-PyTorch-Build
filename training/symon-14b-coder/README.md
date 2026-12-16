@@ -18,5 +18,5 @@ Every Symon-Coder rung below is 100% first-party (zero third-party base weights)
 
 ## Quick Commands
 - Verify all 7 rungs offline/meta + unit-test verifier: `bash scripts/symon_model_ops.sh symon-14b-coder train check`
-- Launch Rungs B -> C -> D automatically on RTX 5070 Ti: `bash scripts/symon_watchdog_launch.sh --pipeline coder_ladder_local_v1`
+- Launch Rungs B -> C -> D automatically on RTX 5070 Ti: `systemd-run --user --scope .venv/bin/python scripts/symon_watchdog.py --pipeline coder_ladder_local_v1`
 - Cluster launch for E/F/`symon-14b-coder`: `torchrun --nnodes=<N> --nproc_per_node=8 training/symon-14b-coder/run_coder_rung.py --rung symon-14b-coder --mode train`

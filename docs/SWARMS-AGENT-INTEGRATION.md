@@ -1,13 +1,13 @@
 # Swarms AI Agent API, SymonOAuth Zero-Disk Runtime & Antigravity IDE MCP
 
 SymonStack integrates the **Swarms Python SDK** (`swarms`) backed by **OpenAI/ChatGPT** and **Neon Postgres** persistence directly into the existing headless FastAPI engine (`engine/api/app.py`), paired with:
-1. **`SymonOAuth` Custom Zero-Persistence Runtime** (`shared/auth/symonoauth.py`, `scripts/symonoauth.py`, `portal/app/linux/symonoauth/app.py`) — interactive credential entry -> live authentication -> immediate in-memory credential shredding, with zero secrets saved on disk or in KWallet, plus a reversible KDE Plasma 6 **KRunner replacement**.
+1. **`SymonOAuth` Custom Zero-Persistence Runtime** (`shared/auth/symonoauth.py`) — interactive credential entry -> live authentication -> immediate in-memory credential shredding, with zero secrets saved on disk or in KWallet, plus a reversible KDE Plasma 6 **KRunner replacement**.
 2. **Antigravity IDE stdio MCP Server** (`bridges/mcp-outputs/swarms-mcp/`) — exposes `run_swarms_agent` and `get_swarms_run` by forwarding authenticated requests directly to `/api/swarms/runs` without duplicating business logic or storing tokens in `mcp_config.json`.
 
 ## Architecture
 
 ```text
-User (Alt+Space PyQt6 SymonOAuth Overlay or TTY `scripts/symonoauth.py`)
+Operator code using `shared/auth/symonoauth.py` (`SymonOAuthBroker`)
   └─ Enters credentials (zero echo, zero KWallet, zero disk)
        └─ Authenticates live -> IMMEDIATELY shreds raw password buffer (ctypes.memset)
             └─ Serves short-lived RAM-only session over:
@@ -30,7 +30,7 @@ SymonStack Portal (:8000, Flask proxy) ──► FastAPI Engine (`engine/api/app
 
 ---
 
-## 1. Zero-Disk SymonOAuth Custom Runtime & KRunner Replacement
+## 1. Zero-Disk SymonOAuth Custom Runtime
 
 ### Security Model & Honest Boundary
 - **Zero files on disk:** No `.env` files, no KWallet entries, no command history, and no static tokens in `~/.gemini/config/mcp_config.json`.
@@ -38,30 +38,8 @@ SymonStack Portal (:8000, Flask proxy) ──► FastAPI Engine (`engine/api/app
 - **Immediate shred + active revocation:** Raw login passwords are zeroized in place (`ctypes.memset` on `SecretBuffer` `bytearray` + `gc.collect()`) immediately inside `authenticate_symon_session()`. On TTL expiry, `Ctrl+C`, or **Shred & Revoke Now**, the runtime calls `POST /api/auth/logout`, wipes every `SecretBuffer` in RAM, and unlinks the `tmpfs` socket.
 - **CPython honesty note:** Short-lived immutable Python `str` objects created while passing a value into third-party libraries (`swarms`, `psycopg`, `urllib`) remain on the Python heap until garbage-collected; `PR_SET_DUMPABLE=0`, `RLIMIT_CORE=0`, tight scopes, `ctypes.memset` on owned buffers, `gc.collect()`, and server-side session revocation minimize RAM exposure and ensure zero disk persistence.
 
-### Replacing KRunner on KDE Plasma 6 (Reversible)
-Preview first, then apply only when ready (backs up `~/.config/kglobalshortcutsrc` and masks `plasma-krunner.service` so `Alt+Space` / `Alt+F2` launches the PyQt6 SymonOAuth overlay):
-
-```bash
-bash scripts/symonoauth_replace_krunner.sh --dry-run
-bash scripts/symonoauth_replace_krunner.sh --apply --yes-approved
-# Revert anytime:
-bash scripts/symonoauth_replace_krunner.sh --rollback
-```
-
-### Terminal / SSH Usage (Same Zero-Disk Runtime)
-```bash
-# Start a RAM-only session broker (prompts masked credentials, authenticates, shreds raw password):
-python3 scripts/symonoauth.py session --api-url http://127.0.0.1:8000 --ttl 1800 --key DATABASE_URL --key OPENAI_API_KEY
-
-# Check status (key names & remaining TTL only — never prints values):
-python3 scripts/symonoauth.py status
-
-# Immediately revoke server session and zeroize all RAM buffers:
-python3 scripts/symonoauth.py shred
-
-# One-shot pipe FD execution (zero secrets in disk, argv, or /proc/<pid>/environ):
-python3 scripts/symonoauth.py exec --key DATABASE_URL -- .venv/bin/python scripts/migrate_swarms_db.py
-```
+### Interfaces
+The desktop overlay, the KRunner replacement and the `scripts/symonoauth.py` CLI were removed on 2026-12-16. The runtime is the library `shared/auth/symonoauth.py`: `authenticate_symon_session()`, `SymonOAuthBroker` (tmpfs AF_UNIX socket, 0600, SO_PEERCRED), `broker_status()`, `broker_get_secret()`, `broker_shred()`, and `write_payload_pipe()` for one-shot `SYMONOAUTH_FD` handoff.
 
 ---
 
@@ -86,10 +64,7 @@ Reference [`.env.example`](../.env.example). Non-secret tuning parameters may li
 
 Migrations live under `engine/api/migrations/` and are tracked in `schema_migrations` under a PostgreSQL transaction advisory lock (`pg_advisory_xact_lock`):
 - `engine/api/migrations/001_create_swarms_runs.sql` creates `swarms_runs` and owner/status indexes.
-- Apply explicitly without writing `DATABASE_URL` to disk:
-  ```bash
-  python3 scripts/symonoauth.py exec --key DATABASE_URL -- .venv/bin/python scripts/migrate_swarms_db.py
-  ```
+- `SwarmsRunStore.ensure_schema()` (`engine/api/hooks/swarms_store.py`) applies pending migrations idempotently on first use.
 
 ---
 
@@ -132,5 +107,4 @@ Add `symon-swarms` to **`~/.gemini/config/mcp_config.json`** with **no secrets i
 ```bash
 .venv/bin/python -m unittest -v tests/test_symonoauth_runtime.py tests/test_swarms_agent_integration.py
 .venv/bin/python bridges/mcp-outputs/verify_outputs.py
-bash scripts/symonoauth_replace_krunner.sh --dry-run
 ```

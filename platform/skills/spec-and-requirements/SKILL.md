@@ -12,7 +12,6 @@ license: SymonSaysLLC Proprietary License 1.0
 
 ## Verified SymonStack References
 - `docs/EXECUTIVE-DASHBOARD.md`
-- `docs/COMMERCIAL-ARCHITECTURE-AND-PRICING-REPORT.md`
 
 ## Procedure
 1. Search `docs/EXECUTIVE-DASHBOARD.md` and `platform/factory/component-registry.json` to ensure no duplicate product exists.

@@ -67,4 +67,4 @@ bash scripts/test-preflight.sh
 bash scripts/deploy-react-flask.sh --dry-run
 ```
 
-For full port, transport, and live architecture documentation, see [PORTS.md](PORTS.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and [RELEASE-NOTES.md](RELEASE-NOTES.md).
+For full port, transport, and live architecture documentation, see [PORTS.md](PORTS.md), and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

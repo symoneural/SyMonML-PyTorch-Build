@@ -55,7 +55,7 @@ def resolve_auth_headers(explicit_token: str | None = None) -> dict[str, str]:
         return {"Cookie": f"symon_session={session_cookie}"}
 
     raise SwarmsApiClientError(
-        "No active SymonOAuth session. Authenticate via SymonOAuth (Alt+Space or `scripts/symonoauth.py session`)."
+        "No active SymonOAuth session. Start a SymonOAuth broker session (shared/auth/symonoauth.py) first."
     )
 
 

@@ -300,15 +300,5 @@ class SymonOAuthEndToEndApiTests(unittest.TestCase):
         finally:
             broker.shred_and_stop()
 
-    def test_krunner_replacement_script_dry_run_and_syntax(self) -> None:
-        script = REPO_ROOT / "scripts" / "symonoauth_replace_krunner.sh"
-        syntax = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True, check=False)
-        self.assertEqual(syntax.returncode, 0, syntax.stderr)
-        dry = subprocess.run(["bash", str(script), "--dry-run"], capture_output=True, text=True, check=False)
-        self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
-        self.assertIn("Dry-Run Plan", dry.stdout)
-        self.assertIn("--rollback", dry.stdout)
-
-
 if __name__ == "__main__":
     unittest.main(verbosity=2)

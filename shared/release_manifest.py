@@ -28,7 +28,6 @@ LIVE_PRODUCTION_ROOT = Path("/home/google/SymonStack")
 # Explicit top-level & web-config/dependency files managed by a release.
 MANAGED_EXPLICIT_FILES: tuple[str, ...] = (
     "portal/flask_app.py",
-    "portal/requirements-flask.txt",
     "portal/run_portal.sh",
     "portal/design/symon-design-tokens.json",
     "portal/web/index.html",

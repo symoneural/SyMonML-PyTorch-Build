@@ -29,7 +29,7 @@ PORTFOLIO_SURFACES: dict[str, dict[str, Any]] = {
     "streamer": {
         "category": "media",
         "api_prefix": "/api/streamer",
-        "native_clients": ["SymonTV (Android TV)", "SymoNeuralTVRestream (Swift)"],
+        "native_clients": [],
         "theme_endpoint": "/api/apps/theme.css",
     },
     "voice": {

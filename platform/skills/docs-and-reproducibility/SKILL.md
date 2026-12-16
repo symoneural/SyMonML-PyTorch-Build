@@ -17,7 +17,6 @@ license: SymonSaysLLC Proprietary License 1.0
 - `.agents/skills/symoneural-progressive-development/SKILL.md`
 - `docs/ARCHITECTURAL-COVERAGE-REGISTER.md`
 - `docs/EXECUTIVE-DASHBOARD.md`
-- `RELEASE-NOTES.md`
 - `PROJECT-MAP.md`
 
 ## Procedure

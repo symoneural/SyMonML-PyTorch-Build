@@ -365,17 +365,6 @@ class SwarmsPostgresMigrationIntegrationTests(unittest.TestCase):
         second = apply_migrations(self._dsn)
         self.assertEqual(second, [])
 
-        # Verify standalone migration CLI reports already up to date cleanly
-        cli = subprocess.run(
-            [sys.executable, str(REPO_ROOT / "scripts" / "migrate_swarms_db.py")],
-            env={**os.environ, "DATABASE_URL": self._dsn},
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(cli.returncode, 0, cli.stdout + cli.stderr)
-        self.assertIn("up to date", cli.stdout)
-
         store = SwarmsRunStore(dsn=self._dsn)
         run_id = str(uuid.uuid4())
         created = store.create_run(

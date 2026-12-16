@@ -11,8 +11,7 @@ license: SymonSaysLLC Proprietary License 1.0
 - **Classification:** Class D (explicit founder release approval mandatory)
 
 ## Verified SymonStack References
-- `docs/MOBILE-DISTRIBUTION-ROADMAP.md`
-- `platform/mobile/`
+- `scripts/install_ios_portfolio.sh`
 
 ## Procedure
 1. Verify `PrivacyInfo.xcprivacy`, account deletion flow compliance, non-empty usage descriptions, and StoreKit/Play Billing alignment.

@@ -117,7 +117,7 @@ class IosPortfolioInstallerCheckTests(unittest.TestCase):
         self.assertIn("VALID: SyMoNeuRaL.ipa", res.stdout)
         self.assertIn("VALID: RavenCalc.ipa", res.stdout)
         self.assertIn("VALID: SymonControl-candidate.ipa", res.stdout)
-        self.assertIn("SymonSays", res.stdout)
+        self.assertIn("Streamer: SKIPPED", res.stdout)
         self.assertIn("SymonRemix", res.stdout)
 
 

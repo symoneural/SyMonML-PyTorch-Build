@@ -44,9 +44,6 @@ _TRAINER_CMD_MARKERS = (
     "run_8k.sh",
     "symon_model_ops.sh",
     "03_train.sh",
-    "vision_cnn_model.py",
-    "diffusion_model.py",
-    "vlm_describe.py",
     "tiny_shakespeare/train.py",
     "tinystories/",
 )

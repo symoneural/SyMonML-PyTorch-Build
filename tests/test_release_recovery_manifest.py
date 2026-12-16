@@ -54,7 +54,6 @@ def _build_bootable_disposable_root(dst: Path, *, version_tag: str, include_obso
     """Create a real, bootable minimal SymonStack portal+engine root inside `dst`."""
     for rel in (
         "portal/flask_app.py",
-        "portal/requirements-flask.txt",
         "portal/run_portal.sh",
         "portal/design/symon-design-tokens.json",
         "portal/web/index.html",

@@ -11,8 +11,6 @@
 | `json_component-registry` | **PASS** | platform/factory/component-registry.json valid JSON, secret_leak=False |
 | `json_archetypes` | **PASS** | platform/factory/archetypes.json valid JSON, secret_leak=False |
 | `json_pilot-benchmarks` | **PASS** | platform/factory/pilot-benchmarks.json valid JSON, secret_leak=False |
-| `json_apple-appstore-checklist` | **PASS** | platform/mobile/apple-appstore-checklist.json valid JSON, secret_leak=False |
-| `json_google-play-checklist` | **PASS** | platform/mobile/google-play-checklist.json valid JSON, secret_leak=False |
 | `custom_agents` | **PASS** | 23 agents validated; invalid=[] |
 | `lifecycle_skills` | **PASS** | 20 skills validated; invalid=[] |
 | `mcp_separation` | **PASS** | Internal platform/mcp/ strictly separated from customer engine/api/hooks/open_mcp_gateway.py |

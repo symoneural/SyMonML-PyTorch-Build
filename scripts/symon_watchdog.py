@@ -3,7 +3,7 @@
 scripts/symon_watchdog.py — Detached Auto-Resume & MinIO Supervisor for Symon Training
 ======================================================================================
 Supervises multi-stage first-party Symon training outside any IDE shell or web-server
-cgroup (`systemd-run --user --scope` via scripts/symon_watchdog_launch.sh):
+cgroup (`systemd-run --user --scope`):
   1. Stages -> long_context_4k -> symon_322m_coder -> export_coder -> dpo_322m -> export_dpo
   2. Auto-resumes from `latest.pt` on transient crashes (up to --max-restarts per stage)
   3. Thermal guard (>=86C sustained -> graceful SIGINT -> cool down <=74C -> resume)
@@ -371,58 +371,11 @@ def build_pipeline_stages(
     return stages
 
 
-def build_visual_pipeline_stages(visual_steps: int = 1000, *, full_lineup: bool = False) -> list[dict[str, Any]]:
-    """Build Symon Core visual pipeline stages ordered by ASAP #1-#4 then remaining waves."""
-    asap_order = [
-        ("symon-sticker", True),   # #1 ASAP: seeds symon_vision_core.safetensors
-        ("symon-upscale", True),   # #2 ASAP: inherits symon_vision_core.safetensors
-        ("symon-generate", True),  # #3 ASAP: seeds symon_{vae,unet}_core.safetensors
-        ("symon-restyle", True),   # #4 ASAP: inherits symon_{vae,unet}_core.safetensors
-    ]
-    full_tail = [
-        ("symon-restore", True),
-        ("symon-read", True),
-        ("symon-inspect", True),
-        ("symon-compare", True),
-        ("symon-repair", True),
-        ("symon-describe", True),
-    ]
-    selected = asap_order + (full_tail if full_lineup else [])
-    stages: list[dict[str, Any]] = []
-    for mid, sync_minio in selected:
-        mdir = TRAINING_ROOT / mid
-        stages.append(
-            {
-                "name": mid.replace("-", "_"),
-                "kind": "train",
-                "cmd": [
-                    "bash",
-                    str(REPO_ROOT / "scripts" / "symon_model_ops.sh"),
-                    mid,
-                    "train",
-                    "run",
-                ],
-                "env": {
-                    "SYMON_STEPS": str(max(10, int(visual_steps))),
-                    "SYMON_BATCH_SIZE": "8",
-                },
-                "log_file": str(mdir / "runs" / "train.log"),
-                "checkpoint_dir": str(mdir / "checkpoints"),
-                "resume_ok": True,
-                "sync_minio": sync_minio,
-            }
-        )
-    return stages
-
-
 def build_first_party_continuous_stages(
     coder_max_steps: int = 6500,
     dpo_steps: int = 500,
-    visual_steps: int = 3000,
-    *,
-    full_visual_lineup: bool = True,
 ) -> list[dict[str, Any]]:
-    """Build 100% first-party continuous pipeline: Coder-6500 + DPO + ASAP Imager (or full vision)."""
+    """Build 100% first-party continuous pipeline: Coder-6500 + DPO."""
     model_dir = TRAINING_ROOT / "symon-322m-instruct"
     llama_cpp = REPO_ROOT / "engine/cpp/src/llama.cpp"
     llama_args = ["--llama-cpp-dir", str(llama_cpp)] if llama_cpp.is_dir() else []
@@ -524,7 +477,6 @@ def build_first_party_continuous_stages(
             "sync_minio": True,
         },
     ]
-    stages.extend(build_visual_pipeline_stages(visual_steps, full_lineup=full_visual_lineup))
     return stages
 
 
@@ -647,12 +599,9 @@ def main() -> int:
             "first_party_coder_extend_v1",
             "direct_commercial_v1",
             "coder_ladder_local_v1",
-            "imager_asap_v1",
-            "imager_vision_full_v1",
         ],
         default="first_party_overnight_v2",
     )
-    parser.add_argument("--visual-steps", type=int, default=1000)
     parser.add_argument("--long-ctx-steps", type=int, default=3000)
     parser.add_argument("--coder-steps", type=int, default=4000)
     parser.add_argument("--dpo-steps", type=int, default=500)
@@ -687,15 +636,11 @@ def main() -> int:
         if args.pipeline == "first_party_coder_v1":
             stages = build_pipeline_stages(args.long_ctx_steps, args.coder_steps, args.dpo_steps, 0, 0)
         elif args.pipeline == "first_party_coder_extend_v1":
-            stages = build_first_party_continuous_stages(coder_max_steps=6500, dpo_steps=args.dpo_steps, visual_steps=max(3000, args.visual_steps), full_visual_lineup=True)
+            stages = build_first_party_continuous_stages(coder_max_steps=6500, dpo_steps=args.dpo_steps)
         elif args.pipeline == "direct_commercial_v1":
-            stages = build_first_party_continuous_stages(coder_max_steps=6500, dpo_steps=args.dpo_steps, visual_steps=max(3000, args.visual_steps), full_visual_lineup=False)
+            stages = build_first_party_continuous_stages(coder_max_steps=6500, dpo_steps=args.dpo_steps)
         elif args.pipeline == "coder_ladder_local_v1":
             stages = build_coder_ladder_local_stages()
-        elif args.pipeline == "imager_asap_v1":
-            stages = build_visual_pipeline_stages(args.visual_steps, full_lineup=False)
-        elif args.pipeline == "imager_vision_full_v1":
-            stages = build_visual_pipeline_stages(args.visual_steps, full_lineup=True)
         else:
             stages = build_pipeline_stages(
                 args.long_ctx_steps,

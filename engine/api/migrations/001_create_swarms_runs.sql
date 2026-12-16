@@ -1,5 +1,5 @@
 -- Migration 001: Swarms AI agent run persistence table for Neon Postgres.
--- Applied idempotently by engine/api/hooks/swarms_store.py and scripts/migrate_swarms_db.py.
+-- Applied idempotently by engine/api/hooks/swarms_store.py.
 
 CREATE TABLE IF NOT EXISTS swarms_runs (
     id UUID PRIMARY KEY,
