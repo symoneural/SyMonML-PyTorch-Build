@@ -111,6 +111,7 @@ MOUNT_PREFIXES = (
     "/terms",
     "/privacy",
     "/learn",
+    "/share",
 )
 PROTECTED_MOUNTS = (
     "/symontraining",
@@ -144,6 +145,7 @@ REACT_MOUNT_PATHS: tuple[str, ...] = (
     "/privacy",
     "/symonchat",
     "/learn",
+    "/share",
     "/portal",
     "/portal/readiness",
     "/portal/system",
@@ -663,6 +665,16 @@ def dispatch(subpath: str) -> Response:
         stripped in ("/", "", "/index.html") or bool(re.fullmatch(r"[a-z0-9._-]+", sub_seg))
     )
     is_app_portal_deeplink = mount == "/apps" and bool(re.fullmatch(r"[a-z][a-z0-9-]{0,47}", sub_seg))
+    if mount == "/share":
+        # Shared chats: /share/<22-char id>/ only. Kept out of search engines, and the link never leaks
+        # through the Referer header when a reader follows a link in the conversation.
+        if not re.fullmatch(r"[A-Za-z0-9_-]{22}", sub_seg):
+            return _serve_not_found()
+        resp = _serve_react_entry()
+        resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
     if mount in REACT_MOUNT_PATHS and (
         stripped in ("/", "", "/index.html") or is_model_monitor_route or is_app_portal_deeplink
     ):

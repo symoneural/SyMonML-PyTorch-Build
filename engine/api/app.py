@@ -72,6 +72,7 @@ from engine.api.routes import (
     auth_and_access,
     billing_and_feedback,
     chat_and_media,
+    chat_share,
     custom_mcp,
     dot_and_ide,
     mcp_and_inputs,
@@ -292,6 +293,7 @@ app.include_router(dot_and_ide.build_router(_RUNTIME))
 app.include_router(system_and_models.build_router(_RUNTIME))
 app.include_router(mcp_and_inputs.build_router(_RUNTIME))
 app.include_router(custom_mcp.build_router(_RUNTIME))
+app.include_router(chat_share.build_router(_RUNTIME))
 app.include_router(training_and_ops.build_router(_RUNTIME))
 app.include_router(chat_and_media.build_router(_RUNTIME))
 app.include_router(swarms.build_router(_RUNTIME))
