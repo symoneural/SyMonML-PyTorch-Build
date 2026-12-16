@@ -547,6 +547,42 @@ def _serve_not_found() -> Response:
     )
 
 
+DEFAULT_APPLE_TEAM_ID = "REPLACE_WITH_APPLE_TEAM_ID"
+DEFAULT_AASA_BUNDLE_IDS = ("com.symonsays.control",)
+
+
+def build_apple_app_site_association() -> dict[str, Any]:
+    """Build Apple App Site Association (AASA) manifest scoped strictly to /share/*."""
+    team_id = os.environ.get("SYMON_APPLE_TEAM_ID", DEFAULT_APPLE_TEAM_ID).strip() or DEFAULT_APPLE_TEAM_ID
+    raw_bundles = os.environ.get("SYMON_AASA_BUNDLE_IDS", "")
+    bundle_ids = [b.strip() for b in raw_bundles.split(",") if b.strip()] if raw_bundles.strip() else list(DEFAULT_AASA_BUNDLE_IDS)
+    app_ids = [f"{team_id}.{bid}" for bid in bundle_ids]
+    return {
+        "applinks": {
+            "details": [
+                {
+                    "appIDs": app_ids,
+                    "components": [
+                        {
+                            "/": "/share/*",
+                            "comment": "Matches read-only shared SymonChat links only",
+                        }
+                    ],
+                }
+            ]
+        }
+    }
+
+
+@app.route("/.well-known/apple-app-site-association", methods=["GET", "HEAD"])
+def apple_app_site_association() -> Response:
+    payload = json.dumps(build_apple_app_site_association(), separators=(",", ":"))
+    resp = Response(payload, status=200, mimetype="application/json")
+    resp.headers["Cache-Control"] = "public, max-age=300"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
 ALL_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 
 

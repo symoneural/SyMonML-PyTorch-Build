@@ -6,6 +6,14 @@ import SwiftUI
 import SymonKit
 import SymonInference
 
+public struct SharedChatPresentation: Identifiable, Equatable, Sendable {
+    public let id: String
+
+    public init(id: String) {
+        self.id = id
+    }
+}
+
 @MainActor
 @Observable
 public final class SymonControlStore {
@@ -38,6 +46,7 @@ public final class SymonControlStore {
     public var statusMessage: String?
     public var errorText: String?
     public var showSettings = false
+    public var activeSharedChat: SharedChatPresentation?
 
     public init() {
         let savedHost = UserDefaults.standard.string(forKey: "symon_control_host") ?? "https://symoneural.com"
@@ -62,6 +71,15 @@ public final class SymonControlStore {
         chatModel.host = host
         let tok = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
         chatModel.bearerToken = tok.isEmpty ? nil : tok
+    }
+
+    @discardableResult
+    public func handleIncomingURL(_ url: URL) -> Bool {
+        guard let shareId = SharedChatURLParser.extractShareId(from: url, additionalHost: host) else {
+            return false
+        }
+        activeSharedChat = SharedChatPresentation(id: shareId)
+        return true
     }
 
     public func refreshAll() async {
@@ -360,6 +378,12 @@ struct RootTabView: View {
         .tint(Color(red: 0.18, green: 0.75, blue: 0.38))
         .sheet(isPresented: $store.showSettings) {
             SettingsSheetView(store: store)
+        }
+        .sheet(item: $store.activeSharedChat) { item in
+            SharedChatSheetView(store: store, shareId: item.id)
+        }
+        .onOpenURL { url in
+            _ = store.handleIncomingURL(url)
         }
         .task {
             await store.refreshAll()
