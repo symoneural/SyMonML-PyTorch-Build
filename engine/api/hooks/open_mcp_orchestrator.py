@@ -27,6 +27,7 @@ from engine.app.first_party_registry import (
     ravencalc_offer,
     select_first_party_tools,
 )
+from engine.api.hooks.nvtx_markers import nvtx_range
 from engine.api.hooks.open_mcp_gateway import (
     OpenMcpGateway,
     get_open_mcp_gateway,
@@ -152,26 +153,27 @@ def _run_model_controlled_mcp(
         needs_phase2_reasoning = _ad_bud > 0
 
     t0 = time.perf_counter()
-    tool_block = _format_tool_selection_system_block(candidates, category)
-    phase1_msgs = _merge_leading_system(_strip_b64_for_tool_select(messages), tool_block)
-    phase1_req = {
-        **req_payload,
-        "messages": phase1_msgs,
-        "stream": False,
-        "reasoning_enabled": False,
-        "reasoning_effort": "off",
-        # When Phase 2 will reason anyway, cap Phase 1 to tool-call JSON size: 512 tokens, room for four calls (~60-120 tokens each)
-        # instead of wasting up to 1536 generated tokens that would be discarded.
-        "max_tokens": 512 if needs_phase2_reasoning else min(int(req_payload.get("max_tokens") or 1536), 1536),
-        "temperature": 0.2 if req_payload.get("temperature") is None else min(float(req_payload.get("temperature") or 0.2), 0.35),
-    }
+    with nvtx_range("symon.tool_selection"):
+        tool_block = _format_tool_selection_system_block(candidates, category)
+        phase1_msgs = _merge_leading_system(_strip_b64_for_tool_select(messages), tool_block)
+        phase1_req = {
+            **req_payload,
+            "messages": phase1_msgs,
+            "stream": False,
+            "reasoning_enabled": False,
+            "reasoning_effort": "off",
+            # When Phase 2 will reason anyway, cap Phase 1 to tool-call JSON size: 512 tokens, room for four calls (~60-120 tokens each)
+            # instead of wasting up to 1536 generated tokens that would be discarded.
+            "max_tokens": 512 if needs_phase2_reasoning else min(int(req_payload.get("max_tokens") or 1536), 1536),
+            "temperature": 0.2 if req_payload.get("temperature") is None else min(float(req_payload.get("temperature") or 0.2), 0.35),
+        }
 
-    p1_res = llm_complete_fn(phase1_req)
-    p1_choice = ((p1_res.get("choices") or [{}])[0]).get("message") or {}
-    p1_text = str(p1_choice.get("content") or "")
-    p1_usage = p1_res.get("usage") or {}
+        p1_res = llm_complete_fn(phase1_req)
+        p1_choice = ((p1_res.get("choices") or [{}])[0]).get("message") or {}
+        p1_text = str(p1_choice.get("content") or "")
+        p1_usage = p1_res.get("usage") or {}
 
-    parsed_calls = parse_model_tool_calls(p1_text)
+        parsed_calls = parse_model_tool_calls(p1_text)
     if not parsed_calls:
         p1_finish = str(((p1_res.get("choices") or [{}])[0]).get("finish_reason") or "stop").strip().lower()
         reuse_direct = (
@@ -259,12 +261,16 @@ def _run_model_controlled_mcp(
         if not is_first_party_server(c["server_id"]) and c["server_id"] not in custom_ids | connect_ids
     ]
 
-    first_party_results = [
-        execute_first_party_tool(c["server_id"], c["tool_name"], c.get("arguments") or {})
-        for c in first_party_calls
-    ]
+    first_party_results: list[dict[str, Any]] = []
+    for c in first_party_calls:
+        with nvtx_range(f"symon.tool_call:{c['server_id']}::{c['tool_name']}"):
+            first_party_results.append(
+                execute_first_party_tool(c["server_id"], c["tool_name"], c.get("arguments") or {})
+            )
     # "Connect X" previews are SymonStack's own lookups, so they ride the first-party path (card + trusted summary).
-    first_party_results += [custom_mcp.run_connect_tool(c.get("arguments") or {}) for c in connect_calls]
+    for c in connect_calls:
+        with nvtx_range(f"symon.tool_call:{c['server_id']}::{c['tool_name']}"):
+            first_party_results.append(custom_mcp.run_connect_tool(c.get("arguments") or {}))
     results = (
         gw.call_tools_parallel(ext_calls, is_admin=is_admin, approved=approved, privacy_mode=priv)
         if ext_calls

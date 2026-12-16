@@ -17,6 +17,8 @@
 #include <clocale>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <iostream>
 #include <map>
@@ -28,7 +30,92 @@
 #include <unistd.h>
 #include <vector>
 
+#if defined(__has_include)
+#  if __has_include(<nvtx3/nvToolsExt.h>)
+#    include <nvtx3/nvToolsExt.h>
+#    define SYMON_HAS_NVTX3 1
+#  else
+#    define SYMON_HAS_NVTX3 0
+#  endif
+#else
+#  define SYMON_HAS_NVTX3 0
+#endif
+
 using njson = nlohmann::json;
+
+namespace {
+
+bool g_nvtx_enabled = false;
+
+inline void symon_nvtx_push(const char * label) noexcept {
+#if SYMON_HAS_NVTX3
+    if (__builtin_expect(g_nvtx_enabled, 0)) {
+        nvtxRangePushA(label);
+    }
+#else
+    (void)label;
+#endif
+}
+
+inline void symon_nvtx_pop() noexcept {
+#if SYMON_HAS_NVTX3
+    if (__builtin_expect(g_nvtx_enabled, 0)) {
+        nvtxRangePop();
+    }
+#endif
+}
+
+inline void symon_nvtx_mark(const char * label) noexcept {
+#if SYMON_HAS_NVTX3
+    if (__builtin_expect(g_nvtx_enabled, 0)) {
+        nvtxMarkA(label);
+    }
+#else
+    (void)label;
+#endif
+}
+
+struct SymonNvtxPhaseGuard {
+    bool active = false;
+
+    void enter(const char * label) noexcept {
+        if (__builtin_expect(g_nvtx_enabled, 0)) {
+            if (active) {
+                symon_nvtx_pop();
+            }
+            symon_nvtx_push(label);
+            active = true;
+        }
+    }
+
+    void exit() noexcept {
+        if (__builtin_expect(active, 0)) {
+            symon_nvtx_pop();
+            active = false;
+        }
+    }
+
+    ~SymonNvtxPhaseGuard() {
+        exit();
+    }
+};
+
+// Returns true for the first SSE chunk that carries generated token content (not [DONE] or keepalive).
+bool is_stream_token_chunk(const std::string & chunk) noexcept {
+    if (chunk.find("data:") == std::string::npos) {
+        return false;
+    }
+    if (chunk.find("[DONE]") != std::string::npos &&
+        chunk.find("\"delta\"") == std::string::npos &&
+        chunk.find("\"text\"") == std::string::npos) {
+        return false;
+    }
+    return chunk.find("\"content\"") != std::string::npos ||
+           chunk.find("\"reasoning_content\"") != std::string::npos ||
+           chunk.find("\"text\"") != std::string::npos;
+}
+
+} // namespace
 
 int main(int argc, char ** argv) {
     // Isolate protocol stdout from any accidental C/CUDA library printf() output
@@ -45,6 +132,10 @@ int main(int argc, char ** argv) {
     dup2(STDERR_FILENO, STDOUT_FILENO);
 
     std::setlocale(LC_NUMERIC, "C");
+    {
+        const char * nvtx_env = std::getenv("SYMON_NVTX");
+        g_nvtx_enabled = (nvtx_env != nullptr && std::strcmp(nvtx_env, "1") == 0);
+    }
 #ifndef _WIN32
     signal(SIGPIPE, SIG_IGN);
 #endif
@@ -152,6 +243,16 @@ int main(int argc, char ** argv) {
                 should_stop,
             };
 
+            const bool is_infer_op =
+                (op == "chat_completions" || op == "completions" || op == "legacy_completions");
+            const bool req_stream =
+                req_j.contains("body") && req_j["body"].is_object() && req_j["body"].value("stream", false);
+
+            SymonNvtxPhaseGuard nvtx_phase;
+            if (is_infer_op) {
+                nvtx_phase.enter(req_stream ? "symon_stdio.prefill" : "symon_stdio.prefill_decode");
+            }
+
             server_http_res_ptr res;
             if (op == "health") {
                 res = routes.get_health(hreq);
@@ -196,22 +297,41 @@ int main(int argc, char ** argv) {
             }
 
             if (res->is_stream()) {
+                bool saw_first_token = false;
                 std::string chunk;
                 while (!stopping.load(std::memory_order_relaxed) && res->next(chunk)) {
                     if (!chunk.empty()) {
-                        emit({
-                            {"id", id},
-                            {"event", "chunk"},
-                            {"status", res->status},
-                            {"chunk", chunk},
-                        });
+                        if (__builtin_expect(g_nvtx_enabled, 0) && is_infer_op && !saw_first_token &&
+                            is_stream_token_chunk(chunk)) {
+                            saw_first_token = true;
+                            nvtx_phase.exit();
+                            symon_nvtx_mark("symon_stdio.first_token");
+                            symon_nvtx_push("symon_stdio.first_token");
+                            emit({
+                                {"id", id},
+                                {"event", "chunk"},
+                                {"status", res->status},
+                                {"chunk", chunk},
+                            });
+                            symon_nvtx_pop();
+                            nvtx_phase.enter("symon_stdio.decode");
+                        } else {
+                            emit({
+                                {"id", id},
+                                {"event", "chunk"},
+                                {"status", res->status},
+                                {"chunk", chunk},
+                            });
+                        }
                     }
                     chunk.clear();
                 }
                 res->on_complete();
+                nvtx_phase.exit();
                 emit({{"id", id}, {"event", "done"}, {"status", res->status}});
             } else {
                 res->on_complete();
+                nvtx_phase.exit();
                 njson body_val = nullptr;
                 try {
                     body_val = njson::parse(res->data);

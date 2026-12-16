@@ -27,6 +27,7 @@ from engine.api.hooks import custom_mcp_oauth as oauth_mod
 from engine.api.hooks.custom_mcp_directory import find_official, registry_search
 from engine.api.hooks.custom_mcp_oauth import OAuthError, SafeHttp
 from engine.api.hooks.custom_mcp_store import CustomMcpStore
+from engine.api.hooks.nvtx_markers import nvtx_range
 from engine.api.hooks.open_mcp_security import normalize_privacy_mode, parse_mcp_http_payload, sanitize_external_content
 
 SERVER_ID_PREFIX = "custom_"
@@ -730,26 +731,29 @@ class CustomMcpService:
             return []
 
         def _one(c: dict[str, Any]) -> dict[str, Any]:
-            try:
-                if not user_id:
-                    raise PermissionError("Sign in to use your custom MCP servers.")
-                return self.call_tool(
-                    int(user_id),
-                    str(c.get("server_id") or ""),
-                    str(c.get("tool_name") or ""),
-                    dict(c.get("arguments") or {}),
-                    privacy_mode=privacy_mode,
-                    approved=approved,
-                    max_chars=max_chars,
-                )
-            except Exception as exc:  # noqa: BLE001 - surfaced to the model as a failed tool call
-                return {
-                    "ok": False,
-                    "server_id": str(c.get("server_id") or ""),
-                    "tool_name": str(c.get("tool_name") or ""),
-                    "error": str(exc),
-                    "retrieved_at_utc": _utc_now_iso(),
-                }
+            sid = str(c.get("server_id") or "")
+            tname = str(c.get("tool_name") or "")
+            with nvtx_range(f"symon.tool_call:{sid}::{tname}"):
+                try:
+                    if not user_id:
+                        raise PermissionError("Sign in to use your custom MCP servers.")
+                    return self.call_tool(
+                        int(user_id),
+                        sid,
+                        tname,
+                        dict(c.get("arguments") or {}),
+                        privacy_mode=privacy_mode,
+                        approved=approved,
+                        max_chars=max_chars,
+                    )
+                except Exception as exc:  # noqa: BLE001 - surfaced to the model as a failed tool call
+                    return {
+                        "ok": False,
+                        "server_id": sid,
+                        "tool_name": tname,
+                        "error": str(exc),
+                        "retrieved_at_utc": _utc_now_iso(),
+                    }
 
         with ThreadPoolExecutor(max_workers=min(3, len(bounded))) as pool:
             return list(pool.map(_one, bounded))
