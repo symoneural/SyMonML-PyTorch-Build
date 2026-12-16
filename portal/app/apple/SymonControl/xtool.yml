@@ -3,4 +3,5 @@ bundleID: com.symonsays.control
 product: SymonControl
 iconPath: Sources/SymonControl/Resources/AppIcon.png
 infoPath: Info.plist
+entitlementsPath: SymonControl.entitlements
 skipLSP: true

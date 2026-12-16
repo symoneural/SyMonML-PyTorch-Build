@@ -535,4 +535,85 @@ final class SymonKitTests: XCTestCase {
         let models = try await client.listModels()
         XCTAssertEqual(models.first?.id, "symon")
     }
+
+    func testSharedChatURLParserOnlyAcceptsValidShareLinks() {
+        let validId = "AbCdEf0123456789_-XyZw"
+        XCTAssertEqual(
+            SharedChatURLParser.extractShareId(from: URL(string: "https://symoneural.com/share/\(validId)/")!),
+            validId
+        )
+        XCTAssertEqual(
+            SharedChatURLParser.extractShareId(from: URL(string: "https://symoneural.com/share/\(validId)")!),
+            validId
+        )
+        XCTAssertEqual(
+            SharedChatURLParser.extractShareId(
+                from: URL(string: "http://127.0.0.1:8000/share/\(validId)/")!,
+                additionalHost: "127.0.0.1:8000"
+            ),
+            validId
+        )
+        // Must reject non-/share/* paths, invalid IDs, extra segments, and unknown hosts
+        XCTAssertNil(SharedChatURLParser.extractShareId(from: URL(string: "https://symoneural.com/symonchat/")!))
+        XCTAssertNil(SharedChatURLParser.extractShareId(from: URL(string: "https://symoneural.com/share/too-short")!))
+        XCTAssertNil(SharedChatURLParser.extractShareId(from: URL(string: "https://symoneural.com/share/\(validId)/extra")!))
+        XCTAssertNil(SharedChatURLParser.extractShareId(from: URL(string: "https://evil.example/share/\(validId)/")!))
+        XCTAssertNil(SharedChatURLParser.extractShareId(from: URL(string: "javascript:alert(1)")!))
+    }
+
+    func testFetchPublicSharedChatOmitsAuthorizationAndDecodesSnapshot() async throws {
+        let validId = "AbCdEf0123456789_-XyZw"
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [MockSymonURLProtocol.self]
+        let mockSession = URLSession(configuration: cfg)
+        let client = SymonAPIClient(
+            baseURL: SymonEndpoints.publicPortalBaseURL,
+            bearerToken: "tok_should_not_leak",
+            session: mockSession
+        )
+
+        MockSymonURLProtocol.handler = { req in
+            XCTAssertNil(req.value(forHTTPHeaderField: "Authorization"))
+            XCTAssertFalse(req.httpShouldHandleCookies)
+            let full = req.url?.absoluteString ?? ""
+            if full == "https://symoneural.com/api/public/chat-shares/\(validId)" {
+                let json = """
+                {
+                  "id": "\(validId)",
+                  "title": "Tank problem",
+                  "created_at": 1765800000,
+                  "updated_at": 1765800060,
+                  "messages": [
+                    {"role": "user", "content": "Integrate x^2 sin(x)", "attachment_note": "1 attachment omitted"},
+                    {
+                      "role": "assistant",
+                      "content": "Here it is.",
+                      "meta": "412 tok · 48 tok/s",
+                      "appCards": [{"app_id": "ravencalc", "kind": "compute", "title": "RavenCalc · Integrate", "result": {"text": "-x**2*cos(x)", "latex": "-x^2\\\\cos x"}}],
+                      "toolExecutions": [{"connector_label": "RavenCalc", "tool_name": "ravencalc_compute", "status": "ok", "connector_state": "", "read_only": true, "latency_ms": 88.4}]
+                    }
+                  ]
+                }
+                """
+                return (200, Data(json.utf8))
+            }
+            return (404, Data(#"{"detail":"not found"}"#.utf8))
+        }
+        defer { MockSymonURLProtocol.handler = nil }
+
+        let doc = try await client.fetchPublicSharedChat(id: validId)
+        XCTAssertEqual(doc.id, validId)
+        XCTAssertEqual(doc.title, "Tank problem")
+        XCTAssertEqual(doc.messages.count, 2)
+        XCTAssertEqual(doc.messages[0].attachmentNote, "1 attachment omitted")
+        XCTAssertEqual(doc.messages[1].appCards?.first?.result?.text, "-x**2*cos(x)")
+        XCTAssertEqual(doc.messages[1].toolExecutions?.first?.toolName, "ravencalc_compute")
+
+        do {
+            _ = try await client.fetchPublicSharedChat(id: "bad-id")
+            XCTFail("Expected invalidEndpoint for malformed share ID")
+        } catch SymonClientError.invalidEndpoint {
+            // expected
+        }
+    }
 }
