@@ -23,9 +23,16 @@ _LOCK = threading.Lock()
 
 
 def _is_test_process() -> bool:
-    """True whenever executing under a Python test runner (unittest / pytest)."""
+    """True when this process is a test runner (`python -m unittest ...` or pytest).
+
+    Not "unittest is imported": torch imports unittest internally (torch/utils/_config_module.py), and the live
+    engine imports torch, so that check would switch perf logging off in production. Test stacks started as
+    separate processes (tests/_stub_api_runner.py) are kept out of the live log by the service-cgroup check.
+    """
+    main_spec = getattr(sys.modules.get("__main__"), "__spec__", None)
+    main_name = getattr(main_spec, "name", "") or ""
     return (
-        "unittest" in sys.modules
+        main_name.split(".")[0] in ("unittest", "pytest")
         or "pytest" in sys.modules
         or bool(os.environ.get("PYTEST_CURRENT_TEST"))
     )

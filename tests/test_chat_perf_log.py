@@ -114,6 +114,22 @@ class ChatPerfLogTests(unittest.TestCase):
         after_stat = (live_log.stat().st_size, live_log.stat().st_mtime_ns) if live_log.exists() else None
         self.assertEqual(before_stat, after_stat)
 
+    def test_torch_importing_unittest_does_not_switch_production_logging_off(self) -> None:
+        """The live engine imports torch, which imports unittest. That alone must not read as a test run."""
+        import types
+        service_cgroup = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/symonstack.service\n"
+        uvicorn_main = types.SimpleNamespace(__spec__=types.SimpleNamespace(name="uvicorn.__main__"))
+        env = {k: v for k, v in os.environ.items() if k not in ("SYMON_CHAT_PERF_LOG", "PYTEST_CURRENT_TEST")}
+        self.assertIn("unittest", sys.modules)  # true here, and true in the live engine via torch
+        with (
+            mock.patch.dict(sys.modules, {"__main__": uvicorn_main}),
+            mock.patch.dict(os.environ, {**env, "INVOCATION_ID": "service-inv-id"}, clear=True),
+            mock.patch.object(Path, "read_text", return_value=service_cgroup),
+        ):
+            self.assertFalse(perf._is_test_process())
+            self.assertEqual(perf.log_path(), perf.DEFAULT_LOG)
+        self.assertTrue(perf._is_test_process(), "this unittest run itself is still detected")
+
     def test_rotates_past_limit(self) -> None:
         with mock.patch.dict(os.environ, {"SYMON_CHAT_PERF_LOG": str(self.path)}), mock.patch.object(perf, "MAX_BYTES", 50):
             for i in range(5):
