@@ -51,6 +51,15 @@ SYMON_HD uint8_t ue8m0_from_amax(float amax) {
     if (!(amax > 0.0f)) {
         return 0u;
     }
+#if defined(__CUDA_ARCH__)
+    if (!isfinite(amax)) {
+        return 254u;
+    }
+#else
+    if (!std::isfinite(amax)) {
+        return 254u;
+    }
+#endif
     const float ratio = amax / kFp8E4M3Max;
     int exp2_val = 0;
 #if defined(__CUDA_ARCH__)

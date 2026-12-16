@@ -1,5 +1,6 @@
 #include "symon_cuda/format.hpp"
 #include "symon_cuda/kernels.hpp"
+#include "symon_cuda/kv_cache.hpp"
 #include "symon_cuda/vram_arena.hpp"
 
 #include <cmath>
@@ -272,6 +273,104 @@ bool test_core_ops() {
     return true;
 }
 
+bool test_kv_cache_and_gqa_attention() {
+    constexpr uint32_t kLayers = 2;
+    constexpr uint32_t kMaxSeq = 640;
+    constexpr uint32_t kSeqLen = 513;  // non-multiple of 4 warps to exercise tail striding
+    constexpr uint32_t kQHeads = 16;
+    constexpr uint32_t kKvHeads = 4;   // 4:1 GQA grouping
+    constexpr uint32_t kHeadDim = 128;
+    constexpr uint32_t kLayer = 1;
+
+    std::mt19937 rng(20261216u);
+    std::normal_distribution<float> dist(0.0f, 0.5f);
+
+    std::vector<float> h_q(kQHeads * kHeadDim);
+    for (float& v : h_q) v = dist(rng);
+
+    std::vector<std::vector<float>> h_k(kSeqLen, std::vector<float>(kKvHeads * kHeadDim));
+    std::vector<std::vector<float>> h_v(kSeqLen, std::vector<float>(kKvHeads * kHeadDim));
+    for (uint32_t t = 0; t < kSeqLen; ++t) {
+        for (float& v : h_k[t]) v = dist(rng);
+        for (float& v : h_v[t]) v = dist(rng);
+    }
+
+    // FP64 two-pass reference GQA attention.
+    const double inv_sqrt_d = 1.0 / std::sqrt(static_cast<double>(kHeadDim));
+    std::vector<float> h_ref(kQHeads * kHeadDim, 0.0f);
+    for (uint32_t qh = 0; qh < kQHeads; ++qh) {
+        const uint32_t kvh = qh / (kQHeads / kKvHeads);
+        std::vector<double> scores(kSeqLen, 0.0);
+        double max_s = -1e300;
+        for (uint32_t t = 0; t < kSeqLen; ++t) {
+            double dot = 0.0;
+            for (uint32_t d = 0; d < kHeadDim; ++d) {
+                dot += static_cast<double>(h_q[qh * kHeadDim + d]) *
+                       static_cast<double>(h_k[t][kvh * kHeadDim + d]);
+            }
+            scores[t] = dot * inv_sqrt_d;
+            max_s = std::max(max_s, scores[t]);
+        }
+        double denom = 0.0;
+        for (uint32_t t = 0; t < kSeqLen; ++t) {
+            scores[t] = std::exp(scores[t] - max_s);
+            denom += scores[t];
+        }
+        for (uint32_t d = 0; d < kHeadDim; ++d) {
+            double acc = 0.0;
+            for (uint32_t t = 0; t < kSeqLen; ++t) {
+                acc += (scores[t] / denom) * static_cast<double>(h_v[t][kvh * kHeadDim + d]);
+            }
+            h_ref[qh * kHeadDim + d] = static_cast<float>(acc);
+        }
+    }
+
+    VramPartitionArena aux_arena(PartitionId::Auxiliary);
+    KvCacheSpec kv_spec{kLayers, kMaxSeq, kKvHeads, kHeadDim};
+    DeviceKvCache kv{};
+    if (allocate_device_kv_cache(aux_arena, kv_spec, &kv) != cudaSuccess) {
+        std::fprintf(stderr, "FAIL: allocate_device_kv_cache failed\n");
+        return false;
+    }
+    float* d_q = static_cast<float*>(aux_arena.allocate(h_q.size() * sizeof(float)));
+    float* d_k_tok = static_cast<float*>(aux_arena.allocate(kKvHeads * kHeadDim * sizeof(float)));
+    float* d_v_tok = static_cast<float*>(aux_arena.allocate(kKvHeads * kHeadDim * sizeof(float)));
+    float* d_out = static_cast<float*>(aux_arena.allocate(h_q.size() * sizeof(float)));
+    if (!d_q || !d_k_tok || !d_v_tok || !d_out) {
+        std::fprintf(stderr, "FAIL: GQA attention buffer alloc failed\n");
+        return false;
+    }
+
+    CHECK_CUDA(cudaMemcpy(d_q, h_q.data(), h_q.size() * sizeof(float), cudaMemcpyHostToDevice));
+    for (uint32_t t = 0; t < kSeqLen; ++t) {
+        CHECK_CUDA(cudaMemcpy(d_k_tok, h_k[t].data(), h_k[t].size() * sizeof(float), cudaMemcpyHostToDevice));
+        CHECK_CUDA(cudaMemcpy(d_v_tok, h_v[t].data(), h_v[t].size() * sizeof(float), cudaMemcpyHostToDevice));
+        CHECK_CUDA(launch_kv_cache_append_f32(kv, kLayer, t, d_k_tok, d_v_tok));
+    }
+    CHECK_CUDA(launch_gqa_decode_attention_f32(d_q, kv, kLayer, kSeqLen, kQHeads, d_out));
+
+    std::vector<float> h_got(h_q.size(), 0.0f);
+    CHECK_CUDA(cudaMemcpy(h_got.data(), d_out, h_got.size() * sizeof(float), cudaMemcpyDeviceToHost));
+
+    const QualityMetrics q = compare_vectors(h_ref, h_got);
+    std::printf("[VERIFY] KV Cache + GQA Attention (%uQ/%uKV x %ud, seq=%u): max_err=%.2e  cos=%.6f  VRAM=%.2f MiB\n",
+                kQHeads, kKvHeads, kHeadDim, kSeqLen, q.max_abs_err, q.cosine,
+                static_cast<double>(kv.total_vram_bytes()) / static_cast<double>(kMiB));
+
+    free_device_kv_cache(aux_arena, &kv);
+    aux_arena.deallocate(d_q);
+    aux_arena.deallocate(d_k_tok);
+    aux_arena.deallocate(d_v_tok);
+    aux_arena.deallocate(d_out);
+
+    if (q.max_abs_err > 1e-4 || q.cosine < 0.99999) {
+        std::fprintf(stderr, "FAIL: GQA attention error exceeded threshold (max_err=%.2e, cos=%.6f)\n",
+                     q.max_abs_err, q.cosine);
+        return false;
+    }
+    return true;
+}
+
 bool run_benchmark(uint32_t rows, uint32_t cols, int iters) {
     // Rotate across 4 distinct weight matrices (> 100 MiB > RTX 5070 Ti 48 MiB L2)
     // so we measure true cold-L2 GDDR7 DRAM bandwidth rather than L2 cache hits.
@@ -411,6 +510,7 @@ int main(int argc, char** argv) {
         if (!test_mxfp8_codec_and_nan_tail(512, 1024, true)) return 1;
         if (!test_mxfp8_codec_and_nan_tail(256, 4304, false)) return 1;
         if (!test_core_ops()) return 1;
+        if (!test_kv_cache_and_gqa_attention()) return 1;
     }
 
     if (do_bench) {

@@ -20,6 +20,7 @@ add_library(symon_cuda SHARED
     src/vram_arena.cu
     src/codec_kernels.cu
     src/core_kernels.cu
+    src/kv_cache.cu
 )
 
 target_include_directories(symon_cuda
@@ -58,7 +59,19 @@ set_target_properties(symon-cuda-bench PROPERTIES
     CUDA_STANDARD_REQUIRED YES
 )
 
+add_executable(symon-cuda-host-test
+    src/symon_cuda_host_test.cpp
+    src/format_io.cpp
+)
+
+target_include_directories(symon-cuda-host-test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CUDAToolkit_INCLUDE_DIRS}
+)
+target_compile_features(symon-cuda-host-test PRIVATE cxx_std_20)
+
 if(BUILD_TESTING)
+    add_test(NAME symon_cuda_host_test COMMAND symon-cuda-host-test)
     add_test(NAME symon_cuda_verify COMMAND symon-cuda-bench)
 endif()
 

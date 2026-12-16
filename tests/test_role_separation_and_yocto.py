@@ -234,11 +234,14 @@ class YoctoThreeLayerStackTests(unittest.TestCase):
             "include/symon_cuda/format.hpp",
             "include/symon_cuda/vram_arena.hpp",
             "include/symon_cuda/kernels.hpp",
+            "include/symon_cuda/kv_cache.hpp",
             "include/symon_cuda/nvtx_scope.hpp",
             "src/format_io.cpp",
             "src/vram_arena.cu",
             "src/codec_kernels.cu",
             "src/core_kernels.cu",
+            "src/kv_cache.cu",
+            "src/symon_cuda_host_test.cpp",
             "src/symon_cuda_bench.cu",
         )
         for rel in expected_sources:
