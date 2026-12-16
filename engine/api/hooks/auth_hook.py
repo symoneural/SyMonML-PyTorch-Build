@@ -688,8 +688,11 @@ class AuthAccessHook:
             was_owner = row["role"] == "owner"
             loses_owner = was_owner and bool(row["active"]) and (new_role != "owner" or not new_active)
             gains_owner = new_role == "owner" and not was_owner
-            if (gains_owner or loses_owner or (was_owner and new_role != "owner")) and not self._actor_is_owner(conn, actor):
-                raise PermissionError("Only an owner can grant or remove the owner role, or deactivate an owner.")
+            # Turning an owner account on or off, in either direction, is an owner's decision.
+            owner_active_changes = was_owner and bool(new_active) != bool(row["active"])
+            if (gains_owner or loses_owner or owner_active_changes or (was_owner and new_role != "owner")) \
+                    and not self._actor_is_owner(conn, actor):
+                raise PermissionError("Only an owner can grant or remove the owner role, or activate or deactivate an owner.")
             if loses_owner:
                 others = conn.execute(
                     "SELECT COUNT(*) FROM users WHERE role = 'owner' AND active = 1 AND id != ?", (user_id,)

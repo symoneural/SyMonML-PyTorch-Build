@@ -85,7 +85,7 @@ def build_router(rt: Any) -> APIRouter:
         req = await _read_share_request(request)
         store = get_chat_share_store()
         return _with_url(_owner_errors(lambda: store.update(
-            share_id, int(user["id"]), title=req.title, messages=req.messages, is_admin=_is_admin(user))))
+            share_id, int(user["id"]), title=req.title, messages=req.messages)))
 
     @router.delete("/api/chat/shares/{share_id}")
     def chat_share_revoke(share_id: str, user: dict[str, Any] = Depends(rt.require_logged_in_user)) -> dict[str, Any]:

@@ -85,6 +85,24 @@ class OwnerRoleGuardTests(unittest.TestCase):
         self.assertNotIn("new-owner@example.test", [u["email"] for u in self.auth.list_users()])
         self.assertEqual(c.post(f"/api/admin/users/{self.owner['id']}/invite").status_code, 403)
 
+    def test_admin_cannot_mint_a_token_bound_to_the_owner(self) -> None:
+        """A bearer token bound to the owner acts as the owner on bearer routes."""
+        body = {"user_id": self.owner["id"], "label": "x", "scope": "admin"}
+        self.assertEqual(self.as_(self.admin_session).post("/api/admin/tokens", json=body).status_code, 403)
+        self.assertEqual([t for t in self.auth.list_api_tokens() if t.get("user_id") == self.owner["id"]], [])
+        self.assertEqual(self.as_(self.owner_session).post("/api/admin/tokens", json=body).status_code, 200)
+        own = {"user_id": self.admin["id"], "label": "mine", "scope": "admin"}
+        self.assertEqual(self.as_(self.admin_session).post("/api/admin/tokens", json=own).status_code, 200)
+
+    def test_admin_cannot_reactivate_a_deactivated_owner(self) -> None:
+        """Turning an owner account back on is the owners' decision, like turning it off."""
+        self.assertEqual(self.patch(self.owner_session, self.member["id"], role="owner"), 200)
+        self.assertEqual(self.patch(self.owner_session, self.member["id"], active=False), 200)
+        self.assertEqual(self.patch(self.admin_session, self.member["id"], active=True), 403)
+        self.assertEqual(self.role(self.member["id"]), ("owner", False))
+        self.assertEqual(self.patch(self.owner_session, self.member["id"], active=True), 200)
+        self.assertEqual(self.role(self.member["id"]), ("owner", True))
+
     def test_admin_keeps_ordinary_powers(self) -> None:
         self.assertEqual(self.patch(self.admin_session, self.member["id"], role="admin"), 200)
         self.assertEqual(self.patch(self.admin_session, self.member["id"], active=False), 200)

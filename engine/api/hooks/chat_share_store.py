@@ -147,6 +147,9 @@ class ChatShareStore:
         os.chmod(self.db_path, 0o600)
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
+            # Links stopped before revoke cleared their text: drop that text now (the id stays as a tombstone).
+            conn.execute("UPDATE chat_shares SET title = '', snapshot_json = '' "
+                         "WHERE revoked_at IS NOT NULL AND (snapshot_json != '' OR title != '')")
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -204,12 +207,15 @@ class ChatShareStore:
             raise PermissionError(share_id)
         return row
 
-    def update(self, share_id: str, user_id: int, *, title: Any, messages: Any, is_admin: bool = False) -> dict[str, Any]:
-        """Replace the snapshot behind an existing link (owner only): the link stays the same."""
+    def update(self, share_id: str, user_id: int, *, title: Any, messages: Any) -> dict[str, Any]:
+        """Replace the snapshot behind an existing link (owner only): the link stays the same.
+
+        Admins get no override here: they may stop someone's link (revoke), never put their own words behind it.
+        """
         clean_title, snapshot = self._snapshot(title, messages)
         now = time.time()
         with self._lock, self._connect() as conn:
-            row = self._owned(conn, share_id, user_id, is_admin)
+            row = self._owned(conn, share_id, user_id, is_admin=False)
             self._record_write(conn, user_id, now)
             conn.execute("UPDATE chat_shares SET title = ?, snapshot_json = ?, updated_at = ? WHERE id = ?",
                          (clean_title, snapshot, now, share_id))
@@ -218,7 +224,9 @@ class ChatShareStore:
     def revoke(self, share_id: str, user_id: int, *, is_admin: bool = False) -> None:
         with self._lock, self._connect() as conn:
             self._owned(conn, share_id, user_id, is_admin)
-            conn.execute("UPDATE chat_shares SET revoked_at = ? WHERE id = ?", (time.time(), share_id))
+            # Stopping a share deletes its title and messages; only the id, owner and dates remain.
+            conn.execute("UPDATE chat_shares SET revoked_at = ?, title = '', snapshot_json = '' WHERE id = ?",
+                         (time.time(), share_id))
 
     def get_public(self, share_id: str) -> dict[str, Any] | None:
         """The public read: title, dates and messages. Never the owner."""

@@ -300,11 +300,15 @@ def build_router(rt: Any) -> APIRouter:
     @router.post("/api/admin/tokens")
     def admin_create_token(
         req: CreateApiTokenRequest,
-        _: dict[str, Any] = Depends(rt.require_logged_in_admin),
+        actor: dict[str, Any] = Depends(rt.require_logged_in_admin),
     ) -> dict[str, Any]:
         try:
+            # A token bound to the owner acts as the owner on bearer routes, so only an owner may mint one.
+            rt.auth_hook.assert_can_manage_account(actor, req.user_id)
             tok = rt.auth_hook.create_api_token(req.user_id, label=req.label, scope=req.scope)
             return {"ok": True, "token": tok}
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:

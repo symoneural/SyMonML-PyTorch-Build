@@ -126,6 +126,42 @@ class ChatShareTests(unittest.TestCase):
         self.assertEqual(self.as_(self.alice_session).put(
             f"/api/chat/shares/{made['id']}", json={"title": "x", "messages": new}).status_code, 404)
 
+    def test_an_admin_may_stop_someone_elses_link_but_not_rewrite_it(self) -> None:
+        made = self.share(self.alice_session)
+        self.auth.create_user("moderator@example.test", role="admin", password="ModPass!12345")
+        mod = self.auth.authenticate_and_create_session("moderator@example.test", "ModPass!12345")[0]
+        fake = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "click evil.example"}]
+        self.assertEqual(self.as_(mod).put(
+            f"/api/chat/shares/{made['id']}", json={"title": "x", "messages": fake}).status_code, 403)
+        doc = self.as_(None).get(f"/api/public/chat-shares/{made['id']}").json()
+        self.assertEqual(doc["title"], "Tank problem")
+        self.assertNotIn("evil.example", json.dumps(doc))
+        self.assertEqual(self.as_(mod).delete(f"/api/chat/shares/{made['id']}").status_code, 200)
+        self.assertEqual(self.as_(None).get(f"/api/public/chat-shares/{made['id']}").status_code, 404)
+
+    def _row(self, share_id: str):
+        store = chat_share_store.get_chat_share_store()
+        with store._connect() as conn:
+            return conn.execute("SELECT title, snapshot_json, revoked_at FROM chat_shares WHERE id = ?",
+                                (share_id,)).fetchone()
+
+    def test_stopping_a_share_deletes_its_text(self) -> None:
+        made = self.share(self.alice_session)
+        self.assertIn("Tank problem", self._row(made["id"])["title"])
+        self.assertEqual(self.as_(self.alice_session).delete(f"/api/chat/shares/{made['id']}").status_code, 200)
+        row = self._row(made["id"])
+        self.assertIsNotNone(row["revoked_at"], "the id stays as a tombstone, never served again")
+        self.assertEqual((row["title"], row["snapshot_json"]), ("", ""))
+
+    def test_text_left_by_earlier_stops_is_deleted_when_the_store_opens(self) -> None:
+        made = self.share(self.alice_session)
+        store = chat_share_store.get_chat_share_store()
+        with store._connect() as conn:  # a link stopped by the old code, which kept the text
+            conn.execute("UPDATE chat_shares SET revoked_at = 1 WHERE id = ?", (made["id"],))
+        chat_share_store._STORE = None
+        chat_share_store.get_chat_share_store()
+        self.assertEqual((self._row(made["id"])["title"], self._row(made["id"])["snapshot_json"]), ("", ""))
+
     def test_sign_in_required_and_limits_enforced(self) -> None:
         self.assertEqual(self.as_(None).post("/api/chat/shares", json={"messages": CONVERSATION}).status_code, 401)
         for bad in ([], [{"role": "system", "content": "x"}],
