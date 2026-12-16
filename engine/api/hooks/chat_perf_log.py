@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -15,17 +16,72 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_LOG = REPO_ROOT / "engine" / "api" / "data" / "chat_perf.jsonl"
+LIVE_DATA_DIR = DEFAULT_LOG.parent.resolve()
+SERVICE_UNIT = "symonstack.service"
 MAX_BYTES = 5 * 1024 * 1024
 _LOCK = threading.Lock()
 
 
+def _is_test_process() -> bool:
+    """True whenever executing under a Python test runner (unittest / pytest)."""
+    return (
+        "unittest" in sys.modules
+        or "pytest" in sys.modules
+        or bool(os.environ.get("PYTEST_CURRENT_TEST"))
+    )
+
+
+def _in_symonstack_service() -> bool:
+    """True only when this process actually runs inside the symonstack.service cgroup.
+
+    On desktop systemd Linux (KDE/xrdp/IDE terminals), INVOCATION_ID is inherited by
+    interactive shells and test runners from their parent desktop scope/service, so
+    checking INVOCATION_ID alone leaks test turns into the live perf log.
+    """
+    if not os.environ.get("INVOCATION_ID"):
+        return False
+    try:
+        cgroup_text = Path("/proc/self/cgroup").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    for line in cgroup_text.splitlines():
+        parts = line.split(":", 2)
+        if len(parts) == 3:
+            cg_path = parts[2].strip()
+            if cg_path.endswith(f"/{SERVICE_UNIT}") or f"/{SERVICE_UNIT}/" in cg_path:
+                return True
+    return False
+
+
+def _is_under_live_data_dir(path: Path) -> bool:
+    try:
+        path.resolve().relative_to(LIVE_DATA_DIR)
+        return True
+    except ValueError:
+        return False
+
+
 def log_path(*, for_reading: bool = False) -> Path | None:
-    """Explicit SYMON_CHAT_PERF_LOG wins. Otherwise log only inside the systemd service (INVOCATION_ID),
-    so test runs and ad-hoc scripts never write dummy-model turns into the live log."""
+    """Resolve the perf-log path safely.
+
+    - Reading (`for_reading=True`): explicit SYMON_CHAT_PERF_LOG or DEFAULT_LOG.
+    - Writing (`for_reading=False`):
+      1. Explicit SYMON_CHAT_PERF_LOG wins, except test processes are blocked from
+         writing anywhere under `engine/api/data/`.
+      2. Otherwise, log to DEFAULT_LOG only inside `symonstack.service` (verified via
+         `/proc/self/cgroup` + `INVOCATION_ID`) and never inside a test runner.
+    """
     explicit = os.environ.get("SYMON_CHAT_PERF_LOG", "").strip()
     if explicit:
-        return Path(explicit)
-    if for_reading or os.environ.get("INVOCATION_ID"):
+        target = Path(explicit)
+        if not for_reading and _is_test_process() and _is_under_live_data_dir(target):
+            return None
+        return target
+    if for_reading:
+        return DEFAULT_LOG
+    if _is_test_process():
+        return None
+    if _in_symonstack_service():
         return DEFAULT_LOG
     return None
 

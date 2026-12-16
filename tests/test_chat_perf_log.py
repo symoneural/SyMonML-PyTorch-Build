@@ -38,11 +38,81 @@ class ChatPerfLogTests(unittest.TestCase):
 
     def test_off_outside_the_service_unless_configured(self) -> None:
         env = {k: v for k, v in os.environ.items() if k not in ("SYMON_CHAT_PERF_LOG", "INVOCATION_ID")}
-        with mock.patch.dict(os.environ, env, clear=True):
+        desktop_cgroup = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.chromium.Chromium-1234.scope\n"
+        service_cgroup = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/symonstack.service\n"
+
+        # Non-test process with no INVOCATION_ID -> disabled
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(perf, "_is_test_process", return_value=False),
+            mock.patch.object(Path, "read_text", return_value=desktop_cgroup),
+        ):
             self.assertIsNone(perf.log_path())
             perf.record_turn({"x": 1})  # must be a silent no-op
-        with mock.patch.dict(os.environ, {**env, "INVOCATION_ID": "abc"}, clear=True):
+
+        # Non-test process with inherited desktop INVOCATION_ID (NOT symonstack.service) -> disabled
+        with (
+            mock.patch.dict(os.environ, {**env, "INVOCATION_ID": "desktop-scope-id"}, clear=True),
+            mock.patch.object(perf, "_is_test_process", return_value=False),
+            mock.patch.object(Path, "read_text", return_value=desktop_cgroup),
+        ):
+            self.assertIsNone(perf.log_path())
+
+        # Non-test process genuinely inside symonstack.service -> enabled
+        with (
+            mock.patch.dict(os.environ, {**env, "INVOCATION_ID": "symonstack-inv-id"}, clear=True),
+            mock.patch.object(perf, "_is_test_process", return_value=False),
+            mock.patch.object(Path, "read_text", return_value=service_cgroup),
+        ):
             self.assertEqual(perf.log_path(), perf.DEFAULT_LOG)
+
+        # Reading still resolves DEFAULT_LOG outside the service
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(perf.log_path(for_reading=True), perf.DEFAULT_LOG)
+
+    def test_test_run_cannot_write_to_live_engine_api_data_dir(self) -> None:
+        """Regression guard: a test process must never write to engine/api/data/, even with
+        an inherited desktop INVOCATION_ID or an accidental SYMON_CHAT_PERF_LOG pointing there."""
+        live_log = perf.DEFAULT_LOG
+        before_stat = (live_log.stat().st_size, live_log.stat().st_mtime_ns) if live_log.exists() else None
+        open_spy = mock.MagicMock(side_effect=AssertionError("test run attempted to open live engine/api/data/"))
+
+        # 1. Default env with inherited INVOCATION_ID (the exact desktop/IDE leak vector)
+        with (
+            mock.patch.dict(os.environ, {"INVOCATION_ID": "inherited-desktop-invocation"}),
+            mock.patch.object(os, "open", open_spy),
+        ):
+            os.environ.pop("SYMON_CHAT_PERF_LOG", None)
+            self.assertIsNone(perf.log_path())
+            perf.record_turn({"model": "dummy-test", "tok_per_sec": 9999.0})
+            open_spy.assert_not_called()
+
+        # 2. Even if cgroup looks like symonstack.service, a test process must still be blocked
+        service_cgroup = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/symonstack.service\n"
+        with (
+            mock.patch.dict(os.environ, {"INVOCATION_ID": "service-inv-id"}),
+            mock.patch.object(Path, "read_text", return_value=service_cgroup),
+            mock.patch.object(os, "open", open_spy),
+        ):
+            os.environ.pop("SYMON_CHAT_PERF_LOG", None)
+            self.assertIsNone(perf.log_path())
+            perf.record_turn({"model": "dummy-test", "tok_per_sec": 9999.0})
+            open_spy.assert_not_called()
+
+        # 3. Even an explicit SYMON_CHAT_PERF_LOG under engine/api/data/ is rejected in tests
+        target_in_live = perf.LIVE_DATA_DIR / "accidental_test_perf.jsonl"
+        with (
+            mock.patch.dict(os.environ, {"SYMON_CHAT_PERF_LOG": str(target_in_live)}),
+            mock.patch.object(os, "open", open_spy),
+        ):
+            self.assertIsNone(perf.log_path())
+            perf.record_turn({"model": "dummy-test", "tok_per_sec": 9999.0})
+            open_spy.assert_not_called()
+        self.assertFalse(target_in_live.exists())
+
+        # Confirm the live log file itself was completely untouched
+        after_stat = (live_log.stat().st_size, live_log.stat().st_mtime_ns) if live_log.exists() else None
+        self.assertEqual(before_stat, after_stat)
 
     def test_rotates_past_limit(self) -> None:
         with mock.patch.dict(os.environ, {"SYMON_CHAT_PERF_LOG": str(self.path)}), mock.patch.object(perf, "MAX_BYTES", 50):
