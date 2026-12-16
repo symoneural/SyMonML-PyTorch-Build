@@ -13,11 +13,13 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from shared.runtime_paths import default_llm_model, default_mmproj_model
+
 STACK_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_STDIO_BIN = STACK_ROOT / "engine" / "cpp" / "build" / "bin" / "symon-stdio"
 DEFAULT_LLAMA_LIB = STACK_ROOT / "engine" / "cpp" / "build" / "bin"
-DEFAULT_MODEL = Path("/home/google/.cache/symon-preview-models/Symon-27B-IQ4_XS.gguf")
-DEFAULT_MMPROJ = Path("/home/google/.cache/symon-preview-models/mmproj-BF16.gguf")
+DEFAULT_MODEL = default_llm_model()
+DEFAULT_MMPROJ = default_mmproj_model()
 
 
 DEFAULT_CPP_CTX_SIZE = 16384
@@ -86,6 +88,9 @@ class StdioEngineClient:
             if strict:
                 raise StdioEngineError(f"Configured SYMON_GGUF_MODEL does not exist: {p} (silent fallback refused)")
             return None
+        if os.environ.get("SYMON_MODELS_DIR", "").strip():
+            cand = default_llm_model()
+            return cand if cand.is_file() else None
         return DEFAULT_MODEL if DEFAULT_MODEL.is_file() else None
 
     def resolve_runtime_config(self, model_path: Path | None = None, *, strict: bool = True) -> dict[str, Any]:

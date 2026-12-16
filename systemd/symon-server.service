@@ -1,0 +1,24 @@
+[Unit]
+Description=Symon_Server — API, Accounts, Billing & Storage Control Plane
+After=network-online.target minio.service
+Wants=minio.service
+
+[Service]
+Type=simple
+WorkingDirectory=/home/google/SymonStack
+EnvironmentFile=-%h/.config/symon/stripe.env
+EnvironmentFile=-%h/.config/symon/internal.env
+EnvironmentFile=-%h/.config/symon/server.env
+Environment=SYMON_ROLE=server
+Environment=SYMON_LOCAL_TRANSPORT=http
+Environment=SYMON_REQUIRE_AUTH=1
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/bash /home/google/SymonStack/scripts/run_role.sh server
+Restart=on-failure
+RestartSec=3
+KillMode=control-group
+TimeoutStopSec=15
+LimitNOFILE=65536
+
+[Install]
+WantedBy=default.target

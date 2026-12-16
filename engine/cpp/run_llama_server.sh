@@ -21,8 +21,17 @@ fi
 
 # Auto-discover best local exported GGUF if none was explicitly provided
 if [[ -z "${MODEL_GGUF}" ]]; then
+    MODELS_ROOT="${SYMON_MODELS_DIR:-}"
+    if [[ -z "${MODELS_ROOT}" ]]; then
+        if [[ -d "/var/lib/symon/models" ]]; then
+            MODELS_ROOT="/var/lib/symon/models"
+        else
+            MODELS_ROOT="${HOME}/.cache/symon-preview-models"
+        fi
+    fi
     GGUF_DIR="${STACK_ROOT}/training/symon-322m-instruct/deploy/exports/gguf"
     for cand in \
+        "${MODELS_ROOT}/Symon-27B-IQ4_XS.gguf" \
         "${GGUF_DIR}/sft_chat_322m_hf_q8_0.gguf" \
         "${GGUF_DIR}/fineweb_322m_hf_q8_0.gguf" \
         "${GGUF_DIR}/sft_chat_322m_hf_f16.gguf" \

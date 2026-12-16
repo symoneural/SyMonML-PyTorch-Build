@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from shared.runtime_paths import default_sd_checkpoint
+
 
 @dataclass
 class DiscSlot:
@@ -63,7 +65,7 @@ class GpuDiscChanger:
                 label="Symon Imager",
                 kind="diffusion",
                 est_vram_mib=5120,
-                installed=Path("/home/google/.cache/symon-preview-models/sd/SSD-1B-A1111.safetensors").is_file(),
+                installed=default_sd_checkpoint().is_file(),
                 device="gpu",
                 detail="SSD-1B-A1111 + sdxl.vae (Apache-2.0 / MIT CUDA raster diffusion)",
                 warm_in_ram=False,

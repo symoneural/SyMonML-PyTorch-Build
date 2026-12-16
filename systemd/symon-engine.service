@@ -1,0 +1,21 @@
+[Unit]
+Description=Symon_Engine — Dedicated GPU Compute & Image Render Runtime
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/google/SymonStack
+EnvironmentFile=-%h/.config/symon/engine.env
+Environment=SYMON_ROLE=engine
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/bash /home/google/SymonStack/scripts/run_role.sh engine
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=20
+LimitMEMLOCK=infinity
+LimitNOFILE=65536
+
+[Install]
+WantedBy=default.target

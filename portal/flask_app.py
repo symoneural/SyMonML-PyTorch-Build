@@ -53,6 +53,11 @@ MCP_UPSTREAM_EXPLICIT = bool(os.environ.get("PORTAL_MCP_UPSTREAM", "").strip())
 API_UPSTREAM = os.environ.get("PORTAL_API_UPSTREAM", "http://127.0.0.1:9100").rstrip("/")
 MCP_UPSTREAM = os.environ.get("PORTAL_MCP_UPSTREAM", "http://127.0.0.1:9300").rstrip("/")
 REQUIRE_AUTH_ENV = os.environ.get("SYMON_REQUIRE_AUTH", "0") == "1"
+
+
+def _is_thinclient_role() -> bool:
+    """When running as stateless Symon_ThinClient, never spawn local API/MCP child processes."""
+    return os.environ.get("SYMON_ROLE", "").strip().lower() == "thinclient"
 DEFAULT_PORTAL_MAX_CONTENT_BYTES = 25 * 1024 * 1024  # 25 MiB (covers 20 MiB IDE uploads + framing)
 PORTAL_MAX_CONTENT_BYTES = max(
     1024,
@@ -312,19 +317,19 @@ def _reconcile_transport_workers(mode: str) -> None:
 
 
 def _use_api_stdio() -> bool:
-    if API_UPSTREAM_EXPLICIT or _http_client_patched():
+    if _is_thinclient_role() or API_UPSTREAM_EXPLICIT or _http_client_patched():
         return False
     return get_local_transport() == "stdio"
 
 
 def _use_api_uds() -> bool:
-    if API_UPSTREAM_EXPLICIT or _http_client_patched():
+    if _is_thinclient_role() or API_UPSTREAM_EXPLICIT or _http_client_patched():
         return False
     return get_local_transport() == "uds"
 
 
 def _use_mcp_stdio() -> bool:
-    if MCP_UPSTREAM_EXPLICIT or _http_client_patched():
+    if _is_thinclient_role() or MCP_UPSTREAM_EXPLICIT or _http_client_patched():
         return False
     # Both pure `stdio` and hybrid `uds` preserve MCP servers on stdio pipes.
     return get_local_transport() != "http"
@@ -379,7 +384,7 @@ def _check_upstream_auth(route_slug: str) -> int:
 
     target_url = (
         API_UPSTREAM
-        if (API_UPSTREAM_EXPLICIT or _http_client_patched())
+        if (_is_thinclient_role() or API_UPSTREAM_EXPLICIT or _http_client_patched())
         else get_http_supervisor().ensure_api_http_url(API_UPSTREAM)
     )
     parsed = urlsplit(target_url)
@@ -696,7 +701,7 @@ def dispatch(subpath: str) -> Response:
             return _proxy_mcp_stdio(target)
         mcp_url = (
             MCP_UPSTREAM
-            if (MCP_UPSTREAM_EXPLICIT or _http_client_patched())
+            if (_is_thinclient_role() or MCP_UPSTREAM_EXPLICIT or _http_client_patched())
             else get_http_supervisor().ensure_mcp_http_url(MCP_UPSTREAM)
         )
         return _proxy_upstream(mcp_url, target + query)
@@ -708,7 +713,7 @@ def dispatch(subpath: str) -> Response:
         _reconcile_transport_workers("http")
         api_url = (
             API_UPSTREAM
-            if (API_UPSTREAM_EXPLICIT or _http_client_patched())
+            if (_is_thinclient_role() or API_UPSTREAM_EXPLICIT or _http_client_patched())
             else get_http_supervisor().ensure_api_http_url(API_UPSTREAM)
         )
         return _proxy_upstream(api_url, stripped + query, max_body_bytes=_route_max_body_bytes(stripped))

@@ -60,20 +60,15 @@ import os
 import pathlib
 import time
 
-_DEFAULT_SYMON_RENDER = pathlib.Path(
-    "/home/google/.symon_serve/Symon_Links/engines/stable-diffusion.cpp-symon/build/bin/symon-render"
-)
-_SYMON_SD_DIR = pathlib.Path(
-    os.environ.get("SYMON_SD_MODELS_DIR") or "/home/google/.cache/symon-preview-models/sd"
-)
-SSD1B_CKPT = _SYMON_SD_DIR / "SSD-1B-A1111.safetensors"
-SDXL_VAE = _SYMON_SD_DIR / "sdxl.vae.safetensors"
+from shared.runtime_paths import default_render_binary, default_sd_checkpoint, default_sd_vae, sd_models_dir
+
+_SYMON_SD_DIR = sd_models_dir()
+SSD1B_CKPT = default_sd_checkpoint()
+SDXL_VAE = default_sd_vae()
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 GOVERNOR = pathlib.Path(os.environ.get("SYMON_GOVERNOR_PATH") or (ROOT / "scripts" / "gpu-governor.sh"))
-DIFFUSE_ENGINE = pathlib.Path(
-    os.environ.get("SYMON_SIGIL_ENGINE") or _DEFAULT_SYMON_RENDER
-)
+DIFFUSE_ENGINE = default_render_binary()
 RENDERS = pathlib.Path(
     os.environ.get("SYMON_SIGIL_RENDERS_DIR") or (ROOT / "engine" / "app" / "data" / "sigils" / "renders")
 )

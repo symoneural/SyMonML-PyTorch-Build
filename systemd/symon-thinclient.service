@@ -1,0 +1,21 @@
+[Unit]
+Description=Symon_ThinClient — Stateless UI & Web Edge (zero GPU, zero DB)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/google/SymonStack
+EnvironmentFile=-%h/.config/symon/thinclient.env
+Environment=SYMON_ROLE=thinclient
+Environment=SYMON_LOCAL_TRANSPORT=http
+Environment=SYMON_REQUIRE_AUTH=1
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/bash /home/google/SymonStack/scripts/run_role.sh thinclient
+Restart=on-failure
+RestartSec=2
+KillMode=control-group
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target
