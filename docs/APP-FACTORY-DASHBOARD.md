@@ -1,9 +1,9 @@
 # SyMoNeuRaL Apple App Factory — Live Operations Dashboard
 
-- **Updated (UTC):** 2026-12-14T19:57:39Z
-- **Control Mode:** `paused` · **Systemd Timer:** `active` (Next run: `-       - Mon 2026-12-14 14:57:37`)
-- **Production Guard:** GPU `NVIDIA GeForce RTX 5070 Ti` (`301/16303 MiB`, `36°C`) · RAM free `89.12 GiB` · Load `0.97` · Disk `GUARD OK: /home=234G /=102G /tmp=48G /SymonCloud=141G (needed=+5G)`
-- **Model Quota:** Gemini Weekly `81%` / 5h `100%`
+- **Updated (UTC):** 2026-12-16T16:11:52Z
+- **Control Mode:** `paused` · **Systemd Timer:** `active` (Next run: `-       - Wed 2026-12-16 11:11:50`)
+- **Production Guard:** GPU `NVIDIA GeForce RTX 5070 Ti` (`1000/16303 MiB`, `42°C`) · RAM free `89.47 GiB` · Load `1.83` · Disk `GUARD OK: /home=299G /=105G /tmp=48G /SymonCloud=141G (needed=+5G)`
+- **Model Quota:** Gemini Weekly `75%` / 5h `100%`
 - **Portfolio Metrics:** Researched/Tracked: **9** · In Dev: **1** · Completed: **8** · IPAs Staged: **8** · Queued: **0** · Awaiting macOS Archive: **8** · Automated Pass Rate: **100.0% (40/40)** · SymonCloud Cataloged Artifacts: **127** (`29.277 TiB` free pool)
 
 ## Control Commands
