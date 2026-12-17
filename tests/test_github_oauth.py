@@ -59,6 +59,8 @@ class GitHubOAuthTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="symon-gh-oauth-")
         self.tmp_dir = Path(self._tmp.name)
+        self._prev_cfg_dir = os.environ.get("SYMON_CONFIG_DIR")
+        os.environ["SYMON_CONFIG_DIR"] = str(self.tmp_dir / "config")
         self.app, self.rt = _make_test_app(self.tmp_dir)
         # Simulate reverse proxy (Caddy) forwarding over loopback so X-Forwarded-For is honored.
         self.client = TestClient(self.app, client=("127.0.0.1", 50000))
@@ -70,6 +72,10 @@ class GitHubOAuthTests(unittest.TestCase):
         }
 
     def tearDown(self) -> None:
+        if self._prev_cfg_dir is None:
+            os.environ.pop("SYMON_CONFIG_DIR", None)
+        else:
+            os.environ["SYMON_CONFIG_DIR"] = self._prev_cfg_dir
         self._tmp.cleanup()
 
     def test_01_unconfigured_provider_discovery_and_fail_closed_start(self) -> None:

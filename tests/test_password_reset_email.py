@@ -18,8 +18,9 @@ from fastapi.testclient import TestClient
 from engine.api import dependencies
 from engine.api.hooks import email_hook
 from engine.api.hooks.auth_hook import AuthAccessHook
+from engine.api.hooks.auth_schema import SESSION_COOKIE_NAME
 from engine.api.hooks.billing_hook import BillingLedgerHook
-from engine.api.routes import auth_and_access
+from engine.api.routes import auth_and_access, oauth
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -55,6 +56,7 @@ def _make_auth_app(tmp_dir: Path) -> tuple[FastAPI, SimpleNamespace]:
 
     app = FastAPI()
     app.include_router(auth_and_access.build_router(rt))
+    app.include_router(oauth.build_router(rt))
     return app, rt
 
 
@@ -62,6 +64,8 @@ class PasswordResetEmailTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="symon-pw-reset-")
         self.tmp_dir = Path(self._tmp.name)
+        self._prev_cfg_dir = os.environ.get("SYMON_CONFIG_DIR")
+        os.environ["SYMON_CONFIG_DIR"] = str(self.tmp_dir / "config")
         self.app, self.rt = _make_auth_app(self.tmp_dir)
         self.client = TestClient(self.app, client=("127.0.0.1", 50001))
         self.customer = self.rt.auth_hook.create_user(
@@ -71,6 +75,10 @@ class PasswordResetEmailTests(unittest.TestCase):
         )
 
     def tearDown(self) -> None:
+        if self._prev_cfg_dir is None:
+            os.environ.pop("SYMON_CONFIG_DIR", None)
+        else:
+            os.environ["SYMON_CONFIG_DIR"] = self._prev_cfg_dir
         self._tmp.cleanup()
 
     def test_01_unconfigured_mail_fails_honestly_and_never_leaks_personal_email(self) -> None:
@@ -248,6 +256,115 @@ class PasswordResetEmailTests(unittest.TestCase):
             self.assertNotIn("set_password.sh", text, f"Internal script leaked in {path}")
             self.assertNotIn("!!!", text, f"Triple exclamation found in {path}")
             self.assertIsNone(ai_word_re.search(text), f"AI marketing phrasing found in {path}")
+
+    def test_05_owner_only_live_auth_integrations_hot_reload_and_0600_storage(self) -> None:
+        self.rt.auth_hook.set_password_for_email("gmcdonald@symoneural.com", "OwnerStrong!123")
+        owner_tok, _ = self.rt.auth_hook.authenticate_and_create_session("gmcdonald@symoneural.com", "OwnerStrong!123")
+        self.rt.auth_hook.create_user("ops-admin@example.com", role="admin", password="AdminStrong!123")
+        admin_tok, _ = self.rt.auth_hook.authenticate_and_create_session("ops-admin@example.com", "AdminStrong!123")
+        cust_tok, _ = self.rt.auth_hook.authenticate_and_create_session("alice@example.com", "OldPassword!123")
+
+        owner_hdr = {"Cookie": f"{SESSION_COOKIE_NAME}={owner_tok}"}
+        admin_hdr = {"Cookie": f"{SESSION_COOKIE_NAME}={admin_tok}"}
+        cust_hdr = {"Cookie": f"{SESSION_COOKIE_NAME}={cust_tok}"}
+
+        # Strict owner-only RBAC: anon 401, customer 403, non-owner admin 403
+        self.assertEqual(self.client.get("/api/admin/auth-integrations").status_code, 401)
+        self.assertEqual(self.client.get("/api/admin/auth-integrations", headers=cust_hdr).status_code, 403)
+        self.assertEqual(self.client.get("/api/admin/auth-integrations", headers=admin_hdr).status_code, 403)
+
+        env_keys = (
+            "SYMON_GITHUB_OAUTH_CLIENT_ID",
+            "SYMON_GITHUB_OAUTH_CLIENT_SECRET",
+            "SYMON_GITHUB_OWNER_LOGINS",
+            "SYMON_RESEND_API_KEY",
+            "SYMON_SMTP_HOST",
+            "SYMON_SMTP_USER",
+            "SYMON_SMTP_PASSWORD",
+        )
+        with mock.patch.dict(os.environ, {}, clear=False):
+            for k in env_keys:
+                os.environ.pop(k, None)
+
+            # Owner saves GitHub OAuth -> instant hot-reload + 0600 file + zero secret echo
+            gh_save = self.client.put(
+                "/api/admin/auth-integrations/github",
+                json={
+                    "client_id": "Ov23liTestClientId",
+                    "client_secret": "ghs_super_secret_never_echo",
+                    "owner_logins": "@GarrettHandle",
+                    "public_base_url": "https://symoneural.com",
+                },
+                headers=owner_hdr,
+            )
+            self.assertEqual(gh_save.status_code, 200)
+            self.assertNotIn("ghs_super_secret_never_echo", gh_save.text)
+            self.assertTrue(gh_save.json()["github"]["enabled"])
+            self.assertTrue(gh_save.json()["github"]["has_client_secret"])
+
+            gh_file = self.tmp_dir / "config" / "github_oauth.env"
+            self.assertTrue(gh_file.is_file())
+            self.assertEqual(gh_file.stat().st_mode & 0o777, 0o600)
+
+            # Public discovery flips enabled=True immediately without restart
+            self.assertTrue(self.client.get("/api/auth/oauth/providers").json()["providers"]["github"]["enabled"])
+
+            # Blank secret on subsequent update preserves saved secret
+            gh_upd = self.client.put(
+                "/api/admin/auth-integrations/github",
+                json={
+                    "client_id": "Ov23liTestClientId",
+                    "client_secret": "",
+                    "owner_logins": "garretthandle, secondowner",
+                    "public_base_url": "https://symoneural.com",
+                },
+                headers=owner_hdr,
+            )
+            self.assertEqual(gh_upd.status_code, 200)
+            self.assertTrue(gh_upd.json()["github"]["enabled"])
+
+            # Clear disables GitHub OAuth immediately
+            gh_clear = self.client.put(
+                "/api/admin/auth-integrations/github",
+                json={"clear": True},
+                headers=owner_hdr,
+            )
+            self.assertEqual(gh_clear.status_code, 200)
+            self.assertFalse(gh_clear.json()["github"]["enabled"])
+            self.assertFalse(self.client.get("/api/auth/oauth/providers").json()["providers"]["github"]["enabled"])
+
+            # Owner saves Resend Email -> instant hot-reload + 0600 file + Send Test Email works
+            sent: list[str] = []
+            with mock.patch.object(email_hook, "_send_via_resend", side_effect=lambda cfg, **kw: sent.append(kw["to_email"])):
+                mail_save = self.client.put(
+                    "/api/admin/auth-integrations/email",
+                    json={
+                        "provider": "resend",
+                        "resend_api_key": "re_secret_never_echo_999",
+                        "mail_from": "SyMoNeuRaL <no-reply@symoneural.com>",
+                        "support_email": "support@symoneural.com",
+                        "public_base_url": "https://symoneural.com",
+                    },
+                    headers=owner_hdr,
+                )
+                self.assertEqual(mail_save.status_code, 200)
+                self.assertNotIn("re_secret_never_echo_999", mail_save.text)
+                self.assertTrue(mail_save.json()["email"]["enabled"])
+                self.assertEqual(mail_save.json()["email"]["provider"], "resend")
+                self.assertTrue(self.client.get("/api/auth/status").json()["password_reset_email_enabled"])
+
+                mail_file = self.tmp_dir / "config" / "mail.env"
+                self.assertTrue(mail_file.is_file())
+                self.assertEqual(mail_file.stat().st_mode & 0o777, 0o600)
+
+                test_send = self.client.post(
+                    "/api/admin/auth-integrations/email/test",
+                    json={},
+                    headers=owner_hdr,
+                )
+                self.assertEqual(test_send.status_code, 200)
+                self.assertEqual(test_send.json()["sent_to"], "gmcdonald@symoneural.com")
+                self.assertEqual(sent, ["gmcdonald@symoneural.com"])
 
 
 if __name__ == "__main__":

@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from email.message import EmailMessage
 from typing import Any
 
+from engine.api.hooks.runtime_env_store import read_runtime_env_file, resolve_setting
+
 DEFAULT_MAIL_FROM = "SyMoNeuRaL <no-reply@symoneural.com>"
 DEFAULT_SUPPORT_EMAIL = "support@symoneural.com"
 RESEND_API_URL = "https://api.resend.com/emails"
@@ -59,22 +61,23 @@ class MailConfig:
 
 
 def load_mail_config() -> MailConfig:
-    """Load transactional mail transport settings from process environment."""
-    resend_api_key = (os.environ.get("SYMON_RESEND_API_KEY") or "").strip()
-    smtp_host = (os.environ.get("SYMON_SMTP_HOST") or "").strip()
-    raw_port = (os.environ.get("SYMON_SMTP_PORT") or "587").strip()
+    """Load transactional mail transport settings from live 0600 runtime env file or process environment."""
+    fv = read_runtime_env_file("mail.env")
+    resend_api_key = resolve_setting(fv, "SYMON_RESEND_API_KEY")
+    smtp_host = resolve_setting(fv, "SYMON_SMTP_HOST")
+    raw_port = resolve_setting(fv, "SYMON_SMTP_PORT", "587")
     try:
         smtp_port = max(1, min(65535, int(raw_port)))
     except ValueError:
         smtp_port = 587
-    smtp_user = (os.environ.get("SYMON_SMTP_USER") or "").strip()
-    smtp_password = (os.environ.get("SYMON_SMTP_PASSWORD") or "").strip()
-    smtp_tls = (os.environ.get("SYMON_SMTP_TLS") or "starttls").strip().lower()
+    smtp_user = resolve_setting(fv, "SYMON_SMTP_USER")
+    smtp_password = resolve_setting(fv, "SYMON_SMTP_PASSWORD")
+    smtp_tls = resolve_setting(fv, "SYMON_SMTP_TLS", "starttls").lower()
     if smtp_tls not in ("starttls", "ssl", "none"):
         smtp_tls = "starttls"
-    mail_from = (os.environ.get("SYMON_MAIL_FROM") or DEFAULT_MAIL_FROM).strip() or DEFAULT_MAIL_FROM
-    support_email = (os.environ.get("SYMON_SUPPORT_EMAIL") or DEFAULT_SUPPORT_EMAIL).strip() or DEFAULT_SUPPORT_EMAIL
-    public_base_url = (os.environ.get("SYMON_PUBLIC_BASE_URL") or "").strip().rstrip("/")
+    mail_from = resolve_setting(fv, "SYMON_MAIL_FROM", DEFAULT_MAIL_FROM)
+    support_email = resolve_setting(fv, "SYMON_SUPPORT_EMAIL", DEFAULT_SUPPORT_EMAIL)
+    public_base_url = resolve_setting(fv, "SYMON_PUBLIC_BASE_URL").rstrip("/")
     return MailConfig(
         resend_api_key=resend_api_key,
         smtp_host=smtp_host,

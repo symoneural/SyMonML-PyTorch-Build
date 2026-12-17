@@ -1,0 +1,485 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { PasswordInput } from "./AuthOAuthControls.jsx";
+import { reqJson } from "../utils/api.js";
+
+function CopyRow({ label, value }) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 10,
+        padding: "8px 10px",
+        borderRadius: 9,
+        border: "1px solid var(--hairline)",
+        background: "var(--bg)",
+        flexWrap: "wrap",
+      }}
+    >
+      <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+        <div style={{ fontSize: 11, color: "var(--fg-tertiary)", marginBottom: 2 }}>{label}</div>
+        <div className="mono" style={{ fontSize: 12, wordBreak: "break-all" }}>
+          {value}
+        </div>
+      </div>
+      <button type="button" className="btn btn-sm" onClick={handleCopy}>
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Owner-only live configuration cards for GitHub OAuth 2.0 and Forgot Password Email.
+ * Saves atomically to host-only 0600 files and hot-reloads immediately with zero restarts.
+ */
+export default function AdminAuthIntegrationsSection({ isOwner = false, ownerEmail = "" }) {
+  const [loaded, setLoaded] = useState(false);
+  const [gh, setGh] = useState(null);
+  const [mail, setMail] = useState(null);
+
+  const [ghClientId, setGhClientId] = useState("");
+  const [ghClientSecret, setGhClientSecret] = useState("");
+  const [ghOwnerLogins, setGhOwnerLogins] = useState("");
+  const [ghBusy, setGhBusy] = useState(false);
+  const [ghMsg, setGhMsg] = useState({ text: "", kind: "" });
+
+  const [mailProvider, setMailProvider] = useState("resend");
+  const [resendKey, setResendKey] = useState("");
+  const [smtpHost, setSmtpHost] = useState("");
+  const [smtpPort, setSmtpPort] = useState("587");
+  const [smtpUser, setSmtpUser] = useState("");
+  const [smtpPass, setSmtpPass] = useState("");
+  const [smtpTls, setSmtpTls] = useState("starttls");
+  const [mailFrom, setMailFrom] = useState("SyMoNeuRaL <no-reply@symoneural.com>");
+  const [supportEmail, setSupportEmail] = useState("support@symoneural.com");
+  const [mailBusy, setMailBusy] = useState(false);
+  const [testBusy, setTestBusy] = useState(false);
+  const [mailMsg, setMailMsg] = useState({ text: "", kind: "" });
+
+  const hydrate = useCallback((res) => {
+    if (!res) return;
+    const g = res.github || {};
+    const m = res.email || {};
+    setGh(g);
+    setMail(m);
+    setGhClientId(g.client_id || "");
+    setGhOwnerLogins(g.owner_logins || "");
+    setMailProvider(m.provider === "smtp" ? "smtp" : "resend");
+    setSmtpHost(m.smtp_host || "");
+    setSmtpPort(String(m.smtp_port || 587));
+    setSmtpUser(m.smtp_user || "");
+    setSmtpTls(m.smtp_tls || "starttls");
+    setMailFrom(m.mail_from || "SyMoNeuRaL <no-reply@symoneural.com>");
+    setSupportEmail(m.support_email || "support@symoneural.com");
+    setLoaded(true);
+  }, []);
+
+  const loadIntegrations = useCallback(async () => {
+    if (!isOwner) return;
+    try {
+      const res = await reqJson("/api/admin/auth-integrations");
+      hydrate(res);
+    } catch (err) {
+      setGhMsg({ text: err?.message || "Could not load auth integrations.", kind: "err" });
+      setLoaded(true);
+    }
+  }, [hydrate, isOwner]);
+
+  useEffect(() => {
+    loadIntegrations();
+  }, [loadIntegrations]);
+
+  if (!isOwner) return null;
+
+  async function saveGitHub(e) {
+    e.preventDefault();
+    setGhBusy(true);
+    setGhMsg({ text: "", kind: "" });
+    try {
+      const res = await reqJson("/api/admin/auth-integrations/github", {
+        method: "PUT",
+        body: JSON.stringify({
+          client_id: ghClientId.trim(),
+          client_secret: ghClientSecret.trim(),
+          owner_logins: ghOwnerLogins.trim(),
+          public_base_url: gh?.public_base_url || window.location.origin,
+          clear: false,
+        }),
+      });
+      setGhClientSecret("");
+      hydrate(res);
+      setGhMsg({ text: "GitHub Sign-In is live now — no restart needed.", kind: "ok" });
+    } catch (err) {
+      setGhMsg({ text: err?.message || "Could not save GitHub OAuth settings.", kind: "err" });
+    } finally {
+      setGhBusy(false);
+    }
+  }
+
+  async function clearGitHub() {
+    setGhBusy(true);
+    setGhMsg({ text: "", kind: "" });
+    try {
+      const res = await reqJson("/api/admin/auth-integrations/github", {
+        method: "PUT",
+        body: JSON.stringify({ clear: true }),
+      });
+      setGhClientSecret("");
+      hydrate(res);
+      setGhMsg({ text: "GitHub Sign-In disabled.", kind: "ok" });
+    } catch (err) {
+      setGhMsg({ text: err?.message || "Could not disable GitHub OAuth.", kind: "err" });
+    } finally {
+      setGhBusy(false);
+    }
+  }
+
+  async function saveMail(e) {
+    e.preventDefault();
+    setMailBusy(true);
+    setMailMsg({ text: "", kind: "" });
+    try {
+      const res = await reqJson("/api/admin/auth-integrations/email", {
+        method: "PUT",
+        body: JSON.stringify({
+          provider: mailProvider,
+          resend_api_key: resendKey.trim(),
+          smtp_host: smtpHost.trim(),
+          smtp_port: Number(smtpPort) || 587,
+          smtp_user: smtpUser.trim(),
+          smtp_password: smtpPass.trim(),
+          smtp_tls: smtpTls,
+          mail_from: mailFrom.trim(),
+          support_email: supportEmail.trim(),
+          public_base_url: mail?.public_base_url || window.location.origin,
+          clear: false,
+        }),
+      });
+      setResendKey("");
+      setSmtpPass("");
+      hydrate(res);
+      setMailMsg({ text: "Password reset email is live now — click Send Test Email to verify.", kind: "ok" });
+    } catch (err) {
+      setMailMsg({ text: err?.message || "Could not save email settings.", kind: "err" });
+    } finally {
+      setMailBusy(false);
+    }
+  }
+
+  async function clearMail() {
+    setMailBusy(true);
+    setMailMsg({ text: "", kind: "" });
+    try {
+      const res = await reqJson("/api/admin/auth-integrations/email", {
+        method: "PUT",
+        body: JSON.stringify({ clear: true, mail_from: mailFrom.trim(), support_email: supportEmail.trim() }),
+      });
+      setResendKey("");
+      setSmtpPass("");
+      hydrate(res);
+      setMailMsg({ text: "Automated password reset email disabled.", kind: "ok" });
+    } catch (err) {
+      setMailMsg({ text: err?.message || "Could not disable email transport.", kind: "err" });
+    } finally {
+      setMailBusy(false);
+    }
+  }
+
+  async function sendTestEmail() {
+    setTestBusy(true);
+    setMailMsg({ text: "", kind: "" });
+    try {
+      const res = await reqJson("/api/admin/auth-integrations/email/test", {
+        method: "POST",
+        body: JSON.stringify({ to_email: ownerEmail }),
+      });
+      setMailMsg({
+        text: `Test password-reset email sent to ${res.sent_to} via ${res.provider}. Check your inbox.`,
+        kind: "ok",
+      });
+    } catch (err) {
+      setMailMsg({ text: err?.message || "Test email failed.", kind: "err" });
+    } finally {
+      setTestBusy(false);
+    }
+  }
+
+  const callbackUrl = gh?.callback_url || `${window.location.origin}/api/auth/github/callback`;
+  const homepageUrl = gh?.homepage_url || window.location.origin;
+
+  return (
+    <div id="admin-auth-integrations" style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 12 }}>
+      {/* Card 1: GitHub OAuth 2.0 Sign-In */}
+      <div className="compact-card">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
+          <div style={{ flex: "1 1 280px" }}>
+            <div className="kicker">Owner Auth Integration · Live Hot-Reload</div>
+            <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>GitHub Sign-In (OAuth 2.0)</h2>
+            <p style={{ margin: 0, fontSize: 13.5, color: "var(--fg-secondary)" }}>
+              Connect your GitHub OAuth App once and <strong>Continue with GitHub</strong> activates immediately on Web, SyMoNeuRaL iOS, and SymonControl iOS.
+            </p>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
+            <span className={`badge ${gh?.enabled ? "up" : "warn"}`} style={{ fontSize: 13 }}>
+              {!loaded ? "Loading…" : gh?.enabled ? "ACTIVE · LIVE" : "NOT CONFIGURED"}
+            </span>
+            <a
+              className="btn btn-sm"
+              href="https://github.com/settings/developers"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open GitHub Developer Settings ↗
+            </a>
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gap: 8, marginBottom: 12 }}>
+          <CopyRow label="Homepage URL (paste into GitHub OAuth App)" value={homepageUrl} />
+          <CopyRow label="Authorization callback URL (paste into GitHub OAuth App)" value={callbackUrl} />
+        </div>
+
+        <form onSubmit={saveGitHub} style={{ display: "grid", gap: 10 }}>
+          <label className="field" style={{ marginBottom: 0 }}>
+            <span>GitHub Client ID</span>
+            <input
+              type="text"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="Ov23li..."
+              value={ghClientId}
+              onChange={(e) => setGhClientId(e.target.value)}
+              required
+            />
+          </label>
+          <label className="field" style={{ marginBottom: 0 }}>
+            <span>GitHub Client Secret {gh?.has_client_secret ? "(saved — leave blank to keep)" : ""}</span>
+            <PasswordInput
+              name="github_client_secret"
+              autoComplete="off"
+              required={!gh?.has_client_secret}
+              placeholder={gh?.has_client_secret ? "Saved securely on server" : "Paste GitHub Client Secret"}
+              value={ghClientSecret}
+              onChange={(e) => setGhClientSecret(e.target.value)}
+            />
+          </label>
+          <label className="field" style={{ marginBottom: 0 }}>
+            <span>Owner GitHub Username(s)</span>
+            <input
+              type="text"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="Your GitHub handle (maps directly to owner account)"
+              value={ghOwnerLogins}
+              onChange={(e) => setGhOwnerLogins(e.target.value)}
+            />
+          </label>
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={ghBusy} style={{ minHeight: 38 }}>
+              {ghBusy ? "Saving…" : "Save & Activate GitHub Sign-In"}
+            </button>
+            {gh?.enabled && (
+              <a className="btn btn-sm" href={gh.start_url || "/api/auth/github/start?next=/administration/"} style={{ minHeight: 38 }}>
+                Test GitHub Sign-In ↗
+              </a>
+            )}
+            {gh?.enabled && (
+              <button type="button" className="btn btn-sm" disabled={ghBusy} onClick={clearGitHub} style={{ minHeight: 38 }}>
+                Disable
+              </button>
+            )}
+          </div>
+          {ghMsg.text && <div className={`notice ${ghMsg.kind}`} style={{ marginTop: 4 }}>{ghMsg.text}</div>}
+        </form>
+      </div>
+
+      {/* Card 2: Self-Service Password Reset Email */}
+      <div className="compact-card">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
+          <div style={{ flex: "1 1 280px" }}>
+            <div className="kicker">Owner Auth Integration · Live Hot-Reload</div>
+            <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>Password Reset Email (Forgot Password)</h2>
+            <p style={{ margin: 0, fontSize: 13.5, color: "var(--fg-secondary)" }}>
+              Powers one-click self-service password reset links so customers never email anyone manually.
+            </p>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
+            <span className={`badge ${mail?.enabled ? "up" : "warn"}`} style={{ fontSize: 13 }}>
+              {!loaded ? "Loading…" : mail?.enabled ? `ACTIVE · ${String(mail.provider || "").toUpperCase()}` : "NOT CONFIGURED"}
+            </span>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+              <a className="btn btn-sm" href="https://resend.com/api-keys" target="_blank" rel="noreferrer">
+                Open Resend API Keys ↗
+              </a>
+              <a className="btn btn-sm" href="https://resend.com/domains" target="_blank" rel="noreferrer">
+                Verify Domain ↗
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div className="segmented" role="tablist" aria-label="Email transport provider" style={{ marginBottom: 12 }}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mailProvider === "resend"}
+            className={`seg-btn ${mailProvider === "resend" ? "active" : ""}`}
+            onClick={() => setMailProvider("resend")}
+          >
+            Resend API (Recommended)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mailProvider === "smtp"}
+            className={`seg-btn ${mailProvider === "smtp" ? "active" : ""}`}
+            onClick={() => setMailProvider("smtp")}
+          >
+            Custom SMTP
+          </button>
+        </div>
+
+        <form onSubmit={saveMail} style={{ display: "grid", gap: 10 }}>
+          {mailProvider === "resend" ? (
+            <label className="field" style={{ marginBottom: 0 }}>
+              <span>Resend API Key {mail?.has_resend_api_key ? "(saved — leave blank to keep)" : ""}</span>
+              <PasswordInput
+                name="resend_api_key"
+                autoComplete="off"
+                required={!mail?.has_resend_api_key}
+                placeholder={mail?.has_resend_api_key ? "Saved securely on server" : "re_..."}
+                value={resendKey}
+                onChange={(e) => setResendKey(e.target.value)}
+              />
+            </label>
+          ) : (
+            <>
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(88px, 1fr)", gap: 10 }}>
+                <label className="field" style={{ marginBottom: 0 }}>
+                  <span>SMTP Host</span>
+                  <input
+                    type="text"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    placeholder="smtp.example.com"
+                    value={smtpHost}
+                    onChange={(e) => setSmtpHost(e.target.value)}
+                    required
+                  />
+                </label>
+                <label className="field" style={{ marginBottom: 0 }}>
+                  <span>Port</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={smtpPort}
+                    onChange={(e) => setSmtpPort(e.target.value)}
+                    required
+                  />
+                </label>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 10 }}>
+                <label className="field" style={{ marginBottom: 0 }}>
+                  <span>SMTP Username</span>
+                  <input
+                    type="text"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    placeholder="no-reply@symoneural.com"
+                    value={smtpUser}
+                    onChange={(e) => setSmtpUser(e.target.value)}
+                  />
+                </label>
+                <label className="field" style={{ marginBottom: 0 }}>
+                  <span>TLS Mode</span>
+                  <select value={smtpTls} onChange={(e) => setSmtpTls(e.target.value)}>
+                    <option value="starttls">STARTTLS (587)</option>
+                    <option value="ssl">SSL / SMTPS (465)</option>
+                    <option value="none">None</option>
+                  </select>
+                </label>
+              </div>
+              <label className="field" style={{ marginBottom: 0 }}>
+                <span>SMTP Password {mail?.has_smtp_password ? "(saved — leave blank to keep)" : ""}</span>
+                <PasswordInput
+                  name="smtp_password"
+                  autoComplete="off"
+                  required={false}
+                  placeholder={mail?.has_smtp_password ? "Saved securely on server" : "App password"}
+                  value={smtpPass}
+                  onChange={(e) => setSmtpPass(e.target.value)}
+                />
+              </label>
+            </>
+          )}
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+            <label className="field" style={{ marginBottom: 0 }}>
+              <span>From Address</span>
+              <input
+                type="text"
+                autoCapitalize="none"
+                autoCorrect="off"
+                value={mailFrom}
+                onChange={(e) => setMailFrom(e.target.value)}
+                required
+              />
+            </label>
+            <label className="field" style={{ marginBottom: 0 }}>
+              <span>Public Support Email</span>
+              <input
+                type="email"
+                autoCapitalize="none"
+                autoCorrect="off"
+                value={supportEmail}
+                onChange={(e) => setSupportEmail(e.target.value)}
+                required
+              />
+            </label>
+          </div>
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={mailBusy} style={{ minHeight: 38 }}>
+              {mailBusy ? "Saving…" : "Save & Activate Email"}
+            </button>
+            {mail?.enabled && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={testBusy || mailBusy}
+                onClick={sendTestEmail}
+                style={{ minHeight: 38 }}
+              >
+                {testBusy ? "Sending…" : "Send Test Email"}
+              </button>
+            )}
+            {mail?.enabled && (
+              <button type="button" className="btn btn-sm" disabled={mailBusy} onClick={clearMail} style={{ minHeight: 38 }}>
+                Disable
+              </button>
+            )}
+          </div>
+          {mailMsg.text && <div className={`notice ${mailMsg.kind}`} style={{ marginTop: 4 }}>{mailMsg.text}</div>}
+        </form>
+      </div>
+    </div>
+  );
+}

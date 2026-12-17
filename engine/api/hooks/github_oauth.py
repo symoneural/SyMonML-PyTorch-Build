@@ -33,6 +33,7 @@ from engine.api.hooks.auth_schema import (
     OAUTH_EXCHANGE_TTL_SECONDS,
     OAUTH_STATE_TTL_SECONDS,
 )
+from engine.api.hooks.runtime_env_store import read_runtime_env_file, resolve_setting
 
 GITHUB_PROVIDER = "github"
 GITHUB_AUTHORIZE_URL = "https://github.com/login/oauth/authorize"
@@ -68,12 +69,13 @@ class GitHubOAuthConfig:
 
 
 def load_github_oauth_config() -> GitHubOAuthConfig:
-    """Read GitHub OAuth credentials strictly from process environment (never from Git)."""
-    client_id = (os.environ.get("SYMON_GITHUB_OAUTH_CLIENT_ID") or "").strip()
-    client_secret = (os.environ.get("SYMON_GITHUB_OAUTH_CLIENT_SECRET") or "").strip()
-    redirect_uri = (os.environ.get("SYMON_GITHUB_OAUTH_REDIRECT_URI") or "").strip()
-    public_base_url = (os.environ.get("SYMON_PUBLIC_BASE_URL") or "").strip().rstrip("/")
-    raw_owners = (os.environ.get("SYMON_GITHUB_OWNER_LOGINS") or "").strip()
+    """Read GitHub OAuth credentials from live 0600 runtime env file or process environment."""
+    fv = read_runtime_env_file("github_oauth.env")
+    client_id = resolve_setting(fv, "SYMON_GITHUB_OAUTH_CLIENT_ID")
+    client_secret = resolve_setting(fv, "SYMON_GITHUB_OAUTH_CLIENT_SECRET")
+    redirect_uri = resolve_setting(fv, "SYMON_GITHUB_OAUTH_REDIRECT_URI")
+    public_base_url = resolve_setting(fv, "SYMON_PUBLIC_BASE_URL").rstrip("/")
+    raw_owners = resolve_setting(fv, "SYMON_GITHUB_OWNER_LOGINS")
     owner_logins = frozenset(
         tok.strip().lower().lstrip("@")
         for tok in raw_owners.split(",")

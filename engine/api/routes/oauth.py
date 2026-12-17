@@ -10,14 +10,20 @@ from typing import Any
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
 
-from engine.api.hooks import github_oauth as gh
+from engine.api.hooks import email_hook, github_oauth as gh
 from engine.api.hooks.auth_schema import (
     OAUTH_NONCE_COOKIE_NAME,
     OAUTH_STATE_TTL_SECONDS,
     SESSION_COOKIE_NAME,
     SESSION_TTL_SECONDS,
 )
-from engine.api.schemas import OAuthExchangeRequest
+from engine.api.hooks.runtime_env_store import save_runtime_env_file
+from engine.api.schemas import (
+    GitHubOAuthConfigUpdateRequest,
+    MailConfigUpdateRequest,
+    MailTestRequest,
+    OAuthExchangeRequest,
+)
 
 
 def _is_https_request(request: Request) -> bool:
@@ -236,7 +242,7 @@ def build_router(rt: Any) -> APIRouter:
 
         resp = RedirectResponse(destination, status_code=303)
         resp.headers["Cache-Control"] = "no-store"
-        resp.delete_cookie(key=OAUTH_NONCE_COOKIE_NAME, path="/api/auth/oauth/")
+        resp.delete_cookie(key=OAUTH_NONCE_COOKIE_NAME, path="/api/auth/")
         _set_session_cookie(resp, raw_token, is_https=_is_https_request(request))
         return resp
 
@@ -275,5 +281,209 @@ def build_router(rt: Any) -> APIRouter:
             return {"ok": True, "unlinked": unlinked}
         except gh.OAuthError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    def _require_owner(user: dict[str, Any]) -> None:
+        if str(user.get("role") or "").lower() != "owner":
+            raise HTTPException(status_code=403, detail="Owner privileges required.")
+
+    def _auth_integrations_payload(request: Request) -> dict[str, Any]:
+        gh_cfg = gh.load_github_oauth_config()
+        mail_cfg = email_hook.load_mail_config()
+        scheme = "https" if _is_https_request(request) else "http"
+        host = _request_host(request)
+        callback_url = gh.resolve_redirect_uri(gh_cfg, scheme=scheme, host=host)
+        homepage_url = gh_cfg.public_base_url or f"{scheme}://{host}"
+        return {
+            "ok": True,
+            "github": {
+                "enabled": gh_cfg.enabled,
+                "client_id": gh_cfg.client_id,
+                "has_client_secret": bool(gh_cfg.client_secret),
+                "owner_logins": ", ".join(sorted(gh_cfg.owner_logins)),
+                "public_base_url": gh_cfg.public_base_url or homepage_url,
+                "homepage_url": homepage_url,
+                "callback_url": callback_url,
+                "start_url": "/api/auth/github/start?next=/administration/",
+            },
+            "email": {
+                "enabled": mail_cfg.enabled,
+                "provider": mail_cfg.provider,
+                "has_resend_api_key": bool(mail_cfg.resend_api_key),
+                "smtp_host": mail_cfg.smtp_host,
+                "smtp_port": mail_cfg.smtp_port,
+                "smtp_user": mail_cfg.smtp_user,
+                "has_smtp_password": bool(mail_cfg.smtp_password),
+                "smtp_tls": mail_cfg.smtp_tls,
+                "mail_from": mail_cfg.mail_from,
+                "support_email": mail_cfg.support_email,
+                "public_base_url": mail_cfg.public_base_url or homepage_url,
+            },
+        }
+
+    @router.get("/api/admin/auth-integrations")
+    def admin_get_auth_integrations(
+        request: Request,
+        user: dict[str, Any] = Depends(rt.require_logged_in_admin),
+    ) -> dict[str, Any]:
+        """Owner-only non-secret status for GitHub OAuth & Password Reset Email."""
+        _require_owner(user)
+        return _auth_integrations_payload(request)
+
+    @router.put("/api/admin/auth-integrations/github")
+    def admin_save_github_oauth_config(
+        req: GitHubOAuthConfigUpdateRequest,
+        request: Request,
+        user: dict[str, Any] = Depends(rt.require_logged_in_admin),
+    ) -> dict[str, Any]:
+        """Owner-only live save for GitHub OAuth 2.0 (writes 0600 env file, zero restart)."""
+        _require_owner(user)
+        existing = gh.load_github_oauth_config()
+        if req.clear:
+            save_runtime_env_file(
+                "github_oauth.env",
+                {
+                    "SYMON_GITHUB_OAUTH_CLIENT_ID": "",
+                    "SYMON_GITHUB_OAUTH_CLIENT_SECRET": "",
+                    "SYMON_GITHUB_OWNER_LOGINS": "",
+                    "SYMON_PUBLIC_BASE_URL": existing.public_base_url or "https://symoneural.com",
+                },
+                header_comment="SyMoNeuRaL GitHub OAuth 2.0 runtime config (owner-managed, chmod 600)",
+            )
+            return _auth_integrations_payload(request)
+
+        client_id = req.client_id.strip()
+        client_secret = req.client_secret.strip() or existing.client_secret
+        owner_logins = ", ".join(
+            tok.strip().lstrip("@")
+            for tok in req.owner_logins.split(",")
+            if tok.strip()
+        )
+        public_base_url = (req.public_base_url.strip() or "https://symoneural.com").rstrip("/")
+        if not client_id:
+            raise HTTPException(status_code=400, detail="GitHub Client ID is required.")
+        if not client_secret:
+            raise HTTPException(status_code=400, detail="GitHub Client Secret is required.")
+        if not public_base_url.startswith(("https://", "http://")):
+            raise HTTPException(status_code=400, detail="Public Base URL must start with https:// or http://.")
+
+        save_runtime_env_file(
+            "github_oauth.env",
+            {
+                "SYMON_GITHUB_OAUTH_CLIENT_ID": client_id,
+                "SYMON_GITHUB_OAUTH_CLIENT_SECRET": client_secret,
+                "SYMON_GITHUB_OWNER_LOGINS": owner_logins,
+                "SYMON_PUBLIC_BASE_URL": public_base_url,
+            },
+            header_comment="SyMoNeuRaL GitHub OAuth 2.0 runtime config (owner-managed, chmod 600)",
+        )
+        return _auth_integrations_payload(request)
+
+    @router.put("/api/admin/auth-integrations/email")
+    def admin_save_mail_config(
+        req: MailConfigUpdateRequest,
+        request: Request,
+        user: dict[str, Any] = Depends(rt.require_logged_in_admin),
+    ) -> dict[str, Any]:
+        """Owner-only live save for Password Reset transactional email (writes 0600 env file, zero restart)."""
+        _require_owner(user)
+        existing = email_hook.load_mail_config()
+        mail_from = req.mail_from.strip() or email_hook.DEFAULT_MAIL_FROM
+        support_email = req.support_email.strip() or email_hook.DEFAULT_SUPPORT_EMAIL
+        public_base_url = (req.public_base_url.strip() or "https://symoneural.com").rstrip("/")
+
+        if req.clear:
+            save_runtime_env_file(
+                "mail.env",
+                {
+                    "SYMON_RESEND_API_KEY": "",
+                    "SYMON_SMTP_HOST": "",
+                    "SYMON_SMTP_PORT": "587",
+                    "SYMON_SMTP_USER": "",
+                    "SYMON_SMTP_PASSWORD": "",
+                    "SYMON_SMTP_TLS": "starttls",
+                    "SYMON_MAIL_FROM": mail_from,
+                    "SYMON_SUPPORT_EMAIL": support_email,
+                    "SYMON_PUBLIC_BASE_URL": public_base_url,
+                },
+                header_comment="SyMoNeuRaL transactional email runtime config (owner-managed, chmod 600)",
+            )
+            return _auth_integrations_payload(request)
+
+        provider = req.provider.strip().lower()
+        if provider == "resend":
+            api_key = req.resend_api_key.strip() or existing.resend_api_key
+            if not api_key:
+                raise HTTPException(status_code=400, detail="Resend API key is required.")
+            save_runtime_env_file(
+                "mail.env",
+                {
+                    "SYMON_RESEND_API_KEY": api_key,
+                    "SYMON_SMTP_HOST": "",
+                    "SYMON_SMTP_PORT": "587",
+                    "SYMON_SMTP_USER": "",
+                    "SYMON_SMTP_PASSWORD": "",
+                    "SYMON_SMTP_TLS": "starttls",
+                    "SYMON_MAIL_FROM": mail_from,
+                    "SYMON_SUPPORT_EMAIL": support_email,
+                    "SYMON_PUBLIC_BASE_URL": public_base_url,
+                },
+                header_comment="SyMoNeuRaL transactional email runtime config (owner-managed, chmod 600)",
+            )
+            return _auth_integrations_payload(request)
+
+        if provider == "smtp":
+            smtp_host = req.smtp_host.strip()
+            smtp_user = req.smtp_user.strip()
+            smtp_password = req.smtp_password.strip() or existing.smtp_password
+            smtp_tls = req.smtp_tls.strip().lower()
+            if smtp_tls not in ("starttls", "ssl", "none"):
+                smtp_tls = "starttls"
+            if not smtp_host:
+                raise HTTPException(status_code=400, detail="SMTP host is required.")
+            save_runtime_env_file(
+                "mail.env",
+                {
+                    "SYMON_RESEND_API_KEY": "",
+                    "SYMON_SMTP_HOST": smtp_host,
+                    "SYMON_SMTP_PORT": str(int(req.smtp_port)),
+                    "SYMON_SMTP_USER": smtp_user,
+                    "SYMON_SMTP_PASSWORD": smtp_password,
+                    "SYMON_SMTP_TLS": smtp_tls,
+                    "SYMON_MAIL_FROM": mail_from,
+                    "SYMON_SUPPORT_EMAIL": support_email,
+                    "SYMON_PUBLIC_BASE_URL": public_base_url,
+                },
+                header_comment="SyMoNeuRaL transactional email runtime config (owner-managed, chmod 600)",
+            )
+            return _auth_integrations_payload(request)
+
+        raise HTTPException(status_code=400, detail="Provider must be 'resend' or 'smtp'.")
+
+    @router.post("/api/admin/auth-integrations/email/test")
+    def admin_test_mail_config(
+        req: MailTestRequest,
+        request: Request,
+        user: dict[str, Any] = Depends(rt.require_logged_in_admin),
+    ) -> dict[str, Any]:
+        """Send a real test password-reset email using the saved mail config (owner-only)."""
+        _require_owner(user)
+        cfg = email_hook.load_mail_config()
+        if not cfg.enabled:
+            raise HTTPException(status_code=400, detail="Save your Resend API key or SMTP settings first.")
+        target_email = (req.to_email or str(user.get("email") or "")).strip().lower()
+        if "@" not in target_email:
+            raise HTTPException(status_code=400, detail="Valid recipient email is required.")
+        scheme = "https" if _is_https_request(request) else "http"
+        origin = cfg.public_base_url or f"{scheme}://{_request_host(request)}"
+        try:
+            res = email_hook.send_password_reset_email(
+                to_email=target_email,
+                reset_url=f"{origin}/symonchat/?auth=signin",
+                expires_minutes=30,
+                cfg=cfg,
+            )
+        except email_hook.MailDeliveryError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return {"ok": True, "provider": res["provider"], "sent_to": target_email}
 
     return router

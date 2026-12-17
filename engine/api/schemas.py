@@ -87,6 +87,32 @@ class ForgotPasswordRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=200)
 
 
+class GitHubOAuthConfigUpdateRequest(BaseModel):
+    client_id: str = Field(default="", max_length=200)
+    client_secret: str = Field(default="", max_length=400)
+    owner_logins: str = Field(default="", max_length=400)
+    public_base_url: str = Field(default="https://symoneural.com", max_length=240)
+    clear: bool = False
+
+
+class MailConfigUpdateRequest(BaseModel):
+    provider: str = Field(default="resend", max_length=32)
+    resend_api_key: str = Field(default="", max_length=400)
+    smtp_host: str = Field(default="", max_length=240)
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_user: str = Field(default="", max_length=240)
+    smtp_password: str = Field(default="", max_length=400)
+    smtp_tls: str = Field(default="starttls", max_length=16)
+    mail_from: str = Field(default="SyMoNeuRaL <no-reply@symoneural.com>", max_length=240)
+    support_email: str = Field(default="support@symoneural.com", max_length=200)
+    public_base_url: str = Field(default="https://symoneural.com", max_length=240)
+    clear: bool = False
+
+
+class MailTestRequest(BaseModel):
+    to_email: str = Field(default="", max_length=200)
+
+
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str

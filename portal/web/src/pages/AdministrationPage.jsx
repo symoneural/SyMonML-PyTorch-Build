@@ -24,6 +24,7 @@ import {
 import { reqJson } from "../utils/api.js";
 import OpenMcpAdminSection from "../components/OpenMcpAdminSection.jsx";
 import { GitHubOAuthButton, PasswordInput, PasswordResetPanel } from "../components/AuthOAuthControls.jsx";
+import AdminAuthIntegrationsSection from "../components/AdminAuthIntegrationsSection.jsx";
 
 const TAB_TITLES = {
   settings: "Settings",
@@ -1087,13 +1088,46 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
             </div>
           )}
           {inviteOut && (
-            <div className="notice ok" style={{ marginTop: 0, marginBottom: 12, wordBreak: "break-all" }}>
-              Invite URL: <span className="mono">{inviteOut}</span>
+            <div
+              className="notice ok"
+              style={{
+                marginTop: 0,
+                marginBottom: 12,
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                wordBreak: "break-all",
+              }}
+            >
+              <span>
+                One-time reset link:{" "}
+                <a href={inviteOut} target="_blank" rel="noreferrer" className="mono">
+                  {inviteOut}
+                </a>
+              </span>
+              <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+                <a className="btn btn-sm btn-primary" href={inviteOut} target="_blank" rel="noreferrer">
+                  Open Link ↗
+                </a>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(inviteOut).catch(() => {});
+                    setStatusMsg({ text: "Reset link copied to clipboard.", kind: "ok" });
+                  }}
+                >
+                  Copy Link
+                </button>
+              </span>
             </div>
           )}
 
           {tab === "settings" && (
             <section id="admin-settings" aria-label="Site-wide settings">
+              <AdminAuthIntegrationsSection isOwner={user?.role === "owner"} ownerEmail={user?.email || ""} />
               <div className="compact-card" style={{ marginBottom: 12 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
                   <div style={{ flex: "1 1 320px" }}>
@@ -1552,7 +1586,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                       + Tokens
                     </button>
                     <button type="button" className="btn btn-sm" onClick={() => handleInvite(u)}>
-                      Invite
+                      Reset Link
                     </button>
                     {u.role !== "owner" && u.id !== sessionUser?.id && (
                       <button type="button" className="btn btn-sm" onClick={() => handleToggleRole(u)}>
