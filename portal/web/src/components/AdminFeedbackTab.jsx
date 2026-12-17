@@ -140,7 +140,7 @@ export default function AdminFeedbackTab({
                     <input
                       type="text"
                       className="feedback-note-input"
-                      placeholder="Internal note for Garrett & Ben…"
+                      placeholder="Internal review note…"
                       value={curNote}
                       onChange={(e) =>
                         setFbDrafts((prev) => ({

@@ -1371,3 +1371,73 @@
   color: var(--fg-strong, #eceae4);
   background: rgba(236, 234, 228, 0.08);
 }
+
+/* Commercial auth card hierarchy & self-service password reset polish */
+.auth-card-commercial {
+  padding: 22px 22px 18px;
+}
+.auth-brand-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.auth-brand-row h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--fg-strong, #f2f0ea);
+}
+.auth-card-sub {
+  margin: 4px 0 0;
+  font-family: var(--font, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--fg-secondary, #a8a69e);
+}
+.auth-reset-lead {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--fg-secondary, #b7b4ac);
+}
+.auth-reset-badge {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(45, 190, 96, 0.35);
+  background: rgba(45, 190, 96, 0.1);
+  color: var(--fg-strong, #eceae4);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.auth-link-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.auth-footer-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline, rgba(236, 234, 228, 0.1));
+  font-size: 12px;
+  color: var(--fg-tertiary, #8d8a82);
+}
+.auth-footer-links a {
+  color: var(--fg-secondary, #b7b4ac);
+  text-decoration: none;
+}
+.auth-footer-links a:hover {
+  color: var(--fg-strong, #eceae4);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

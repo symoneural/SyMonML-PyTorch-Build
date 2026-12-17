@@ -202,7 +202,7 @@ class AuthAccessHook:
                 raise PermissionError("Invalid email or password.")
             if not row["password_hash"]:
                 raise PermissionError(
-                    "Password has not been set for this account yet. Run `bash engine/api/set_password.sh` on the host or use a one-time setup link."
+                    "Password has not been set for this account yet. Use Forgot Password or sign in with GitHub."
                 )
             if not verify_password(password, row["password_hash"]):
                 raise PermissionError("Invalid email or password.")
@@ -243,6 +243,18 @@ class AuthAccessHook:
             if not row or not row["active"]:
                 raise PermissionError("Account is disabled or does not exist.")
             return self._insert_session_in_tx(conn, row, user_agent=user_agent, ip_addr=ip_addr)
+
+    def get_active_user_by_email(self, email: str) -> dict[str, Any] | None:
+        """Return safe summary for an active user matching `email`, or None."""
+        try:
+            norm = normalize_email(email)
+        except ValueError:
+            return None
+        with self._tx() as conn:
+            row = conn.execute("SELECT * FROM users WHERE email = ? AND active = 1", (norm,)).fetchone()
+            if not row:
+                return None
+            return self._format_user(conn, row)
 
     def get_session_user(self, raw_token: str | None) -> dict[str, Any] | None:
         if not raw_token:

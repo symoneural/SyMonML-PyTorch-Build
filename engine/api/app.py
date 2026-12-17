@@ -230,6 +230,10 @@ def _check_signup_rate_limit(client_ip: str) -> None:
     dependencies.check_signup_rate_limit(_RUNTIME, client_ip)
 
 
+def _check_password_reset_rate_limit(client_ip: str, email: str) -> None:
+    dependencies.check_password_reset_rate_limit(_RUNTIME, client_ip, email)
+
+
 _AUTH_DEPS = dependencies.make_auth_dependencies(_RUNTIME)
 require_logged_in_user = _AUTH_DEPS["require_logged_in_user"]
 require_logged_in_admin = _AUTH_DEPS["require_logged_in_admin"]
@@ -239,7 +243,7 @@ _require_session_or_customer_bearer = _AUTH_DEPS["_require_session_or_customer_b
 app = FastAPI(
     title="SyMoNeuRaL Engine API",
     version="1.0.0",
-    description="Headless local AI inference, live teaching, MinIO artifacts & sysadmin telemetry.",
+    description="Headless local neural compute, live teaching, MinIO artifacts & sysadmin telemetry.",
 )
 
 _DEFAULT_CORS = "https://symoneural.com,https://www.symoneural.com,http://127.0.0.1:8000,http://localhost:8000"

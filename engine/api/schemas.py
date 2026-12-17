@@ -83,6 +83,10 @@ class SetupPasswordRequest(BaseModel):
     new_password: str
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=200)
+
+
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str

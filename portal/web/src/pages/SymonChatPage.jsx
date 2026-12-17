@@ -35,7 +35,7 @@ import { handleLinkClick, isAdminOnlyPath, isAdminUser, NAV_EVENT, navigateTo, s
 import { formatApiError, reqJson } from "../utils/api.js";
 import { WELCOME_MESSAGE, WELCOME_TAGLINE, deriveChatUiState } from "../utils/chatStatus.js";
 import { ChatAccountModal, ChatSettingsModal } from "../components/ChatModals.jsx";
-import { GitHubOAuthButton, PasswordInput } from "../components/AuthOAuthControls.jsx";
+import { GitHubOAuthButton, PasswordInput, PasswordResetPanel } from "../components/AuthOAuthControls.jsx";
 import {
   PRIVACY_BADGE_LABELS,
   exportConversationMarkdown,
@@ -78,8 +78,6 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
   const [upPw1, setUpPw1] = useState("");
   const [upPw2, setUpPw2] = useState("");
   const [recoverToken, setRecoverToken] = useState("");
-  const [recoverPw1, setRecoverPw1] = useState("");
-  const [recoverPw2, setRecoverPw2] = useState("");
   const [authMsg, setAuthMsg] = useState({ text: "", kind: "" });
 
   const [accountOpen, setAccountOpen] = useState(false);
@@ -290,11 +288,17 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
     const checkoutState = params.get("checkout");
     const sessionId = params.get("session_id");
     const authParam = params.get("auth");
+    const setupParam = params.get("setup");
 
-    if (authParam === "signup") {
+    if (setupParam && setupParam.trim()) {
+      setRecoverToken(setupParam.trim());
+      setAuthMode("recover");
+    } else if (authParam === "signup") {
       setAuthMode("signup");
     } else if (authParam === "signin") {
       setAuthMode("signin");
+    } else if (authParam === "recover" || authParam === "reset") {
+      setAuthMode("recover");
     }
 
     if (checkoutState === "success") {
@@ -496,29 +500,6 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         window.history.replaceState({}, "", "/symonchat/");
       }
       await boot();
-    } catch (err) {
-      setAuthMsg({ text: err.message, kind: "err" });
-    }
-  }
-
-  async function handleRecoverSetup(e) {
-    e.preventDefault();
-    setAuthMsg({ text: "", kind: "" });
-    if (recoverPw1 !== recoverPw2) {
-      setAuthMsg({ text: "Passwords do not match.", kind: "err" });
-      return;
-    }
-    try {
-      const res = await reqJson("/api/auth/setup-password", {
-        method: "POST",
-        body: JSON.stringify({ token: recoverToken.trim(), new_password: recoverPw1 }),
-      });
-      setRecoverToken("");
-      setRecoverPw1("");
-      setRecoverPw2("");
-      setAuthMode("signin");
-      if (res?.email) setInEmail(res.email);
-      setAuthMsg({ text: "Password updated. Sign in with your new password.", kind: "ok" });
     } catch (err) {
       setAuthMsg({ text: err.message, kind: "err" });
     }
@@ -733,7 +714,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
       setMyFeedback((prev) => [ticket, ...prev.filter((x) => x.id !== ticket.id)]);
       const submittedMsg = {
         role: "assistant",
-        content: `Submitted **${ticket.ticket_ref}** (${ticket.category_label}) to Garrett & Ben’s feedback inbox (**0 tokens**).`,
+        content: `Submitted **${ticket.ticket_ref}** (${ticket.category_label}) to the SyMoNeuRaL product team (**0 tokens**).`,
         reasoningEffort: "off",
         meta: "0 tokens · feedback submitted",
         streaming: false,
@@ -1437,7 +1418,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         guestAuthPrompt: true,
         suggestAuthPrompt: isSuggestGuest,
         content: isSuggestGuest
-          ? "Sign in or create a free account to send `/suggest` feedback directly to Garrett & Ben (**0 tokens** required — no credit card needed)."
+          ? "Sign in or create a free account to send `/suggest` feedback directly to the SyMoNeuRaL product team (**0 tokens** required — no credit card needed)."
           : "Sign in, create an account, or purchase tokens in the **top right** to continue — your session will bring you right back here.",
       },
     ]);
@@ -1686,17 +1667,32 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
               <div
                 id="sc-auth-view"
                 data-auth-state="signed-out"
-                className="modal-card"
-                style={{ maxWidth: 420, margin: "0 auto" }}
+                className="modal-card auth-card-commercial"
+                style={{ maxWidth: 424, margin: "0 auto" }}
                 role="region"
                 aria-label={forApps ? "Sign in to Symon Portal" : "Sign in to SymonChat"}
               >
-                <div className="modal-head">
+                <div className="auth-brand-row">
+                  <span className="brand-mark" aria-hidden="true">
+                    <IconBrandGlyph size={22} />
+                  </span>
                   <div>
-                    <h2>{forApps ? "Sign in to Symon Portal" : "Sign in to SymonChat"}</h2>
-                    <span className="modal-sub">
-                      {forApps ? "Use your SyMoNeuRaL account to open your apps." : "Sign in or create an account to chat with Symon on dedicated local compute."}
-                    </span>
+                    <h2>
+                      {authMode === "recover"
+                        ? "Reset your password"
+                        : authMode === "signup"
+                          ? "Create your SyMoNeuRaL account"
+                          : forApps
+                            ? "Sign in to Symon Portal"
+                            : "Sign in to SymonChat"}
+                    </h2>
+                    <p className="auth-card-sub">
+                      {authMode === "recover"
+                        ? "Secure single-use password recovery for your account."
+                        : forApps
+                          ? "Use your SyMoNeuRaL account to open your apps."
+                          : "Dedicated local compute — no third-party model APIs."}
+                    </p>
                   </div>
                 </div>
 
@@ -1797,68 +1793,31 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                           setAuthMsg({ text: "", kind: "" });
                         }}
                       >
-                        Have a setup or password-reset token?
+                        Forgot password?
                       </button>
                     </form>
                   </>
                 ) : authMode === "recover" ? (
-                  <form id="sc-recover-form" onSubmit={handleRecoverSetup}>
-                    <label className="field">
-                      <span>Recovery / Invite Token</span>
-                      <input
-                        id="sc-rec-token"
-                        name="token"
-                        type="text"
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        spellCheck={false}
-                        placeholder="Paste one-time token"
-                        required
-                        value={recoverToken}
-                        onChange={(e) => setRecoverToken(e.target.value)}
-                      />
-                    </label>
-                    <label className="field">
-                      <span>New Password (min 8 characters)</span>
-                      <PasswordInput
-                        id="sc-rec-pw1"
-                        name="new_password"
-                        minLength={8}
-                        autoComplete="new-password"
-                        required
-                        value={recoverPw1}
-                        onChange={(e) => setRecoverPw1(e.target.value)}
-                      />
-                    </label>
-                    <label className="field">
-                      <span>Confirm Password</span>
-                      <PasswordInput
-                        id="sc-rec-pw2"
-                        name="new_password2"
-                        minLength={8}
-                        autoComplete="new-password"
-                        required
-                        value={recoverPw2}
-                        onChange={(e) => setRecoverPw2(e.target.value)}
-                      />
-                    </label>
-                    <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
-                      Set New Password
-                    </button>
-                    <p className="auth-note" style={{ marginTop: 10 }}>
-                      Need a recovery token? Email <a href="mailto:gmcdonald@symoneural.com">gmcdonald@symoneural.com</a> from your account address.
-                    </p>
-                    <button
-                      type="button"
-                      className="auth-recover-link"
-                      onClick={() => {
-                        setAuthMode("signin");
-                        setAuthMsg({ text: "", kind: "" });
-                      }}
-                    >
-                      Back to Sign In
-                    </button>
-                  </form>
+                  <PasswordResetPanel
+                    initialToken={recoverToken}
+                    initialEmail={inEmail}
+                    nextPath={nextParam || "/symonchat/"}
+                    onMessage={setAuthMsg}
+                    onSuccess={(resetEmail) => {
+                      setRecoverToken("");
+                      setAuthMode("signin");
+                      if (resetEmail) setInEmail(resetEmail);
+                      if (window.location.search.includes("setup=")) {
+                        window.history.replaceState({}, "", "/symonchat/");
+                      }
+                      setAuthMsg({ text: "Password updated. Sign in with your new password.", kind: "ok" });
+                    }}
+                    onBack={() => {
+                      setRecoverToken("");
+                      setAuthMode("signin");
+                      setAuthMsg({ text: "", kind: "" });
+                    }}
+                  />
                 ) : (
                   <>
                     <GitHubOAuthButton
@@ -1928,6 +1887,16 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                     {authMsg.text}
                   </div>
                 )}
+
+                <div className="auth-footer-links">
+                  <a href="/terms/" onClick={(e) => handleLinkClick(e, "/terms/", true)}>Terms</a>
+                  <span aria-hidden="true">·</span>
+                  <a href="/privacy/" onClick={(e) => handleLinkClick(e, "/privacy/", true)}>Privacy</a>
+                  <span aria-hidden="true">·</span>
+                  <a href="/pricing/" onClick={(e) => handleLinkClick(e, "/pricing/", true)}>Pricing</a>
+                  <span aria-hidden="true">·</span>
+                  <a href="mailto:support@symoneural.com">Support</a>
+                </div>
               </div>
             )}
           </div>

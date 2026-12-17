@@ -23,7 +23,7 @@ import {
 } from "../nav/destinations.js";
 import { reqJson } from "../utils/api.js";
 import OpenMcpAdminSection from "../components/OpenMcpAdminSection.jsx";
-import { GitHubOAuthButton, PasswordInput } from "../components/AuthOAuthControls.jsx";
+import { GitHubOAuthButton, PasswordInput, PasswordResetPanel } from "../components/AuthOAuthControls.jsx";
 
 const TAB_TITLES = {
   settings: "Settings",
@@ -851,13 +851,21 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
           />
           <div className="auth-center">
             <div className="auth-sheet">
-              <h1>{authMode === "signup" ? "Create Team Account" : "Administrator Sign In"}</h1>
+              <h1>
+                {authMode === "recover"
+                  ? "Reset Password"
+                  : authMode === "signup"
+                    ? "Create Team Account"
+                    : "Administrator Sign In"}
+              </h1>
               <p className="auth-sub">
-                {authMode === "signup"
-                  ? "Create your SyMoNeuRaL account to join the owner approval queue for administration access."
-                  : nextPath
-                    ? `Sign in to continue to ${nextPath}.`
-                    : "Owner and admin access for users, billing, training, routes, and MinIO checkpoints."}
+                {authMode === "recover"
+                  ? "Request a single-use password reset link or redeem an invite token."
+                  : authMode === "signup"
+                    ? "Create your SyMoNeuRaL account to join the owner approval queue for administration access."
+                    : nextPath
+                      ? `Sign in to continue to ${nextPath}.`
+                      : "Owner and admin access for users, billing, training, routes, and MinIO checkpoints."}
               </p>
 
               <div className="segmented" role="tablist" aria-label="Administration authentication mode" style={{ marginBottom: 14 }}>
@@ -904,7 +912,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                         autoCapitalize="none"
                         autoCorrect="off"
                         spellCheck={false}
-                        placeholder="gmcdonald@symoneural.com"
+                        placeholder="you@symoneural.com"
                         required
                       />
                     </label>
@@ -915,8 +923,33 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                     <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
                       Sign In
                     </button>
+                    <button
+                      type="button"
+                      className="auth-recover-link"
+                      onClick={() => {
+                        setAuthMode("recover");
+                        setLoginMsg({ text: "", kind: "" });
+                      }}
+                    >
+                      Forgot password?
+                    </button>
                   </form>
                 </>
+              ) : authMode === "recover" ? (
+                <PasswordResetPanel
+                  initialToken=""
+                  initialEmail=""
+                  nextPath={nextPath || "/administration/"}
+                  onMessage={setLoginMsg}
+                  onSuccess={() => {
+                    setAuthMode("signin");
+                    setLoginMsg({ text: "Password updated. Sign in with your new password.", kind: "ok" });
+                  }}
+                  onBack={() => {
+                    setAuthMode("signin");
+                    setLoginMsg({ text: "", kind: "" });
+                  }}
+                />
               ) : (
                 <>
                   <GitHubOAuthButton
@@ -933,7 +966,7 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                         autoCapitalize="none"
                         autoCorrect="off"
                         spellCheck={false}
-                        placeholder="ben@symoneural.com"
+                        placeholder="you@symoneural.com"
                         required
                       />
                     </label>

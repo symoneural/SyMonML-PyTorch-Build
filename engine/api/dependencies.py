@@ -25,6 +25,7 @@ CUSTOMER_CHAT_OFF_MESSAGE = (
 _AUTH_RL_LOCK = threading.Lock()
 _AUTH_LOGIN_FAILS: dict[tuple[int, str], deque[float]] = defaultdict(deque)
 _AUTH_SIGNUP_HITS: dict[tuple[int, str], deque[float]] = defaultdict(deque)
+_AUTH_RESET_HITS: dict[tuple[int, str], deque[float]] = defaultdict(deque)
 
 _RAVEN_RL_LOCK = threading.Lock()
 _RAVEN_RATE_HITS: dict[str, deque[float]] = defaultdict(deque)
@@ -174,6 +175,30 @@ def check_signup_rate_limit(rt: Any, client_ip: str) -> None:
                 headers={"Retry-After": "300"},
             )
         dq.append(now)
+
+
+def check_password_reset_rate_limit(rt: Any, client_ip: str, email: str) -> None:
+    """Rate-limit password-reset email requests (max 3 / 15 min per email, 10 / 15 min per IP)."""
+    now = time.monotonic()
+    hook_id = id(rt.auth_hook)
+    norm_email = (email or "").strip().lower()
+    email_key = (hook_id, f"reset_email:{norm_email}")
+    ip_key = (hook_id, f"reset_ip:{client_ip}")
+    with _AUTH_RL_LOCK:
+        eq = _AUTH_RESET_HITS[email_key]
+        iq = _AUTH_RESET_HITS[ip_key]
+        _prune_window(eq, now, 900.0)
+        _prune_window(iq, now, 900.0)
+        if len(eq) >= 3 or len(iq) >= 10:
+            oldest = eq[0] if len(eq) >= 3 else iq[0]
+            wait_s = max(1, min(900, int(900.0 - (now - oldest)) + 1))
+            raise HTTPException(
+                status_code=429,
+                detail=f"Too many password reset requests. Please wait {wait_s} seconds before trying again.",
+                headers={"Retry-After": str(wait_s)},
+            )
+        eq.append(now)
+        iq.append(now)
 
 
 def make_auth_dependencies(rt: Any) -> dict[str, Any]:

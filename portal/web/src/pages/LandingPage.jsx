@@ -206,7 +206,7 @@ export default function LandingPage({ view = "overview" }) {
       <ul style={{ fontSize: 13, lineHeight: 1.6, color: "var(--fg-secondary)", paddingLeft: 18, margin: "8px 0 0" }}>
         <li><strong>Usage Metering:</strong> Chat and Code bill prompt + completion tokens; raster images cost 500 tokens (750 tokens HD); photo sticker cutouts cost 25 tokens.</li>
         <li><strong>Failed Jobs Never Charged:</strong> Pre-execution token holds release automatically if inference fails before output is delivered.</li>
-        <li><strong>Refunds:</strong> Unused token packs are eligible for a full refund within 7 days (`gmcdonald@symoneural.com`). Consumed tokens are non-refundable unless caused by verified malfunction.</li>
+        <li><strong>Refunds:</strong> Unused token packs are eligible for a full refund within 7 days via <a href="mailto:support@symoneural.com">support@symoneural.com</a>. Consumed tokens are non-refundable unless caused by verified malfunction.</li>
       </ul>
     </section>
   );

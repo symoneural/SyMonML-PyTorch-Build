@@ -118,3 +118,256 @@ export function PasswordInput({
     </div>
   );
 }
+
+/**
+ * Commercial self-service password reset panel shared by SymonChat and Administration.
+ * - Step 1 ("request"): Sends a single-use 30-minute reset link via POST /api/auth/forgot-password.
+ * - Step 2 ("redeem"): Redeems an emailed ?setup=<token> link or manual token via POST /api/auth/setup-password.
+ */
+export function PasswordResetPanel({
+  initialToken = "",
+  initialEmail = "",
+  nextPath = "/symonchat/",
+  onSuccess,
+  onBack,
+  onMessage = null,
+}) {
+  const hasUrlToken = Boolean((initialToken || "").trim());
+  const [step, setStep] = useState(hasUrlToken ? "redeem" : "request");
+  const [email, setEmail] = useState(initialEmail || "");
+  const [token, setToken] = useState(initialToken || "");
+  const [pw1, setPw1] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [localMsg, setLocalMsg] = useState({ text: "", kind: "" });
+  const [authMeta, setAuthMeta] = useState({
+    emailEnabled: true,
+    supportEmail: "support@symoneural.com",
+  });
+
+  useEffect(() => {
+    if (initialToken && initialToken.trim()) {
+      setToken(initialToken.trim());
+      setStep("redeem");
+    }
+  }, [initialToken]);
+
+  useEffect(() => {
+    let alive = true;
+    reqJson("/api/auth/status")
+      .then((st) => {
+        if (!alive || !st) return;
+        setAuthMeta({
+          emailEnabled: st.password_reset_email_enabled !== false,
+          supportEmail: st.support_email || "support@symoneural.com",
+        });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  function emitMsg(text, kind) {
+    setLocalMsg({ text, kind });
+    if (onMessage) onMessage({ text, kind });
+  }
+
+  async function handleRequestReset(e) {
+    e.preventDefault();
+    emitMsg("", "");
+    setBusy(true);
+    try {
+      const res = await reqJson("/api/auth/forgot-password", {
+        method: "POST",
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      emitMsg(
+        res?.message ||
+          "If an account exists for that email address, a password reset link has been sent.",
+        "ok",
+      );
+    } catch (err) {
+      emitMsg(err?.message || "Could not send password reset email.", "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRedeemToken(e) {
+    e.preventDefault();
+    emitMsg("", "");
+    if (pw1 !== pw2) {
+      emitMsg("Passwords do not match.", "err");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await reqJson("/api/auth/setup-password", {
+        method: "POST",
+        body: JSON.stringify({ token: token.trim(), new_password: pw1 }),
+      });
+      setToken("");
+      setPw1("");
+      setPw2("");
+      if (onSuccess) onSuccess(res?.email || email.trim());
+    } catch (err) {
+      emitMsg(err?.message || "Invalid or expired reset link.", "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="auth-reset-panel" data-reset-step={step}>
+      <GitHubOAuthButton
+        nextPath={nextPath}
+        onOAuthError={(msg) => emitMsg(msg, "err")}
+      />
+
+      {step === "request" ? (
+        <form id="sc-forgot-form" onSubmit={handleRequestReset}>
+          <p className="auth-reset-lead">
+            Enter your account email and we&apos;ll send a single-use link to set a new password.
+          </p>
+          <label className="field">
+            <span>Account Email</span>
+            <input
+              id="sc-reset-email"
+              name="email"
+              type="email"
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="you@example.com"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </label>
+          <button
+            className="btn btn-primary"
+            type="submit"
+            disabled={busy}
+            style={{ width: "100%", minHeight: 44 }}
+          >
+            {busy ? "Sending reset link…" : "Send Reset Link"}
+          </button>
+          {!authMeta.emailEnabled && (
+            <p className="auth-note" style={{ marginTop: 10 }}>
+              Automated reset email is being provisioned. If you already received a one-time reset token, enter it below or contact{" "}
+              <a href={`mailto:${authMeta.supportEmail}`}>{authMeta.supportEmail}</a>.
+            </p>
+          )}
+          <div className="auth-link-row">
+            <button
+              type="button"
+              className="auth-recover-link"
+              onClick={() => {
+                setStep("redeem");
+                emitMsg("", "");
+              }}
+            >
+              Already have a reset token?
+            </button>
+            <button
+              type="button"
+              className="auth-recover-link"
+              onClick={() => {
+                emitMsg("", "");
+                if (onBack) onBack();
+              }}
+            >
+              Back to Sign In
+            </button>
+          </div>
+        </form>
+      ) : (
+        <form id="sc-recover-form" onSubmit={handleRedeemToken}>
+          {hasUrlToken ? (
+            <div className="auth-reset-badge" role="status">
+              One-time reset link verified — choose your new password below.
+            </div>
+          ) : (
+            <label className="field">
+              <span>One-Time Reset Token</span>
+              <input
+                id="sc-rec-token"
+                name="token"
+                type="text"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder="Paste reset token"
+                required
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+              />
+            </label>
+          )}
+          <label className="field">
+            <span>New Password (min 8 characters)</span>
+            <PasswordInput
+              id="sc-rec-pw1"
+              name="new_password"
+              minLength={8}
+              autoComplete="new-password"
+              required
+              value={pw1}
+              onChange={(e) => setPw1(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>Confirm Password</span>
+            <PasswordInput
+              id="sc-rec-pw2"
+              name="new_password2"
+              minLength={8}
+              autoComplete="new-password"
+              required
+              value={pw2}
+              onChange={(e) => setPw2(e.target.value)}
+            />
+          </label>
+          <button
+            className="btn btn-primary"
+            type="submit"
+            disabled={busy}
+            style={{ width: "100%", minHeight: 44 }}
+          >
+            {busy ? "Updating password…" : "Set New Password"}
+          </button>
+          <div className="auth-link-row">
+            <button
+              type="button"
+              className="auth-recover-link"
+              onClick={() => {
+                setStep("request");
+                emitMsg("", "");
+              }}
+            >
+              Send a new reset email
+            </button>
+            <button
+              type="button"
+              className="auth-recover-link"
+              onClick={() => {
+                emitMsg("", "");
+                if (onBack) onBack();
+              }}
+            >
+              Back to Sign In
+            </button>
+          </div>
+        </form>
+      )}
+
+      {!onMessage && localMsg.text && (
+        <div className={`notice ${localMsg.kind}`} role="alert" style={{ marginTop: 12 }}>
+          {localMsg.text}
+        </div>
+      )}
+    </div>
+  );
+}

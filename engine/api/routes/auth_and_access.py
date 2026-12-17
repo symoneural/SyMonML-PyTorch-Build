@@ -6,6 +6,12 @@ from typing import Any
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request, Response
 
 from engine.api.hooks.auth_hook import AccessChangedError, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS
+from engine.api.hooks.email_hook import (
+    MailDeliveryError,
+    load_mail_config,
+    mail_transport_status,
+    send_password_reset_email,
+)
 from engine.api.hooks.github_oauth import public_oauth_providers
 from engine.api.schemas import (
     ApplyRouteAccessRequest,
@@ -13,6 +19,7 @@ from engine.api.schemas import (
     CreateApiTokenRequest,
     CreateRouteRequest,
     CreateUserRequest,
+    ForgotPasswordRequest,
     LoginRequest,
     RegisterRequest,
     SetAccessRequest,
@@ -36,6 +43,7 @@ def build_router(rt: Any) -> APIRouter:
         if rt.ADMIN_TOKEN and authorization and authorization.startswith("Bearer "):
             token_ok = authorization.removeprefix("Bearer ").strip() == rt.ADMIN_TOKEN
         enforced = bool(rt.REQUIRE_AUTH_ENV or rt.ADMIN_TOKEN or rt._is_remote_host(request))
+        mail_status = mail_transport_status()
         return {
             "auth_required": enforced,
             "token_enabled": bool(rt.ADMIN_TOKEN),
@@ -43,6 +51,8 @@ def build_router(rt: Any) -> APIRouter:
             "authenticated": user is not None,
             "user": user,
             "oauth_providers": public_oauth_providers(),
+            "password_reset_email_enabled": bool(mail_status["enabled"]),
+            "support_email": str(mail_status["support_email"]),
             "customer_chat_status": rt._customer_chat_status_payload(),
         }
 
@@ -132,6 +142,52 @@ def build_router(rt: Any) -> APIRouter:
         if not res["allowed"]:
             raise HTTPException(status_code=int(res.get("status", 401)), detail=res["reason"])
         return {"ok": True, **res, "email": user["email"] if user else None}
+
+    @router.post("/api/auth/forgot-password")
+    def auth_forgot_password(req: ForgotPasswordRequest, request: Request) -> dict[str, Any]:
+        """Self-service password reset request (rate-limited, anti-enumeration, 30-min single-use link)."""
+        client_ip = rt._client_ip_from_request(request)
+        raw_email = (req.email or "").strip().lower()
+        if "@" not in raw_email or "." not in raw_email.split("@", 1)[-1]:
+            raise HTTPException(status_code=400, detail="Enter a valid email address.")
+        if hasattr(rt, "_check_password_reset_rate_limit"):
+            rt._check_password_reset_rate_limit(client_ip, raw_email)
+
+        cfg = load_mail_config()
+        if not cfg.enabled:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"Automated password reset email is not enabled yet. "
+                    f"Sign in with GitHub or contact {cfg.support_email}."
+                ),
+            )
+
+        user = rt.auth_hook.get_active_user_by_email(raw_email)
+        if user is not None:
+            inv = rt.auth_hook.create_invite_token(int(user["id"]), ttl_seconds=1800)
+            proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip().lower()
+            host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "symoneural.com").split(",")[0].strip()
+            origin = cfg.public_base_url or f"{'https' if proto == 'https' else 'http'}://{host}"
+            reset_route = "/administration/" if user.get("role") in ("owner", "admin") else "/symonchat/"
+            reset_url = f"{origin}{reset_route}?setup={inv['token']}"
+            try:
+                send_password_reset_email(
+                    to_email=str(user["email"]),
+                    reset_url=reset_url,
+                    expires_minutes=30,
+                    cfg=cfg,
+                )
+            except MailDeliveryError as exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail=f"Could not deliver password reset email right now. Please try again or contact {cfg.support_email}.",
+                ) from exc
+
+        return {
+            "ok": True,
+            "message": "If an account exists for that email address, a password reset link has been sent. Check your inbox and spam folder.",
+        }
 
     @router.post("/api/auth/setup-password")
     def auth_setup_password(req: SetupPasswordRequest, request: Request) -> dict[str, Any]:
