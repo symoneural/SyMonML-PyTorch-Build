@@ -1,7 +1,12 @@
 #include "symon_cuda/vram_arena.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <vector>
+
+#if defined(__linux__)
+#include <fcntl.h>
+#endif
 
 namespace symon::cuda {
 
@@ -202,6 +207,173 @@ cudaError_t download_mxfp8_matrix(const DeviceMXFP8Matrix& dev, HostMXFP8Matrix*
         return err;
     }
     return cudaStreamSynchronize(stream);
+}
+
+cudaError_t load_mxfp8_file_to_device(const std::string& path,
+                                      VramPartitionArena& arena,
+                                      DeviceMXFP8Matrix* out,
+                                      cudaStream_t stream,
+                                      std::string* error_out) {
+    if (out == nullptr || path.empty()) {
+        if (error_out) *error_out = "invalid output pointer or empty path";
+        return cudaErrorInvalidValue;
+    }
+
+    FILE* fp = std::fopen(path.c_str(), "rb");
+    if (fp == nullptr) {
+        if (error_out) *error_out = "failed to open local SM8M file";
+        return cudaErrorFileNotFound;
+    }
+
+#if defined(__linux__)
+    const int fd = fileno(fp);
+    if (fd >= 0) {
+        (void)posix_fadvise(fd, 0, 0, POSIX_FADV_SEQUENTIAL | POSIX_FADV_WILLNEED);
+    }
+#endif
+
+    FileHeader hdr{};
+    if (std::fread(&hdr, sizeof(hdr), 1, fp) != 1) {
+        std::fclose(fp);
+        if (error_out) *error_out = "truncated MXFP8 header";
+        return cudaErrorInvalidValue;
+    }
+    if (hdr.magic != kFormatMagic || hdr.version != kFormatVersion) {
+        std::fclose(fp);
+        if (error_out) *error_out = "invalid MXFP8 magic or unsupported version";
+        return cudaErrorInvalidValue;
+    }
+    if (hdr.rows == 0 || hdr.cols == 0 || hdr.cols_pad != pad_k(hdr.cols)) {
+        std::fclose(fp);
+        if (error_out) *error_out = "corrupt matrix dimensions in MXFP8 header";
+        return cudaErrorInvalidValue;
+    }
+    const MatrixSpec spec{hdr.rows, hdr.cols, hdr.cols_pad, hdr.flags};
+    if (hdr.weights_bytes != spec.weights_bytes() || hdr.scales_bytes != spec.scales_bytes()) {
+        std::fclose(fp);
+        if (error_out) *error_out = "header byte lengths do not match dimensions";
+        return cudaErrorInvalidValue;
+    }
+    if ((hdr.weights_offset % kVramAlignBytes) != 0 || (hdr.scales_offset % kVramAlignBytes) != 0) {
+        std::fclose(fp);
+        if (error_out) *error_out = "unaligned section offsets in MXFP8 file";
+        return cudaErrorInvalidValue;
+    }
+
+    DeviceMXFP8Matrix dev{};
+    cudaError_t err = allocate_device_mxfp8(arena, spec, &dev, stream);
+    if (err != cudaSuccess) {
+        std::fclose(fp);
+        if (error_out) *error_out = "VRAM partition allocation failed";
+        return err;
+    }
+
+    // Bounded double-buffered pinned host staging (2 x <= 4 MiB) per CUDA Best Practices Guide §10.1.1-10.1.2.
+    constexpr size_t kMaxStageBytes = 4ull * kMiB;
+    const size_t max_section = std::max<size_t>(static_cast<size_t>(hdr.weights_bytes),
+                                                static_cast<size_t>(hdr.scales_bytes));
+    const size_t stage_bytes = std::max<size_t>(kVramAlignBytes, std::min<size_t>(kMaxStageBytes, max_section));
+
+    uint8_t* pinned[2] = {nullptr, nullptr};
+    cudaEvent_t done[2] = {nullptr, nullptr};
+    bool slot_busy[2] = {false, false};
+
+    auto cleanup = [&](bool free_dev) {
+        for (int i = 0; i < 2; ++i) {
+            if (done[i] != nullptr) {
+                if (slot_busy[i]) {
+                    cudaEventSynchronize(done[i]);
+                }
+                cudaEventDestroy(done[i]);
+            }
+            if (pinned[i] != nullptr) {
+                cudaFreeHost(pinned[i]);
+            }
+        }
+        if (free_dev) {
+            free_device_mxfp8(arena, &dev, stream);
+        }
+        std::fclose(fp);
+    };
+
+    for (int i = 0; i < 2; ++i) {
+        err = cudaHostAlloc(&pinned[i], stage_bytes, cudaHostAllocDefault);
+        if (err != cudaSuccess) {
+            cleanup(true);
+            if (error_out) *error_out = "cudaHostAlloc pinned staging allocation failed";
+            return err;
+        }
+        err = cudaEventCreateWithFlags(&done[i], cudaEventDisableTiming);
+        if (err != cudaSuccess) {
+            cleanup(true);
+            if (error_out) *error_out = "cudaEventCreateWithFlags failed";
+            return err;
+        }
+    }
+
+    uint32_t running_crc = 0xFFFFFFFFu;
+    int slot = 0;
+
+    auto stream_section = [&](uint64_t file_offset, size_t total_bytes, uint8_t* dst_dev) -> cudaError_t {
+        if (fseeko(fp, static_cast<off_t>(file_offset), SEEK_SET) != 0) {
+            if (error_out) *error_out = "fseeko failed on SM8M file";
+            return cudaErrorInvalidValue;
+        }
+        size_t copied = 0;
+        while (copied < total_bytes) {
+            if (slot_busy[slot]) {
+                cudaError_t we = cudaEventSynchronize(done[slot]);
+                if (we != cudaSuccess) return we;
+                slot_busy[slot] = false;
+            }
+            const size_t chunk = std::min<size_t>(stage_bytes, total_bytes - copied);
+            if (std::fread(pinned[slot], 1, chunk, fp) != chunk) {
+                if (error_out) *error_out = "truncated MXFP8 payload during pinned stream";
+                return cudaErrorInvalidValue;
+            }
+            running_crc = crc32_update_bytes(running_crc, pinned[slot], chunk);
+            cudaError_t ce = cudaMemcpyAsync(dst_dev + copied, pinned[slot], chunk,
+                                             cudaMemcpyHostToDevice, stream);
+            if (ce != cudaSuccess) return ce;
+            cudaError_t ee = cudaEventRecord(done[slot], stream);
+            if (ee != cudaSuccess) return ee;
+            slot_busy[slot] = true;
+            copied += chunk;
+            slot ^= 1;
+        }
+        return cudaSuccess;
+    };
+
+    err = stream_section(hdr.weights_offset, static_cast<size_t>(hdr.weights_bytes), dev.d_weights);
+    if (err != cudaSuccess) {
+        cleanup(true);
+        return err;
+    }
+    err = stream_section(hdr.scales_offset, static_cast<size_t>(hdr.scales_bytes), dev.d_scales);
+    if (err != cudaSuccess) {
+        cleanup(true);
+        return err;
+    }
+
+    err = cudaStreamSynchronize(stream);
+    if (err != cudaSuccess) {
+        cleanup(true);
+        if (error_out) *error_out = "cudaStreamSynchronize failed after pinned DMA";
+        return err;
+    }
+    slot_busy[0] = false;
+    slot_busy[1] = false;
+
+    const uint32_t actual_crc = ~running_crc;
+    if (actual_crc != hdr.crc32) {
+        cleanup(true);
+        if (error_out) *error_out = "MXFP8 CRC32 mismatch during pinned stream (VRAM rolled back)";
+        return cudaErrorInvalidValue;
+    }
+
+    cleanup(false);
+    *out = dev;
+    return cudaSuccess;
 }
 
 L2PersistenceCaps query_l2_persistence_caps(int device) {

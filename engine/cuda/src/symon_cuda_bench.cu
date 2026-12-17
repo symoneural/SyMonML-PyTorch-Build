@@ -226,6 +226,58 @@ bool test_mxfp8_codec_and_nan_tail(uint32_t rows, uint32_t cols, bool check_file
         CHECK_CUDA(cudaMemset(dev_mat.d_weights, 0, dev_mat.spec.weights_bytes()));
         CHECK_CUDA(cudaMemset(dev_mat.d_scales, 0, dev_mat.spec.scales_bytes()));
         CHECK_CUDA(upload_mxfp8_matrix(loaded, dev_mat));
+
+        // Verify double-buffered pinned-host streaming loader (CUDA Best Practices §10.1.1-10.1.2)
+        // including CRC32 rollback when a byte is tampered.
+        const std::string pinned_path = "/tmp/symon_mxfp8_pinned_verify.sm8m";
+        if (!save_mxfp8_file(pinned_path, saved, &io_err)) {
+            std::fprintf(stderr, "FAIL: save_mxfp8_file(pinned): %s\n", io_err.c_str());
+            return false;
+        }
+        cudaStream_t io_stream = nullptr;
+        CHECK_CUDA(cudaStreamCreate(&io_stream));
+        DeviceMXFP8Matrix streamed{};
+        cudaError_t lerr = load_mxfp8_file_to_device(pinned_path, arena, &streamed, io_stream, &io_err);
+        if (lerr != cudaSuccess || !streamed.valid()) {
+            std::fprintf(stderr, "FAIL: load_mxfp8_file_to_device failed: %s\n", io_err.c_str());
+            cudaStreamDestroy(io_stream);
+            std::filesystem::remove(pinned_path);
+            return false;
+        }
+        HostMXFP8Matrix streamed_back;
+        CHECK_CUDA(download_mxfp8_matrix(streamed, &streamed_back, io_stream));
+        free_device_mxfp8(arena, &streamed, io_stream);
+        if (streamed_back.weights != saved.weights || streamed_back.scales != saved.scales) {
+            std::fprintf(stderr, "FAIL: pinned streaming loader byte mismatch\n");
+            cudaStreamDestroy(io_stream);
+            std::filesystem::remove(pinned_path);
+            return false;
+        }
+        // Tamper 1 payload byte and verify CRC32 fails AND arena VRAM is cleanly rolled back.
+        const size_t used_before_bad = arena.used_bytes();
+        {
+            FILE* tfp = std::fopen(pinned_path.c_str(), "r+b");
+            if (tfp != nullptr) {
+                std::fseek(tfp, 128, SEEK_SET);
+                unsigned char b = 0;
+                if (std::fread(&b, 1, 1, tfp) == 1) {
+                    b ^= 0xFFu;
+                    std::fseek(tfp, 128, SEEK_SET);
+                    std::fwrite(&b, 1, 1, tfp);
+                }
+                std::fclose(tfp);
+            }
+        }
+        DeviceMXFP8Matrix bad_streamed{};
+        const cudaError_t bad_err =
+            load_mxfp8_file_to_device(pinned_path, arena, &bad_streamed, io_stream, &io_err);
+        cudaStreamDestroy(io_stream);
+        std::filesystem::remove(pinned_path);
+        if (bad_err == cudaSuccess || arena.used_bytes() != used_before_bad) {
+            std::fprintf(stderr, "FAIL: tampered pinned stream must fail CRC32 and rollback VRAM\n");
+            return false;
+        }
+        std::printf("[VERIFY] Pinned double-buffered SM8M loader: bit-exact H2D DMA + CRC32 rollback verified\n");
     }
 
     CHECK_CUDA(launch_gemv_mxfp8_f32(dev_mat.d_weights, dev_mat.d_scales, d_x, d_y, rows, cols));

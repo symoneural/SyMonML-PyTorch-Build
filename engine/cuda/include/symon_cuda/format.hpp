@@ -136,6 +136,8 @@ struct HostMXFP8Matrix {
     std::vector<uint8_t> scales;
 };
 
+uint32_t crc32_update_bytes(uint32_t running_crc, const uint8_t* data, size_t len);
+
 uint32_t compute_mxfp8_crc32(const uint8_t* weights, size_t weights_bytes,
                              const uint8_t* scales, size_t scales_bytes);
 

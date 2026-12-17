@@ -53,15 +53,18 @@ uint32_t crc32_update(uint32_t crc, const uint8_t* data, size_t len) {
 
 }  // namespace
 
+uint32_t crc32_update_bytes(uint32_t running_crc, const uint8_t* data, size_t len) {
+    if (data == nullptr || len == 0) {
+        return running_crc;
+    }
+    return crc32_update(running_crc, data, len);
+}
+
 uint32_t compute_mxfp8_crc32(const uint8_t* weights, size_t weights_bytes,
                              const uint8_t* scales, size_t scales_bytes) {
     uint32_t crc = 0xFFFFFFFFu;
-    if (weights != nullptr && weights_bytes > 0) {
-        crc = crc32_update(crc, weights, weights_bytes);
-    }
-    if (scales != nullptr && scales_bytes > 0) {
-        crc = crc32_update(crc, scales, scales_bytes);
-    }
+    crc = crc32_update_bytes(crc, weights, weights_bytes);
+    crc = crc32_update_bytes(crc, scales, scales_bytes);
     return ~crc;
 }
 

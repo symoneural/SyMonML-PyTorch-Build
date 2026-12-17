@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <unordered_map>
 
 #include <cuda_runtime.h>
@@ -101,6 +102,16 @@ cudaError_t upload_mxfp8_matrix(const HostMXFP8Matrix& host, DeviceMXFP8Matrix& 
 
 cudaError_t download_mxfp8_matrix(const DeviceMXFP8Matrix& dev, HostMXFP8Matrix* host,
                                   cudaStream_t stream = nullptr);
+
+// High-throughput double-buffered pinned-host streaming loader (CUDA Best Practices Guide §10.1.1-10.1.2).
+// Streams a checked-out local NVMe SM8M file directly into a VramPartitionArena using bounded 2 x 4 MiB
+// page-locked staging buffers, overlapping disk reads, Slice-by-4 CRC32 verification, and async PCIe H2D DMA.
+// On CRC32 mismatch or I/O error, automatically frees VRAM so corrupt weights never remain resident.
+cudaError_t load_mxfp8_file_to_device(const std::string& path,
+                                      VramPartitionArena& arena,
+                                      DeviceMXFP8Matrix* out,
+                                      cudaStream_t stream = nullptr,
+                                      std::string* error_out = nullptr);
 
 // Blackwell L2 cache persistence control (CUDA Programming Guide §4.15).
 // Pins small, repeatedly read activations/KV metadata in L2 while streaming large weight matrices.

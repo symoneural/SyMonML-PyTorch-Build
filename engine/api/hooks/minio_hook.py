@@ -14,9 +14,18 @@ from shared.storage.minio_cli import (  # noqa: E402
     MINIO_BUCKET,
     STACK_ROOT,
     TRAINING_ROOT,
+    download_object,
     find_mc,
     list_artifacts,
+    stat_object,
     sync_action,
+    upload_object,
+    validate_object_key,
+)
+from shared.storage.weight_checkout import (  # noqa: E402
+    WeightCheckoutManager,
+    WeightLease,
+    compute_file_sha256,
 )
 
 __all__ = [
@@ -24,7 +33,14 @@ __all__ = [
     "MINIO_BUCKET",
     "STACK_ROOT",
     "TRAINING_ROOT",
+    "WeightCheckoutManager",
+    "WeightLease",
+    "compute_file_sha256",
+    "download_object",
     "find_mc",
     "list_artifacts",
+    "stat_object",
     "sync_action",
+    "upload_object",
+    "validate_object_key",
 ]
