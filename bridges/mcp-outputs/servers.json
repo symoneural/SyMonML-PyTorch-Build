@@ -16,6 +16,15 @@
         "sse": "/mcp/sse"
       },
       "auth_boundary": "Owner/Admin gate via portal/flask_app.py when remote or SYMON_REQUIRE_AUTH=1"
+    },
+    {
+      "id": "symon-cuda-docs",
+      "name": "Symon CUDA 13.5 & NVIDIA Reference Docs MCP Server",
+      "direction": "output",
+      "runtime_dir": "bridges/mcp-outputs/symon-cuda-docs",
+      "transports": ["stdio"],
+      "read_only": true,
+      "auth_boundary": "Local engineering Class B stdio server strictly confined to local CUDA 13.5 docs and pinned nvidia-refs"
     }
   ]
 }

@@ -1,6 +1,12 @@
 {
   "_comment": "Internal SyMoNeuRaL Engineering Workspace MCP Config Template. Strictly isolated from customer-facing Open MCP (engine/api/hooks/open_mcp_gateway.py). Replace ${VAR} from protected local env before activating remote authenticated servers.",
   "mcpServers": {
+    "symon-cuda-docs": {
+      "command": "/home/google/SymonStack/bridges/mcp-outputs/symon-cuda-docs/run_mcp_stdio.sh",
+      "args": [],
+      "_auth_class": "B",
+      "_activation": "Offline read-only SQLite FTS5 CUDA 13.5 manuals & pinned NVIDIA reference trees search"
+    },
     "symon-git-ro": {
       "command": "uvx",
       "args": [
