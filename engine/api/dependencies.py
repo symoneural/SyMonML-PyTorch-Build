@@ -114,7 +114,7 @@ def resolve_chat_or_admin_caller(
 
 def client_ip_from_request(request: Request) -> str:
     direct = request.client.host if request.client else ""
-    if direct in ("127.0.0.1", "::1"):
+    if direct in ("", "127.0.0.1", "::1"):
         fwd = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
         if fwd:
             return fwd
@@ -138,10 +138,12 @@ def check_login_rate_limit(rt: Any, client_ip: str, email: str) -> None:
         _prune_window(acct_q, now, 300.0)
         _prune_window(ip_q, now, 300.0)
         if len(acct_q) >= 10 or len(ip_q) >= 30:
+            oldest = acct_q[0] if len(acct_q) >= 10 else ip_q[0]
+            wait_s = max(1, min(300, int(300.0 - (now - oldest)) + 1))
             raise HTTPException(
                 status_code=429,
-                detail="Too many failed sign-in attempts. Wait 5 minutes and try again.",
-                headers={"Retry-After": "300"},
+                detail=f"Too many failed sign-in attempts. Wait {wait_s} seconds and try again, or sign in with GitHub.",
+                headers={"Retry-After": str(wait_s)},
             )
 
 

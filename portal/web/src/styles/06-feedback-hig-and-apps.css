@@ -1302,3 +1302,72 @@
   gap: 6px;
   flex: 0 0 auto;
 }
+
+/* GitHub OAuth sign-in button & accessible Show/Hide password wrapper */
+.oauth-auth-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.btn-github {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong, rgba(236, 234, 228, 0.22));
+  background: var(--surface-2, #222220);
+  color: var(--fg-strong, #eceae4);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.btn-github:hover {
+  background: var(--surface-3, #2b2b28);
+  border-color: rgba(236, 234, 228, 0.38);
+}
+.oauth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--fg-tertiary, #8d8a82);
+}
+.oauth-divider::before,
+.oauth-divider::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--hairline, rgba(236, 234, 228, 0.12));
+}
+.pw-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.pw-input-wrap input {
+  width: 100%;
+  padding-right: 60px;
+}
+.pw-toggle-btn {
+  position: absolute;
+  right: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-secondary, #b7b4ac);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.pw-toggle-btn:hover {
+  color: var(--fg-strong, #eceae4);
+  background: rgba(236, 234, 228, 0.08);
+}

@@ -14,6 +14,23 @@ public struct LoginPayload: Codable, Sendable {
     public let password: String
 }
 
+public struct OAuthExchangePayload: Codable, Sendable {
+    public let code: String
+}
+
+public struct OAuthProviderInfo: Codable, Sendable, Equatable {
+    public let enabled: Bool
+    public let label: String?
+    public let startUrl: String?
+    public let callbackPath: String?
+
+    enum CodingKeys: String, CodingKey {
+        case enabled, label
+        case startUrl = "start_url"
+        case callbackPath = "callback_path"
+    }
+}
+
 public struct LoginResponse: Codable, Sendable {
     public let ok: Bool
     public let user: AuthUserSummary?
@@ -24,6 +41,12 @@ public struct AuthStatusResponse: Codable, Sendable {
     public let authorized: Bool?
     public let authenticated: Bool?
     public let user: AuthUserSummary?
+    public let oauthProviders: [String: OAuthProviderInfo]?
+
+    enum CodingKeys: String, CodingKey {
+        case authorized, authenticated, user
+        case oauthProviders = "oauth_providers"
+    }
 }
 
 public struct AdminTokenMintResponse: Codable, Sendable {

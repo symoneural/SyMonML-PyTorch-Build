@@ -1,25 +1,17 @@
-# Swarms AI Agent API, SymonOAuth Zero-Disk Runtime & Antigravity IDE MCP
+# Swarms AI Agent API & Antigravity IDE MCP
 
-SymonStack integrates the **Swarms Python SDK** (`swarms`) backed by **OpenAI/ChatGPT** and **Neon Postgres** persistence directly into the existing headless FastAPI engine (`engine/api/app.py`), paired with:
-1. **`SymonOAuth` Custom Zero-Persistence Runtime** (`shared/auth/symonoauth.py`) — interactive credential entry -> live authentication -> immediate in-memory credential shredding, with zero secrets saved on disk or in KWallet, plus a reversible KDE Plasma 6 **KRunner replacement**.
-2. **Antigravity IDE stdio MCP Server** (`bridges/mcp-outputs/swarms-mcp/`) — exposes `run_swarms_agent` and `get_swarms_run` by forwarding authenticated requests directly to `/api/swarms/runs` without duplicating business logic or storing tokens in `mcp_config.json`.
+SymonStack integrates the **Swarms Python SDK** (`swarms`) backed by **OpenAI/ChatGPT** and **Neon Postgres** persistence directly into the existing headless FastAPI engine (`engine/api/app.py`), paired with the **Antigravity IDE stdio MCP Server** (`bridges/mcp-outputs/swarms-mcp/`) exposing `run_swarms_agent` and `get_swarms_run` over authenticated HTTP to `/api/swarms/runs`.
+
+> *Note:* The legacy custom `SymonOAuth` runtime (`shared/auth/symonoauth.py`) was retired on `2026-12-16` in favor of standard runtime environment injection (`~/.config/symon/` `0600` files) and standard **GitHub OAuth 2.0** (`docs/auth/GITHUB-OAUTH.md`).
 
 ## Architecture
 
 ```text
-Operator code using `shared/auth/symonoauth.py` (`SymonOAuthBroker`)
-  └─ Enters credentials (zero echo, zero KWallet, zero disk)
-       └─ Authenticates live -> IMMEDIATELY shreds raw password buffer (ctypes.memset)
-            └─ Serves short-lived RAM-only session over:
-                 • tmpfs AF_UNIX socket (`$XDG_RUNTIME_DIR/symonoauth-<uid>/broker.sock`, 0600, SO_PEERCRED)
-                 • OR one-shot anonymous pipe FD (`SYMONOAUTH_FD`, closed & scrubbed on read)
-                 • Auto-shreds & revokes (`/api/auth/logout`) on TTL expiry or Shred
-
-Antigravity IDE / agy CLI (stdio MCP — ZERO tokens in mcp_config.json)
+Antigravity IDE / agy CLI (stdio MCP)
   └─ bridges/mcp-outputs/swarms-mcp/server.py
        ├─ tool: run_swarms_agent  ──► POST /api/swarms/runs
        └─ tool: get_swarms_run    ──► GET  /api/swarms/runs/{run_id}
-                                            │  (RAM-only SymonOAuth session cookie or Bearer token)
+                                            │  (SYMON_API_TOKEN / SYMON_ADMIN_TOKEN / session cookie)
                                             ▼
 SymonStack Portal (:8000, Flask proxy) ──► FastAPI Engine (`engine/api/app.py`)
                                             └─ engine/api/routes/swarms.py
@@ -30,22 +22,9 @@ SymonStack Portal (:8000, Flask proxy) ──► FastAPI Engine (`engine/api/app
 
 ---
 
-## 1. Zero-Disk SymonOAuth Custom Runtime
+## 1. Environment Variables (Runtime Only — Never Committed)
 
-### Security Model & Honest Boundary
-- **Zero files on disk:** No `.env` files, no KWallet entries, no command history, and no static tokens in `~/.gemini/config/mcp_config.json`.
-- **Linux memory hardening:** `harden_process_memory()` disables core dumps (`RLIMIT_CORE = (0, 0)`) and sets `prctl(PR_SET_DUMPABLE, 0)` to block core dumps and non-root `ptrace` inspection.
-- **Immediate shred + active revocation:** Raw login passwords are zeroized in place (`ctypes.memset` on `SecretBuffer` `bytearray` + `gc.collect()`) immediately inside `authenticate_symon_session()`. On TTL expiry, `Ctrl+C`, or **Shred & Revoke Now**, the runtime calls `POST /api/auth/logout`, wipes every `SecretBuffer` in RAM, and unlinks the `tmpfs` socket.
-- **CPython honesty note:** Short-lived immutable Python `str` objects created while passing a value into third-party libraries (`swarms`, `psycopg`, `urllib`) remain on the Python heap until garbage-collected; `PR_SET_DUMPABLE=0`, `RLIMIT_CORE=0`, tight scopes, `ctypes.memset` on owned buffers, `gc.collect()`, and server-side session revocation minimize RAM exposure and ensure zero disk persistence.
-
-### Interfaces
-The desktop overlay, the KRunner replacement and the `scripts/symonoauth.py` CLI were removed on 2026-12-16. The runtime is the library `shared/auth/symonoauth.py`: `authenticate_symon_session()`, `SymonOAuthBroker` (tmpfs AF_UNIX socket, 0600, SO_PEERCRED), `broker_status()`, `broker_get_secret()`, `broker_shred()`, and `write_payload_pipe()` for one-shot `SYMONOAUTH_FD` handoff.
-
----
-
-## 2. Environment Variables (Injected in RAM Only)
-
-Reference [`.env.example`](../.env.example). Non-secret tuning parameters may live in service config; secret values (`DATABASE_URL`, `OPENAI_API_KEY`, `SYMON_SESSION_COOKIE`, `SYMON_API_TOKEN`) should be injected strictly in RAM via SymonOAuth:
+Reference [`.env.example`](../.env.example). Keep secrets strictly outside Git:
 
 | Variable | Secret? | Default | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -56,7 +35,7 @@ Reference [`.env.example`](../.env.example). Non-secret tuning parameters may li
 | `SWARMS_MAX_CONCURRENT_RUNS` | No | `4` | Max concurrent worker-thread agent executions (`1`–`32`). |
 | `SYMON_API_URL` | No | `http://127.0.0.1:9100` | Base URL (`http://127.0.0.1:8000` via Portal proxy in default `stdio` mode, or `http://127.0.0.1:9100` in `http` mode). |
 | `SWARMS_MCP_TIMEOUT_SEC` | No | `120` | HTTP request timeout in seconds for MCP API calls (`5`–`600`). |
-| `SYMON_SESSION_COOKIE` / `SYMON_API_TOKEN` | **Yes** | — | Resolved dynamically from the active SymonOAuth RAM broker or one-shot `SYMONOAUTH_FD` pipe (no static token needed in `mcp_config.json`). |
+| `SYMON_SESSION_COOKIE` / `SYMON_API_TOKEN` | **Yes** | — | Runtime environment secret for authenticated `/api/swarms/runs` calls. |
 
 ---
 
@@ -79,7 +58,7 @@ Both routes require authentication via SymonStack session cookie (`symon_session
 
 ## 5. Antigravity IDE MCP Configuration (Zero Static Secrets)
 
-Add `symon-swarms` to **`~/.gemini/config/mcp_config.json`** with **no secrets in the file** — authentication is pulled dynamically from your live RAM-only SymonOAuth session:
+Add `symon-swarms` to **`~/.gemini/config/mcp_config.json`** and supply auth strictly via runtime environment:
 
 ```json
 {
@@ -105,6 +84,6 @@ Add `symon-swarms` to **`~/.gemini/config/mcp_config.json`** with **no secrets i
 ## 6. Verification
 
 ```bash
-.venv/bin/python -m unittest -v tests/test_symonoauth_runtime.py tests/test_swarms_agent_integration.py
+.venv/bin/python -m unittest -v tests/test_swarms_agent_integration.py
 .venv/bin/python bridges/mcp-outputs/verify_outputs.py
 ```

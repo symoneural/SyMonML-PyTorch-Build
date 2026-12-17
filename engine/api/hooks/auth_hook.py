@@ -207,20 +207,42 @@ class AuthAccessHook:
             if not verify_password(password, row["password_hash"]):
                 raise PermissionError("Invalid email or password.")
 
-            raw_token = secrets.token_urlsafe(32)
-            tok_hash = _sha256_hex(raw_token)
-            now_iso = datetime.now(timezone.utc).isoformat()
-            expires_at = time.time() + SESSION_TTL_SECONDS
-            conn.execute(
-                """
-                INSERT INTO sessions (token_hash, user_id, created_utc, expires_at, user_agent, ip_addr)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (tok_hash, row["id"], now_iso, expires_at, user_agent[:200], ip_addr[:64]),
-            )
-            conn.commit()
-            user = self._format_user(conn, row)
-            return raw_token, user
+            return self._insert_session_in_tx(conn, row, user_agent=user_agent, ip_addr=ip_addr)
+
+    def _insert_session_in_tx(
+        self,
+        conn: sqlite3.Connection,
+        user_row: sqlite3.Row,
+        *,
+        user_agent: str = "",
+        ip_addr: str = "",
+    ) -> tuple[str, dict[str, Any]]:
+        raw_token = secrets.token_urlsafe(32)
+        tok_hash = _sha256_hex(raw_token)
+        now_iso = datetime.now(timezone.utc).isoformat()
+        expires_at = time.time() + SESSION_TTL_SECONDS
+        conn.execute(
+            """
+            INSERT INTO sessions (token_hash, user_id, created_utc, expires_at, user_agent, ip_addr)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (tok_hash, user_row["id"], now_iso, expires_at, user_agent[:200], ip_addr[:64]),
+        )
+        return raw_token, self._format_user(conn, user_row)
+
+    def create_session_for_user(
+        self,
+        user_id: int,
+        *,
+        user_agent: str = "",
+        ip_addr: str = "",
+    ) -> tuple[str, dict[str, Any]]:
+        """Mint a 7-day session cookie token for an already-verified active user (e.g. OAuth login)."""
+        with self._tx() as conn:
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (int(user_id),)).fetchone()
+            if not row or not row["active"]:
+                raise PermissionError("Account is disabled or does not exist.")
+            return self._insert_session_in_tx(conn, row, user_agent=user_agent, ip_addr=ip_addr)
 
     def get_session_user(self, raw_token: str | None) -> dict[str, Any] | None:
         if not raw_token:
@@ -613,12 +635,20 @@ class AuthAccessHook:
                 "SELECT route_id FROM user_route_access WHERE user_id = ?", (row["id"],)
             ).fetchall()
         ]
+        oauth_providers = [
+            str(r["provider"])
+            for r in conn.execute(
+                "SELECT DISTINCT provider FROM oauth_identities WHERE user_id = ? ORDER BY provider ASC",
+                (row["id"],),
+            ).fetchall()
+        ]
         return {
             "id": row["id"],
             "email": row["email"],
             "role": row["role"],
             "active": bool(row["active"]),
             "has_password": bool(row["password_hash"]),
+            "oauth_providers": oauth_providers,
             "created_utc": row["created_utc"],
             "password_updated_utc": row["password_updated_utc"],
             "route_ids": explicit_ids,

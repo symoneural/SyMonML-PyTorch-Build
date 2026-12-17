@@ -23,6 +23,7 @@ import {
 } from "../nav/destinations.js";
 import { reqJson } from "../utils/api.js";
 import OpenMcpAdminSection from "../components/OpenMcpAdminSection.jsx";
+import { GitHubOAuthButton, PasswordInput } from "../components/AuthOAuthControls.jsx";
 
 const TAB_TITLES = {
   settings: "Settings",
@@ -888,55 +889,67 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
 
               {setupMsg.text && <div className={`notice ${setupMsg.kind}`} style={{ marginBottom: 12 }}>{setupMsg.text}</div>}
               {authMode === "signin" ? (
-                <form onSubmit={handleLogin}>
-                  <label className="field">
-                    <span>Email</span>
-                    <input
-                      name="email"
-                      type="email"
-                      autoComplete="username"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      placeholder="gmcdonald@symoneural.com"
-                      required
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Password</span>
-                    <input name="password" type="password" autoComplete="current-password" required />
-                  </label>
-                  <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
-                    Sign In
-                  </button>
-                </form>
+                <>
+                  <GitHubOAuthButton
+                    nextPath={nextPath || "/administration/"}
+                    onOAuthError={(msg) => setLoginMsg({ text: msg, kind: "err" })}
+                  />
+                  <form onSubmit={handleLogin}>
+                    <label className="field">
+                      <span>Email</span>
+                      <input
+                        name="email"
+                        type="email"
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        placeholder="gmcdonald@symoneural.com"
+                        required
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Password</span>
+                      <PasswordInput name="password" autoComplete="current-password" required />
+                    </label>
+                    <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
+                      Sign In
+                    </button>
+                  </form>
+                </>
               ) : (
-                <form onSubmit={handleRegister}>
-                  <label className="field">
-                    <span>Work Email</span>
-                    <input
-                      name="email"
-                      type="email"
-                      autoComplete="email"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      placeholder="ben@symoneural.com"
-                      required
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Password (min 8 characters)</span>
-                    <input name="password" type="password" minLength={8} autoComplete="new-password" required />
-                  </label>
-                  <label className="field">
-                    <span>Confirm Password</span>
-                    <input name="password2" type="password" minLength={8} autoComplete="new-password" required />
-                  </label>
-                  <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
-                    Create Account &amp; Request Access
-                  </button>
-                </form>
+                <>
+                  <GitHubOAuthButton
+                    nextPath={nextPath || "/administration/"}
+                    onOAuthError={(msg) => setLoginMsg({ text: msg, kind: "err" })}
+                  />
+                  <form onSubmit={handleRegister}>
+                    <label className="field">
+                      <span>Work Email</span>
+                      <input
+                        name="email"
+                        type="email"
+                        autoComplete="email"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        placeholder="ben@symoneural.com"
+                        required
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Password (min 8 characters)</span>
+                      <PasswordInput name="password" minLength={8} autoComplete="new-password" required />
+                    </label>
+                    <label className="field">
+                      <span>Confirm Password</span>
+                      <PasswordInput name="password2" minLength={8} autoComplete="new-password" required />
+                    </label>
+                    <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
+                      Create Account &amp; Request Access
+                    </button>
+                  </form>
+                </>
               )}
               {loginMsg.text && <div className={`notice ${loginMsg.kind}`}>{loginMsg.text}</div>}
             </div>

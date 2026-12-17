@@ -6,6 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request, Response
 
 from engine.api.hooks.auth_hook import AccessChangedError, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS
+from engine.api.hooks.github_oauth import public_oauth_providers
 from engine.api.schemas import (
     ApplyRouteAccessRequest,
     ChangePasswordRequest,
@@ -41,6 +42,7 @@ def build_router(rt: Any) -> APIRouter:
             "authorized": bool(user is not None or token_ok or not enforced),
             "authenticated": user is not None,
             "user": user,
+            "oauth_providers": public_oauth_providers(),
             "customer_chat_status": rt._customer_chat_status_payload(),
         }
 
@@ -132,9 +134,11 @@ def build_router(rt: Any) -> APIRouter:
         return {"ok": True, **res, "email": user["email"] if user else None}
 
     @router.post("/api/auth/setup-password")
-    def auth_setup_password(req: SetupPasswordRequest) -> dict[str, Any]:
+    def auth_setup_password(req: SetupPasswordRequest, request: Request) -> dict[str, Any]:
         try:
             res = rt.auth_hook.consume_invite_and_set_password(req.token, req.new_password)
+            if res.get("email"):
+                rt._record_login_result(rt._client_ip_from_request(request), str(res["email"]), success=True)
             return {"ok": True, **res}
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

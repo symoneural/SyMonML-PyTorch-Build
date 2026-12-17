@@ -105,7 +105,7 @@ final class SymonKitTests: XCTestCase {
     }
 
     @MainActor
-    func testChatModelResetAndMessageShape() {
+    func testChatModelResetAndMessageShape() async {
         let msg = Message(role: .assistant, text: "hello", streaming: true)
         XCTAssertEqual(msg.text, "hello")
         XCTAssertTrue(msg.streaming)
@@ -615,5 +615,50 @@ final class SymonKitTests: XCTestCase {
         } catch SymonClientError.invalidEndpoint {
             // expected
         }
+    }
+
+    func testGitHubOAuthStatusDecodingAndStartURLBuilder() async throws {
+        let sample = """
+        {
+          "authorized": false,
+          "authenticated": false,
+          "oauth_providers": {
+            "github": {
+              "enabled": true,
+              "label": "GitHub",
+              "start_url": "/api/auth/github/start",
+              "callback_path": "/api/auth/github/callback"
+            }
+          }
+        }
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(AuthStatusResponse.self, from: sample)
+        XCTAssertEqual(decoded.oauthProviders?["github"]?.enabled, true)
+        XCTAssertEqual(decoded.oauthProviders?["github"]?.startUrl, "/api/auth/github/start")
+        XCTAssertEqual(decoded.oauthProviders?["github"]?.callbackPath, "/api/auth/github/callback")
+
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [MockSymonURLProtocol.self]
+        let mockSession = URLSession(configuration: cfg)
+        let client = SymonAPIClient(baseURL: SymonEndpoints.publicPortalBaseURL, session: mockSession)
+        let startURL = try XCTUnwrap(client.githubOAuthStartURL(mobileRedirect: "symoncontrol://oauth/callback"))
+        let comps = try XCTUnwrap(URLComponents(url: startURL, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(comps.path, "/api/auth/github/start")
+        let items = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        XCTAssertEqual(items["mobile_redirect"], "symoncontrol://oauth/callback")
+        XCTAssertEqual(items["next"], "/administration/")
+
+        MockSymonURLProtocol.handler = { req in
+            XCTAssertEqual(req.httpMethod, "POST")
+            XCTAssertEqual(req.url?.path, "/api/auth/oauth/exchange")
+            let json = #"{"ok":true,"user":{"id":1,"email":"gmcdonald@symoneural.com","role":"owner","active":true},"redirect":"/administration/"}"#
+            return (200, Data(json.utf8))
+        }
+        defer { MockSymonURLProtocol.handler = nil }
+
+        let exchanged = try await client.exchangeOAuthCode("code_single_use_test_123456")
+        XCTAssertTrue(exchanged.ok)
+        XCTAssertEqual(exchanged.user?.email, "gmcdonald@symoneural.com")
+        XCTAssertEqual(exchanged.user?.role, "owner")
     }
 }

@@ -76,6 +76,7 @@ from engine.api.routes import (
     custom_mcp,
     dot_and_ide,
     mcp_and_inputs,
+    oauth,
     swarms,
     system_and_models,
     training_and_ops,
@@ -286,6 +287,7 @@ def _dot_infer(messages: list[dict[str, str]], max_tokens: int) -> dict[str, Any
 
 app.include_router(apps.build_router(_RUNTIME))
 app.include_router(auth_and_access.build_router(_RUNTIME))
+app.include_router(oauth.build_router(_RUNTIME))
 app.include_router(app_portal.build_router(_RUNTIME))
 app.include_router(build_app_gateway_router(_RUNTIME))
 app.include_router(billing_and_feedback.build_router(_RUNTIME))

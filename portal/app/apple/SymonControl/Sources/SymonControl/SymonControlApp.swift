@@ -141,19 +141,40 @@ public final class SymonControlStore {
         do {
             let client = try makeClient()
             let loginRes = try await client.login(email: email.trimmingCharacters(in: .whitespacesAndNewlines), password: password)
-            authUser = loginRes.user
-            if let user = loginRes.user, user.role == "owner" || user.role == "admin" {
-                if let minted = try? await client.mintAdminToken(label: "SymonControl iPhone") {
-                    bearerToken = minted.token.token
-                }
-            }
-            statusMessage = "Connected as \(loginRes.user?.email ?? "admin")"
-            await refreshAll()
-            return true
+            return await finishOwnerSignIn(client: client, loginRes: loginRes)
         } catch {
             errorText = "Sign-in failed: \(error)"
             return false
         }
+    }
+
+    public func githubOAuthStartURL() -> URL? {
+        try? makeClient().githubOAuthStartURL(mobileRedirect: "symoncontrol://oauth/callback")
+    }
+
+    public func signInWithOAuthCode(_ code: String) async -> Bool {
+        errorText = nil
+        statusMessage = nil
+        do {
+            let client = try makeClient()
+            let loginRes = try await client.exchangeOAuthCode(code)
+            return await finishOwnerSignIn(client: client, loginRes: loginRes)
+        } catch {
+            errorText = "GitHub sign-in failed: \(error)"
+            return false
+        }
+    }
+
+    private func finishOwnerSignIn(client: SymonAPIClient, loginRes: LoginResponse) async -> Bool {
+        authUser = loginRes.user
+        if let user = loginRes.user, user.role == "owner" || user.role == "admin" {
+            if let minted = try? await client.mintAdminToken(label: "SymonControl iPhone") {
+                bearerToken = minted.token.token
+            }
+        }
+        statusMessage = "Connected as \(loginRes.user?.email ?? "admin")"
+        await refreshAll()
+        return true
     }
 
     public func toggleCustomerChat(_ enabled: Bool) async {

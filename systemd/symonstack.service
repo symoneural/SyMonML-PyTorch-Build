@@ -8,6 +8,7 @@ Type=simple
 WorkingDirectory=/home/google/SymonStack
 EnvironmentFile=-%h/.config/symon/stripe.env
 EnvironmentFile=-%h/.config/symon/internal.env
+EnvironmentFile=-%h/.config/symon/github_oauth.env
 Environment=PATH=/home/google/SymonStack/.venv/bin:/home/google/.local/bin:/home/google/go/bin:/usr/local/bin:/usr/bin:/bin
 Environment=PYTHONUNBUFFERED=1
 Environment=SYMON_REQUIRE_AUTH=1

@@ -19,8 +19,6 @@ _STACK_ROOT = str(Path(__file__).resolve().parents[3])
 if _STACK_ROOT not in sys.path:
     sys.path.insert(0, _STACK_ROOT)
 
-from shared.auth.symonoauth import get_runtime_secret
-
 DEFAULT_API_URL = "http://127.0.0.1:9100"
 DEFAULT_TIMEOUT_SEC = 120.0
 
@@ -39,23 +37,23 @@ def resolve_api_url(explicit_url: str | None = None) -> str:
 
 
 def resolve_auth_headers(explicit_token: str | None = None) -> dict[str, str]:
-    """Resolve auth headers strictly from RAM (SymonOAuth broker/FD) or process env."""
+    """Resolve auth headers from explicit token or process environment."""
     if explicit_token is not None:
         tok = explicit_token.strip()
         if not tok:
             raise SwarmsApiClientError("Authentication token is empty.")
         return {"Authorization": f"Bearer {tok}"}
 
-    bearer = get_runtime_secret("SYMON_API_TOKEN") or get_runtime_secret("SYMON_ADMIN_TOKEN")
+    bearer = (os.environ.get("SYMON_API_TOKEN") or os.environ.get("SYMON_ADMIN_TOKEN") or "").strip()
     if bearer:
         return {"Authorization": f"Bearer {bearer}"}
 
-    session_cookie = get_runtime_secret("SYMON_SESSION_COOKIE")
+    session_cookie = (os.environ.get("SYMON_SESSION_COOKIE") or "").strip()
     if session_cookie:
         return {"Cookie": f"symon_session={session_cookie}"}
 
     raise SwarmsApiClientError(
-        "No active SymonOAuth session. Start a SymonOAuth broker session (shared/auth/symonoauth.py) first."
+        "No API token or session cookie configured. Set SYMON_API_TOKEN or SYMON_ADMIN_TOKEN in the runtime environment."
     )
 
 

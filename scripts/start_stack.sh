@@ -29,6 +29,13 @@ if [[ -z "${SYMON_ADMIN_TOKEN:-}" ]] && [[ -r "${INTERNAL_ENV}" ]]; then
     source "${INTERNAL_ENV}"
     set +a
 fi
+GITHUB_OAUTH_ENV="${HOME}/.config/symon/github_oauth.env"
+if [[ -z "${SYMON_GITHUB_OAUTH_CLIENT_ID:-}" ]] && [[ -r "${GITHUB_OAUTH_ENV}" ]]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "${GITHUB_OAUTH_ENV}"
+    set +a
+fi
 export SYMON_REQUIRE_AUTH="${SYMON_REQUIRE_AUTH:-1}"
 
 PY="${STACK_ROOT}/.venv/bin/python"

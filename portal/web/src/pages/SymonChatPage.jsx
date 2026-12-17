@@ -35,6 +35,7 @@ import { handleLinkClick, isAdminOnlyPath, isAdminUser, NAV_EVENT, navigateTo, s
 import { formatApiError, reqJson } from "../utils/api.js";
 import { WELCOME_MESSAGE, deriveChatUiState } from "../utils/chatStatus.js";
 import { ChatAccountModal, ChatSettingsModal } from "../components/ChatModals.jsx";
+import { GitHubOAuthButton, PasswordInput } from "../components/AuthOAuthControls.jsx";
 import {
   PRIVACY_BADGE_LABELS,
   exportConversationMarkdown,
@@ -1745,50 +1746,55 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                 </div>
 
                 {authMode === "signin" ? (
-                  <form id="sc-signin-form" onSubmit={handleSignIn}>
-                    <label className="field">
-                      <span>Email</span>
-                      <input
-                        id="sc-in-email"
-                        name="email"
-                        type="email"
-                        autoComplete="username"
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        spellCheck={false}
-                        placeholder="you@example.com"
-                        required
-                        value={inEmail}
-                        onChange={(e) => setInEmail(e.target.value)}
-                      />
-                    </label>
-                    <label className="field">
-                      <span>Password</span>
-                      <input
-                        id="sc-in-pw"
-                        name="password"
-                        type="password"
-                        autoComplete="current-password"
-                        required
-                        value={inPw}
-                        onChange={(e) => setInPw(e.target.value)}
-                      />
-                    </label>
-                    <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
-                      Continue to SymonChat
-                    </button>
-                    <button
-                      id="btn-auth-recover-open"
-                      type="button"
-                      className="auth-recover-link"
-                      onClick={() => {
-                        setAuthMode("recover");
-                        setAuthMsg({ text: "", kind: "" });
-                      }}
-                    >
-                      Have a setup or password-reset token?
-                    </button>
-                  </form>
+                  <>
+                    <GitHubOAuthButton
+                      nextPath={nextParam || "/symonchat/"}
+                      onOAuthError={(msg) => setAuthMsg({ text: msg, kind: "err" })}
+                    />
+                    <form id="sc-signin-form" onSubmit={handleSignIn}>
+                      <label className="field">
+                        <span>Email</span>
+                        <input
+                          id="sc-in-email"
+                          name="email"
+                          type="email"
+                          autoComplete="username"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          placeholder="you@example.com"
+                          required
+                          value={inEmail}
+                          onChange={(e) => setInEmail(e.target.value)}
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Password</span>
+                        <PasswordInput
+                          id="sc-in-pw"
+                          name="password"
+                          autoComplete="current-password"
+                          required
+                          value={inPw}
+                          onChange={(e) => setInPw(e.target.value)}
+                        />
+                      </label>
+                      <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 44 }}>
+                        Continue to SymonChat
+                      </button>
+                      <button
+                        id="btn-auth-recover-open"
+                        type="button"
+                        className="auth-recover-link"
+                        onClick={() => {
+                          setAuthMode("recover");
+                          setAuthMsg({ text: "", kind: "" });
+                        }}
+                      >
+                        Have a setup or password-reset token?
+                      </button>
+                    </form>
+                  </>
                 ) : authMode === "recover" ? (
                   <form id="sc-recover-form" onSubmit={handleRecoverSetup}>
                     <label className="field">
@@ -1808,10 +1814,9 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                     </label>
                     <label className="field">
                       <span>New Password (min 8 characters)</span>
-                      <input
+                      <PasswordInput
                         id="sc-rec-pw1"
                         name="new_password"
-                        type="password"
                         minLength={8}
                         autoComplete="new-password"
                         required
@@ -1821,10 +1826,9 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                     </label>
                     <label className="field">
                       <span>Confirm Password</span>
-                      <input
+                      <PasswordInput
                         id="sc-rec-pw2"
                         name="new_password2"
-                        type="password"
                         minLength={8}
                         autoComplete="new-password"
                         required
@@ -1850,63 +1854,67 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                     </button>
                   </form>
                 ) : (
-                  <form id="sc-signup-form" onSubmit={handleSignUp}>
-                    <label className="field">
-                      <span>Email</span>
-                      <input
-                        id="sc-up-email"
-                        name="email"
-                        type="email"
-                        autoComplete="email"
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        spellCheck={false}
-                        placeholder="you@example.com"
-                        required
-                        value={upEmail}
-                        onChange={(e) => setUpEmail(e.target.value)}
-                      />
-                    </label>
-                    <label className="field">
-                      <span>Password (min 8 characters)</span>
-                      <input
-                        id="sc-up-pw1"
-                        name="password"
-                        type="password"
-                        minLength={8}
-                        autoComplete="new-password"
-                        required
-                        value={upPw1}
-                        onChange={(e) => setUpPw1(e.target.value)}
-                      />
-                    </label>
-                    <label className="field">
-                      <span>Confirm Password</span>
-                      <input
-                        id="sc-up-pw2"
-                        name="password2"
-                        type="password"
-                        minLength={8}
-                        autoComplete="new-password"
-                        required
-                        value={upPw2}
-                        onChange={(e) => setUpPw2(e.target.value)}
-                      />
-                    </label>
-                    <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 42 }}>
-                      Create Account
-                    </button>
-                    <p className="auth-note">
-                      Prepaid token packs start at $9 via Stripe Checkout. Accounts activate immediately without email verification. By creating an account you agree to our{" "}
-                      <a href="/terms/" onClick={(e) => handleLinkClick(e, "/terms/", true)}>
-                        Terms
-                      </a>{" "}
-                      and{" "}
-                      <a href="/privacy/" onClick={(e) => handleLinkClick(e, "/privacy/", true)}>
-                        Privacy Policy
-                      </a>.
-                    </p>
-                  </form>
+                  <>
+                    <GitHubOAuthButton
+                      nextPath={nextParam || "/symonchat/"}
+                      onOAuthError={(msg) => setAuthMsg({ text: msg, kind: "err" })}
+                    />
+                    <form id="sc-signup-form" onSubmit={handleSignUp}>
+                      <label className="field">
+                        <span>Email</span>
+                        <input
+                          id="sc-up-email"
+                          name="email"
+                          type="email"
+                          autoComplete="email"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          placeholder="you@example.com"
+                          required
+                          value={upEmail}
+                          onChange={(e) => setUpEmail(e.target.value)}
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Password (min 8 characters)</span>
+                        <PasswordInput
+                          id="sc-up-pw1"
+                          name="password"
+                          minLength={8}
+                          autoComplete="new-password"
+                          required
+                          value={upPw1}
+                          onChange={(e) => setUpPw1(e.target.value)}
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Confirm Password</span>
+                        <PasswordInput
+                          id="sc-up-pw2"
+                          name="password2"
+                          minLength={8}
+                          autoComplete="new-password"
+                          required
+                          value={upPw2}
+                          onChange={(e) => setUpPw2(e.target.value)}
+                        />
+                      </label>
+                      <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 42 }}>
+                        Create Account
+                      </button>
+                      <p className="auth-note">
+                        Prepaid token packs start at $9 via Stripe Checkout. Accounts activate immediately without email verification. By creating an account you agree to our{" "}
+                        <a href="/terms/" onClick={(e) => handleLinkClick(e, "/terms/", true)}>
+                          Terms
+                        </a>{" "}
+                        and{" "}
+                        <a href="/privacy/" onClick={(e) => handleLinkClick(e, "/privacy/", true)}>
+                          Privacy Policy
+                        </a>.
+                      </p>
+                    </form>
+                  </>
                 )}
 
                 {authMsg.text && (

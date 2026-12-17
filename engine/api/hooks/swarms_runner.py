@@ -19,7 +19,6 @@ from collections.abc import Callable
 from typing import Any
 
 from engine.api.hooks.swarms_store import SwarmsRunStore
-from shared.auth.symonoauth import get_runtime_secret
 
 logger = logging.getLogger("symon.swarms.runner")
 
@@ -56,8 +55,8 @@ def resolve_openai_model() -> str:
 
 
 def resolve_openai_api_key() -> str:
-    """Resolve the server-side OpenAI API key from SymonOAuth RAM runtime or process env."""
-    api_key = get_runtime_secret("OPENAI_API_KEY")
+    """Resolve the server-side OpenAI API key from process env."""
+    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not api_key:
         raise SwarmsConfigurationError("OPENAI_API_KEY is not configured.")
     return api_key

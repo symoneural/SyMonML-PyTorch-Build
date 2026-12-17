@@ -8,6 +8,9 @@ from datetime import datetime, timezone
 SESSION_COOKIE_NAME = "symon_session"
 SESSION_TTL_SECONDS = 7 * 24 * 3600
 INVITE_TTL_SECONDS = 30 * 60
+OAUTH_NONCE_COOKIE_NAME = "symon_oauth_nonce"
+OAUTH_STATE_TTL_SECONDS = 10 * 60
+OAUTH_EXCHANGE_TTL_SECONDS = 120
 
 SETTING_CUSTOMER_CHAT_ENABLED = "customer_chat_enabled"
 SETTING_DEFAULTS: dict[str, str] = {
@@ -182,6 +185,43 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user_id
 
 CREATE INDEX IF NOT EXISTS idx_sessions_expires_at
     ON sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS oauth_identities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider TEXT NOT NULL,
+    provider_user_id TEXT NOT NULL,
+    provider_login TEXT NOT NULL DEFAULT '',
+    provider_email TEXT NOT NULL DEFAULT '',
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_utc TEXT NOT NULL,
+    last_login_utc TEXT NOT NULL,
+    UNIQUE(provider, provider_user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_identities_user_id
+    ON oauth_identities(user_id);
+
+CREATE TABLE IF NOT EXISTS oauth_states (
+    state_hash TEXT PRIMARY KEY,
+    provider TEXT NOT NULL,
+    next_path TEXT NOT NULL DEFAULT '/symonchat/',
+    link_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    nonce_hash TEXT NOT NULL,
+    mobile_redirect_uri TEXT NOT NULL DEFAULT '',
+    created_utc TEXT NOT NULL,
+    expires_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_states_expires_at
+    ON oauth_states(expires_at);
+
+CREATE TABLE IF NOT EXISTS oauth_exchange_codes (
+    code_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_utc TEXT NOT NULL,
+    expires_at REAL NOT NULL,
+    used_utc TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_exchange_expires_at
+    ON oauth_exchange_codes(expires_at);
 """
 
 

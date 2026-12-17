@@ -343,6 +343,12 @@ class SwarmsRunCreateRequest(BaseModel):
         return value.strip()
 
 
+class OAuthExchangeRequest(BaseModel):
+    """Single-use native-app OAuth exchange code payload."""
+
+    code: str = Field(..., min_length=16, max_length=256)
+
+
 class SwarmsRunResponse(BaseModel):
     """Public response representation of a persisted Swarms agent run."""
 
