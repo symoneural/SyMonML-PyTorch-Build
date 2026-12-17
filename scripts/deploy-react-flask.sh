@@ -239,7 +239,7 @@ if [[ "${ANON_CHAT_CODE}" != "401" ]]; then
 fi
 echo "   anonymous chat refused (401)"
 
-if ! curl -sS --max-time 5 http://127.0.0.1:8000/ | head -c 500 | grep -q 'id="root"'; then
+if ! curl -sS --max-time 5 http://127.0.0.1:8000/ | head -c 4096 | grep -q 'id="root"'; then
     echo "FATAL: / does not look like the React entry; roll back NOW."
     exit 23
 fi
