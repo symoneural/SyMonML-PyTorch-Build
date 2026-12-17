@@ -46,10 +46,11 @@ private final class GitHubOAuthPresenter: NSObject, ASWebAuthenticationPresentat
 struct SettingsSheetView: View {
     @Bindable var store: SymonControlStore
     @Environment(\.dismiss) private var dismiss
-    @State private var email = "gmcdonald@symoneural.com"
+    @State private var email = ""
     @State private var password = ""
     @State private var showPassword = false
     @State private var busy = false
+    @State private var busyProvider = ""
     #if canImport(AuthenticationServices) && canImport(UIKit)
     @State private var oauthPresenter = GitHubOAuthPresenter()
     #endif
@@ -66,33 +67,18 @@ struct SettingsSheetView: View {
                 }
 
                 #if canImport(AuthenticationServices) && canImport(UIKit)
-                Section("Sign In with GitHub (Recommended)") {
+                Section("Single Sign-On (Recommended)") {
                     Button {
-                        guard !busy, let url = store.githubOAuthStartURL() else { return }
-                        busy = true
-                        store.errorText = nil
-                        Task {
-                            defer { busy = false }
-                            do {
-                                let cb = try await oauthPresenter.start(url: url, callbackScheme: "symoncontrol")
-                                let comps = URLComponents(url: cb, resolvingAgainstBaseURL: false)
-                                if let err = comps?.queryItems?.first(where: { $0.name == "error" })?.value {
-                                    store.errorText = "GitHub sign-in failed: \(err)"
-                                    return
-                                }
-                                guard let code = comps?.queryItems?.first(where: { $0.name == "code" })?.value, !code.isEmpty else {
-                                    store.errorText = "GitHub sign-in did not return an exchange code."
-                                    return
-                                }
-                                if await store.signInWithOAuthCode(code) {
-                                    dismiss()
-                                }
-                            } catch {
-                                store.errorText = "GitHub sign-in cancelled or failed: \(error.localizedDescription)"
-                            }
-                        }
+                        startOAuth(providerLabel: "Google", url: store.googleOAuthStartURL())
                     } label: {
-                        Label(busy ? "Connecting GitHub…" : "Continue with GitHub", systemImage: "person.badge.key.fill")
+                        Label(busyProvider == "Google" ? "Connecting Google…" : "Continue with Google", systemImage: "globe")
+                    }
+                    .disabled(busy)
+
+                    Button {
+                        startOAuth(providerLabel: "GitHub", url: store.githubOAuthStartURL())
+                    } label: {
+                        Label(busyProvider == "GitHub" ? "Connecting GitHub…" : "Continue with GitHub", systemImage: "person.badge.key.fill")
                     }
                     .disabled(busy)
                 }
@@ -174,4 +160,36 @@ struct SettingsSheetView: View {
             }
         }
     }
+
+    #if canImport(AuthenticationServices) && canImport(UIKit)
+    private func startOAuth(providerLabel: String, url: URL?) {
+        guard !busy, let url else { return }
+        busy = true
+        busyProvider = providerLabel
+        store.errorText = nil
+        Task {
+            defer {
+                busy = false
+                busyProvider = ""
+            }
+            do {
+                let cb = try await oauthPresenter.start(url: url, callbackScheme: "symoncontrol")
+                let comps = URLComponents(url: cb, resolvingAgainstBaseURL: false)
+                if let err = comps?.queryItems?.first(where: { $0.name == "error" })?.value {
+                    store.errorText = "\(providerLabel) sign-in failed: \(err)"
+                    return
+                }
+                guard let code = comps?.queryItems?.first(where: { $0.name == "code" })?.value, !code.isEmpty else {
+                    store.errorText = "\(providerLabel) sign-in did not return an exchange code."
+                    return
+                }
+                if await store.signInWithOAuthCode(code) {
+                    dismiss()
+                }
+            } catch {
+                store.errorText = "\(providerLabel) sign-in cancelled or failed: \(error.localizedDescription)"
+            }
+        }
+    }
+    #endif
 }

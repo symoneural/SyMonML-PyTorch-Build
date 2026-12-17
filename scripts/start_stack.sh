@@ -36,6 +36,13 @@ if [[ -z "${SYMON_GITHUB_OAUTH_CLIENT_ID:-}" ]] && [[ -r "${GITHUB_OAUTH_ENV}" ]
     source "${GITHUB_OAUTH_ENV}"
     set +a
 fi
+GOOGLE_OAUTH_ENV="${HOME}/.config/symon/google_oauth.env"
+if [[ -z "${SYMON_GOOGLE_OAUTH_CLIENT_ID:-}" ]] && [[ -r "${GOOGLE_OAUTH_ENV}" ]]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "${GOOGLE_OAUTH_ENV}"
+    set +a
+fi
 MAIL_ENV="${HOME}/.config/symon/mail.env"
 if [[ -z "${SYMON_RESEND_API_KEY:-}" ]] && [[ -z "${SYMON_SMTP_HOST:-}" ]] && [[ -r "${MAIL_ENV}" ]]; then
     set -a

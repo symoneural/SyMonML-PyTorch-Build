@@ -49,6 +49,7 @@ function CopyRow({ label, value }) {
 export default function AdminAuthIntegrationsSection({ isOwner = false, ownerEmail = "" }) {
   const [loaded, setLoaded] = useState(false);
   const [gh, setGh] = useState(null);
+  const [google, setGoogle] = useState(null);
   const [mail, setMail] = useState(null);
 
   const [ghClientId, setGhClientId] = useState("");
@@ -57,6 +58,12 @@ export default function AdminAuthIntegrationsSection({ isOwner = false, ownerEma
   const [ghBusy, setGhBusy] = useState(false);
   const [manifestBusy, setManifestBusy] = useState(false);
   const [ghMsg, setGhMsg] = useState({ text: "", kind: "" });
+
+  const [gClientId, setGClientId] = useState("");
+  const [gClientSecret, setGClientSecret] = useState("");
+  const [gOwnerEmails, setGOwnerEmails] = useState("");
+  const [gBusy, setGBusy] = useState(false);
+  const [gMsg, setGMsg] = useState({ text: "", kind: "" });
 
   const [mailProvider, setMailProvider] = useState("resend");
   const [resendKey, setResendKey] = useState("");
@@ -74,11 +81,15 @@ export default function AdminAuthIntegrationsSection({ isOwner = false, ownerEma
   const hydrate = useCallback((res) => {
     if (!res) return;
     const g = res.github || {};
+    const go = res.google || {};
     const m = res.email || {};
     setGh(g);
+    setGoogle(go);
     setMail(m);
     setGhClientId(g.client_id || "");
     setGhOwnerLogins(g.owner_logins || "");
+    setGClientId(go.client_id || "");
+    setGOwnerEmails(go.owner_emails || "");
     setMailProvider(m.provider === "smtp" ? "smtp" : "resend");
     setSmtpHost(m.smtp_host || "");
     setSmtpPort(String(m.smtp_port || 587));
@@ -197,6 +208,49 @@ export default function AdminAuthIntegrationsSection({ isOwner = false, ownerEma
     }
   }
 
+  async function saveGoogle(e) {
+    e.preventDefault();
+    setGBusy(true);
+    setGMsg({ text: "", kind: "" });
+    try {
+      const res = await reqJson("/api/admin/auth-integrations/google", {
+        method: "PUT",
+        body: JSON.stringify({
+          client_id: gClientId.trim(),
+          client_secret: gClientSecret.trim(),
+          owner_emails: gOwnerEmails.trim(),
+          public_base_url: google?.public_base_url || window.location.origin,
+          clear: false,
+        }),
+      });
+      setGClientSecret("");
+      hydrate(res);
+      setGMsg({ text: "Google Sign-In is live now across Web & iOS — no restart needed.", kind: "ok" });
+    } catch (err) {
+      setGMsg({ text: err?.message || "Could not save Google OAuth settings.", kind: "err" });
+    } finally {
+      setGBusy(false);
+    }
+  }
+
+  async function clearGoogle() {
+    setGBusy(true);
+    setGMsg({ text: "", kind: "" });
+    try {
+      const res = await reqJson("/api/admin/auth-integrations/google", {
+        method: "PUT",
+        body: JSON.stringify({ clear: true }),
+      });
+      setGClientSecret("");
+      hydrate(res);
+      setGMsg({ text: "Google Sign-In disabled.", kind: "ok" });
+    } catch (err) {
+      setGMsg({ text: err?.message || "Could not disable Google OAuth.", kind: "err" });
+    } finally {
+      setGBusy(false);
+    }
+  }
+
   async function saveMail(e) {
     e.preventDefault();
     setMailBusy(true);
@@ -268,7 +322,8 @@ export default function AdminAuthIntegrationsSection({ isOwner = false, ownerEma
   }
 
   const callbackUrl = gh?.callback_url || `${window.location.origin}/api/auth/github/callback`;
-  const homepageUrl = gh?.homepage_url || window.location.origin;
+  const googleCallbackUrl = google?.callback_url || `${window.location.origin}/api/auth/google/callback`;
+  const homepageUrl = gh?.homepage_url || google?.homepage_url || window.location.origin;
 
   return (
     <div id="admin-auth-integrations" style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 12 }}>
@@ -380,7 +435,94 @@ export default function AdminAuthIntegrationsSection({ isOwner = false, ownerEma
         </details>
       </div>
 
-      {/* Card 2: Self-Service Password Reset Email */}
+      {/* Card 2: Google OAuth 2.0 / OIDC Sign-In */}
+      <div className="compact-card">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
+          <div style={{ flex: "1 1 280px" }}>
+            <div className="kicker">Owner Auth Integration · OIDC + PKCE S256</div>
+            <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>Google Sign-In (OAuth 2.0 / OIDC)</h2>
+            <p style={{ margin: 0, fontSize: 13.5, color: "var(--fg-secondary)" }}>
+              Connect a Google Web OAuth Client ID (read-only verified email, PKCE S256 enforced) to enable <strong>Continue with Google</strong> across Web, SyMoNeuRaL iOS, and SymonControl iOS.
+            </p>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
+            <span className={`badge ${google?.enabled ? "up" : "warn"}`} style={{ fontSize: 13 }}>
+              {!loaded ? "Loading…" : google?.enabled ? "ACTIVE · LIVE" : "NOT CONFIGURED"}
+            </span>
+            <a
+              className="btn btn-sm"
+              href="https://console.cloud.google.com/apis/credentials"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open Google Cloud Credentials ↗
+            </a>
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gap: 8, marginBottom: 12 }}>
+          <CopyRow label="Authorized JavaScript origin (paste into Google OAuth Client)" value={homepageUrl} />
+          <CopyRow label="Authorized redirect URI (paste into Google OAuth Client)" value={googleCallbackUrl} />
+        </div>
+
+        <form onSubmit={saveGoogle} style={{ display: "grid", gap: 10 }}>
+          <label className="field" style={{ marginBottom: 0 }}>
+            <span>Google Client ID</span>
+            <input
+              type="text"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="1234567890-xxxx.apps.googleusercontent.com"
+              value={gClientId}
+              onChange={(e) => setGClientId(e.target.value)}
+              required
+            />
+          </label>
+          <label className="field" style={{ marginBottom: 0 }}>
+            <span>Google Client Secret {google?.has_client_secret ? "(saved — leave blank to keep)" : ""}</span>
+            <PasswordInput
+              name="google_client_secret"
+              autoComplete="off"
+              required={!google?.has_client_secret}
+              placeholder={google?.has_client_secret ? "Saved securely on server" : "GOCSPX-..."}
+              value={gClientSecret}
+              onChange={(e) => setGClientSecret(e.target.value)}
+            />
+          </label>
+          <label className="field" style={{ marginBottom: 0 }}>
+            <span>Owner Google Email(s)</span>
+            <input
+              type="text"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="Optional Google email(s) mapped directly to owner account"
+              value={gOwnerEmails}
+              onChange={(e) => setGOwnerEmails(e.target.value)}
+            />
+          </label>
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={gBusy} style={{ minHeight: 38 }}>
+              {gBusy ? "Saving…" : "Save & Activate Google Sign-In"}
+            </button>
+            {google?.enabled && (
+              <a className="btn btn-sm" href={google.start_url || "/api/auth/google/start?next=/administration/"} style={{ minHeight: 38 }}>
+                Test Google Sign-In ↗
+              </a>
+            )}
+            {google?.enabled && (
+              <button type="button" className="btn btn-sm" disabled={gBusy} onClick={clearGoogle} style={{ minHeight: 38 }}>
+                Disable
+              </button>
+            )}
+          </div>
+          {gMsg.text && <div className={`notice ${gMsg.kind}`} style={{ marginTop: 4 }}>{gMsg.text}</div>}
+        </form>
+      </div>
+
+      {/* Card 3: Self-Service Password Reset Email */}
       <div className="compact-card">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
           <div style={{ flex: "1 1 280px" }}>

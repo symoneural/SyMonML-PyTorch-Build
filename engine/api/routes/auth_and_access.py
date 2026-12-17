@@ -155,12 +155,16 @@ def build_router(rt: Any) -> APIRouter:
 
         cfg = load_mail_config()
         if not cfg.enabled:
-            gh_enabled = load_github_oauth_config().enabled
-            hint = (
-                f"Sign in with GitHub or contact {cfg.support_email}."
-                if gh_enabled
-                else f"Contact {cfg.support_email} for assistance."
-            )
+            providers = public_oauth_providers()
+            enabled_names = [
+                label
+                for key, label in (("google", "Google"), ("github", "GitHub"))
+                if providers.get(key, {}).get("enabled")
+            ]
+            if enabled_names:
+                hint = f"Sign in with {' or '.join(enabled_names)} or contact {cfg.support_email}."
+            else:
+                hint = f"Contact {cfg.support_email} for assistance."
             raise HTTPException(
                 status_code=503,
                 detail=f"Automated password reset email is not enabled yet. {hint}",

@@ -152,6 +152,10 @@ public final class SymonControlStore {
         try? makeClient().githubOAuthStartURL(mobileRedirect: "symoncontrol://oauth/callback")
     }
 
+    public func googleOAuthStartURL() -> URL? {
+        try? makeClient().googleOAuthStartURL(mobileRedirect: "symoncontrol://oauth/callback")
+    }
+
     public func signInWithOAuthCode(_ code: String) async -> Bool {
         errorText = nil
         statusMessage = nil

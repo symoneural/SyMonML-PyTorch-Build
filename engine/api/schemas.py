@@ -95,6 +95,14 @@ class GitHubOAuthConfigUpdateRequest(BaseModel):
     clear: bool = False
 
 
+class GoogleOAuthConfigUpdateRequest(BaseModel):
+    client_id: str = Field(default="", max_length=240)
+    client_secret: str = Field(default="", max_length=400)
+    owner_emails: str = Field(default="", max_length=400)
+    public_base_url: str = Field(default="https://symoneural.com", max_length=240)
+    clear: bool = False
+
+
 class MailConfigUpdateRequest(BaseModel):
     provider: str = Field(default="resend", max_length=32)
     resend_api_key: str = Field(default="", max_length=400)

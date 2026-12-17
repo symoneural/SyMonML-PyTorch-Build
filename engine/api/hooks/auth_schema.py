@@ -207,6 +207,7 @@ CREATE TABLE IF NOT EXISTS oauth_states (
     link_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
     nonce_hash TEXT NOT NULL,
     mobile_redirect_uri TEXT NOT NULL DEFAULT '',
+    code_verifier TEXT NOT NULL DEFAULT '',
     created_utc TEXT NOT NULL,
     expires_at REAL NOT NULL
 );
@@ -230,6 +231,10 @@ def init_auth_db(conn: sqlite3.Connection, *, seed_now: str | None = None) -> No
     now = seed_now or datetime.now(timezone.utc).isoformat()
     conn.execute("PRAGMA journal_mode = WAL")
     conn.executescript(_AUTH_SCHEMA_SQL)
+    # Additive migration for existing DBs created before PKCE S256 code_verifier column
+    oauth_state_cols = {row[1] for row in conn.execute("PRAGMA table_info(oauth_states)").fetchall()}
+    if "code_verifier" not in oauth_state_cols:
+        conn.execute("ALTER TABLE oauth_states ADD COLUMN code_verifier TEXT NOT NULL DEFAULT ''")
 
     # Seed only the active flagship model as enabled on a fresh DB;
     # never overwrite an operator's existing toggle across restarts.

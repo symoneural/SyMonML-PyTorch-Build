@@ -93,14 +93,23 @@ def load_github_oauth_config() -> GitHubOAuthConfig:
 
 def public_oauth_providers() -> dict[str, dict[str, Any]]:
     """Non-secret OAuth provider discovery payload safe for unauthenticated responses."""
-    cfg = load_github_oauth_config()
+    from engine.api.hooks.google_oauth import GOOGLE_PROVIDER, load_google_oauth_config
+
+    gh_cfg = load_github_oauth_config()
+    g_cfg = load_google_oauth_config()
     return {
+        GOOGLE_PROVIDER: {
+            "enabled": g_cfg.enabled,
+            "label": "Continue with Google",
+            "start_url": "/api/auth/google/start",
+            "callback_path": "/api/auth/google/callback",
+        },
         GITHUB_PROVIDER: {
-            "enabled": cfg.enabled,
+            "enabled": gh_cfg.enabled,
             "label": "Continue with GitHub",
             "start_url": "/api/auth/github/start",
             "callback_path": "/api/auth/github/callback",
-        }
+        },
     }
 
 
@@ -139,15 +148,24 @@ def resolve_redirect_uri(cfg: GitHubOAuthConfig, *, scheme: str, host: str) -> s
     return f"{clean_scheme}://{clean_host}/api/auth/github/callback"
 
 
-def build_github_authorize_url(*, client_id: str, redirect_uri: str, state: str) -> str:
-    params = urllib.parse.urlencode({
+def build_github_authorize_url(
+    *,
+    client_id: str,
+    redirect_uri: str,
+    state: str,
+    code_challenge: str = "",
+) -> str:
+    params: dict[str, str] = {
         "client_id": client_id,
         "redirect_uri": redirect_uri,
         "scope": GITHUB_SCOPE,
         "state": state,
         "allow_signup": "true",
-    })
-    return f"{GITHUB_AUTHORIZE_URL}?{params}"
+    }
+    if code_challenge:
+        params["code_challenge"] = code_challenge
+        params["code_challenge_method"] = "S256"
+    return f"{GITHUB_AUTHORIZE_URL}?{urllib.parse.urlencode(params)}"
 
 
 def exchange_github_manifest_code(code: str, *, timeout: float = 15.0) -> dict[str, Any]:
@@ -200,15 +218,19 @@ def exchange_github_code(
     client_secret: str,
     code: str,
     redirect_uri: str,
+    code_verifier: str = "",
     timeout: float = 15.0,
 ) -> str:
     """Exchange a GitHub OAuth authorization code for a short-lived bearer access token."""
-    body = urllib.parse.urlencode({
+    form: dict[str, str] = {
         "client_id": client_id,
         "client_secret": client_secret,
         "code": code,
         "redirect_uri": redirect_uri,
-    }).encode("utf-8")
+    }
+    if code_verifier:
+        form["code_verifier"] = code_verifier
+    body = urllib.parse.urlencode(form).encode("utf-8")
     req = urllib.request.Request(
         GITHUB_TOKEN_URL,
         data=body,
@@ -311,8 +333,9 @@ def create_oauth_state(
     nonce: str,
     link_user_id: int | None = None,
     mobile_redirect_uri: str = "",
+    code_verifier: str = "",
 ) -> str:
-    """Create and persist a single-use 10-minute OAuth CSRF state token (stored SHA-256 hashed)."""
+    """Create and persist a single-use 10-minute OAuth CSRF state + PKCE verifier (state SHA-256 hashed)."""
     raw_state = secrets.token_urlsafe(32)
     state_hash = sha256_hex(raw_state)
     nonce_hash = sha256_hex(nonce)
@@ -325,9 +348,9 @@ def create_oauth_state(
             """
             INSERT INTO oauth_states (
                 state_hash, provider, next_path, link_user_id, nonce_hash,
-                mobile_redirect_uri, created_utc, expires_at
+                mobile_redirect_uri, code_verifier, created_utc, expires_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 state_hash,
@@ -336,6 +359,7 @@ def create_oauth_state(
                 int(link_user_id) if link_user_id is not None else None,
                 nonce_hash,
                 mobile_redirect_uri,
+                str(code_verifier or ""),
                 now_iso,
                 expires_at,
             ),
@@ -360,7 +384,7 @@ def consume_oauth_state(
         row = conn.execute(
             """
             SELECT state_hash, provider, next_path, link_user_id, nonce_hash,
-                   mobile_redirect_uri, expires_at
+                   mobile_redirect_uri, code_verifier, expires_at
             FROM oauth_states
             WHERE state_hash = ?
             """,
@@ -380,6 +404,7 @@ def consume_oauth_state(
             "next_path": row["next_path"],
             "link_user_id": row["link_user_id"],
             "mobile_redirect_uri": row["mobile_redirect_uri"] or "",
+            "code_verifier": row["code_verifier"] or "",
         }
 
 
@@ -391,6 +416,7 @@ def resolve_or_provision_oauth_user(
     provider_login: str,
     verified_emails: list[str],
     owner_logins: frozenset[str] = frozenset(),
+    owner_emails: frozenset[str] = frozenset(),
     link_user_id: int | None = None,
     user_agent: str = "",
     ip_addr: str = "",
@@ -456,9 +482,13 @@ def resolve_or_provision_oauth_user(
             )
             return raw_token, user, False
 
-        # 3. Explicit owner login allowlist (`SYMON_GITHUB_OWNER_LOGINS`)
+        # 3. Explicit owner login / verified-email allowlist
         matched_user = None
-        if clean_login and clean_login.lower() in owner_logins:
+        is_allowlisted_owner = bool(
+            (clean_login and clean_login.lower() in owner_logins)
+            or (owner_emails and any(em.lower() in owner_emails for em in verified_emails))
+        )
+        if is_allowlisted_owner:
             matched_user = conn.execute(
                 "SELECT * FROM users WHERE role = 'owner' AND active = 1 ORDER BY id ASC LIMIT 1"
             ).fetchone()

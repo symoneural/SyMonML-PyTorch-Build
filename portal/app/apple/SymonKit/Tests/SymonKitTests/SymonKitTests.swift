@@ -648,6 +648,13 @@ final class SymonKitTests: XCTestCase {
         XCTAssertEqual(items["mobile_redirect"], "symoncontrol://oauth/callback")
         XCTAssertEqual(items["next"], "/administration/")
 
+        let googleStartURL = try XCTUnwrap(client.googleOAuthStartURL(mobileRedirect: "symoncontrol://oauth/callback"))
+        let gComps = try XCTUnwrap(URLComponents(url: googleStartURL, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(gComps.path, "/api/auth/google/start")
+        let gItems = Dictionary(uniqueKeysWithValues: (gComps.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        XCTAssertEqual(gItems["mobile_redirect"], "symoncontrol://oauth/callback")
+        XCTAssertEqual(gItems["next"], "/administration/")
+
         MockSymonURLProtocol.handler = { req in
             XCTAssertEqual(req.httpMethod, "POST")
             XCTAssertEqual(req.url?.path, "/api/auth/oauth/exchange")

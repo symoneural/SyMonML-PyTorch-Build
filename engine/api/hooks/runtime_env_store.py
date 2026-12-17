@@ -14,7 +14,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-ALLOWED_ENV_FILES = frozenset({"github_oauth.env", "mail.env"})
+ALLOWED_ENV_FILES = frozenset({"github_oauth.env", "google_oauth.env", "mail.env"})
 
 _CACHE_LOCK = threading.Lock()
 _FILE_CACHE: dict[str, tuple[float, int, dict[str, str]]] = {}

@@ -40,6 +40,15 @@ extension SymonAPIClient {
         return comps?.url
     }
 
+    public func googleOAuthStartURL(mobileRedirect: String = "symoncontrol://oauth/callback") -> URL? {
+        var comps = URLComponents(url: baseURL.appendingPathComponent("api/auth/google/start"), resolvingAgainstBaseURL: false)
+        comps?.queryItems = [
+            URLQueryItem(name: "next", value: "/administration/"),
+            URLQueryItem(name: "mobile_redirect", value: mobileRedirect),
+        ]
+        return comps?.url
+    }
+
     public func exchangeOAuthCode(_ code: String) async throws -> LoginResponse {
         let encoded = try JSONEncoder().encode(OAuthExchangePayload(code: code))
         let req = makeURLRequest(path: "api/auth/oauth/exchange", method: "POST", body: encoded)

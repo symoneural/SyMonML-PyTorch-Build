@@ -1,6 +1,17 @@
 import React, { useEffect, useState } from "react";
 import { reqJson } from "../utils/api.js";
 
+function GoogleIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#EA4335" d="M12 5.04c1.66 0 3.15.57 4.32 1.69l3.24-3.24C17.6 1.66 15.04.6 12 .6 7.36.6 3.35 3.26 1.4 7.13l3.77 2.93C6.06 7.34 8.79 5.04 12 5.04Z" />
+      <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63l3.72 2.89c2.18-2.01 3.7-4.97 3.7-8.76Z" />
+      <path fill="#FBBC05" d="M5.17 14.06A6.99 6.99 0 0 1 4.8 12c0-.72.13-1.41.37-2.06L1.4 7.01A11.41 11.41 0 0 0 .6 12c0 1.84.44 3.58 1.23 5.12l3.34-3.06Z" />
+      <path fill="#34A853" d="M12 23.4c3.24 0 5.95-1.07 7.93-2.9l-3.72-2.89c-1.07.72-2.44 1.15-4.21 1.15-3.21 0-5.94-2.17-6.91-5.09l-3.34 3.06C3.7 20.69 7.55 23.4 12 23.4Z" />
+    </svg>
+  );
+}
+
 function GitHubIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -10,9 +21,9 @@ function GitHubIcon() {
 }
 
 /**
- * Reusable GitHub OAuth sign-in / link control.
+ * Reusable OAuth 2.1 (Google OIDC + GitHub App) sign-in / account-linking controls.
  * Uses top-level browser navigation so both desktop/mobile Safari and the SyMoNeuRaL iOS
- * WKWebView finish GitHub sign-in inside the persistent session cookie jar.
+ * WKWebView finish sign-in inside the persistent session cookie jar.
  */
 export function GitHubOAuthButton({
   nextPath = "/symonchat/",
@@ -20,17 +31,17 @@ export function GitHubOAuthButton({
   showDivider = true,
   onOAuthError = null,
 }) {
-  const [github, setGithub] = useState(null);
+  const [providers, setProviders] = useState(null);
 
   useEffect(() => {
     let alive = true;
     reqJson("/api/auth/oauth/providers")
       .then((res) => {
         if (!alive) return;
-        setGithub(res?.providers?.github || null);
+        setProviders(res?.providers || null);
       })
       .catch(() => {
-        if (alive) setGithub(null);
+        if (alive) setProviders(null);
       });
     return () => {
       alive = false;
@@ -52,20 +63,39 @@ export function GitHubOAuthButton({
     }
   }, [onOAuthError]);
 
-  if (!github?.enabled) return null;
+  const google = providers?.google?.enabled ? providers.google : null;
+  const github = providers?.github?.enabled ? providers.github : null;
+  if (!google && !github) return null;
 
-  const qs = new URLSearchParams();
-  if (nextPath) qs.set("next", nextPath);
-  if (mode && mode !== "signin") qs.set("mode", mode);
-  const href = `${github.start_url || "/api/auth/github/start"}?${qs.toString()}`;
-  const label = mode === "link" ? "Link GitHub Account" : github.label || "Continue with GitHub";
+  function buildHref(providerInfo, fallbackPath) {
+    const qs = new URLSearchParams();
+    if (nextPath) qs.set("next", nextPath);
+    if (mode && mode !== "signin") qs.set("mode", mode);
+    return `${providerInfo.start_url || fallbackPath}?${qs.toString()}`;
+  }
 
   return (
     <div className="oauth-auth-block">
-      <a className="btn btn-github" href={href} data-oauth-provider="github">
-        <GitHubIcon />
-        <span>{label}</span>
-      </a>
+      {google && (
+        <a
+          className="btn btn-oauth btn-google"
+          href={buildHref(google, "/api/auth/google/start")}
+          data-oauth-provider="google"
+        >
+          <GoogleIcon />
+          <span>{mode === "link" ? "Link Google Account" : google.label || "Continue with Google"}</span>
+        </a>
+      )}
+      {github && (
+        <a
+          className="btn btn-oauth btn-github"
+          href={buildHref(github, "/api/auth/github/start")}
+          data-oauth-provider="github"
+        >
+          <GitHubIcon />
+          <span>{mode === "link" ? "Link GitHub Account" : github.label || "Continue with GitHub"}</span>
+        </a>
+      )}
       {showDivider && (
         <div className="oauth-divider" role="separator">
           <span>or use email &amp; password</span>
@@ -74,6 +104,8 @@ export function GitHubOAuthButton({
     </div>
   );
 }
+
+export const OAuthProviderButtons = GitHubOAuthButton;
 
 /**
  * Accessible password input with an inline Show / Hide toggle (works controlled or uncontrolled).

@@ -1310,7 +1310,9 @@
   gap: 12px;
   margin-bottom: 14px;
 }
-.btn-github {
+.btn-oauth,
+.btn-github,
+.btn-google {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1328,7 +1330,9 @@
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
-.btn-github:hover {
+.btn-oauth:hover,
+.btn-github:hover,
+.btn-google:hover {
   background: var(--surface-3, #2b2b28);
   border-color: rgba(236, 234, 228, 0.38);
 }
