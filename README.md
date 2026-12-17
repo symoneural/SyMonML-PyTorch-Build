@@ -67,7 +67,6 @@ Typical self-hosted model/agent repos ship `.env.example` templates that push op
 
 - **Model artifacts:** Restore/verify local checkpoints and `.gguf` exports via `bash training/sync_artifacts.sh pull` / `verify`.
 - **Auth & integration credentials:** Configure GitHub App (1-click manifest), Google OAuth, transactional email, and Passkeys directly in **Administration → Settings** (stored encrypted inside the host-local Symon Keyring outside Git).
-- **Swarms Agent API & Persistence:** See [`docs/SWARMS-AGENT-INTEGRATION.md`](docs/SWARMS-AGENT-INTEGRATION.md) for runtime service configuration and Antigravity IDE MCP wiring.
 
 ### 4. Verification & Deploy
 

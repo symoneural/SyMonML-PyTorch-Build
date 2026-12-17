@@ -16,16 +16,6 @@
         "sse": "/mcp/sse"
       },
       "auth_boundary": "Owner/Admin gate via portal/flask_app.py when remote or SYMON_REQUIRE_AUTH=1"
-    },
-    {
-      "id": "swarms-mcp",
-      "name": "SyMoNeuRaL Swarms Agent MCP Server",
-      "direction": "output",
-      "runtime_dir": "bridges/mcp-outputs/swarms-mcp",
-      "transports": ["stdio"],
-      "tools": ["run_swarms_agent", "get_swarms_run"],
-      "upstream_api": "/api/swarms/runs",
-      "auth_boundary": "Forwards SYMON_API_TOKEN as Bearer auth to engine/api (/api/swarms/runs)"
     }
   ]
 }
