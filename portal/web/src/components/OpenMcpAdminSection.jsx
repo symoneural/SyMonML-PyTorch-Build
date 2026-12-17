@@ -129,11 +129,11 @@ export default function OpenMcpAdminSection({ initialRegistry = null, onRegistry
     <div id="open-mcp-management" data-open-mcp-registry="1" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <div className="section-head section-head-stack">
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
-          <span className="badge up">Keyless Public Intelligence</span>
+          <span className="badge up">Keyless Public Lookup</span>
           <span className="badge">CPU-Offloaded · SSRF Guarded</span>
           <span className="badge">Model-Controlled (Symon 27B)</span>
         </div>
-        <h2>Open MCP &amp; Internet Intelligence Registry</h2>
+        <h2>Open MCP &amp; Public Data Registry</h2>
         <p style={{ marginBottom: 0 }}>
           Unified gateway shared by <strong>Chat</strong>, <strong>Code</strong>, and <strong>Image</strong> interfaces.{" "}
           Unauthenticated public resources are strictly separated from private/admin execution services.

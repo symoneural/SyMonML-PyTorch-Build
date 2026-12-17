@@ -542,12 +542,31 @@
   max-width: 46ch;
 }
 
-/* Onboarding copy under the Symon 27B logo on an empty chat */
-.welcome .welcome-onboarding {
-  margin-top: 10px;
+/* Light math-first tagline & onboarding copy under the Symon 27B logo */
+.welcome .welcome-tagline,
+.welcome-tagline {
+  margin: 6px auto 0;
   padding: 0 18px;
-  font-size: 14px;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--fg);
+  max-width: 48ch;
+  letter-spacing: -0.005em;
+}
+
+.welcome .welcome-onboarding {
+  margin-top: 8px;
+  padding: 0 18px;
+  font-size: 13.5px;
   line-height: 1.55;
+}
+
+.suggest-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
 }
 
 .starter-grid {

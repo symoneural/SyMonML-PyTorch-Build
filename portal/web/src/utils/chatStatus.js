@@ -1,5 +1,8 @@
+export const WELCOME_TAGLINE =
+  "Just really fast local math — no pretend brains. Human minds don't run on matrix multiplication; ours proudly does.";
+
 export const WELCOME_MESSAGE =
-  "Hi, Symon here. Want to connect tools like facebook, kalshi, local weather, etc? Just tell me what site/account you want me synced with and I will guide you all the way, once connected you can ask me anything such as whats my balance or much more!!! I will also be able to tell you prior to adding the server what all their api offers us!!!";
+  "Hi, Symon here. Want to connect tools like Facebook, Kalshi, or local weather? Tell me which site or account you want synced and I'll walk you through it — and show you everything their API offers before we connect.";
 
 /**
  * Shared live chat availability derivation used by LandingPage, SymonChatPage,

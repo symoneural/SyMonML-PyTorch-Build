@@ -123,7 +123,7 @@ def default_open_mcp_servers() -> list[dict[str, Any]]:
         },
         {
             "id": "deepwiki_mcp",
-            "name": "DeepWiki GitHub Intelligence MCP",
+            "name": "DeepWiki GitHub Docs MCP",
             "transport": "streamable_http",
             "endpoint": "https://mcp.deepwiki.com/mcp",
             "auth_required": False,

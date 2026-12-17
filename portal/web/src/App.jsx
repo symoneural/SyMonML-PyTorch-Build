@@ -80,7 +80,7 @@ export default function App() {
       document.title = "Privacy & Tool Egress — SyMoNeuRaL";
       document.body.className = "public-page";
     } else {
-      document.title = "SyMoNeuRaL — Sovereign Native AI";
+      document.title = "SyMoNeuRaL — Sovereign Local Compute";
       document.body.className = "public-page";
     }
   }, [route.page, route.tab, route.view, route.isTrainingEntry]);

@@ -7,7 +7,7 @@ import ToolsPage from "../components/ToolsPage.jsx";
 import { IconBrandGlyph } from "../components/Icons.jsx";
 import { handleLinkClick, navigateTo } from "../nav/destinations.js";
 import { reqJson } from "../utils/api.js";
-import { deriveChatUiState } from "../utils/chatStatus.js";
+import { WELCOME_TAGLINE, deriveChatUiState } from "../utils/chatStatus.js";
 
 export default function LandingPage({ view = "overview" }) {
   const [user, setUser] = useState(null);
@@ -221,7 +221,7 @@ export default function LandingPage({ view = "overview" }) {
       </p>
       <ul style={{ fontSize: 13.5, lineHeight: 1.65, color: "var(--fg-secondary)", paddingLeft: 18 }}>
         <li><strong>Web + Remote MCP (`standard`):</strong> Uses curated third-party keyless MCP endpoints (e.g., Exa, DeepWiki, Context7, HF, Microsoft Learn) plus local public-source fetchers.</li>
-        <li><strong>Direct Fetch Only (`direct_web`):</strong> Blocks third-party hosted AI MCP services; local CPU `stdio` tools still contact public origin websites (Wikipedia, PyPI, arXiv, DuckDuckGo, SEC EDGAR) directly.</li>
+        <li><strong>Direct Fetch Only (`direct_web`):</strong> Blocks third-party hosted remote MCP services; local CPU `stdio` tools still contact public origin websites (Wikipedia, PyPI, arXiv, DuckDuckGo, SEC EDGAR) directly.</li>
         <li><strong>Offline CPU (`zero_egress`):</strong> Restricts tools strictly to local CPU sandbox/SVG/time utilities (`network_egress=none`) with zero outbound network requests.</li>
         <li><strong>Off (`offline`):</strong> Disables all external and local tools; pure model-only local inference.</li>
       </ul>
@@ -264,6 +264,9 @@ export default function LandingPage({ view = "overview" }) {
               <IconBrandGlyph size={72} />
             </div>
             <h1 className="home-title">SyMoNeuRaL</h1>
+            <p className="welcome-tagline" style={{ textAlign: "center", margin: "4px auto 14px", maxWidth: "48ch" }}>
+              {WELCOME_TAGLINE}
+            </p>
 
             {showAdminPauseBanner ? (
               <div style={{ display: "flex", justifyContent: "center", marginBottom: 6 }}>

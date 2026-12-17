@@ -1,7 +1,7 @@
 """
 engine/api/hooks/dot_hook.py — Symon Dot ("Meet Your Dot") Persistent Agent Hook
 ====================================================================================
-Always-on personal AI companion backed by SymonStack SQLite state + CPU inference.
+Always-on personal local companion backed by SymonStack SQLite state + CPU inference.
 
 Safety & billing guarantees:
   - Proactive scheduled ticks ONLY run read-only checks (local math, allowlisted
@@ -178,7 +178,7 @@ class DotHook:
                     """
                     INSERT OR IGNORE INTO symon_dots
                         (user_id, name, color, persona, autonomy_mode, proactive_enabled, interval_minutes, last_tick_utc, updated_utc)
-                    VALUES (?, 'Symon Dot', 'emerald', 'Concise, practical, local-first AI companion.', 'read_only_proactive', 1, 30, '', ?)
+                    VALUES (?, 'Symon Dot', 'emerald', 'Concise, practical, local-first compute assistant.', 'read_only_proactive', 1, 30, '', ?)
                     """,
                     (int(user_id), now),
                 )

@@ -214,7 +214,7 @@ class BillingLedgerHook:
                     name TEXT NOT NULL,
                     email TEXT NOT NULL,
                     company TEXT DEFAULT '',
-                    tier TEXT DEFAULT 'Private AI Appliance',
+                    tier TEXT DEFAULT 'Private Compute Appliance',
                     notes TEXT DEFAULT '',
                     status TEXT NOT NULL DEFAULT 'new',
                     created_utc TEXT NOT NULL
@@ -745,7 +745,7 @@ class BillingLedgerHook:
         name: str,
         email: str,
         company: str = "",
-        tier: str = "Private AI Appliance ($500–$2,500)",
+        tier: str = "Private Compute Appliance ($500–$2,500)",
         notes: str = "",
     ) -> dict[str, Any]:
         """Store a B2B commercial inquiry for private SymonStack hardware/software setup."""
@@ -764,7 +764,7 @@ class BillingLedgerHook:
                     clean_name,
                     clean_email,
                     (company or "").strip()[:120],
-                    (tier or "").strip()[:120] or "Private AI Appliance",
+                    (tier or "").strip()[:120] or "Private Compute Appliance",
                     (notes or "").strip()[:1500],
                     now,
                 ),

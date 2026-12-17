@@ -200,7 +200,7 @@ class CommercialInquiryRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     email: str = Field(..., min_length=3, max_length=160)
     company: str = Field(default="", max_length=120)
-    tier: str = Field(default="Private AI Appliance ($500–$2,500)", max_length=120)
+    tier: str = Field(default="Private Compute Appliance ($500–$2,500)", max_length=120)
     notes: str = Field(default="", max_length=1500)
 
 

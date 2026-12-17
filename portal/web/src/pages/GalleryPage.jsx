@@ -76,11 +76,11 @@ const APPROVED_MEDIA = [
     title: "Hardware Studio Workstation",
     caption: "768×768 SSD-1B · Local RTX 5070 Ti pipeline",
     src: "/gallery/symon-raster-studio.png",
-    alt: "Minimalist dark obsidian industrial AI hardware desk generated locally on SSD-1B",
+    alt: "Minimalist dark obsidian industrial compute hardware desk generated locally on SSD-1B",
     alpha: false,
     mode: "image",
     prompt:
-      "minimalist dark obsidian industrial AI hardware desk with warm amber architectural lamp, brushed dark aluminum chassis, editorial lighting",
+      "minimalist dark obsidian industrial compute hardware desk with warm amber architectural lamp, brushed dark aluminum chassis, editorial lighting",
     downloadName: "symon-raster-studio.png",
   },
   {

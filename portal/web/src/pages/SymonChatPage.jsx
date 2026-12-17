@@ -33,7 +33,7 @@ import {
 } from "../components/Icons.jsx";
 import { handleLinkClick, isAdminOnlyPath, isAdminUser, NAV_EVENT, navigateTo, sanitizeNextPath } from "../nav/destinations.js";
 import { formatApiError, reqJson } from "../utils/api.js";
-import { WELCOME_MESSAGE, deriveChatUiState } from "../utils/chatStatus.js";
+import { WELCOME_MESSAGE, WELCOME_TAGLINE, deriveChatUiState } from "../utils/chatStatus.js";
 import { ChatAccountModal, ChatSettingsModal } from "../components/ChatModals.jsx";
 import { GitHubOAuthButton, PasswordInput } from "../components/AuthOAuthControls.jsx";
 import {
@@ -886,8 +886,13 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
       : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const nonSuggestCount = filterNonSuggestMessages(existing?.messages || []).length;
     const draftIdem = `sug_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const prevRaw = String(mergeDraft?.rawText || mergeDraft?.description || "").trim();
+    const cleanRev = String(rawText || "").trim();
+    const revLine = `Revision requested: ${cleanRev}`;
     const organizeInput = mergeDraft
-      ? `${mergeDraft.rawText || mergeDraft.description || ""}\n\nRevision requested: ${rawText}`
+      ? prevRaw.endsWith(revLine) || prevRaw.toLowerCase() === cleanRev.toLowerCase()
+        ? prevRaw
+        : `${prevRaw}\n\n${revLine}`
       : rawText;
 
     const orgRes = await reqJson("/api/feedback/organize", {
@@ -1529,6 +1534,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                     <IconBrandGlyph size={72} />
                   </div>
                   <h2>Symon 27B</h2>
+                  <p className="welcome-tagline">{WELCOME_TAGLINE}</p>
                   <p className="welcome-onboarding">{WELCOME_MESSAGE}</p>
                   <RavenCalcFeature />
                   {showAdminPauseBanner ? (
@@ -2290,6 +2296,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                   <IconBrandGlyph size={52} />
                 </div>
                 <h2>Symon 27B</h2>
+                <p className="welcome-tagline">{WELCOME_TAGLINE}</p>
                 <p className="welcome-onboarding">{WELCOME_MESSAGE}</p>
                 <RavenCalcFeature onTry={() => setInputText(RAVENCALC_TRY_PROMPT)} />
                 {chatUi.bannerTitle && (
@@ -2493,6 +2500,88 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                             </div>
                           )}
                           <RichMarkdown content={m.content} streaming={Boolean(m.streaming)} onOpenArtifact={setActiveArtifact} />
+                          {m.suggestState?.mode === "prompt" && !m.streaming && (
+                            <div className="suggest-action-row" role="group" aria-label="Suggestion prompt actions">
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                data-suggest-cancel
+                                onClick={() => cancelSuggestFlow(activeConv.id, i)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          )}
+                          {m.suggestState?.mode === "confirm" && !m.streaming && (
+                            <div className="suggest-action-row" role="group" aria-label="Suggestion confirmation actions">
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                data-suggest-confirm
+                                onClick={() =>
+                                  submitOrganizedSuggestion(
+                                    activeConv.id,
+                                    i,
+                                    {
+                                      category: m.suggestState.category,
+                                      title: m.suggestState.title,
+                                      description: m.suggestState.description,
+                                      conversationConsent: false,
+                                    },
+                                    m.suggestState.idempotencyKey || "",
+                                  ).catch((err) =>
+                                    updateSuggestTurnState(
+                                      activeConv.id,
+                                      i,
+                                      m.suggestState,
+                                      `Could not submit suggestion: ${err?.message || "request failed"}. Click **Submit** to retry or **Cancel** to discard.`,
+                                      "0 tokens · feedback error",
+                                    ),
+                                  )
+                                }
+                              >
+                                Submit
+                              </button>
+                              {Number(m.suggestState.convMessageCount || 0) > 0 && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  data-suggest-confirm-chat
+                                  onClick={() =>
+                                    submitOrganizedSuggestion(
+                                      activeConv.id,
+                                      i,
+                                      {
+                                        category: m.suggestState.category,
+                                        title: m.suggestState.title,
+                                        description: m.suggestState.description,
+                                        conversationConsent: true,
+                                      },
+                                      m.suggestState.idempotencyKey || "",
+                                    ).catch((err) =>
+                                      updateSuggestTurnState(
+                                        activeConv.id,
+                                        i,
+                                        m.suggestState,
+                                        `Could not submit suggestion: ${err?.message || "request failed"}. Click **Submit** to retry or **Cancel** to discard.`,
+                                        "0 tokens · feedback error",
+                                      ),
+                                    )
+                                  }
+                                >
+                                  Submit with chat
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                data-suggest-cancel
+                                onClick={() => cancelSuggestFlow(activeConv.id, i)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          )}
                           {m.appOffer?.state === "pending" && !m.streaming && (
                             <div className="app-offer" role="group" aria-label="RavenCalc offer" data-app-offer={m.appOffer.app_id}>
                               <span className="app-offer-icon"><IconCalculator /></span>
