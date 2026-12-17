@@ -55,6 +55,7 @@ export default function AdminAuthIntegrationsSection({ isOwner = false, ownerEma
   const [ghClientSecret, setGhClientSecret] = useState("");
   const [ghOwnerLogins, setGhOwnerLogins] = useState("");
   const [ghBusy, setGhBusy] = useState(false);
+  const [manifestBusy, setManifestBusy] = useState(false);
   const [ghMsg, setGhMsg] = useState({ text: "", kind: "" });
 
   const [mailProvider, setMailProvider] = useState("resend");
@@ -103,7 +104,55 @@ export default function AdminAuthIntegrationsSection({ isOwner = false, ownerEma
     loadIntegrations();
   }, [loadIntegrations]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.get("github_connected") === "1") {
+      setGhMsg({
+        text: "GitHub App created and connected automatically — Continue with GitHub is live across Web & iOS.",
+        kind: "ok",
+      });
+      qs.delete("github_connected");
+    } else if (qs.get("github_error")) {
+      setGhMsg({ text: qs.get("github_error") || "GitHub App setup failed.", kind: "err" });
+      qs.delete("github_error");
+    } else {
+      return;
+    }
+    const clean = `${window.location.pathname}${qs.toString() ? `?${qs.toString()}` : ""}${window.location.hash || ""}`;
+    try {
+      window.history.replaceState({}, "", clean);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   if (!isOwner) return null;
+
+  async function launchOneClickGitHubApp() {
+    setManifestBusy(true);
+    setGhMsg({ text: "", kind: "" });
+    try {
+      const res = await reqJson("/api/admin/auth-integrations/github/manifest-init", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      const form = document.createElement("form");
+      form.method = "POST";
+      form.action = res.action_url;
+      form.style.display = "none";
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "manifest";
+      input.value = JSON.stringify(res.manifest);
+      form.appendChild(input);
+      document.body.appendChild(form);
+      form.submit();
+    } catch (err) {
+      setGhMsg({ text: err?.message || "Could not start 1-click GitHub App setup.", kind: "err" });
+      setManifestBusy(false);
+    }
+  }
 
   async function saveGitHub(e) {
     e.preventDefault();
@@ -223,91 +272,112 @@ export default function AdminAuthIntegrationsSection({ isOwner = false, ownerEma
 
   return (
     <div id="admin-auth-integrations" style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 12 }}>
-      {/* Card 1: GitHub OAuth 2.0 Sign-In */}
+      {/* Card 1: GitHub App / OAuth 2.0 Sign-In */}
       <div className="compact-card">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
           <div style={{ flex: "1 1 280px" }}>
             <div className="kicker">Owner Auth Integration · Live Hot-Reload</div>
-            <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>GitHub Sign-In (OAuth 2.0)</h2>
+            <h2 style={{ margin: "4px 0 6px", fontSize: 18 }}>GitHub Sign-In (GitHub App)</h2>
             <p style={{ margin: 0, fontSize: 13.5, color: "var(--fg-secondary)" }}>
-              Connect your GitHub OAuth App once and <strong>Continue with GitHub</strong> activates immediately on Web, SyMoNeuRaL iOS, and SymonControl iOS.
+              Push the pre-filled SyMoNeuRaL GitHub App manifest in 1 click (read-only verified email, zero repo access). GitHub automatically sends back your Client ID and Client Secret — no copy-pasting required.
             </p>
           </div>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
             <span className={`badge ${gh?.enabled ? "up" : "warn"}`} style={{ fontSize: 13 }}>
               {!loaded ? "Loading…" : gh?.enabled ? "ACTIVE · LIVE" : "NOT CONFIGURED"}
             </span>
-            <a
-              className="btn btn-sm"
-              href="https://github.com/settings/developers"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open GitHub Developer Settings ↗
+          </div>
+        </div>
+
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
+          <button
+            type="button"
+            id="btn-github-manifest-connect"
+            className="btn btn-primary btn-sm"
+            disabled={manifestBusy || ghBusy}
+            onClick={launchOneClickGitHubApp}
+            style={{ minHeight: 40 }}
+          >
+            {manifestBusy ? "Opening GitHub…" : gh?.enabled ? "Re-create GitHub App (1-Click) ↗" : "Create & Connect GitHub App (1-Click) ↗"}
+          </button>
+          {gh?.enabled && (
+            <a className="btn btn-sm" href={gh.start_url || "/api/auth/github/start?next=/administration/"} style={{ minHeight: 40 }}>
+              Test GitHub Sign-In ↗
             </a>
-          </div>
-        </div>
-
-        <div style={{ display: "grid", gap: 8, marginBottom: 12 }}>
-          <CopyRow label="Homepage URL (paste into GitHub OAuth App)" value={homepageUrl} />
-          <CopyRow label="Authorization callback URL (paste into GitHub OAuth App)" value={callbackUrl} />
-        </div>
-
-        <form onSubmit={saveGitHub} style={{ display: "grid", gap: 10 }}>
-          <label className="field" style={{ marginBottom: 0 }}>
-            <span>GitHub Client ID</span>
-            <input
-              type="text"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              placeholder="Ov23li..."
-              value={ghClientId}
-              onChange={(e) => setGhClientId(e.target.value)}
-              required
-            />
-          </label>
-          <label className="field" style={{ marginBottom: 0 }}>
-            <span>GitHub Client Secret {gh?.has_client_secret ? "(saved — leave blank to keep)" : ""}</span>
-            <PasswordInput
-              name="github_client_secret"
-              autoComplete="off"
-              required={!gh?.has_client_secret}
-              placeholder={gh?.has_client_secret ? "Saved securely on server" : "Paste GitHub Client Secret"}
-              value={ghClientSecret}
-              onChange={(e) => setGhClientSecret(e.target.value)}
-            />
-          </label>
-          <label className="field" style={{ marginBottom: 0 }}>
-            <span>Owner GitHub Username(s)</span>
-            <input
-              type="text"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              placeholder="Your GitHub handle (maps directly to owner account)"
-              value={ghOwnerLogins}
-              onChange={(e) => setGhOwnerLogins(e.target.value)}
-            />
-          </label>
-
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <button type="submit" className="btn btn-primary btn-sm" disabled={ghBusy} style={{ minHeight: 38 }}>
-              {ghBusy ? "Saving…" : "Save & Activate GitHub Sign-In"}
+          )}
+          {gh?.enabled && (
+            <button type="button" className="btn btn-sm" disabled={ghBusy} onClick={clearGitHub} style={{ minHeight: 40 }}>
+              Disable
             </button>
-            {gh?.enabled && (
-              <a className="btn btn-sm" href={gh.start_url || "/api/auth/github/start?next=/administration/"} style={{ minHeight: 38 }}>
-                Test GitHub Sign-In ↗
+          )}
+        </div>
+
+        {ghMsg.text && <div className={`notice ${ghMsg.kind}`} style={{ marginBottom: 12 }}>{ghMsg.text}</div>}
+
+        <details style={{ marginTop: 4 }}>
+          <summary style={{ cursor: "pointer", fontSize: 13, color: "var(--fg-secondary)", padding: "4px 0" }}>
+            Manual GitHub App / OAuth App credentials &amp; URLs
+          </summary>
+          <div style={{ display: "grid", gap: 8, margin: "10px 0 12px" }}>
+            <CopyRow label="Homepage URL" value={homepageUrl} />
+            <CopyRow label="Authorization callback URL" value={callbackUrl} />
+            <div>
+              <a
+                className="btn btn-sm"
+                href="https://github.com/settings/apps"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open GitHub Apps Settings ↗
               </a>
-            )}
-            {gh?.enabled && (
-              <button type="button" className="btn btn-sm" disabled={ghBusy} onClick={clearGitHub} style={{ minHeight: 38 }}>
-                Disable
-              </button>
-            )}
+            </div>
           </div>
-          {ghMsg.text && <div className={`notice ${ghMsg.kind}`} style={{ marginTop: 4 }}>{ghMsg.text}</div>}
-        </form>
+
+          <form onSubmit={saveGitHub} style={{ display: "grid", gap: 10 }}>
+            <label className="field" style={{ marginBottom: 0 }}>
+              <span>GitHub Client ID</span>
+              <input
+                type="text"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder="Iv23li... or Ov23li..."
+                value={ghClientId}
+                onChange={(e) => setGhClientId(e.target.value)}
+                required
+              />
+            </label>
+            <label className="field" style={{ marginBottom: 0 }}>
+              <span>GitHub Client Secret {gh?.has_client_secret ? "(saved — leave blank to keep)" : ""}</span>
+              <PasswordInput
+                name="github_client_secret"
+                autoComplete="off"
+                required={!gh?.has_client_secret}
+                placeholder={gh?.has_client_secret ? "Saved securely on server" : "Paste GitHub Client Secret"}
+                value={ghClientSecret}
+                onChange={(e) => setGhClientSecret(e.target.value)}
+              />
+            </label>
+            <label className="field" style={{ marginBottom: 0 }}>
+              <span>Owner GitHub Username(s)</span>
+              <input
+                type="text"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder="Your GitHub handle (maps directly to owner account)"
+                value={ghOwnerLogins}
+                onChange={(e) => setGhOwnerLogins(e.target.value)}
+              />
+            </label>
+
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <button type="submit" className="btn btn-primary btn-sm" disabled={ghBusy} style={{ minHeight: 38 }}>
+                {ghBusy ? "Saving…" : "Save Manual Credentials"}
+              </button>
+            </div>
+          </form>
+        </details>
       </div>
 
       {/* Card 2: Self-Service Password Reset Email */}

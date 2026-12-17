@@ -329,6 +329,110 @@ def build_router(rt: Any) -> APIRouter:
         _require_owner(user)
         return _auth_integrations_payload(request)
 
+    @router.post("/api/admin/auth-integrations/github/manifest-init")
+    def admin_github_manifest_init(
+        request: Request,
+        response: Response,
+        user: dict[str, Any] = Depends(rt.require_logged_in_admin),
+    ) -> dict[str, Any]:
+        """Generate a CSRF-bound GitHub App Manifest payload for 1-click GitHub App registration."""
+        _require_owner(user)
+        gh_cfg = gh.load_github_oauth_config()
+        scheme = "https" if _is_https_request(request) else "http"
+        host = _request_host(request)
+        origin = (gh_cfg.public_base_url or f"{scheme}://{host}").rstrip("/")
+        callback_url = f"{origin}/api/auth/github/callback"
+        redirect_url = f"{origin}/api/admin/auth-integrations/github/manifest-callback"
+
+        nonce = secrets.token_urlsafe(24)
+        state = gh.create_oauth_state(
+            rt.auth_hook,
+            provider="github_manifest",
+            next_path="/administration/settings/",
+            nonce=nonce,
+            link_user_id=int(user["id"]),
+        )
+        response.set_cookie(
+            key=OAUTH_NONCE_COOKIE_NAME,
+            value=nonce,
+            max_age=OAUTH_STATE_TTL_SECONDS,
+            httponly=True,
+            samesite="lax",
+            secure=_is_https_request(request),
+            path="/api/",
+        )
+        manifest = {
+            "name": "SyMoNeuRaL Sign-In",
+            "url": origin,
+            "description": "Sign in to SyMoNeuRaL with GitHub (read-only profile and verified email).",
+            "hook_attributes": {
+                "url": callback_url,
+                "active": False,
+            },
+            "callback_urls": [callback_url],
+            "redirect_url": redirect_url,
+            "public": True,
+            "default_permissions": {
+                "emails": "read",
+            },
+            "default_events": [],
+        }
+        action_url = f"https://github.com/settings/apps/new?{urllib.parse.urlencode({'state': state})}"
+        return {"ok": True, "action_url": action_url, "manifest": manifest}
+
+    @router.get("/api/admin/auth-integrations/github/manifest-callback")
+    def admin_github_manifest_callback(
+        request: Request,
+        code: str = Query(default=""),
+        state: str = Query(default=""),
+        symon_session: str | None = Cookie(default=None),
+        symon_oauth_nonce: str | None = Cookie(default=None),
+    ) -> RedirectResponse:
+        """Complete 1-click GitHub App Manifest registration, save 0600 config, and hot-activate."""
+        def _redir(params: dict[str, str]) -> RedirectResponse:
+            r = RedirectResponse(f"/administration/settings/?{urllib.parse.urlencode(params)}", status_code=303)
+            r.headers["Cache-Control"] = "no-store"
+            r.delete_cookie(key=OAUTH_NONCE_COOKIE_NAME, path="/api/")
+            return r
+
+        session_user = rt._extract_session_user(request, symon_session)
+        if not session_user or str(session_user.get("role") or "").lower() != "owner":
+            return _redir({"github_error": "Owner sign-in is required to complete GitHub App setup."})
+
+        nonce_val = symon_oauth_nonce or request.cookies.get(OAUTH_NONCE_COOKIE_NAME)
+        try:
+            st = gh.consume_oauth_state(
+                rt.auth_hook,
+                raw_state=state,
+                provider="github_manifest",
+                nonce=nonce_val,
+            )
+            if st.get("link_user_id") is not None and int(st["link_user_id"]) != int(session_user["id"]):
+                raise gh.OAuthError("GitHub App setup state does not match your signed-in owner account.")
+            creds = gh.exchange_github_manifest_code(code)
+        except gh.OAuthError as exc:
+            return _redir({"github_error": str(exc)})
+
+        existing = gh.load_github_oauth_config()
+        owners = set(existing.owner_logins)
+        if creds.get("owner_login"):
+            owners.add(str(creds["owner_login"]).strip().lower())
+        scheme = "https" if _is_https_request(request) else "http"
+        host = _request_host(request)
+        origin = (existing.public_base_url or f"{scheme}://{host}").rstrip("/")
+
+        save_runtime_env_file(
+            "github_oauth.env",
+            {
+                "SYMON_GITHUB_OAUTH_CLIENT_ID": creds["client_id"],
+                "SYMON_GITHUB_OAUTH_CLIENT_SECRET": creds["client_secret"],
+                "SYMON_GITHUB_OWNER_LOGINS": ", ".join(sorted(owners)),
+                "SYMON_PUBLIC_BASE_URL": origin,
+            },
+            header_comment="SyMoNeuRaL GitHub App OAuth runtime config (1-click manifest, chmod 600)",
+        )
+        return _redir({"github_connected": "1"})
+
     @router.put("/api/admin/auth-integrations/github")
     def admin_save_github_oauth_config(
         req: GitHubOAuthConfigUpdateRequest,

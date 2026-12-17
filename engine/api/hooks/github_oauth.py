@@ -40,6 +40,7 @@ GITHUB_AUTHORIZE_URL = "https://github.com/login/oauth/authorize"
 GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token"
 GITHUB_USER_URL = "https://api.github.com/user"
 GITHUB_EMAILS_URL = "https://api.github.com/user/emails"
+GITHUB_MANIFEST_CONVERSION_URL = "https://api.github.com/app-manifests/{code}/conversions"
 GITHUB_SCOPE = "read:user user:email"
 USER_AGENT = "SyMoNeuRaL-Auth/1.0"
 
@@ -147,6 +148,50 @@ def build_github_authorize_url(*, client_id: str, redirect_uri: str, state: str)
         "allow_signup": "true",
     })
     return f"{GITHUB_AUTHORIZE_URL}?{params}"
+
+
+def exchange_github_manifest_code(code: str, *, timeout: float = 15.0) -> dict[str, Any]:
+    """Convert a temporary GitHub App Manifest code into client_id, client_secret, and owner info."""
+    clean_code = (code or "").strip()
+    if not clean_code or not all(ch.isalnum() or ch in ("-", "_") for ch in clean_code):
+        raise OAuthError("Invalid GitHub App manifest code.")
+    url = GITHUB_MANIFEST_CONVERSION_URL.format(code=urllib.parse.quote(clean_code, safe=""))
+    req = urllib.request.Request(
+        url,
+        data=b"{}",
+        method="POST",
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": USER_AGENT,
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        raise OAuthError(f"GitHub App manifest conversion failed (HTTP {exc.code}).") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise OAuthError("Unable to reach GitHub to complete App registration.") from exc
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise OAuthError("GitHub returned an invalid App manifest response.") from exc
+    if not isinstance(parsed, dict):
+        raise OAuthError("GitHub returned an unexpected App manifest payload.")
+    client_id = str(parsed.get("client_id") or "").strip()
+    client_secret = str(parsed.get("client_secret") or "").strip()
+    if not client_id or not client_secret:
+        raise OAuthError("GitHub App response did not include client_id and client_secret.")
+    owner_obj = parsed.get("owner") if isinstance(parsed.get("owner"), dict) else {}
+    return {
+        "client_id": client_id,
+        "client_secret": client_secret,
+        "owner_login": str(owner_obj.get("login") or "").strip(),
+        "app_name": str(parsed.get("name") or "SyMoNeuRaL").strip(),
+        "html_url": str(parsed.get("html_url") or "").strip(),
+    }
 
 
 def exchange_github_code(

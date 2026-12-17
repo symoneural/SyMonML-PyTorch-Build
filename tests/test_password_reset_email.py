@@ -16,9 +16,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from engine.api import dependencies
-from engine.api.hooks import email_hook
+from engine.api.hooks import email_hook, github_oauth as gh
 from engine.api.hooks.auth_hook import AuthAccessHook
-from engine.api.hooks.auth_schema import SESSION_COOKIE_NAME
+from engine.api.hooks.auth_schema import OAUTH_NONCE_COOKIE_NAME, SESSION_COOKIE_NAME
 from engine.api.hooks.billing_hook import BillingLedgerHook
 from engine.api.routes import auth_and_access, oauth
 
@@ -98,6 +98,7 @@ class PasswordResetEmailTests(unittest.TestCase):
             self.assertEqual(res.status_code, 503)
             detail = res.json()["detail"]
             self.assertIn("support@symoneural.com", detail)
+            self.assertNotIn("Sign in with GitHub", detail)
             self.assertNotIn("gmcdonald@", detail.lower())
             self.assertNotIn("set_password.sh", detail.lower())
 
@@ -365,6 +366,65 @@ class PasswordResetEmailTests(unittest.TestCase):
                 self.assertEqual(test_send.status_code, 200)
                 self.assertEqual(test_send.json()["sent_to"], "gmcdonald@symoneural.com")
                 self.assertEqual(sent, ["gmcdonald@symoneural.com"])
+
+    def test_06_one_click_github_app_manifest_flow_auto_saves_and_activates(self) -> None:
+        import urllib.parse
+
+        self.rt.auth_hook.set_password_for_email("gmcdonald@symoneural.com", "OwnerStrong!123")
+        owner_tok, _ = self.rt.auth_hook.authenticate_and_create_session("gmcdonald@symoneural.com", "OwnerStrong!123")
+        owner_hdr = {"Cookie": f"{SESSION_COOKIE_NAME}={owner_tok}", "X-Forwarded-Proto": "https", "Host": "symoneural.com"}
+
+        with mock.patch.dict(os.environ, {}, clear=False):
+            for k in ("SYMON_GITHUB_OAUTH_CLIENT_ID", "SYMON_GITHUB_OAUTH_CLIENT_SECRET", "SYMON_GITHUB_OWNER_LOGINS"):
+                os.environ.pop(k, None)
+
+            init_res = self.client.post("/api/admin/auth-integrations/github/manifest-init", json={}, headers=owner_hdr)
+            self.assertEqual(init_res.status_code, 200)
+            body = init_res.json()
+            self.assertTrue(body["action_url"].startswith("https://github.com/settings/apps/new?state="))
+            self.assertEqual(body["manifest"]["callback_urls"], ["https://symoneural.com/api/auth/github/callback"])
+            self.assertEqual(body["manifest"]["default_permissions"], {"emails": "read"})
+            self.assertFalse(body["manifest"]["hook_attributes"]["active"])
+
+            state = urllib.parse.parse_qs(urllib.parse.urlsplit(body["action_url"]).query)["state"][0]
+            nonce = init_res.cookies.get(OAUTH_NONCE_COOKIE_NAME)
+            self.assertTrue(nonce)
+
+            fake_creds = {
+                "client_id": "Iv23liManifestAppId",
+                "client_secret": "ghs_manifest_secret_never_leak",
+                "owner_login": "SyMoNSaYsLLC",
+                "app_name": "SyMoNeuRaL Sign-In",
+                "html_url": "https://github.com/apps/symoneural-sign-in",
+            }
+            cb_hdr = {
+                "Cookie": f"{SESSION_COOKIE_NAME}={owner_tok}; {OAUTH_NONCE_COOKIE_NAME}={nonce}",
+                "X-Forwarded-Proto": "https",
+                "Host": "symoneural.com",
+            }
+            with mock.patch.object(gh, "exchange_github_manifest_code", return_value=fake_creds):
+                cb = self.client.get(
+                    f"/api/admin/auth-integrations/github/manifest-callback?code=manifest_code_123&state={state}",
+                    headers=cb_hdr,
+                    follow_redirects=False,
+                )
+            self.assertEqual(cb.status_code, 303)
+            self.assertEqual(cb.headers["location"], "/administration/settings/?github_connected=1")
+
+            # Public GitHub OAuth discovery immediately flips enabled=True and auto-mapped owner login!
+            self.assertTrue(self.client.get("/api/auth/oauth/providers").json()["providers"]["github"]["enabled"])
+            cfg = gh.load_github_oauth_config()
+            self.assertEqual(cfg.client_id, "Iv23liManifestAppId")
+            self.assertIn("symonsaysllc", cfg.owner_logins)
+
+            # Replaying the same manifest state fails closed
+            replay = self.client.get(
+                f"/api/admin/auth-integrations/github/manifest-callback?code=manifest_code_123&state={state}",
+                headers=cb_hdr,
+                follow_redirects=False,
+            )
+            self.assertEqual(replay.status_code, 303)
+            self.assertIn("github_error=", replay.headers["location"])
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ from engine.api.hooks.email_hook import (
     mail_transport_status,
     send_password_reset_email,
 )
-from engine.api.hooks.github_oauth import public_oauth_providers
+from engine.api.hooks.github_oauth import load_github_oauth_config, public_oauth_providers
 from engine.api.schemas import (
     ApplyRouteAccessRequest,
     ChangePasswordRequest,
@@ -155,12 +155,15 @@ def build_router(rt: Any) -> APIRouter:
 
         cfg = load_mail_config()
         if not cfg.enabled:
+            gh_enabled = load_github_oauth_config().enabled
+            hint = (
+                f"Sign in with GitHub or contact {cfg.support_email}."
+                if gh_enabled
+                else f"Contact {cfg.support_email} for assistance."
+            )
             raise HTTPException(
                 status_code=503,
-                detail=(
-                    f"Automated password reset email is not enabled yet. "
-                    f"Sign in with GitHub or contact {cfg.support_email}."
-                ),
+                detail=f"Automated password reset email is not enabled yet. {hint}",
             )
 
         user = rt.auth_hook.get_active_user_by_email(raw_email)
