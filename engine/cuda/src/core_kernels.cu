@@ -176,7 +176,7 @@ cudaError_t launch_rmsnorm_f32(const float* d_x,
                                uint32_t dim,
                                float eps,
                                cudaStream_t stream) {
-    if (!d_x || !d_out || rows == 0 || dim == 0) {
+    if (!d_x || !d_out || rows == 0 || dim == 0 || eps < 0.0f || !std::isfinite(eps)) {
         return cudaErrorInvalidValue;
     }
     NvtxScope scope("symon.cuda.rmsnorm_f32");
@@ -211,7 +211,8 @@ cudaError_t launch_rope_f32(float* d_qk,
                             uint32_t pos,
                             float theta_base,
                             cudaStream_t stream) {
-    if (!d_qk || num_heads == 0 || head_dim == 0 || (head_dim & 1u) != 0u || !(theta_base > 0.0f)) {
+    if (!d_qk || num_heads == 0 || head_dim == 0 || (head_dim & 1u) != 0u ||
+        !(theta_base > 0.0f) || !std::isfinite(theta_base)) {
         return cudaErrorInvalidValue;
     }
     NvtxScope scope("symon.cuda.rope_f32");

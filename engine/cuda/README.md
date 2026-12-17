@@ -2,6 +2,8 @@
 
 First-party C++20 / CUDA 13.4 inference foundation built directly on NVIDIA primitives (`libcudart`, `libcublasLt`, `cuda_fp8.h`, CUDA Graphs, optional header-only NVTX3), providing Yocto's `virtual/symon-engine` slot (`symon-engine-cuda_0.1.0.bb`) alongside legacy `engine/cpp/` (`llama.cpp`).
 
+> **Control-Plane Storage Boundary:** The Python control plane (`engine/api/hooks/minio_hook.py` + `shared/storage/minio_cli.py`) always pulls weight artifacts from MinIO to local NVMe disk first. `engine/cuda/` strictly reads local filesystem paths (`load_mxfp8_file`) with zero S3, MinIO, or network dependencies (`libsymon_cuda.so` links strictly `libcudart.so.13`).
+
 ## Six-Piece Engine Roadmap
 
 | Piece | Scope | Status |

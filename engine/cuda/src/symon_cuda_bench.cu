@@ -250,6 +250,28 @@ bool test_mxfp8_codec_and_nan_tail(uint32_t rows, uint32_t cols, bool check_file
         return false;
     }
 
+    // Verify unaligned activation pointer fallback (offset +1 float = 4B, not 16B-aligned) matches aligned result.
+    if (rows <= 256 && cols <= 4304) {
+        float* d_x_pad = static_cast<float*>(arena.allocate((spec.cols_pad + 1u) * sizeof(float)));
+        float* d_y_unaligned = static_cast<float*>(arena.allocate(rows * sizeof(float)));
+        if (!d_x_pad || !d_y_unaligned) {
+            std::fprintf(stderr, "FAIL: unaligned GEMV test allocation failed\n");
+            return false;
+        }
+        CHECK_CUDA(cudaMemcpy(d_x_pad + 1u, h_x.data(), h_x.size() * sizeof(float), cudaMemcpyHostToDevice));
+        CHECK_CUDA(launch_gemv_mxfp8_f32(dev_mat.d_weights, dev_mat.d_scales, d_x_pad + 1u,
+                                         d_y_unaligned, rows, cols));
+        std::vector<float> h_y_unaligned(rows, 0.0f);
+        CHECK_CUDA(cudaMemcpy(h_y_unaligned.data(), d_y_unaligned, rows * sizeof(float), cudaMemcpyDeviceToHost));
+        const QualityMetrics qu = compare_vectors(h_y_got, h_y_unaligned);
+        if (qu.max_abs_err > 1e-4) {
+            std::fprintf(stderr, "FAIL: unaligned GEMV fallback diverged (max_err=%.2e)\n", qu.max_abs_err);
+            return false;
+        }
+        arena.deallocate(d_x_pad);
+        arena.deallocate(d_y_unaligned);
+    }
+
     free_device_mxfp8(arena, &dev_mat);
     arena.deallocate(d_w_f32);
     arena.deallocate(d_x);
@@ -484,6 +506,62 @@ bool test_kv_cache_and_gqa_attention() {
                 kQHeads, kKvHeads, kHeadDim, kSeqLen, q.max_abs_err, q.cosine,
                 static_cast<double>(kv.total_vram_bytes()) / static_cast<double>(kMiB));
 
+    // Also verify partial-warp single-token decode (seq_len=1: warps 1..3 idle)
+    // and generic template path (head_dim=64).
+    CHECK_CUDA(launch_gqa_decode_attention_f32(d_q, kv, kLayer, 1u, kQHeads, d_out));
+    std::vector<float> h_got_seq1(h_q.size(), 0.0f);
+    CHECK_CUDA(cudaMemcpy(h_got_seq1.data(), d_out, h_got_seq1.size() * sizeof(float), cudaMemcpyDeviceToHost));
+    // For seq_len == 1, softmax weight is strictly 1.0, so output must equal V[t=0] for each head's KV group.
+    double seq1_max_err = 0.0;
+    for (uint32_t qh = 0; qh < kQHeads; ++qh) {
+        const uint32_t kvh = qh / (kQHeads / kKvHeads);
+        for (uint32_t d = 0; d < kHeadDim; ++d) {
+            const double diff = std::abs(static_cast<double>(h_got_seq1[qh * kHeadDim + d]) -
+                                         static_cast<double>(h_v[0][kvh * kHeadDim + d]));
+            seq1_max_err = std::max(seq1_max_err, diff);
+        }
+    }
+    if (seq1_max_err > 1e-5) {
+        std::fprintf(stderr, "FAIL: GQA seq_len=1 partial-warp error=%.2e\n", seq1_max_err);
+        return false;
+    }
+
+    // Generic template head_dim=64 smoke check (seq_len=5).
+    {
+        constexpr uint32_t kDim64 = 64;
+        KvCacheSpec kv64_spec{1, 16, 2, kDim64};
+        DeviceKvCache kv64{};
+        if (allocate_device_kv_cache(aux_arena, kv64_spec, &kv64) != cudaSuccess) {
+            std::fprintf(stderr, "FAIL: allocate_device_kv_cache(64) failed\n");
+            return false;
+        }
+        float* d_q64 = static_cast<float*>(aux_arena.allocate(4 * kDim64 * sizeof(float)));
+        float* d_k64 = static_cast<float*>(aux_arena.allocate(2 * kDim64 * sizeof(float)));
+        float* d_v64 = static_cast<float*>(aux_arena.allocate(2 * kDim64 * sizeof(float)));
+        float* d_o64 = static_cast<float*>(aux_arena.allocate(4 * kDim64 * sizeof(float)));
+        std::vector<float> h_q64(4 * kDim64, 0.25f), h_k64(2 * kDim64, 0.25f), h_v64(2 * kDim64, 0.5f);
+        CHECK_CUDA(cudaMemcpy(d_q64, h_q64.data(), h_q64.size() * sizeof(float), cudaMemcpyHostToDevice));
+        CHECK_CUDA(cudaMemcpy(d_k64, h_k64.data(), h_k64.size() * sizeof(float), cudaMemcpyHostToDevice));
+        CHECK_CUDA(cudaMemcpy(d_v64, h_v64.data(), h_v64.size() * sizeof(float), cudaMemcpyHostToDevice));
+        for (uint32_t t = 0; t < 5u; ++t) {
+            CHECK_CUDA(launch_kv_cache_append_f32(kv64, 0u, t, d_k64, d_v64));
+        }
+        CHECK_CUDA(launch_gqa_decode_attention_f32(d_q64, kv64, 0u, 5u, 4u, d_o64));
+        std::vector<float> h_o64(4 * kDim64, 0.0f);
+        CHECK_CUDA(cudaMemcpy(h_o64.data(), d_o64, h_o64.size() * sizeof(float), cudaMemcpyDeviceToHost));
+        for (float v : h_o64) {
+            if (std::abs(v - 0.5f) > 1e-4f) {
+                std::fprintf(stderr, "FAIL: GQA head_dim=64 expected 0.5, got %g\n", static_cast<double>(v));
+                return false;
+            }
+        }
+        free_device_kv_cache(aux_arena, &kv64);
+        aux_arena.deallocate(d_q64);
+        aux_arena.deallocate(d_k64);
+        aux_arena.deallocate(d_v64);
+        aux_arena.deallocate(d_o64);
+    }
+
     free_device_kv_cache(aux_arena, &kv);
     aux_arena.deallocate(d_q);
     aux_arena.deallocate(d_k_tok);
@@ -563,6 +641,7 @@ bool run_benchmark(uint32_t rows, uint32_t cols, int iters) {
         CHECK_CUDA(launch_gemv_mxfp8_f32(layers[l].d_weights, layers[l].d_scales, d_x, d_y, rows, cols, stream));
     }
     CHECK_CUDA(cudaStreamEndCapture(stream, &graph));
+    CHECK_CUDA(pin_graph_l2_persisting_window(graph, d_x, x_bytes, 1.0f));
     CHECK_CUDA(cudaGraphInstantiate(&graph_exec, graph, 0));
 
     CHECK_CUDA(cudaEventRecord(t0, stream));

@@ -1,6 +1,7 @@
 #include "symon_cuda/vram_arena.hpp"
 
 #include <algorithm>
+#include <vector>
 
 namespace symon::cuda {
 
@@ -254,6 +255,44 @@ cudaError_t pin_l2_persisting_window(cudaStream_t stream, void* ptr, size_t byte
     attr.accessPolicyWindow.hitProp = cudaAccessPropertyPersisting;
     attr.accessPolicyWindow.missProp = cudaAccessPropertyStreaming;
     return cudaStreamSetAttribute(stream, cudaStreamAttributeAccessPolicyWindow, &attr);
+}
+
+cudaError_t pin_graph_l2_persisting_window(cudaGraph_t graph, void* ptr, size_t bytes, float hit_ratio) {
+    if (graph == nullptr || ptr == nullptr || bytes == 0) {
+        return cudaErrorInvalidValue;
+    }
+    const L2PersistenceCaps caps = query_l2_persistence_caps();
+    if (caps.max_persisting_bytes == 0 || caps.max_window_bytes == 0) {
+        return cudaSuccess;
+    }
+    size_t num_nodes = 0;
+    cudaError_t err = cudaGraphGetNodes(graph, nullptr, &num_nodes);
+    if (err != cudaSuccess || num_nodes == 0) {
+        return err;
+    }
+    std::vector<cudaGraphNode_t> nodes(num_nodes);
+    err = cudaGraphGetNodes(graph, nodes.data(), &num_nodes);
+    if (err != cudaSuccess) {
+        return err;
+    }
+
+    cudaKernelNodeAttrValue attr{};
+    attr.accessPolicyWindow.base_ptr = ptr;
+    attr.accessPolicyWindow.num_bytes = std::min(bytes, caps.max_window_bytes);
+    attr.accessPolicyWindow.hitRatio = std::clamp(hit_ratio, 0.0f, 1.0f);
+    attr.accessPolicyWindow.hitProp = cudaAccessPropertyPersisting;
+    attr.accessPolicyWindow.missProp = cudaAccessPropertyStreaming;
+
+    for (cudaGraphNode_t node : nodes) {
+        cudaGraphNodeType ntype = cudaGraphNodeTypeEmpty;
+        if (cudaGraphNodeGetType(node, &ntype) == cudaSuccess && ntype == cudaGraphNodeTypeKernel) {
+            err = cudaGraphKernelNodeSetAttribute(node, cudaKernelNodeAttributeAccessPolicyWindow, &attr);
+            if (err != cudaSuccess) {
+                return err;
+            }
+        }
+    }
+    return cudaSuccess;
 }
 
 cudaError_t reset_l2_persisting_window(cudaStream_t stream) {

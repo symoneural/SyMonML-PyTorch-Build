@@ -120,6 +120,11 @@ cudaError_t configure_l2_persisting_size(size_t bytes);
 cudaError_t pin_l2_persisting_window(cudaStream_t stream, void* ptr, size_t bytes,
                                      float hit_ratio = 1.0f);
 
+// Applies a persisting L2 access policy window directly to every kernel node in a captured CUDA Graph
+// (CUDA Programming Guide §4.15.2: cudaGraphKernelNodeSetAttribute).
+cudaError_t pin_graph_l2_persisting_window(cudaGraph_t graph, void* ptr, size_t bytes,
+                                           float hit_ratio = 1.0f);
+
 // Clears the stream's L2 access policy window and resets persisting L2 cache lines.
 cudaError_t reset_l2_persisting_window(cudaStream_t stream);
 
