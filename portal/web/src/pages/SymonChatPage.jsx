@@ -513,6 +513,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
       return;
     }
     try {
+      const hadPassword = Boolean(user?.has_password);
       await reqJson("/api/auth/change-password", {
         method: "POST",
         body: JSON.stringify({ current_password: pwCurrent, new_password: pwNew1 }),
@@ -520,7 +521,11 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
       setPwCurrent("");
       setPwNew1("");
       setPwNew2("");
-      setPwMsg({ text: "Password changed cleanly.", kind: "ok" });
+      setUser((prev) => (prev ? { ...prev, has_password: true } : prev));
+      setPwMsg({
+        text: hadPassword ? "Password changed cleanly." : "Optional password saved cleanly.",
+        kind: "ok",
+      });
     } catch (err) {
       setPwMsg({ text: err.message, kind: "err" });
     }
@@ -1751,7 +1756,19 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                   <>
                     <GitHubOAuthButton
                       nextPath={nextParam || "/symonchat/"}
+                      mode="signin"
+                      prefillEmail={inEmail}
                       onOAuthError={(msg) => setAuthMsg({ text: msg, kind: "err" })}
+                      onAuthNotice={(n) => setAuthMsg(n)}
+                      onAuthSuccess={async (res) => {
+                        const targetNext = sanitizeNextPath(new URLSearchParams(window.location.search).get("next"));
+                        if (targetNext && res?.user && (isAdminUser(res.user) || !isAdminOnlyPath(targetNext))) {
+                          navigateTo(targetNext, { spa: true, replace: true });
+                          return;
+                        }
+                        if (window.location.search) window.history.replaceState({}, "", "/symonchat/");
+                        await boot();
+                      }}
                     />
                     <form id="sc-signin-form" onSubmit={handleSignIn}>
                       <label className="field">
@@ -1822,7 +1839,19 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
                   <>
                     <GitHubOAuthButton
                       nextPath={nextParam || "/symonchat/"}
+                      mode="signup"
+                      prefillEmail={upEmail}
                       onOAuthError={(msg) => setAuthMsg({ text: msg, kind: "err" })}
+                      onAuthNotice={(n) => setAuthMsg(n)}
+                      onAuthSuccess={async (res) => {
+                        const targetNext = sanitizeNextPath(new URLSearchParams(window.location.search).get("next"));
+                        if (targetNext && res?.user && (isAdminUser(res.user) || !isAdminOnlyPath(targetNext))) {
+                          navigateTo(targetNext, { spa: true, replace: true });
+                          return;
+                        }
+                        if (window.location.search) window.history.replaceState({}, "", "/symonchat/");
+                        await boot();
+                      }}
                     />
                     <form id="sc-signup-form" onSubmit={handleSignUp}>
                       <label className="field">
@@ -2662,6 +2691,7 @@ export default function SymonChatPage({ homeMode = false, initialSuggest = false
         onPwNew2Change={setPwNew2}
         pwMsg={pwMsg}
         onSubmitPassword={handleChangePassword}
+        onUserUpdated={setUser}
       />
 
       <CreditsDialog

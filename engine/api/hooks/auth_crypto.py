@@ -8,6 +8,7 @@ import re
 import secrets
 
 MIN_PASSWORD_LEN = 8
+MAX_PASSWORD_LEN = 256
 
 _EMAIL_RE = re.compile(
     r"^(?=.{3,254}$)(?=.{1,64}@)[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@"
@@ -21,8 +22,11 @@ def sha256_hex(raw: str) -> str:
 
 
 def hash_password(password: str) -> str:
+    """Hash any UTF-8 password verbatim (all characters, symbols, spaces, Unicode) with scrypt."""
     if len(password) < MIN_PASSWORD_LEN:
         raise ValueError(f"Password must be at least {MIN_PASSWORD_LEN} characters long.")
+    if len(password) > MAX_PASSWORD_LEN:
+        raise ValueError(f"Password must be at most {MAX_PASSWORD_LEN} characters long.")
     salt = secrets.token_bytes(16)
     dk = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32)
     return f"scrypt${salt.hex()}${dk.hex()}"
@@ -30,6 +34,8 @@ def hash_password(password: str) -> str:
 
 def verify_password(password: str, stored_hash: str | None) -> bool:
     if not stored_hash or not stored_hash.startswith("scrypt$"):
+        return False
+    if not password or len(password) > MAX_PASSWORD_LEN:
         return False
     parts = stored_hash.split("$")
     if len(parts) != 3:

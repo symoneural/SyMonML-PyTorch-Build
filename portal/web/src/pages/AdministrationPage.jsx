@@ -901,7 +901,16 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                 <>
                   <GitHubOAuthButton
                     nextPath={nextPath || "/administration/"}
+                    mode="signin"
                     onOAuthError={(msg) => setLoginMsg({ text: msg, kind: "err" })}
+                    onAuthNotice={(n) => setLoginMsg(n)}
+                    onAuthSuccess={async (res) => {
+                      if (res?.user && nextPath) {
+                        const redirected = await tryRedirectToNext(res.user);
+                        if (redirected) return;
+                      }
+                      await boot();
+                    }}
                   />
                   <form onSubmit={handleLogin}>
                     <label className="field">
@@ -955,7 +964,12 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
                 <>
                   <GitHubOAuthButton
                     nextPath={nextPath || "/administration/"}
+                    mode="signup"
                     onOAuthError={(msg) => setLoginMsg({ text: msg, kind: "err" })}
+                    onAuthNotice={(n) => setLoginMsg(n)}
+                    onAuthSuccess={async () => {
+                      await boot();
+                    }}
                   />
                   <form onSubmit={handleRegister}>
                     <label className="field">
@@ -1127,7 +1141,12 @@ export default function AdministrationPage({ activeTab = "users", search = "" })
 
           {tab === "settings" && (
             <section id="admin-settings" aria-label="Site-wide settings">
-              <AdminAuthIntegrationsSection isOwner={user?.role === "owner"} ownerEmail={user?.email || ""} />
+              <AdminAuthIntegrationsSection
+                isOwner={user?.role === "owner"}
+                ownerEmail={user?.email || ""}
+                currentUser={user}
+                onUserUpdated={setSessionUser}
+              />
               <div className="compact-card" style={{ marginBottom: 12 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
                   <div style={{ flex: "1 1 320px" }}>

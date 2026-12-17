@@ -77,6 +77,7 @@ from engine.api.routes import (
     dot_and_ide,
     mcp_and_inputs,
     oauth,
+    passkeys,
     swarms,
     system_and_models,
     training_and_ops,
@@ -234,6 +235,10 @@ def _check_password_reset_rate_limit(client_ip: str, email: str) -> None:
     dependencies.check_password_reset_rate_limit(_RUNTIME, client_ip, email)
 
 
+def _check_magic_link_rate_limit(client_ip: str, email: str) -> None:
+    dependencies.check_magic_link_rate_limit(_RUNTIME, client_ip, email)
+
+
 _AUTH_DEPS = dependencies.make_auth_dependencies(_RUNTIME)
 require_logged_in_user = _AUTH_DEPS["require_logged_in_user"]
 require_logged_in_admin = _AUTH_DEPS["require_logged_in_admin"]
@@ -292,6 +297,7 @@ def _dot_infer(messages: list[dict[str, str]], max_tokens: int) -> dict[str, Any
 app.include_router(apps.build_router(_RUNTIME))
 app.include_router(auth_and_access.build_router(_RUNTIME))
 app.include_router(oauth.build_router(_RUNTIME))
+app.include_router(passkeys.build_router(_RUNTIME))
 app.include_router(app_portal.build_router(_RUNTIME))
 app.include_router(build_app_gateway_router(_RUNTIME))
 app.include_router(billing_and_feedback.build_router(_RUNTIME))

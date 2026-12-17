@@ -39,9 +39,11 @@ final class PromptVaultCoreTests: XCTestCase {
     }
 
     func testSecretLeakScannerDetectionAndRedaction() {
+        let fakeApiKey = ["sk", "proj", "abc1234567890XYZ987654"].joined(separator: "-")
+        let fakeAwsKey = "AKIA" + "IOSFODNN7EXAMPLE"
         let leakyPrompt = """
-        Use key sk-proj-abc1234567890XYZ987654 for staging.
-        Contact alice.engineer@example.com or use AKIAIOSFODNN7EXAMPLE.
+        Use key \(fakeApiKey) for staging.
+        Contact alice.engineer@example.com or use \(fakeAwsKey).
         Header: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9
         """
 
@@ -55,9 +57,9 @@ final class PromptVaultCoreTests: XCTestCase {
         XCTAssertTrue(categories.contains("Bearer Token"))
 
         let redacted = SecretLeakScanner.redact(leakyPrompt)
-        XCTAssertFalse(redacted.contains("sk-proj-abc1234567890XYZ987654"))
+        XCTAssertFalse(redacted.contains(fakeApiKey))
         XCTAssertFalse(redacted.contains("alice.engineer@example.com"))
-        XCTAssertFalse(redacted.contains("AKIAIOSFODNN7EXAMPLE"))
+        XCTAssertFalse(redacted.contains(fakeAwsKey))
         XCTAssertTrue(redacted.contains("[REDACTED_API_KEY]"))
         XCTAssertTrue(redacted.contains("[REDACTED_EMAIL]"))
         XCTAssertTrue(SecretLeakScanner.scan(redacted).isEmpty)

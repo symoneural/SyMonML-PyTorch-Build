@@ -52,11 +52,22 @@ make build-web
 # pnpm --dir portal/web install --frozen-lockfile && (cd portal/web && node ./node_modules/vite/bin/vite.js build)
 ```
 
-### 3. Model Weights & Secrets (Kept Outside Git)
+### 3. Defense-in-Depth Security & Zero-`.env` Credential Architecture
+
+Typical self-hosted model/agent repos ship `.env.example` templates that push operators into keeping plaintext `.env` files next to source code, expose unauthenticated localhost TCP ports, and store mandatory password databases. **SyMoNeuRaL enforces the opposite by default:**
+
+| Security Surface | Typical Self-Hosted Repos | SyMoNeuRaL Architecture |
+| :--- | :--- | :--- |
+| **Repo Secret Hygiene** | Ship `.env.example` / `.env.template` files that invite accidental plaintext `.env` commits | **Zero `.env*` templates anywhere in Git** — blocked across `.gitignore`, `.git/hooks/pre-commit`, and `tools/pre_publish_audit.py --tree` |
+| **Runtime Secret Storage** | Plaintext `.env` files on disk beside application code | **Encrypted Symon Host Keyring** (`~/.config/symon/keyring.vault`, `0600`) using **RFC 8439 ChaCha20-Poly1305** + **HKDF-SHA256** bound to host `/etc/machine-id`, managed live in Owner **Administration → Settings** |
+| **User Authentication** | Mandatory password tables + static OAuth secrets without PKCE | **Passwordless-first minimal storage**: W3C WebAuthn **Passkeys** (public key only), **OAuth 2.1 + RFC 7636 PKCE S256** (1-click GitHub App + Google OIDC), 15-min single-use email links, 1-click **Remove Stored Password**, plus optional **scrypt** passwords (all UTF-8 characters supported) |
+| **Session & Token Storage** | Raw tokens or long-lived OAuth provider tokens kept in DB | **SHA-256 digests only** (`HttpOnly; SameSite=Lax; Secure`), immediate discard of upstream OAuth access tokens, automatic pruning of expired ephemeral states |
+| **Internal IPC & Inference** | Unauthenticated TCP ports (`:8080`, `:11434`) exposed on host/LAN | Private `0600` **Unix Domain Socket** (`symon-api.sock`) + **`stdio` pipe** to native CUDA inference (`symon-stdio`, zero open inference TCP ports) |
+| **Web & API Hardening** | Permissive CORS, missing CSRF checks on cookie mutations | Strict CSP, `X-Content-Type-Options: nosniff`, `Sec-Fetch-Site` + Origin CSRF guard, `Cache-Control: no-store` on `/api/auth/*` & `/api/billing/*`, per-account/IP rate limiting |
 
 - **Model artifacts:** Restore/verify local checkpoints and `.gguf` exports via `bash training/sync_artifacts.sh pull` / `verify`.
-- **Stripe & runtime credentials:** Store API keys and webhook secrets outside the repo in `~/.config/symon/stripe.env` (`chmod 0600`) using `engine/api/stripe_setup.sh` as reference (`STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_SCHEMA=v2`).
-- **Swarms AI Agent API & Neon Postgres:** See [`.env.example`](.env.example) and [`docs/SWARMS-AGENT-INTEGRATION.md`](docs/SWARMS-AGENT-INTEGRATION.md) for `DATABASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL`, and Antigravity IDE MCP configuration.
+- **Auth & integration credentials:** Configure GitHub App (1-click manifest), Google OAuth, transactional email, and Passkeys directly in **Administration → Settings** (stored encrypted inside the host-local Symon Keyring outside Git).
+- **Swarms Agent API & Persistence:** See [`docs/SWARMS-AGENT-INTEGRATION.md`](docs/SWARMS-AGENT-INTEGRATION.md) for runtime service configuration and Antigravity IDE MCP wiring.
 
 ### 4. Verification & Deploy
 

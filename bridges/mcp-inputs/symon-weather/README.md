@@ -38,7 +38,7 @@ Supply these two variables through the MCP host's private process environment, u
 - `XWEATHER_CLIENT_ID`
 - `XWEATHER_CLIENT_SECRET`
 
-`.env.example` lists the variable names. The server reads the process environment at call time. Keep credential values in private server settings and out of Git, command arguments, and logs. See [Xweather Weather API authentication](https://www.xweather.com/docs/weather-api/getting-started/authentication).
+The server reads the process environment at call time (no `.env` or `.env.example` files are kept in Git). Keep credential values in the host's private secret store or keyring and out of Git, command arguments, and logs. See [Xweather Weather API authentication](https://www.xweather.com/docs/weather-api/getting-started/authentication).
 
 The MCP host launches the following command and controls stdin and stdout. It can launch from any working directory.
 

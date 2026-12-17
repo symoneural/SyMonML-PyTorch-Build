@@ -205,6 +205,51 @@ def _send_via_smtp(cfg: MailConfig, *, to_email: str, subject: str, text_body: s
         raise MailDeliveryError("SMTP delivery failed.") from exc
 
 
+def _render_magic_login_bodies(*, login_url: str, expires_minutes: int, support_email: str) -> tuple[str, str]:
+    safe_url = html.escape(login_url, quote=True)
+    safe_support = html.escape(support_email, quote=True)
+    text_body = (
+        "SyMoNeuRaL — One-Click Passwordless Sign-In\n\n"
+        "Use the single-use link below to sign in to SyMoNeuRaL without a password:\n"
+        f"{login_url}\n\n"
+        f"This link expires in {expires_minutes} minutes and works once.\n"
+        "If you did not request this sign-in link, you can safely ignore this email.\n\n"
+        f"Questions? Contact {support_email}\n"
+    )
+    html_body = f"""<!doctype html>
+<html lang="en">
+<body style="margin:0;padding:24px;background:#141413;color:#f5f5f0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;margin:0 auto;background:#1c1c1a;border:1px solid #2e2e2a;border-radius:14px;padding:28px;">
+    <tr>
+      <td>
+        <div style="font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#a8a79f;margin-bottom:8px;">SyMoNeuRaL Passwordless Sign-In</div>
+        <h1 style="margin:0 0 12px;font-size:21px;font-weight:600;color:#f5f5f0;">Sign in to SyMoNeuRaL</h1>
+        <p style="margin:0 0 18px;font-size:14px;line-height:1.55;color:#c7c6be;">
+          Click the button below to sign in directly — no password stored or required.
+        </p>
+        <p style="margin:0 0 20px;">
+          <a href="{safe_url}" style="display:inline-block;padding:12px 22px;background:#f5f5f0;color:#141413;text-decoration:none;border-radius:10px;font-weight:600;font-size:14px;">
+            Sign In to SyMoNeuRaL
+          </a>
+        </p>
+        <p style="margin:0 0 12px;font-size:12.5px;line-height:1.5;color:#9d9c94;">
+          This single-use link expires in {int(expires_minutes)} minutes. If the button does not open, paste this link into your browser:<br />
+          <a href="{safe_url}" style="color:#d8d7cf;word-break:break-all;">{safe_url}</a>
+        </p>
+        <hr style="border:none;border-top:1px solid #2e2e2a;margin:18px 0;" />
+        <p style="margin:0;font-size:12px;line-height:1.5;color:#8a8981;">
+          If you did not request this sign-in link, you can safely ignore this message. Need help? Contact
+          <a href="mailto:{safe_support}" style="color:#c7c6be;">{safe_support}</a>.
+        </p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+"""
+    return text_body, html_body
+
+
 def send_password_reset_email(
     *,
     to_email: str,
@@ -217,7 +262,7 @@ def send_password_reset_email(
     if not active_cfg.enabled:
         raise MailDeliveryError(
             f"Automated password reset email is not configured on this server. "
-            f"Sign in with GitHub or contact {active_cfg.support_email}."
+            f"Sign in with a Passkey, a linked provider, or contact {active_cfg.support_email}."
         )
     recipient = (to_email or "").strip().lower()
     if not recipient or "@" not in recipient or any(ch in recipient for ch in ("\r", "\n", "\x00")):
@@ -226,6 +271,37 @@ def send_password_reset_email(
     subject = "Reset your SyMoNeuRaL password"
     text_body, html_body = _render_password_reset_bodies(
         reset_url=reset_url,
+        expires_minutes=expires_minutes,
+        support_email=active_cfg.support_email,
+    )
+    if active_cfg.provider == "resend":
+        _send_via_resend(active_cfg, to_email=recipient, subject=subject, text_body=text_body, html_body=html_body)
+    else:
+        _send_via_smtp(active_cfg, to_email=recipient, subject=subject, text_body=text_body, html_body=html_body)
+    return {"ok": True, "provider": active_cfg.provider}
+
+
+def send_magic_login_email(
+    *,
+    to_email: str,
+    login_url: str,
+    expires_minutes: int = 15,
+    cfg: MailConfig | None = None,
+) -> dict[str, Any]:
+    """Deliver a single-use passwordless sign-in link using the configured transactional email transport."""
+    active_cfg = cfg or load_mail_config()
+    if not active_cfg.enabled:
+        raise MailDeliveryError(
+            f"Passwordless email sign-in is not configured on this server yet. "
+            f"Sign in with a Passkey, a linked provider, or contact {active_cfg.support_email}."
+        )
+    recipient = (to_email or "").strip().lower()
+    if not recipient or "@" not in recipient or any(ch in recipient for ch in ("\r", "\n", "\x00")):
+        raise MailDeliveryError("Invalid recipient email address.")
+
+    subject = "Your SyMoNeuRaL sign-in link"
+    text_body, html_body = _render_magic_login_bodies(
+        login_url=login_url,
         expires_minutes=expires_minutes,
         support_email=active_cfg.support_email,
     )

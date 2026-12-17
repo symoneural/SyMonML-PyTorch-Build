@@ -16,11 +16,12 @@ training/**/*.bin
 *.safetensors
 *.gguf
 
-# Local secret env & credential files (real credentials live outside repo in ~/.config/)
+# Local secret env & credential files (real credentials live in Symon Host Keyring outside Git)
 .env
 .env.*
-!.env.example
 *.env
+*.env.*
+*.env.template
 *.pem
 *.key
 *.p8

@@ -185,22 +185,11 @@ Only the telemetry line — scene, fps, dropped frames — needs any of this. **
 none of it**; `hls.py` reads a directory and holds no credential. A blank env file leaves the
 page working with that line reading "not configured".
 
-```bash
-cd backend/apps/live
-cp symoneural-live.env.example symoneural-live.env
-chmod 600 symoneural-live.env
-```
+Supply `SYMONEURAL_OBS_HOST` (default `127.0.0.1`), `SYMONEURAL_OBS_PORT` (default `28001`), `SYMONEURAL_OBS_PASSWORD`, and optional `SYMONEURAL_LIVE_ENABLED` / `SYMONEURAL_LIVE_PUBLIC_SCENE` strictly via the host's private runtime environment or encrypted keyring (never commit `.env` or `.env.example` files into Git).
 
-Then put the obs-websocket password in it. **Rotate it first**: that password was displayed
-in a screenshot, in plain text beside a QR code encoding the same value, and a credential
-that has been displayed is spent. OBS → Tools → WebSocket Server Settings → **Generate
-Password** → Apply, and paste the new one. It costs one click.
+Before setting the obs-websocket password, **rotate it first** if it was ever displayed on screen: OBS → Tools → WebSocket Server Settings → **Generate Password** → Apply.
 
-`symoneural-live.env` can never be committed: `.gitignore` carries `*.env` with
-`!*.env.example`, and `scripts/lib/archive-guard.sh` refuses to build any archive containing
-a real `.env` **or** any file assigning `SYMONEURAL_OBS_PASSWORD` a value — the second rule
-is there for `live.env.old` and the copy pasted into a scratch note, which the first rule
-does not catch.
+All `.env`, `.env.*`, `*.env`, and `*.env.template` files are blocked globally by `.gitignore`, `.git/hooks/pre-commit`, and `tools/pre_publish_audit.py`.
 
 ### Proving the handshake works
 

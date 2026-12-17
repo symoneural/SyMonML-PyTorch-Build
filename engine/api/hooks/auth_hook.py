@@ -36,6 +36,7 @@ from engine.api.hooks.auth_schema import (
     INITIAL_USERS,
     INVITE_TTL_SECONDS,
     KNOWN_SETTING_KEYS,
+    MAGIC_LINK_TTL_SECONDS,
     SESSION_COOKIE_NAME,
     SESSION_TTL_SECONDS,
     SETTING_CUSTOMER_CHAT_ENABLED,
@@ -133,6 +134,7 @@ class AuthAccessHook:
                 ).fetchone()
             if not row:
                 raise KeyError(f"User not found: {user_id_or_email}")
+            conn.execute("DELETE FROM invite_tokens WHERE expires_at < ? OR used_utc IS NOT NULL", (time.time(),))
             conn.execute(
                 """
                 INSERT INTO invite_tokens (token_hash, user_id, created_utc, expires_at)
@@ -202,7 +204,7 @@ class AuthAccessHook:
                 raise PermissionError("Invalid email or password.")
             if not row["password_hash"]:
                 raise PermissionError(
-                    "Password has not been set for this account yet. Use Forgot Password or sign in with GitHub."
+                    "No password is stored for this account. Sign in with a Passkey, Google/GitHub, or use Forgot Password to set an optional password."
                 )
             if not verify_password(password, row["password_hash"]):
                 raise PermissionError("Invalid email or password.")
@@ -219,8 +221,10 @@ class AuthAccessHook:
     ) -> tuple[str, dict[str, Any]]:
         raw_token = secrets.token_urlsafe(32)
         tok_hash = _sha256_hex(raw_token)
+        now_ts = time.time()
         now_iso = datetime.now(timezone.utc).isoformat()
-        expires_at = time.time() + SESSION_TTL_SECONDS
+        expires_at = now_ts + SESSION_TTL_SECONDS
+        conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now_ts,))
         conn.execute(
             """
             INSERT INTO sessions (token_hash, user_id, created_utc, expires_at, user_agent, ip_addr)
@@ -298,8 +302,11 @@ class AuthAccessHook:
     def change_own_password(self, user_id: int, current_password: str, new_password: str) -> None:
         with self._tx() as conn:
             row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user_id,)).fetchone()
-            if not row or not verify_password(current_password, row["password_hash"]):
-                raise PermissionError("Current password is incorrect.")
+            if not row:
+                raise PermissionError("Account not found.")
+            if row["password_hash"]:
+                if not verify_password(current_password, row["password_hash"]):
+                    raise PermissionError("Current password is incorrect.")
             new_hash = hash_password(new_password)
             now_iso = datetime.now(timezone.utc).isoformat()
             conn.execute(
@@ -307,6 +314,131 @@ class AuthAccessHook:
                 (new_hash, now_iso, user_id),
             )
             conn.commit()
+
+    def remove_own_password(self, user_id: int, *, allow_email_fallback: bool = False) -> bool:
+        """Erase the stored password hash (passwordless minimal storage) with a self-lockout guard."""
+        with self._tx_immediate() as conn:
+            row = conn.execute("SELECT id, password_hash FROM users WHERE id = ?", (int(user_id),)).fetchone()
+            if not row:
+                raise KeyError("Account not found.")
+            if not row["password_hash"]:
+                return False
+            oauth_cnt = conn.execute(
+                "SELECT COUNT(*) FROM oauth_identities WHERE user_id = ?",
+                (int(user_id),),
+            ).fetchone()[0]
+            passkey_cnt = conn.execute(
+                "SELECT COUNT(*) FROM user_passkeys WHERE user_id = ?",
+                (int(user_id),),
+            ).fetchone()[0]
+            if oauth_cnt == 0 and passkey_cnt == 0 and not allow_email_fallback:
+                raise ValueError(
+                    "Add a Passkey or link Google/GitHub before removing your stored password so you never lock yourself out."
+                )
+            conn.execute(
+                "UPDATE users SET password_hash = NULL, password_updated_utc = NULL WHERE id = ?",
+                (int(user_id),),
+            )
+            return True
+
+    def create_magic_login_token(
+        self,
+        email: str,
+        *,
+        next_path: str = "/symonchat/",
+        allow_signup: bool = True,
+        ttl_seconds: int = MAGIC_LINK_TTL_SECONDS,
+    ) -> dict[str, Any]:
+        """Mint a single-use 15-minute SHA-256 magic sign-in token (stores zero password)."""
+        norm = normalize_email(email)
+        now = time.time()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        expires_at = now + max(60, int(ttl_seconds))
+        raw_token = secrets.token_urlsafe(32)
+        tok_hash = _sha256_hex(raw_token)
+        clean_next = next_path if isinstance(next_path, str) and next_path.startswith("/") and not next_path.startswith("//") else "/symonchat/"
+        with self._tx() as conn:
+            conn.execute("DELETE FROM magic_login_tokens WHERE expires_at < ? OR used_utc IS NOT NULL", (now,))
+            row = conn.execute("SELECT id, active FROM users WHERE email = ?", (norm,)).fetchone()
+            user_id = int(row["id"]) if row is not None else None
+            if row is not None and not row["active"]:
+                raise PermissionError("This account is disabled.")
+            if row is None and not allow_signup:
+                raise KeyError(f"User not found: {norm}")
+            conn.execute(
+                """
+                INSERT INTO magic_login_tokens (
+                    token_hash, email, user_id, next_path, allow_signup, created_utc, expires_at, used_utc
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
+                """,
+                (tok_hash, norm, user_id, clean_next, int(bool(allow_signup)), now_iso, expires_at),
+            )
+        return {
+            "email": norm,
+            "token": raw_token,
+            "next_path": clean_next,
+            "expires_utc": datetime.fromtimestamp(expires_at, tz=timezone.utc).isoformat(),
+        }
+
+    def consume_magic_login_token(
+        self,
+        raw_token: str,
+        *,
+        user_agent: str = "",
+        ip_addr: str = "",
+    ) -> tuple[str, dict[str, Any], str, bool]:
+        """Atomically consume a single-use magic sign-in token and mint a 7-day session.
+
+        Returns `(raw_session_token, formatted_user, next_path, newly_created)`.
+        """
+        clean = (raw_token or "").strip()
+        if len(clean) < 16:
+            raise ValueError("Invalid sign-in link.")
+        tok_hash = _sha256_hex(clean)
+        now = time.time()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._tx_immediate() as conn:
+            row = conn.execute(
+                "SELECT * FROM magic_login_tokens WHERE token_hash = ?",
+                (tok_hash,),
+            ).fetchone()
+            if not row or row["used_utc"] is not None or float(row["expires_at"]) < now:
+                raise ValueError("This sign-in link is invalid or has expired. Request a fresh link.")
+            conn.execute(
+                "UPDATE magic_login_tokens SET used_utc = ? WHERE token_hash = ?",
+                (now_iso, tok_hash),
+            )
+            conn.execute("DELETE FROM magic_login_tokens WHERE expires_at < ?", (now,))
+
+            created = False
+            user_row = conn.execute("SELECT * FROM users WHERE email = ?", (row["email"],)).fetchone()
+            if user_row is None:
+                if not row["allow_signup"]:
+                    raise ValueError("No active account matches this sign-in link.")
+                cur = conn.execute(
+                    """
+                    INSERT INTO users (email, role, active, password_hash, created_utc, password_updated_utc)
+                    VALUES (?, 'customer', 1, NULL, ?, NULL)
+                    """,
+                    (row["email"], now_iso),
+                )
+                uid = int(cur.lastrowid)
+                chat_route = conn.execute("SELECT id FROM routes WHERE slug = '/symonchat'").fetchone()
+                if chat_route:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO user_route_access (user_id, route_id) VALUES (?, ?)",
+                        (uid, chat_route["id"]),
+                    )
+                user_row = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+                created = True
+            elif not user_row["active"]:
+                raise PermissionError("This account is disabled.")
+
+            raw_session, formatted_user = self._insert_session_in_tx(
+                conn, user_row, user_agent=user_agent, ip_addr=ip_addr
+            )
+            return raw_session, formatted_user, str(row["next_path"] or "/symonchat/"), created
 
     # --- Customer Self-Signup & Scoped Bearer Tokens ---
     def register_customer(
@@ -654,6 +786,12 @@ class AuthAccessHook:
                 (row["id"],),
             ).fetchall()
         ]
+        passkey_count = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM user_passkeys WHERE user_id = ?",
+                (row["id"],),
+            ).fetchone()[0]
+        )
         return {
             "id": row["id"],
             "email": row["email"],
@@ -661,6 +799,7 @@ class AuthAccessHook:
             "active": bool(row["active"]),
             "has_password": bool(row["password_hash"]),
             "oauth_providers": oauth_providers,
+            "passkey_count": passkey_count,
             "created_utc": row["created_utc"],
             "password_updated_utc": row["password_updated_utc"],
             "route_ids": explicit_ids,

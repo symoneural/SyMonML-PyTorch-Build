@@ -137,7 +137,7 @@ SKILLS = [
     ("tool-security-and-auth",
      "Classify integrations across Authorization Classes A–E, isolate credentials, and prevent unauthorized privilege escalation.",
      "Class C/D governance",
-     ["docs/CAPABILITY-REGISTRY.json", "docs/TOOL-AUTHORIZATION-CHECKLIST.md", "docs/SECURITY-AND-PERMISSIONS.md", "platform/mcp/engineering.env.template"],
+     ["docs/CAPABILITY-REGISTRY.json", "docs/TOOL-AUTHORIZATION-CHECKLIST.md", "docs/SECURITY-AND-PERMISSIONS.md", "engine/api/hooks/symon_keyring.py"],
      [
          "Never hardcode credentials, store `.env`/`.p8`/Stripe keys in Git, or upload secrets via `symoncloud_storage.sh`.",
          "Require owner approval before enabling Class C SaaS OAuth plugins or running Class D production/billing operations.",

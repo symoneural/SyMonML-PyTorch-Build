@@ -124,7 +124,7 @@ class GitHubOAuthTests(unittest.TestCase):
             headers={"X-Forwarded-For": "203.0.113.42"},
         )
         self.assertEqual(locked.status_code, 429)
-        self.assertIn("GitHub", locked.json()["detail"])
+        self.assertIn("Passkey", locked.json()["detail"])
 
         with mock.patch.dict(os.environ, self.gh_env):
             start = self.client.get(
@@ -237,7 +237,7 @@ class GitHubOAuthTests(unittest.TestCase):
             # Unlinking only sign-in method when password is unset must be refused (prevents self-lockout)
             refuse = self.client.delete("/api/auth/oauth/identities/github")
             self.assertEqual(refuse.status_code, 400)
-            self.assertIn("Set a password", refuse.json()["detail"])
+            self.assertIn("optional password", refuse.json()["detail"].lower())
 
     def test_05_native_apple_exchange_code_single_use_and_redirect_allowlist(self) -> None:
         with mock.patch.dict(os.environ, self.gh_env):

@@ -11,6 +11,8 @@ INVITE_TTL_SECONDS = 30 * 60
 OAUTH_NONCE_COOKIE_NAME = "symon_oauth_nonce"
 OAUTH_STATE_TTL_SECONDS = 10 * 60
 OAUTH_EXCHANGE_TTL_SECONDS = 120
+PASSKEY_CHALLENGE_TTL_SECONDS = 5 * 60
+MAGIC_LINK_TTL_SECONDS = 15 * 60
 
 SETTING_CUSTOMER_CHAT_ENABLED = "customer_chat_enabled"
 SETTING_DEFAULTS: dict[str, str] = {
@@ -223,6 +225,47 @@ CREATE TABLE IF NOT EXISTS oauth_exchange_codes (
 );
 CREATE INDEX IF NOT EXISTS idx_oauth_exchange_expires_at
     ON oauth_exchange_codes(expires_at);
+
+CREATE TABLE IF NOT EXISTS user_passkeys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    credential_id TEXT NOT NULL UNIQUE,
+    public_key_cose BLOB NOT NULL,
+    alg INTEGER NOT NULL,
+    sign_count INTEGER NOT NULL DEFAULT 0,
+    transports TEXT NOT NULL DEFAULT '',
+    label TEXT NOT NULL DEFAULT 'Passkey',
+    created_utc TEXT NOT NULL,
+    last_used_utc TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_user_passkeys_user_id
+    ON user_passkeys(user_id);
+
+CREATE TABLE IF NOT EXISTS webauthn_challenges (
+    challenge_hash TEXT PRIMARY KEY,
+    flow TEXT NOT NULL,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    email TEXT NOT NULL DEFAULT '',
+    rp_id TEXT NOT NULL,
+    expected_origin TEXT NOT NULL,
+    created_utc TEXT NOT NULL,
+    expires_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_expires_at
+    ON webauthn_challenges(expires_at);
+
+CREATE TABLE IF NOT EXISTS magic_login_tokens (
+    token_hash TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    next_path TEXT NOT NULL DEFAULT '/symonchat/',
+    allow_signup INTEGER NOT NULL DEFAULT 1,
+    created_utc TEXT NOT NULL,
+    expires_at REAL NOT NULL,
+    used_utc TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_magic_login_tokens_expires_at
+    ON magic_login_tokens(expires_at);
 """
 
 

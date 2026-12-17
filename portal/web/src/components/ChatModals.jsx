@@ -1,6 +1,8 @@
 import React from "react";
 import { handleLinkClick } from "../nav/destinations.js";
 import { PRIVACY_BADGE_LABELS } from "../utils/chatStorage.js";
+import { PasswordInput } from "./AuthOAuthControls.jsx";
+import PasskeySecurityCard from "./PasskeySecurityCard.jsx";
 
 export function ChatSettingsModal({
   open,
@@ -100,7 +102,9 @@ export function ChatAccountModal({
   onPwNew2Change,
   pwMsg,
   onSubmitPassword,
+  onUserUpdated = null,
 }) {
+  const hasPassword = Boolean(user?.has_password);
   return (
     <div
       id="account-pop"
@@ -109,7 +113,7 @@ export function ChatAccountModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal-card" style={{ maxWidth: 420 }} role="dialog" aria-modal="true" aria-labelledby="account-label">
+      <div className="modal-card" style={{ maxWidth: 460 }} role="dialog" aria-modal="true" aria-labelledby="account-label">
         <div className="modal-head">
           <div>
             <h2 id="account-label">Account &amp; Security</h2>
@@ -129,23 +133,34 @@ export function ChatAccountModal({
             Privacy
           </a>
         </div>
+        <PasskeySecurityCard
+          user={user}
+          nextPath="/symonchat/"
+          onUserUpdated={onUserUpdated}
+          compact
+        />
         <form id="sc-change-pw-form" onSubmit={onSubmitPassword}>
-          <label className="field">
-            <span>Current Password</span>
-            <input
-              id="sc-cur-pw"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={pwCurrent}
-              onChange={(e) => onPwCurrentChange(e.target.value)}
-            />
-          </label>
+          <div style={{ fontSize: 12, fontWeight: 600, color: "var(--fg-secondary)", marginBottom: 8 }}>
+            {hasPassword ? "Change Optional Password" : "Set Optional Password (Any Characters, 8–256)"}
+          </div>
+          {hasPassword && (
+            <label className="field">
+              <span>Current Password</span>
+              <PasswordInput
+                id="sc-cur-pw"
+                name="current_password"
+                autoComplete="current-password"
+                required
+                value={pwCurrent}
+                onChange={(e) => onPwCurrentChange(e.target.value)}
+              />
+            </label>
+          )}
           <label className="field">
             <span>New Password (min 8 characters)</span>
-            <input
+            <PasswordInput
               id="sc-new-pw1"
-              type="password"
+              name="new_password"
               minLength={8}
               autoComplete="new-password"
               required
@@ -155,9 +170,9 @@ export function ChatAccountModal({
           </label>
           <label className="field">
             <span>Confirm New Password</span>
-            <input
+            <PasswordInput
               id="sc-new-pw2"
-              type="password"
+              name="new_password2"
               minLength={8}
               autoComplete="new-password"
               required
@@ -171,7 +186,7 @@ export function ChatAccountModal({
             </div>
           )}
           <button className="btn btn-primary" type="submit" style={{ width: "100%", minHeight: 42 }}>
-            Update Password
+            {hasPassword ? "Update Password" : "Set Optional Password"}
           </button>
         </form>
       </div>

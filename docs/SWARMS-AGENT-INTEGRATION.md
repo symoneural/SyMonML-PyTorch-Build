@@ -24,7 +24,7 @@ SymonStack Portal (:8000, Flask proxy) ──► FastAPI Engine (`engine/api/app
 
 ## 1. Environment Variables (Runtime Only — Never Committed)
 
-Reference [`.env.example`](../.env.example). Keep secrets strictly outside Git:
+Never commit `.env` or `.env.example` files into Git. Supply runtime variables exclusively via the encrypted Symon Host Keyring (`~/.config/symon/keyring.vault`, `0600`) or systemd process environment:
 
 | Variable | Secret? | Default | Purpose |
 | :--- | :--- | :--- | :--- |

@@ -620,8 +620,14 @@ def unlink_user_oauth_identity(auth_hook: Any, user_id: int, provider: str) -> b
         if not matching:
             return False
         remaining_providers = len(linked) - len(matching)
-        if not user_row["password_hash"] and remaining_providers == 0:
-            raise OAuthError("Set a password before unlinking your only sign-in provider.")
+        passkey_cnt = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM user_passkeys WHERE user_id = ?",
+                (int(user_id),),
+            ).fetchone()[0]
+        )
+        if not user_row["password_hash"] and remaining_providers == 0 and passkey_cnt == 0:
+            raise OAuthError("Add a Passkey, link another provider, or set an optional password before unlinking your only sign-in method.")
         conn.execute(
             "DELETE FROM oauth_identities WHERE user_id = ? AND provider = ?",
             (int(user_id), clean_provider),

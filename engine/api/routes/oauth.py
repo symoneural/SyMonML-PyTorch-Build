@@ -17,7 +17,7 @@ from engine.api.hooks.auth_schema import (
     SESSION_COOKIE_NAME,
     SESSION_TTL_SECONDS,
 )
-from engine.api.hooks.runtime_env_store import save_runtime_env_file
+from engine.api.hooks.runtime_env_store import runtime_keyring_status, save_runtime_env_file
 from engine.api.schemas import (
     GitHubOAuthConfigUpdateRequest,
     GoogleOAuthConfigUpdateRequest,
@@ -481,6 +481,7 @@ def build_router(rt: Any) -> APIRouter:
         homepage_url = gh_cfg.public_base_url or g_cfg.public_base_url or f"{scheme}://{host}"
         return {
             "ok": True,
+            "keyring": runtime_keyring_status(),
             "github": {
                 "enabled": gh_cfg.enabled,
                 "client_id": gh_cfg.client_id,

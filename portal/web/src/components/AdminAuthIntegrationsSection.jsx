@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { PasswordInput } from "./AuthOAuthControls.jsx";
+import PasskeySecurityCard from "./PasskeySecurityCard.jsx";
 import { reqJson } from "../utils/api.js";
 
 function CopyRow({ label, value }) {
@@ -46,8 +47,14 @@ function CopyRow({ label, value }) {
  * Owner-only live configuration cards for GitHub OAuth 2.0 and Forgot Password Email.
  * Saves atomically to host-only 0600 files and hot-reloads immediately with zero restarts.
  */
-export default function AdminAuthIntegrationsSection({ isOwner = false, ownerEmail = "" }) {
+export default function AdminAuthIntegrationsSection({
+  isOwner = false,
+  ownerEmail = "",
+  currentUser = null,
+  onUserUpdated = null,
+}) {
   const [loaded, setLoaded] = useState(false);
+  const [keyring, setKeyring] = useState(null);
   const [gh, setGh] = useState(null);
   const [google, setGoogle] = useState(null);
   const [mail, setMail] = useState(null);
@@ -83,6 +90,7 @@ export default function AdminAuthIntegrationsSection({ isOwner = false, ownerEma
     const g = res.github || {};
     const go = res.google || {};
     const m = res.email || {};
+    setKeyring(res.keyring || null);
     setGh(g);
     setGoogle(go);
     setMail(m);
@@ -327,6 +335,30 @@ export default function AdminAuthIntegrationsSection({ isOwner = false, ownerEma
 
   return (
     <div id="admin-auth-integrations" style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 12 }}>
+      {/* Owner Passkeys & Passwordless Account Card */}
+      <PasskeySecurityCard
+        user={currentUser}
+        nextPath="/administration/settings/"
+        onUserUpdated={onUserUpdated}
+      />
+
+      {/* Symon Host Keyring Security Status */}
+      <div className="compact-card" data-keyring-card="1">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <div>
+            <div className="kicker">Encrypted Credential Storage · Zero Plaintext .env Files</div>
+            <h2 style={{ margin: "4px 0 4px", fontSize: 17 }}>Symon Host Keyring</h2>
+            <p style={{ margin: 0, fontSize: 13, color: "var(--fg-secondary)" }}>
+              All integration credentials below save directly into an atomic <code className="mono">0600</code> AEAD-encrypted host vault (
+              <code className="mono">{keyring?.cipher || "ChaCha20-Poly1305 (RFC 8439) + HKDF-SHA256"}</code>) bound to this machine — never in Git or plaintext templates.
+            </p>
+          </div>
+          <span className="badge up" style={{ fontSize: 12.5 }}>
+            ENCRYPTED VAULT
+          </span>
+        </div>
+      </div>
+
       {/* Card 1: GitHub App / OAuth 2.0 Sign-In */}
       <div className="compact-card">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>

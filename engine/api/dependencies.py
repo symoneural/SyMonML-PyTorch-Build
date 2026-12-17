@@ -143,7 +143,7 @@ def check_login_rate_limit(rt: Any, client_ip: str, email: str) -> None:
             wait_s = max(1, min(300, int(300.0 - (now - oldest)) + 1))
             raise HTTPException(
                 status_code=429,
-                detail=f"Too many failed sign-in attempts. Wait {wait_s} seconds and try again, or sign in with GitHub.",
+                detail=f"Too many failed sign-in attempts. Wait {wait_s} seconds and try again, or sign in with a Passkey or linked provider.",
                 headers={"Retry-After": str(wait_s)},
             )
 
@@ -195,6 +195,30 @@ def check_password_reset_rate_limit(rt: Any, client_ip: str, email: str) -> None
             raise HTTPException(
                 status_code=429,
                 detail=f"Too many password reset requests. Please wait {wait_s} seconds before trying again.",
+                headers={"Retry-After": str(wait_s)},
+            )
+        eq.append(now)
+        iq.append(now)
+
+
+def check_magic_link_rate_limit(rt: Any, client_ip: str, email: str) -> None:
+    """Rate-limit passwordless email sign-in link requests (max 5 / 15m per email, 15 / 15m per IP)."""
+    now = time.monotonic()
+    hook_id = id(rt.auth_hook)
+    norm_email = (email or "").strip().lower()
+    email_key = (hook_id, f"magic_email:{norm_email}")
+    ip_key = (hook_id, f"magic_ip:{client_ip}")
+    with _AUTH_RL_LOCK:
+        eq = _AUTH_RESET_HITS[email_key]
+        iq = _AUTH_RESET_HITS[ip_key]
+        _prune_window(eq, now, 900.0)
+        _prune_window(iq, now, 900.0)
+        if len(eq) >= 5 or len(iq) >= 15:
+            oldest = eq[0] if len(eq) >= 5 else iq[0]
+            wait_s = max(1, min(900, int(900.0 - (now - oldest)) + 1))
+            raise HTTPException(
+                status_code=429,
+                detail=f"Too many sign-in link requests. Wait {wait_s} seconds and try again.",
                 headers={"Retry-After": str(wait_s)},
             )
         eq.append(now)

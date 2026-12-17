@@ -25,15 +25,10 @@ iOS app ──bearer DJ_TOKEN──> symoneural_dj :8090 ──VLLM_API_KEY─�
    Spotify rejects `localhost` redirect URIs for new apps, and the string must
    match `SPOTIFY_REDIRECT_URI` byte for byte.
 
-3. Configure:
+3. Configure runtime secrets outside Git (host keyring or `systemd` environment: `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `DJ_TOKEN`, `VLLM_API_KEY`).
 
-   ```bash
-   cp .env.example .env    # fill SPOTIFY_CLIENT_ID / SECRET, set a DJ_TOKEN
-   ```
-
-   **Set `VLLM_API_KEY` in `.env`** (copy it from `~/.bashrc:181`). Do not
-   rely on the bashrc export: it sits below an interactive-shell guard, so
-   daemons and scripts never inherit it and every engine call 401s. With
+   Do not rely on `~/.bashrc` exports: they sit below an interactive-shell guard, so
+   daemons and scripts never inherit them and every engine call 401s. With
    `DJ_TOKEN` unset, symoneural_dj answers loopback peers only and the phone will
    get 401s.
 

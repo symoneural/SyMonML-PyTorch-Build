@@ -87,6 +87,33 @@ class ForgotPasswordRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=200)
 
 
+class MagicLinkRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=200)
+    next_path: str = Field(default="/symonchat/", max_length=200)
+    allow_signup: bool = True
+
+
+class MagicLinkVerifyRequest(BaseModel):
+    token: str = Field(..., min_length=16, max_length=256)
+
+
+class PasskeyRegisterOptionsRequest(BaseModel):
+    email: str = Field(default="", max_length=200)
+
+
+class PasskeyRegisterVerifyRequest(BaseModel):
+    credential: dict[str, Any]
+    label: str = Field(default="Passkey", max_length=64)
+
+
+class PasskeyLoginOptionsRequest(BaseModel):
+    email: str = Field(default="", max_length=200)
+
+
+class PasskeyLoginVerifyRequest(BaseModel):
+    credential: dict[str, Any]
+
+
 class GitHubOAuthConfigUpdateRequest(BaseModel):
     client_id: str = Field(default="", max_length=200)
     client_secret: str = Field(default="", max_length=400)
@@ -122,7 +149,7 @@ class MailTestRequest(BaseModel):
 
 
 class ChangePasswordRequest(BaseModel):
-    current_password: str
+    current_password: str = ""
     new_password: str
 
 

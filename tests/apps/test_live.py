@@ -505,28 +505,25 @@ class TheDirectoryMayNotExistYetTests(unittest.TestCase):
         self.assertEqual(hls.usage(missing)["sessions"], 0)
 
 
-class TheTrackedEnvExampleCarriesNoValuesTests(unittest.TestCase):
-    """`*.env.example` is the one env shape `archive-guard.sh` deliberately allows out."""
+class NoEnvFilesTrackedTests(unittest.TestCase):
+    """No `.env` or `*.env.example` files are ever tracked in Git."""
 
-    EXAMPLE = REPO / "engine/app/live/symoneural-live.env.example"
-
-    def test_the_password_line_is_empty(self):
-        for line in self.EXAMPLE.read_text().splitlines():
-            if line.startswith("SYMONEURAL_OBS_PASSWORD"):
-                self.assertEqual(line.strip(), "SYMONEURAL_OBS_PASSWORD=")
-                return
-        self.fail("the example does not document SYMONEURAL_OBS_PASSWORD at all")
-
-    def test_gitignore_keeps_real_env_files_untracked(self):
-        """Real .env files stay out of git."""
+    def test_gitignore_keeps_all_env_files_untracked(self):
+        """Real and template .env files stay out of git."""
         gitignore = (REPO / ".gitignore").read_text()
         self.assertIn(".env", gitignore)
+        self.assertIn("*.env", gitignore)
+        self.assertNotIn("!.env.example", gitignore)
 
-    def test_the_real_env_file_is_not_tracked(self):
+    def test_no_env_files_tracked_under_live(self):
         import subprocess
         out = subprocess.run(["git", "ls-files", "engine/app/live/"], cwd=REPO,
                              capture_output=True, text=True).stdout
-        self.assertNotIn("symoneural-live.env\n", out)
+        for line in out.splitlines():
+            self.assertFalse(
+                ".env" in Path(line).name,
+                f"env file must never be tracked in Git: {line}",
+            )
 
 
 if __name__ == "__main__":

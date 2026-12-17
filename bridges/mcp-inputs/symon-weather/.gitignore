@@ -1,8 +1,9 @@
 .venv/
 .env
 .env.*
-!.env.example
 *.env
+*.env.*
+*.env.template
 /Symon_Weather.zip
 *.pem
 *.key

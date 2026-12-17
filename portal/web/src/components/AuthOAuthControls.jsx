@@ -1,5 +1,26 @@
 import React, { useEffect, useState } from "react";
 import { reqJson } from "../utils/api.js";
+import { isPasskeySupported, registerPasskey, signInWithPasskey } from "../utils/passkeys.js";
+
+function PasskeyIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M3 19c0-3 2.7-5 6-5s6 2 6 5" />
+      <circle cx="17.5" cy="11.5" r="2.5" />
+      <path d="M19.5 13.5 22 16m-1.5 1.5L22 16m-2.5.5 1 1" />
+    </svg>
+  );
+}
+
+function MailLinkIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2.5" y="5" width="19" height="14" rx="2.5" />
+      <path d="m3.5 7 8.5 6 8.5-6" />
+    </svg>
+  );
+}
 
 function GoogleIcon() {
   return (
@@ -21,27 +42,55 @@ function GitHubIcon() {
 }
 
 /**
- * Reusable OAuth 2.1 (Google OIDC + GitHub App) sign-in / account-linking controls.
- * Uses top-level browser navigation so both desktop/mobile Safari and the SyMoNeuRaL iOS
- * WKWebView finish sign-in inside the persistent session cookie jar.
+ * Reusable Passwordless-First (Passkey WebAuthn + Google OIDC + GitHub App + Email Magic Link)
+ * authentication controls. Stores zero passwords by default while keeping optional password
+ * forms cleanly accessible below.
  */
 export function GitHubOAuthButton({
   nextPath = "/symonchat/",
   mode = "signin",
   showDivider = true,
   onOAuthError = null,
+  onAuthSuccess = null,
+  onAuthNotice = null,
+  prefillEmail = "",
+  showPasskey = true,
 }) {
   const [providers, setProviders] = useState(null);
+  const [emailMagicEnabled, setEmailMagicEnabled] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeySignupOpen, setPasskeySignupOpen] = useState(false);
+  const [passkeyEmail, setPasskeyEmail] = useState(prefillEmail || "");
+  const [magicOpen, setMagicOpen] = useState(false);
+  const [magicEmail, setMagicEmail] = useState(prefillEmail || "");
+  const [magicBusy, setMagicBusy] = useState(false);
+  const [localNotice, setLocalNotice] = useState({ text: "", kind: "" });
+
+  const canPasskey = Boolean(showPasskey && mode !== "link" && isPasskeySupported());
+
+  useEffect(() => {
+    if (prefillEmail) {
+      setPasskeyEmail((prev) => prev || prefillEmail);
+      setMagicEmail((prev) => prev || prefillEmail);
+    }
+  }, [prefillEmail]);
 
   useEffect(() => {
     let alive = true;
-    reqJson("/api/auth/oauth/providers")
+    reqJson("/api/auth/status")
       .then((res) => {
-        if (!alive) return;
-        setProviders(res?.providers || null);
+        if (!alive || !res) return;
+        setProviders(res.oauth_providers || null);
+        setEmailMagicEnabled(Boolean(res.passwordless_email_enabled));
       })
       .catch(() => {
-        if (alive) setProviders(null);
+        reqJson("/api/auth/oauth/providers")
+          .then((res) => {
+            if (alive) setProviders(res?.providers || null);
+          })
+          .catch(() => {
+            if (alive) setProviders(null);
+          });
       });
     return () => {
       alive = false;
@@ -63,19 +112,154 @@ export function GitHubOAuthButton({
     }
   }, [onOAuthError]);
 
+  function emitError(msg) {
+    setLocalNotice({ text: msg, kind: "err" });
+    if (onOAuthError) onOAuthError(msg);
+  }
+
+  function emitNotice(text, kind = "ok") {
+    setLocalNotice({ text, kind });
+    if (onAuthNotice) onAuthNotice({ text, kind });
+  }
+
+  async function handlePasskeySignIn() {
+    setPasskeyBusy(true);
+    setLocalNotice({ text: "", kind: "" });
+    try {
+      const res = await signInWithPasskey({ email: prefillEmail || "" });
+      if (onAuthSuccess) {
+        await onAuthSuccess(res);
+      } else if (res?.redirect) {
+        window.location.assign(res.redirect);
+      }
+    } catch (err) {
+      emitError(err?.message || "Passkey sign-in failed.");
+    } finally {
+      setPasskeyBusy(false);
+    }
+  }
+
+  async function handlePasskeySignUp(e) {
+    e.preventDefault();
+    const targetEmail = (passkeyEmail || prefillEmail || "").trim();
+    if (!targetEmail || !targetEmail.includes("@")) {
+      emitError("Enter a valid email address first.");
+      return;
+    }
+    setPasskeyBusy(true);
+    setLocalNotice({ text: "", kind: "" });
+    try {
+      const res = await registerPasskey({ email: targetEmail });
+      if (onAuthSuccess) {
+        await onAuthSuccess(res);
+      } else if (res?.redirect) {
+        window.location.assign(res.redirect);
+      }
+    } catch (err) {
+      emitError(err?.message || "Passkey registration failed.");
+    } finally {
+      setPasskeyBusy(false);
+    }
+  }
+
+  async function handleMagicLinkSubmit(e) {
+    e.preventDefault();
+    const targetEmail = (magicEmail || prefillEmail || "").trim();
+    if (!targetEmail || !targetEmail.includes("@")) {
+      emitError("Enter a valid email address first.");
+      return;
+    }
+    setMagicBusy(true);
+    setLocalNotice({ text: "", kind: "" });
+    try {
+      const res = await reqJson("/api/auth/magic-link/request", {
+        method: "POST",
+        body: JSON.stringify({
+          email: targetEmail,
+          next_path: nextPath || "/symonchat/",
+          allow_signup: true,
+        }),
+      });
+      emitNotice(res?.message || "Check your email for a single-use sign-in link.", "ok");
+    } catch (err) {
+      emitError(err?.message || "Could not send sign-in link.");
+    } finally {
+      setMagicBusy(false);
+    }
+  }
+
   const google = providers?.google?.enabled ? providers.google : null;
   const github = providers?.github?.enabled ? providers.github : null;
-  if (!google && !github) return null;
+  const showMagic = Boolean(emailMagicEnabled && mode !== "link");
+  const hasAny = Boolean(canPasskey || google || github || showMagic);
+  if (!hasAny) return null;
 
   function buildHref(providerInfo, fallbackPath) {
     const qs = new URLSearchParams();
     if (nextPath) qs.set("next", nextPath);
-    if (mode && mode !== "signin") qs.set("mode", mode);
+    if (mode && mode !== "signin" && mode !== "signup") qs.set("mode", mode);
     return `${providerInfo.start_url || fallbackPath}?${qs.toString()}`;
   }
 
   return (
-    <div className="oauth-auth-block">
+    <div className="oauth-auth-block" data-passwordless-block="1">
+      {canPasskey && mode === "signin" && (
+        <button
+          type="button"
+          className="btn btn-oauth btn-passkey"
+          data-auth-method="passkey-signin"
+          disabled={passkeyBusy}
+          onClick={handlePasskeySignIn}
+        >
+          <PasskeyIcon />
+          <span>{passkeyBusy ? "Waiting for Face ID / Touch ID…" : "Continue with Passkey"}</span>
+        </button>
+      )}
+
+      {canPasskey && mode === "signup" && !passkeySignupOpen && (
+        <button
+          type="button"
+          className="btn btn-oauth btn-passkey"
+          data-auth-method="passkey-signup-open"
+          disabled={passkeyBusy}
+          onClick={() => {
+            setPasskeySignupOpen(true);
+            setMagicOpen(false);
+          }}
+        >
+          <PasskeyIcon />
+          <span>Create Account with Passkey (No Password)</span>
+        </button>
+      )}
+
+      {canPasskey && mode === "signup" && passkeySignupOpen && (
+        <form className="passwordless-inline-box" onSubmit={handlePasskeySignUp}>
+          <label className="field" style={{ marginBottom: 8 }}>
+            <span>Email for Passwordless Passkey Account</span>
+            <input
+              type="email"
+              autoComplete="email"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="you@example.com"
+              required
+              value={passkeyEmail}
+              onChange={(e) => setPasskeyEmail(e.target.value)}
+            />
+          </label>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="submit" className="btn btn-primary" style={{ flex: 1, minHeight: 40 }} disabled={passkeyBusy}>
+              {passkeyBusy ? "Confirm on device…" : "Create with Face ID / Touch ID"}
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => setPasskeySignupOpen(false)}>
+              Cancel
+            </button>
+          </div>
+          <div className="auth-mini-note">Stores only your public key — zero password stored.</div>
+        </form>
+      )}
+
       {google && (
         <a
           className="btn btn-oauth btn-google"
@@ -96,9 +280,59 @@ export function GitHubOAuthButton({
           <span>{mode === "link" ? "Link GitHub Account" : github.label || "Continue with GitHub"}</span>
         </a>
       )}
+
+      {showMagic && !magicOpen && (
+        <button
+          type="button"
+          className="btn btn-oauth"
+          data-auth-method="magic-link-open"
+          onClick={() => {
+            setMagicOpen(true);
+            setPasskeySignupOpen(false);
+          }}
+        >
+          <MailLinkIcon />
+          <span>{mode === "signup" ? "Create Account with Email Link (No Password)" : "Email me a Sign-In Link"}</span>
+        </button>
+      )}
+
+      {showMagic && magicOpen && (
+        <form className="passwordless-inline-box" onSubmit={handleMagicLinkSubmit}>
+          <label className="field" style={{ marginBottom: 8 }}>
+            <span>Email for 1-Click Sign-In Link</span>
+            <input
+              type="email"
+              autoComplete="email"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="you@example.com"
+              required
+              value={magicEmail}
+              onChange={(e) => setMagicEmail(e.target.value)}
+            />
+          </label>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="submit" className="btn btn-primary" style={{ flex: 1, minHeight: 40 }} disabled={magicBusy}>
+              {magicBusy ? "Sending link…" : "Send 1-Click Link"}
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => setMagicOpen(false)}>
+              Cancel
+            </button>
+          </div>
+          <div className="auth-mini-note">Single-use 15-minute link. No password created or stored.</div>
+        </form>
+      )}
+
+      {!onAuthNotice && !onOAuthError && localNotice.text && (
+        <div className={`notice ${localNotice.kind}`} role="alert">
+          {localNotice.text}
+        </div>
+      )}
+
       {showDivider && (
         <div className="oauth-divider" role="separator">
-          <span>or use email &amp; password</span>
+          <span>{mode === "signup" ? "or create with optional password" : "or sign in with optional password"}</span>
         </div>
       )}
     </div>

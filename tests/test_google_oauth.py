@@ -250,9 +250,11 @@ class GoogleOAuthTests(unittest.TestCase):
             self.assertTrue(save.json()["google"]["enabled"])
             self.assertTrue(self.client.get("/api/auth/oauth/providers").json()["providers"]["google"]["enabled"])
 
-            gfile = self.tmp_dir / "config" / "google_oauth.env"
-            self.assertTrue(gfile.is_file())
-            self.assertEqual(gfile.stat().st_mode & 0o777, 0o600)
+            vault = self.tmp_dir / "config" / "keyring.vault"
+            self.assertTrue(vault.is_file())
+            self.assertEqual(vault.stat().st_mode & 0o777, 0o600)
+            self.assertNotIn("GOCSPX-live-secret-never-echo", vault.read_text(encoding="utf-8"))
+            self.assertFalse((self.tmp_dir / "config" / "google_oauth.env").exists())
 
             clr = self.client.put(
                 "/api/admin/auth-integrations/google",

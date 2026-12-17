@@ -2,17 +2,20 @@
 from __future__ import annotations
 
 from typing import Any
+import urllib.parse
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request, Response
+from fastapi.responses import RedirectResponse
 
 from engine.api.hooks.auth_hook import AccessChangedError, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS
 from engine.api.hooks.email_hook import (
     MailDeliveryError,
     load_mail_config,
     mail_transport_status,
+    send_magic_login_email,
     send_password_reset_email,
 )
-from engine.api.hooks.github_oauth import load_github_oauth_config, public_oauth_providers
+from engine.api.hooks.github_oauth import public_oauth_providers, safe_next_path
 from engine.api.schemas import (
     ApplyRouteAccessRequest,
     ChangePasswordRequest,
@@ -21,6 +24,8 @@ from engine.api.schemas import (
     CreateUserRequest,
     ForgotPasswordRequest,
     LoginRequest,
+    MagicLinkRequest,
+    MagicLinkVerifyRequest,
     RegisterRequest,
     SetAccessRequest,
     SetupPasswordRequest,
@@ -51,6 +56,9 @@ def build_router(rt: Any) -> APIRouter:
             "authenticated": user is not None,
             "user": user,
             "oauth_providers": public_oauth_providers(),
+            "passkeys_enabled": True,
+            "passwordless_email_enabled": bool(mail_status["enabled"]),
+            "password_storage_mode": "optional_minimal",
             "password_reset_email_enabled": bool(mail_status["enabled"]),
             "support_email": str(mail_status["support_email"]),
             "customer_chat_status": rt._customer_chat_status_payload(),
@@ -218,6 +226,155 @@ def build_router(rt: Any) -> APIRouter:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.delete("/api/auth/password")
+    def auth_remove_password(
+        user: dict[str, Any] = Depends(rt.require_logged_in_user),
+    ) -> dict[str, Any]:
+        """Erase the authenticated user's stored password hash (zero password stored in SQLite)."""
+        allow_email = bool(mail_transport_status().get("enabled"))
+        try:
+            removed = rt.auth_hook.remove_own_password(int(user["id"]), allow_email_fallback=allow_email)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        updated = rt.auth_hook.get_user_by_id(int(user["id"]))
+        return {"ok": True, "removed": removed, "user": updated}
+
+    @router.post("/api/auth/magic-link/request")
+    def auth_magic_link_request(req: MagicLinkRequest, request: Request) -> dict[str, Any]:
+        """Send a single-use 15-minute passwordless email sign-in link (stores zero password)."""
+        client_ip = rt._client_ip_from_request(request)
+        raw_email = (req.email or "").strip().lower()
+        if "@" not in raw_email or "." not in raw_email.split("@", 1)[-1]:
+            raise HTTPException(status_code=400, detail="Enter a valid email address.")
+        if hasattr(rt, "_check_magic_link_rate_limit"):
+            rt._check_magic_link_rate_limit(client_ip, raw_email)
+
+        cfg = load_mail_config()
+        if not cfg.enabled:
+            raise HTTPException(
+                status_code=503,
+                detail="Passwordless email links are not enabled yet. Sign in with a Passkey, Google, or GitHub.",
+            )
+
+        next_path = safe_next_path(req.next_path, default="/symonchat/")
+        try:
+            tok = rt.auth_hook.create_magic_login_token(
+                raw_email,
+                next_path=next_path,
+                allow_signup=bool(req.allow_signup),
+                ttl_seconds=900,
+            )
+        except (KeyError, PermissionError):
+            # Anti-enumeration: return identical 200 notice without disclosing account state.
+            return {
+                "ok": True,
+                "message": "If that email is eligible, a single-use sign-in link has been sent. Check your inbox.",
+            }
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip().lower()
+        host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "symoneural.com").split(",")[0].strip()
+        origin = cfg.public_base_url or f"{'https' if proto == 'https' else 'http'}://{host}"
+        login_url = f"{origin}/api/auth/magic-link/verify?{urllib.parse.urlencode({'token': tok['token']})}"
+        try:
+            send_magic_login_email(
+                to_email=tok["email"],
+                login_url=login_url,
+                expires_minutes=15,
+                cfg=cfg,
+            )
+        except MailDeliveryError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Could not deliver sign-in email right now. Try again or contact {cfg.support_email}.",
+            ) from exc
+
+        return {
+            "ok": True,
+            "message": "If that email is eligible, a single-use sign-in link has been sent. Check your inbox.",
+        }
+
+    @router.get("/api/auth/magic-link/verify")
+    def auth_magic_link_verify_get(
+        request: Request,
+        token: str = Query(default=""),
+    ) -> RedirectResponse:
+        """One-click email sign-in link verification -> sets 7-day HttpOnly cookie and redirects."""
+        client_ip = rt._client_ip_from_request(request)
+        try:
+            raw_session, user, next_path, created = rt.auth_hook.consume_magic_login_token(
+                token,
+                user_agent=request.headers.get("user-agent", ""),
+                ip_addr=client_ip,
+            )
+        except (ValueError, PermissionError) as exc:
+            q = urllib.parse.urlencode({"auth": "signin", "oauth_error": str(exc)})
+            resp = RedirectResponse(f"/symonchat/?{q}", status_code=303)
+            resp.headers["Cache-Control"] = "no-store"
+            return resp
+
+        if created or user.get("role") == "customer":
+            rt.billing_hook.get_wallet(user["id"], user["email"])
+        rt._record_login_result(client_ip, user["email"], success=True)
+
+        destination = safe_next_path(next_path, default="/symonchat/")
+        if user.get("role") not in ("owner", "admin") and destination.startswith("/administration"):
+            destination = "/symonchat/"
+        elif user.get("role") in ("owner", "admin") and destination == "/administration":
+            destination = "/administration/"
+
+        is_https = (request.headers.get("x-forwarded-proto") or request.url.scheme).lower() == "https"
+        resp = RedirectResponse(destination, status_code=303)
+        resp.headers["Cache-Control"] = "no-store"
+        resp.set_cookie(
+            key=SESSION_COOKIE_NAME,
+            value=raw_session,
+            max_age=SESSION_TTL_SECONDS,
+            httponly=True,
+            samesite="lax",
+            secure=is_https,
+            path="/",
+        )
+        return resp
+
+    @router.post("/api/auth/magic-link/verify")
+    def auth_magic_link_verify_post(
+        req: MagicLinkVerifyRequest,
+        request: Request,
+        response: Response,
+    ) -> dict[str, Any]:
+        """JSON variant for verifying a single-use passwordless email sign-in token."""
+        client_ip = rt._client_ip_from_request(request)
+        try:
+            raw_session, user, next_path, created = rt.auth_hook.consume_magic_login_token(
+                req.token,
+                user_agent=request.headers.get("user-agent", ""),
+                ip_addr=client_ip,
+            )
+        except (ValueError, PermissionError) as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+        if created or user.get("role") == "customer":
+            rt.billing_hook.get_wallet(user["id"], user["email"])
+        rt._record_login_result(client_ip, user["email"], success=True)
+        is_https = (request.headers.get("x-forwarded-proto") or request.url.scheme).lower() == "https"
+        response.set_cookie(
+            key=SESSION_COOKIE_NAME,
+            value=raw_session,
+            max_age=SESSION_TTL_SECONDS,
+            httponly=True,
+            samesite="lax",
+            secure=is_https,
+            path="/",
+        )
+        destination = safe_next_path(next_path, default="/symonchat/")
+        if user.get("role") not in ("owner", "admin") and destination.startswith("/administration"):
+            destination = "/symonchat/"
+        return {"ok": True, "user": user, "created_user": created, "redirect": destination}
 
     @router.get("/api/admin/users")
     def admin_list_users(_: dict[str, Any] = Depends(rt.require_logged_in_admin)) -> dict[str, Any]:

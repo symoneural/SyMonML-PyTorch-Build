@@ -81,13 +81,15 @@ class PrePublishAuditTests(unittest.TestCase):
             "engine/api/data/auth.sqlite3": b"SQLite format 3\x00",
             "models/blob.bin": b"\x00" * (12 * 1024 * 1024),
             ".env.example": "X=\n",
+            "platform/mcp/foo.env.template": "KEY=\n",
         })
         out = self.audit()
         self.assertEqual(out.returncode, 1, out.stdout)
         self.assertIn(".env: forbidden file", out.stdout)
+        self.assertIn(".env.example: forbidden file", out.stdout)
+        self.assertIn("foo.env.template: forbidden file", out.stdout)
         self.assertIn("auth.sqlite3: forbidden file", out.stdout)
         self.assertIn("models/blob.bin: file is 12.0 MB", out.stdout)
-        self.assertNotIn(".env.example: forbidden", out.stdout)
 
     def test_commit_messages_are_checked_and_allow_marker_works(self) -> None:
         aws = fake("AKIA", "ABCDEFGHIJKLMNOP")

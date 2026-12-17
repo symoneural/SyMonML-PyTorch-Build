@@ -66,6 +66,9 @@ SAFE_EMAIL = re.compile(r"(?i)@(?:example\.(?:com|org|net|test)|[a-z0-9.-]*\.tes
 FORBIDDEN_PATHS: tuple[tuple[str, str], ...] = (
     (".env", "environment file"),
     (".env.*", "environment file"),
+    ("*.env", "environment file"),
+    ("*.env.*", "environment file"),
+    ("*.env.template", "environment template"),
     ("*.pem", "key / certificate file"),
     ("*.key", "key file"),
     ("*.p8", "Apple signing key"),
@@ -88,7 +91,7 @@ FORBIDDEN_PATHS: tuple[tuple[str, str], ...] = (
     ("*.safetensors", "model weights"),
     ("*/minio/env", "MinIO credentials"),
 )
-ALLOWED_PATHS = (".env.example", "*.env.example", ".env.sample")
+ALLOWED_PATHS: tuple[str, ...] = ()
 
 
 @dataclass

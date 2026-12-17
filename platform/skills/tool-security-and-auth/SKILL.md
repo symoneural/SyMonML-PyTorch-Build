@@ -14,7 +14,7 @@ license: SymonSaysLLC Proprietary License 1.0
 - `docs/CAPABILITY-REGISTRY.json`
 - `docs/TOOL-AUTHORIZATION-CHECKLIST.md`
 - `docs/SECURITY-AND-PERMISSIONS.md`
-- `platform/mcp/engineering.env.template`
+- `engine/api/hooks/symon_keyring.py`
 
 ## Procedure
 1. Never hardcode credentials, store `.env`/`.p8`/Stripe keys in Git, or upload secrets via `symoncloud_storage.sh`.

@@ -4,7 +4,7 @@
 #   ./run.sh                 serve in the foreground
 #   ./run.sh --daemon        background: .run/dj.{pid,log}
 #
-# Env (see .env.example): SPOTIFY_CLIENT_ID/SECRET, DJ_TOKEN, DJ_HOST, DJ_PORT.
+# Runtime env (supplied via host keyring or systemd): SPOTIFY_CLIENT_ID/SECRET, DJ_TOKEN, DJ_HOST, DJ_PORT.
 # VLLM_API_KEY must be in .env — ~/.bashrc's export is behind an interactive-
 # shell guard and never reaches daemons or scripts. Mirrors symon_llm/run.sh.
 set -euo pipefail

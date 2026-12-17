@@ -303,9 +303,11 @@ class PasswordResetEmailTests(unittest.TestCase):
             self.assertTrue(gh_save.json()["github"]["enabled"])
             self.assertTrue(gh_save.json()["github"]["has_client_secret"])
 
-            gh_file = self.tmp_dir / "config" / "github_oauth.env"
-            self.assertTrue(gh_file.is_file())
-            self.assertEqual(gh_file.stat().st_mode & 0o777, 0o600)
+            vault = self.tmp_dir / "config" / "keyring.vault"
+            self.assertTrue(vault.is_file())
+            self.assertEqual(vault.stat().st_mode & 0o777, 0o600)
+            self.assertNotIn("ghs_super_secret_never_echo", vault.read_text(encoding="utf-8"))
+            self.assertFalse((self.tmp_dir / "config" / "github_oauth.env").exists())
 
             # Public discovery flips enabled=True immediately without restart
             self.assertTrue(self.client.get("/api/auth/oauth/providers").json()["providers"]["github"]["enabled"])
@@ -354,9 +356,11 @@ class PasswordResetEmailTests(unittest.TestCase):
                 self.assertEqual(mail_save.json()["email"]["provider"], "resend")
                 self.assertTrue(self.client.get("/api/auth/status").json()["password_reset_email_enabled"])
 
-                mail_file = self.tmp_dir / "config" / "mail.env"
-                self.assertTrue(mail_file.is_file())
-                self.assertEqual(mail_file.stat().st_mode & 0o777, 0o600)
+                vault = self.tmp_dir / "config" / "keyring.vault"
+                self.assertTrue(vault.is_file())
+                self.assertEqual(vault.stat().st_mode & 0o777, 0o600)
+                self.assertNotIn("re_secret_never_echo_999", vault.read_text(encoding="utf-8"))
+                self.assertFalse((self.tmp_dir / "config" / "mail.env").exists())
 
                 test_send = self.client.post(
                     "/api/admin/auth-integrations/email/test",
