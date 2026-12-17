@@ -8,6 +8,7 @@
 #include <vector>
 
 #if defined(__CUDACC__)
+#include <cuda_fp8.h>
 #define SYMON_HD __host__ __device__ __forceinline__
 #else
 #define SYMON_HD inline
@@ -46,7 +47,8 @@ SYMON_HD float ue8m0_to_float(uint8_t e) {
 }
 
 // Exact ceiling power-of-2 scale exponent: e = clamp(127 + ceil(log2(amax / 448)), 0, 254).
-// All-zero (or non-positive) blocks store 0x00. Matches Blackwell cvt.rp.satfinite.ue8m0x2.f32.
+// All-zero (or non-positive) blocks store 0x00. On Blackwell (sm_100+/sm_120a) executes native
+// hardware PTX `cvt.rp.satfinite.ue8m0x2.f32` via `__nv_cvt_float_to_e8m0`.
 SYMON_HD uint8_t ue8m0_from_amax(float amax) {
     if (!(amax > 0.0f)) {
         return 0u;
@@ -55,18 +57,31 @@ SYMON_HD uint8_t ue8m0_from_amax(float amax) {
     if (!isfinite(amax)) {
         return 254u;
     }
+    const float ratio = amax / kFp8E4M3Max;
+#if (__CUDA_ARCH__ >= 1000)
+    const uint8_t e = static_cast<uint8_t>(
+        __nv_cvt_float_to_e8m0(ratio, __NV_SATFINITE, cudaRoundPosInf));
+    return (e >= 254u) ? 254u : e;
+#else
+    int exp2_val = 0;
+    const float mant = frexpf(ratio, &exp2_val);
+    const int ceil_log2 = (mant == 0.5f) ? (exp2_val - 1) : exp2_val;
+    const int biased = 127 + ceil_log2;
+    if (biased <= 0) {
+        return 0u;
+    }
+    if (biased >= 254) {
+        return 254u;
+    }
+    return static_cast<uint8_t>(biased);
+#endif
 #else
     if (!std::isfinite(amax)) {
         return 254u;
     }
-#endif
     const float ratio = amax / kFp8E4M3Max;
     int exp2_val = 0;
-#if defined(__CUDA_ARCH__)
-    const float mant = frexpf(ratio, &exp2_val);
-#else
     const float mant = std::frexp(ratio, &exp2_val);
-#endif
     // ratio = mant * 2^exp2_val with mant in [0.5, 1.0).
     // If mant == 0.5, ratio is an exact power of two: 2^(exp2_val - 1).
     const int ceil_log2 = (mant == 0.5f) ? (exp2_val - 1) : exp2_val;
@@ -78,6 +93,7 @@ SYMON_HD uint8_t ue8m0_from_amax(float amax) {
         return 254u;
     }
     return static_cast<uint8_t>(biased);
+#endif
 }
 
 struct MatrixSpec {

@@ -203,4 +203,75 @@ cudaError_t download_mxfp8_matrix(const DeviceMXFP8Matrix& dev, HostMXFP8Matrix*
     return cudaStreamSynchronize(stream);
 }
 
+L2PersistenceCaps query_l2_persistence_caps(int device) {
+    L2PersistenceCaps caps{};
+    if (device < 0) {
+        if (cudaGetDevice(&device) != cudaSuccess) {
+            return caps;
+        }
+    }
+    int l2_bytes = 0;
+    int max_persist = 0;
+    int max_window = 0;
+    if (cudaDeviceGetAttribute(&l2_bytes, cudaDevAttrL2CacheSize, device) == cudaSuccess && l2_bytes > 0) {
+        caps.l2_cache_bytes = static_cast<size_t>(l2_bytes);
+    }
+    if (cudaDeviceGetAttribute(&max_persist, cudaDevAttrMaxPersistingL2CacheSize, device) == cudaSuccess &&
+        max_persist > 0) {
+        caps.max_persisting_bytes = static_cast<size_t>(max_persist);
+    }
+    if (cudaDeviceGetAttribute(&max_window, cudaDevAttrMaxAccessPolicyWindowSize, device) == cudaSuccess &&
+        max_window > 0) {
+        caps.max_window_bytes = static_cast<size_t>(max_window);
+    }
+    return caps;
+}
+
+cudaError_t configure_l2_persisting_size(size_t bytes) {
+    const L2PersistenceCaps caps = query_l2_persistence_caps();
+    if (caps.max_persisting_bytes == 0) {
+        return cudaSuccess;
+    }
+    const size_t clamped = std::min(bytes, caps.max_persisting_bytes);
+    return cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, clamped);
+}
+
+cudaError_t pin_l2_persisting_window(cudaStream_t stream, void* ptr, size_t bytes, float hit_ratio) {
+    if (ptr == nullptr || bytes == 0) {
+        return cudaErrorInvalidValue;
+    }
+    const L2PersistenceCaps caps = query_l2_persistence_caps();
+    if (caps.max_persisting_bytes == 0 || caps.max_window_bytes == 0) {
+        return cudaSuccess;
+    }
+    const size_t window_bytes = std::min(bytes, caps.max_window_bytes);
+    const float clamped_ratio = std::clamp(hit_ratio, 0.0f, 1.0f);
+
+    cudaStreamAttrValue attr{};
+    attr.accessPolicyWindow.base_ptr = ptr;
+    attr.accessPolicyWindow.num_bytes = window_bytes;
+    attr.accessPolicyWindow.hitRatio = clamped_ratio;
+    attr.accessPolicyWindow.hitProp = cudaAccessPropertyPersisting;
+    attr.accessPolicyWindow.missProp = cudaAccessPropertyStreaming;
+    return cudaStreamSetAttribute(stream, cudaStreamAttributeAccessPolicyWindow, &attr);
+}
+
+cudaError_t reset_l2_persisting_window(cudaStream_t stream) {
+    const L2PersistenceCaps caps = query_l2_persistence_caps();
+    if (caps.max_persisting_bytes == 0 || caps.max_window_bytes == 0) {
+        return cudaSuccess;
+    }
+    cudaStreamAttrValue attr{};
+    attr.accessPolicyWindow.base_ptr = nullptr;
+    attr.accessPolicyWindow.num_bytes = 0;
+    attr.accessPolicyWindow.hitRatio = 0.0f;
+    attr.accessPolicyWindow.hitProp = cudaAccessPropertyNormal;
+    attr.accessPolicyWindow.missProp = cudaAccessPropertyNormal;
+    cudaError_t err = cudaStreamSetAttribute(stream, cudaStreamAttributeAccessPolicyWindow, &attr);
+    if (err != cudaSuccess) {
+        return err;
+    }
+    return cudaCtxResetPersistingL2Cache();
+}
+
 }  // namespace symon::cuda

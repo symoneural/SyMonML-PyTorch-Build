@@ -2,13 +2,20 @@
 #include "symon_cuda/nvtx_scope.hpp"
 
 #include <cmath>
+#include <cstdint>
 
 namespace symon::cuda {
 
 namespace {
 
 constexpr uint32_t kWarpSize = 32u;
-constexpr uint32_t kRmsBlockThreads = 256u;
+constexpr uint32_t kCoreBlockThreads = 256u;
+// Blackwell sm_120 supports 48 warps/SM -> 6 blocks x 8 warps/block = 100% SM warp occupancy.
+constexpr uint32_t kCoreMinBlocksPerSm = 6u;
+
+__host__ __device__ __forceinline__ bool is_16b_aligned(const void* ptr) {
+    return (reinterpret_cast<uintptr_t>(ptr) & 15u) == 0u;
+}
 
 __device__ __forceinline__ float warp_sum(float v) {
     for (int offset = 16; offset > 0; offset >>= 1) {
@@ -17,26 +24,44 @@ __device__ __forceinline__ float warp_sum(float v) {
     return v;
 }
 
-__global__ void rmsnorm_f32_kernel(const float* __restrict__ x,
-                                   const float* __restrict__ weight,
-                                   float* __restrict__ out,
-                                   uint32_t dim,
-                                   float eps) {
+__device__ __forceinline__ float silu_mul(float g, float u) {
+    return (g / (1.0f + expf(-g))) * u;
+}
+
+__global__ void __launch_bounds__(kCoreBlockThreads, kCoreMinBlocksPerSm)
+rmsnorm_f32_kernel(const float* __restrict__ x,
+                   const float* __restrict__ weight,
+                   float* __restrict__ out,
+                   uint32_t dim,
+                   float eps) {
     const uint32_t row = blockIdx.x;
     const float* x_row = x + static_cast<size_t>(row) * dim;
     float* out_row = out + static_cast<size_t>(row) * dim;
 
+    const bool use_vec4 =
+        ((dim & 3u) == 0u) && is_16b_aligned(x_row) && is_16b_aligned(out_row) &&
+        (weight == nullptr || is_16b_aligned(weight));
+
     float sum_sq = 0.0f;
-    for (uint32_t i = threadIdx.x; i < dim; i += blockDim.x) {
-        const float v = x_row[i];
-        sum_sq = fmaf(v, v, sum_sq);
+    if (use_vec4) {
+        const uint32_t dim4 = dim >> 2;
+        const float4* x4 = reinterpret_cast<const float4*>(x_row);
+        for (uint32_t i = threadIdx.x; i < dim4; i += blockDim.x) {
+            const float4 v = x4[i];
+            sum_sq = fmaf(v.x, v.x, fmaf(v.y, v.y, fmaf(v.z, v.z, fmaf(v.w, v.w, sum_sq))));
+        }
+    } else {
+        for (uint32_t i = threadIdx.x; i < dim; i += blockDim.x) {
+            const float v = x_row[i];
+            sum_sq = fmaf(v, v, sum_sq);
+        }
     }
 
-    __shared__ float smem[kRmsBlockThreads / kWarpSize];
+    __shared__ float smem[kCoreBlockThreads / kWarpSize];
     const uint32_t warp_id = threadIdx.x / kWarpSize;
     const uint32_t lane = threadIdx.x & (kWarpSize - 1u);
 
-    float wsum = warp_sum(sum_sq);
+    const float wsum = warp_sum(sum_sq);
     if (lane == 0u) {
         smem[warp_id] = wsum;
     }
@@ -54,31 +79,71 @@ __global__ void rmsnorm_f32_kernel(const float* __restrict__ x,
     __syncthreads();
 
     const float inv_rms = smem[0];
-    for (uint32_t i = threadIdx.x; i < dim; i += blockDim.x) {
-        const float w = (weight != nullptr) ? weight[i] : 1.0f;
-        out_row[i] = x_row[i] * inv_rms * w;
+    if (use_vec4) {
+        const uint32_t dim4 = dim >> 2;
+        const float4* x4 = reinterpret_cast<const float4*>(x_row);
+        const float4* w4 = reinterpret_cast<const float4*>(weight);
+        float4* o4 = reinterpret_cast<float4*>(out_row);
+        for (uint32_t i = threadIdx.x; i < dim4; i += blockDim.x) {
+            const float4 v = x4[i];
+            if (w4 != nullptr) {
+                const float4 w = __ldg(w4 + i);
+                o4[i] = make_float4(v.x * inv_rms * w.x,
+                                    v.y * inv_rms * w.y,
+                                    v.z * inv_rms * w.z,
+                                    v.w * inv_rms * w.w);
+            } else {
+                o4[i] = make_float4(v.x * inv_rms, v.y * inv_rms, v.z * inv_rms, v.w * inv_rms);
+            }
+        }
+    } else {
+        for (uint32_t i = threadIdx.x; i < dim; i += blockDim.x) {
+            const float w = (weight != nullptr) ? __ldg(weight + i) : 1.0f;
+            out_row[i] = x_row[i] * inv_rms * w;
+        }
     }
 }
 
-__global__ void swiglu_f32_kernel(const float* __restrict__ gate,
-                                  const float* __restrict__ up,
-                                  float* __restrict__ out,
-                                  uint32_t n) {
+__global__ void __launch_bounds__(kCoreBlockThreads, kCoreMinBlocksPerSm)
+swiglu_f32_vec4_kernel(const float* __restrict__ gate,
+                       const float* __restrict__ up,
+                       float* __restrict__ out,
+                       uint32_t n) {
+    const uint32_t vec_idx = blockIdx.x * blockDim.x + threadIdx.x;
+    const uint32_t n4 = n >> 2;
+    if (vec_idx < n4) {
+        const float4 g = reinterpret_cast<const float4*>(gate)[vec_idx];
+        const float4 u = reinterpret_cast<const float4*>(up)[vec_idx];
+        reinterpret_cast<float4*>(out)[vec_idx] = make_float4(
+            silu_mul(g.x, u.x),
+            silu_mul(g.y, u.y),
+            silu_mul(g.z, u.z),
+            silu_mul(g.w, u.w));
+    } else if (vec_idx == n4) {
+        for (uint32_t i = n4 << 2; i < n; ++i) {
+            out[i] = silu_mul(gate[i], up[i]);
+        }
+    }
+}
+
+__global__ void __launch_bounds__(kCoreBlockThreads, kCoreMinBlocksPerSm)
+swiglu_f32_scalar_kernel(const float* __restrict__ gate,
+                         const float* __restrict__ up,
+                         float* __restrict__ out,
+                         uint32_t n) {
     const uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= n) {
-        return;
+    if (idx < n) {
+        out[idx] = silu_mul(gate[idx], up[idx]);
     }
-    const float g = gate[idx];
-    const float silu = g / (1.0f + expf(-g));
-    out[idx] = silu * up[idx];
 }
 
-__global__ void rope_f32_kernel(float* __restrict__ qk,
-                                uint32_t num_heads,
-                                uint32_t head_dim,
-                                uint32_t pos,
-                                float theta_base) {
-    const uint32_t half_dim = head_dim / 2u;
+__global__ void __launch_bounds__(kCoreBlockThreads, kCoreMinBlocksPerSm)
+rope_f32_kernel(float* __restrict__ qk,
+                uint32_t num_heads,
+                uint32_t head_dim,
+                float pos_f,
+                float neg2_log2_theta_over_dim) {
+    const uint32_t half_dim = head_dim >> 1;
     const uint32_t pair_idx = blockIdx.x * blockDim.x + threadIdx.x;
     const uint32_t total_pairs = num_heads * half_dim;
     if (pair_idx >= total_pairs) {
@@ -88,9 +153,9 @@ __global__ void rope_f32_kernel(float* __restrict__ qk,
     const uint32_t head = pair_idx / half_dim;
     const uint32_t d = pair_idx - head * half_dim;
 
-    const float exponent = -2.0f * static_cast<float>(d) / static_cast<float>(head_dim);
-    const float freq = powf(theta_base, exponent);
-    const float angle = static_cast<float>(pos) * freq;
+    // theta^(-2d/dim) = 2^(d * (-2 * log2(theta) / dim)) via single-cycle SFU exp2f.
+    const float freq = exp2f(static_cast<float>(d) * neg2_log2_theta_over_dim);
+    const float angle = pos_f * freq;
     float s = 0.0f;
     float c = 0.0f;
     sincosf(angle, &s, &c);
@@ -98,8 +163,8 @@ __global__ void rope_f32_kernel(float* __restrict__ qk,
     float* head_ptr = qk + static_cast<size_t>(head) * head_dim;
     const float x0 = head_ptr[d];
     const float x1 = head_ptr[d + half_dim];
-    head_ptr[d] = x0 * c - x1 * s;
-    head_ptr[d + half_dim] = x0 * s + x1 * c;
+    head_ptr[d] = fmaf(x0, c, -x1 * s);
+    head_ptr[d + half_dim] = fmaf(x0, s, x1 * c);
 }
 
 }  // namespace
@@ -115,7 +180,7 @@ cudaError_t launch_rmsnorm_f32(const float* d_x,
         return cudaErrorInvalidValue;
     }
     NvtxScope scope("symon.cuda.rmsnorm_f32");
-    rmsnorm_f32_kernel<<<rows, kRmsBlockThreads, 0, stream>>>(d_x, d_weight, d_out, dim, eps);
+    rmsnorm_f32_kernel<<<rows, kCoreBlockThreads, 0, stream>>>(d_x, d_weight, d_out, dim, eps);
     return cudaGetLastError();
 }
 
@@ -128,9 +193,15 @@ cudaError_t launch_swiglu_f32(const float* d_gate,
         return cudaErrorInvalidValue;
     }
     NvtxScope scope("symon.cuda.swiglu_f32");
-    constexpr uint32_t kThreads = 256u;
-    const uint32_t blocks = (n + kThreads - 1u) / kThreads;
-    swiglu_f32_kernel<<<blocks, kThreads, 0, stream>>>(d_gate, d_up, d_out, n);
+    if (n >= 4u && is_16b_aligned(d_gate) && is_16b_aligned(d_up) && is_16b_aligned(d_out)) {
+        const uint32_t n4 = n >> 2;
+        const uint32_t total_threads = n4 + ((n & 3u) != 0u ? 1u : 0u);
+        const uint32_t blocks = (total_threads + kCoreBlockThreads - 1u) / kCoreBlockThreads;
+        swiglu_f32_vec4_kernel<<<blocks, kCoreBlockThreads, 0, stream>>>(d_gate, d_up, d_out, n);
+    } else {
+        const uint32_t blocks = (n + kCoreBlockThreads - 1u) / kCoreBlockThreads;
+        swiglu_f32_scalar_kernel<<<blocks, kCoreBlockThreads, 0, stream>>>(d_gate, d_up, d_out, n);
+    }
     return cudaGetLastError();
 }
 
@@ -140,14 +211,17 @@ cudaError_t launch_rope_f32(float* d_qk,
                             uint32_t pos,
                             float theta_base,
                             cudaStream_t stream) {
-    if (!d_qk || num_heads == 0 || head_dim == 0 || (head_dim & 1u) != 0u) {
+    if (!d_qk || num_heads == 0 || head_dim == 0 || (head_dim & 1u) != 0u || !(theta_base > 0.0f)) {
         return cudaErrorInvalidValue;
     }
     NvtxScope scope("symon.cuda.rope_f32");
-    const uint32_t total_pairs = num_heads * (head_dim / 2u);
-    constexpr uint32_t kThreads = 256u;
-    const uint32_t blocks = (total_pairs + kThreads - 1u) / kThreads;
-    rope_f32_kernel<<<blocks, kThreads, 0, stream>>>(d_qk, num_heads, head_dim, pos, theta_base);
+    const uint32_t total_pairs = num_heads * (head_dim >> 1);
+    const uint32_t blocks = (total_pairs + kCoreBlockThreads - 1u) / kCoreBlockThreads;
+    const float neg2_log2_theta_over_dim =
+        static_cast<float>((-2.0 * std::log2(static_cast<double>(theta_base))) /
+                           static_cast<double>(head_dim));
+    rope_f32_kernel<<<blocks, kCoreBlockThreads, 0, stream>>>(
+        d_qk, num_heads, head_dim, static_cast<float>(pos), neg2_log2_theta_over_dim);
     return cudaGetLastError();
 }
 

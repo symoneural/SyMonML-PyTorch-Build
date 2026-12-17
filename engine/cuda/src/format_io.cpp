@@ -1,18 +1,52 @@
 #include "symon_cuda/format.hpp"
 
+#include <array>
+#include <cstring>
 #include <fstream>
 
 namespace symon::cuda {
 
 namespace {
 
-uint32_t crc32_update(uint32_t crc, const uint8_t* data, size_t len) {
-    for (size_t i = 0; i < len; ++i) {
-        crc ^= static_cast<uint32_t>(data[i]);
-        for (int b = 0; b < 8; ++b) {
-            const uint32_t mask = -(crc & 1u);
-            crc = (crc >> 1) ^ (0xEDB88320u & mask);
+// Compile-time IEEE 802.3 CRC32 Slice-by-4 tables (polynomial 0xEDB88320u).
+struct Crc32Tables {
+    std::array<std::array<uint32_t, 256>, 4> t{};
+
+    constexpr Crc32Tables() {
+        for (uint32_t i = 0; i < 256u; ++i) {
+            uint32_t c = i;
+            for (int b = 0; b < 8; ++b) {
+                c = (c & 1u) ? ((c >> 1) ^ 0xEDB88320u) : (c >> 1);
+            }
+            t[0][i] = c;
         }
+        for (uint32_t i = 0; i < 256u; ++i) {
+            uint32_t c = t[0][i];
+            for (size_t s = 1; s < 4; ++s) {
+                c = t[0][c & 0xFFu] ^ (c >> 8);
+                t[s][i] = c;
+            }
+        }
+    }
+};
+
+constexpr Crc32Tables kCrc32{};
+
+uint32_t crc32_update(uint32_t crc, const uint8_t* data, size_t len) {
+    size_t i = 0;
+    while (i + 4u <= len) {
+        uint32_t word = 0;
+        std::memcpy(&word, data + i, sizeof(word));
+        crc ^= word;
+        crc = kCrc32.t[3][crc & 0xFFu] ^
+              kCrc32.t[2][(crc >> 8) & 0xFFu] ^
+              kCrc32.t[1][(crc >> 16) & 0xFFu] ^
+              kCrc32.t[0][(crc >> 24) & 0xFFu];
+        i += 4u;
+    }
+    while (i < len) {
+        crc = kCrc32.t[0][(crc ^ data[i]) & 0xFFu] ^ (crc >> 8);
+        ++i;
     }
     return crc;
 }

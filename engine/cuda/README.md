@@ -6,10 +6,10 @@ First-party C++20 / CUDA 13.4 inference foundation built directly on NVIDIA prim
 
 | Piece | Scope | Status |
 | :--- | :--- | :--- |
-| **1. Weight Format & Loader** | Symon MXFP8 v1 (`SM8M`): `FP8 E4M3` (`1 weight/byte`), `1×32` `K` blocks, single-level `UE8M0` scale (`+3.125%` VRAM), separate 128B-aligned `weights[]` + `scales[]`, CRC32 binary I/O | **Implemented & verified** (`format.hpp`, `format_io.cpp`) |
+| **1. Weight Format & Loader** | Symon MXFP8 v1 (`SM8M`): `FP8 E4M3` (`1 weight/byte`), `1×32` `K` blocks, single-level `UE8M0` scale (`+3.125%` VRAM, native Blackwell `cvt.rp.satfinite.ue8m0x2.f32`), separate 128B-aligned `weights[]` + `scales[]`, Slice-by-4 IEEE 802.3 CRC32 binary I/O | **Implemented & verified** (`format.hpp`, `format_io.cpp`) |
 | **2. Tokenizer** | Minimal BPE / GGUF vocab loader | Next milestone |
-| **3. Blackwell `sm_120a` Kernels** | GPU MXFP8 encoder, coalesced 128B register-decode GEMV (NaN-tail safe), warp-reduced RMSNorm, SwiGLU, half-split RoPE, fixed-budget 4-partition VRAM arena | **Implemented & verified** (`codec_kernels.cu`, `core_kernels.cu`, `vram_arena.cu`) |
-| **4. KV Cache & Attention** | Partition-backed `Auxiliary` KV cache + streaming online-softmax GQA single-token decode (`O(1)` shared mem, CUDA Graph capturable) | **Implemented** (`kv_cache.hpp`, `kv_cache.cu`) |
+| **3. Blackwell `sm_120a` Kernels** | GPU MXFP8 encoder, coalesced 512B/warp (`uint4`) register-decode GEMV with PTX 8.8 streaming L1/L2 eviction + 256B prefetch + packed `FP8x2` decode (NaN-tail safe), 128-bit vectorized RMSNorm & SwiGLU, `exp2f` half-split RoPE, fixed-budget 4-partition VRAM arena + L2 persisting cache window control | **Implemented & verified** (`codec_kernels.cu`, `core_kernels.cu`, `vram_arena.cu`) |
+| **4. KV Cache & Attention** | Partition-backed `Auxiliary` KV cache (128-bit `float4` append) + streaming online-softmax GQA single-token decode (coalesced 128-bit `float4` path for `d=128/256` + generic fallback, `O(1)` shared mem, CUDA Graph capturable) | **Implemented** (`kv_cache.hpp`, `kv_cache.cu`) |
 | **5. Decode Graph Loop** | Full multi-layer CUDA Graph capture & parameter update (micro-graph proven in `symon-cuda-bench`) | Micro-graph verified |
 | **6. Sampler & IPC Surface** | Top-k/top-p/temperature sampler + NDJSON `stdio` / OpenAI-compatible loop | Next milestone |
 

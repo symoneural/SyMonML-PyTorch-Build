@@ -46,6 +46,13 @@ int main() {
     EXPECT(ue8m0_from_amax(std::numeric_limits<float>::infinity()) == 254u, "+Inf must clamp to 254, never 0xFF");
     EXPECT(ue8m0_from_amax(std::numeric_limits<float>::quiet_NaN()) == 0u, "NaN amax must return 0x00, never 0xFF");
 
+    // 2b. Slice-by-4 IEEE 802.3 CRC32 canonical test vector ("123456789" -> 0xCBF43926).
+    const uint8_t check_vec[9] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
+    EXPECT(compute_mxfp8_crc32(check_vec, 9, nullptr, 0) == 0xCBF43926u,
+           "IEEE 802.3 CRC32('123456789') must equal 0xCBF43926");
+    EXPECT(compute_mxfp8_crc32(check_vec, 5, check_vec + 5, 4) == 0xCBF43926u,
+           "Split weights+scales CRC32 must match contiguous CRC32");
+
     // 3. SM8M binary file round-trip + CRC32 tamper detection (CPU-only).
     HostMXFP8Matrix mat;
     mat.spec = MatrixSpec::make(4, 35);

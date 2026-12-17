@@ -102,4 +102,25 @@ cudaError_t upload_mxfp8_matrix(const HostMXFP8Matrix& host, DeviceMXFP8Matrix& 
 cudaError_t download_mxfp8_matrix(const DeviceMXFP8Matrix& dev, HostMXFP8Matrix* host,
                                   cudaStream_t stream = nullptr);
 
+// Blackwell L2 cache persistence control (CUDA Programming Guide §4.15).
+// Pins small, repeatedly read activations/KV metadata in L2 while streaming large weight matrices.
+struct L2PersistenceCaps {
+    size_t l2_cache_bytes = 0;
+    size_t max_persisting_bytes = 0;
+    size_t max_window_bytes = 0;
+};
+
+L2PersistenceCaps query_l2_persistence_caps(int device = -1);
+
+// Sets the device-wide persisting L2 set-aside limit (clamped to hardware max).
+cudaError_t configure_l2_persisting_size(size_t bytes);
+
+// Configures a persisting L2 access policy window on `stream` for [ptr, ptr + bytes).
+// Safe no-op (returns cudaSuccess) on GPUs that do not support persisting L2 windows.
+cudaError_t pin_l2_persisting_window(cudaStream_t stream, void* ptr, size_t bytes,
+                                     float hit_ratio = 1.0f);
+
+// Clears the stream's L2 access policy window and resets persisting L2 cache lines.
+cudaError_t reset_l2_persisting_window(cudaStream_t stream);
+
 }  // namespace symon::cuda

@@ -9,6 +9,10 @@ project(
 include(GNUInstallDirs)
 include(CTest)
 
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
 if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES OR "${CMAKE_CUDA_ARCHITECTURES}" STREQUAL "")
     set(CMAKE_CUDA_ARCHITECTURES "120a")
 endif()
@@ -46,7 +50,8 @@ set_target_properties(symon_cuda PROPERTIES
 )
 
 target_compile_options(symon_cuda PRIVATE
-    $<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>
+    $<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr;--extra-device-vectorization;-lineinfo>
+    $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CONFIG:Release>>:-O3>
 )
 
 add_executable(symon-cuda-bench
@@ -57,6 +62,9 @@ target_link_libraries(symon-cuda-bench PRIVATE symon_cuda)
 set_target_properties(symon-cuda-bench PROPERTIES
     CUDA_STANDARD 20
     CUDA_STANDARD_REQUIRED YES
+)
+target_compile_options(symon-cuda-bench PRIVATE
+    $<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr;--extra-device-vectorization;-lineinfo>
 )
 
 add_executable(symon-cuda-host-test
@@ -69,6 +77,9 @@ target_include_directories(symon-cuda-host-test PRIVATE
     ${CUDAToolkit_INCLUDE_DIRS}
 )
 target_compile_features(symon-cuda-host-test PRIVATE cxx_std_20)
+target_compile_options(symon-cuda-host-test PRIVATE
+    $<$<CONFIG:Release>:-O3>
+)
 
 if(BUILD_TESTING)
     add_test(NAME symon_cuda_host_test COMMAND symon-cuda-host-test)

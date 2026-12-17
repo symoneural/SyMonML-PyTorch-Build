@@ -3,6 +3,7 @@
 #include "symon_cuda/kv_cache.hpp"
 #include "symon_cuda/vram_arena.hpp"
 
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -54,6 +55,93 @@ QualityMetrics compare_vectors(const std::vector<float>& ref, const std::vector<
     m.sqnr_db = (err_sq > 0.0) ? 10.0 * std::log10(sig_sq / err_sq) : 120.0;
     m.cosine = (sig_sq > 0.0 && got_sq > 0.0) ? (dot / (std::sqrt(sig_sq) * std::sqrt(got_sq))) : 0.0;
     return m;
+}
+
+__global__ void eval_ue8m0_kernel(const float* __restrict__ inputs,
+                                  uint8_t* __restrict__ outputs,
+                                  uint32_t n) {
+    const uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx < n) {
+        outputs[idx] = ue8m0_from_amax(inputs[idx]);
+    }
+}
+
+bool test_blackwell_ue8m0_hw_parity() {
+    const std::vector<float> cases = {
+        0.0f,
+        -0.0f,
+        -1.0f,
+        1e-40f,
+        FLT_MIN,
+        1e-35f,
+        1e-10f,
+        0.0448f,
+        224.0f,
+        448.0f,
+        448.0001f,
+        448.1f,
+        896.0f,
+        1e20f,
+        FLT_MAX,
+        std::numeric_limits<float>::infinity(),
+        std::numeric_limits<float>::quiet_NaN(),
+    };
+    const uint32_t n = static_cast<uint32_t>(cases.size());
+
+    VramPartitionArena arena(PartitionId::Auxiliary);
+    float* d_in = static_cast<float*>(arena.allocate(n * sizeof(float)));
+    uint8_t* d_out = static_cast<uint8_t*>(arena.allocate(n * sizeof(uint8_t)));
+    if (!d_in || !d_out) {
+        std::fprintf(stderr, "FAIL: UE8M0 parity arena alloc failed\n");
+        return false;
+    }
+
+    CHECK_CUDA(cudaMemcpy(d_in, cases.data(), n * sizeof(float), cudaMemcpyHostToDevice));
+    eval_ue8m0_kernel<<<1, 32>>>(d_in, d_out, n);
+    CHECK_CUDA(cudaGetLastError());
+
+    std::vector<uint8_t> gpu_out(n, 0u);
+    CHECK_CUDA(cudaMemcpy(gpu_out.data(), d_out, n * sizeof(uint8_t), cudaMemcpyDeviceToHost));
+
+    for (uint32_t i = 0; i < n; ++i) {
+        const uint8_t host_e = ue8m0_from_amax(cases[i]);
+        const uint8_t gpu_e = gpu_out[i];
+        if (host_e != gpu_e || gpu_e == 0xFFu) {
+            std::fprintf(stderr,
+                         "FAIL: UE8M0 GPU-vs-Host mismatch on case[%u]=%g: host=0x%02X gpu=0x%02X\n",
+                         i, static_cast<double>(cases[i]), host_e, gpu_e);
+            return false;
+        }
+    }
+    std::printf("[VERIFY] Blackwell hardware UE8M0 parity: %u/%u edge cases bit-exact (0xFF never emitted)\n",
+                n, n);
+    return true;
+}
+
+bool test_l2_persistence_window() {
+    const L2PersistenceCaps caps = query_l2_persistence_caps();
+    std::printf("[VERIFY] L2 Cache Control: L2=%.2f MiB  max_persist=%.2f MiB  max_window=%.2f MiB\n",
+                static_cast<double>(caps.l2_cache_bytes) / static_cast<double>(kMiB),
+                static_cast<double>(caps.max_persisting_bytes) / static_cast<double>(kMiB),
+                static_cast<double>(caps.max_window_bytes) / static_cast<double>(kMiB));
+
+    cudaStream_t stream = nullptr;
+    CHECK_CUDA(cudaStreamCreate(&stream));
+    VramPartitionArena arena(PartitionId::Auxiliary);
+    void* d_hot = arena.allocate(64ull * 1024ull, stream);
+    if (!d_hot) {
+        cudaStreamDestroy(stream);
+        std::fprintf(stderr, "FAIL: L2 persistence test alloc failed\n");
+        return false;
+    }
+    CHECK_CUDA(configure_l2_persisting_size(std::min<size_t>(caps.max_persisting_bytes, 4ull * kMiB)));
+    CHECK_CUDA(pin_l2_persisting_window(stream, d_hot, 64ull * 1024ull, 1.0f));
+    CHECK_CUDA(cudaMemsetAsync(d_hot, 0, 64ull * 1024ull, stream));
+    CHECK_CUDA(cudaStreamSynchronize(stream));
+    CHECK_CUDA(reset_l2_persisting_window(stream));
+    arena.deallocate(d_hot, stream);
+    CHECK_CUDA(cudaStreamDestroy(stream));
+    return true;
 }
 
 bool test_mxfp8_codec_and_nan_tail(uint32_t rows, uint32_t cols, bool check_file_roundtrip) {
@@ -260,6 +348,45 @@ bool test_core_ops() {
         return false;
     }
 
+    // Exercise scalar tail paths on non-multiple-of-4 lengths (RMSNorm dim=259, SwiGLU n=2051).
+    constexpr uint32_t kOddDim = 259;
+    std::vector<float> h_ox(kOddDim), h_ow(kOddDim), h_oup(kOddDim);
+    for (float& v : h_ox) v = dist(rng);
+    for (float& v : h_ow) v = 0.5f + 0.5f * dist(rng);
+    for (float& v : h_oup) v = dist(rng);
+    double odd_ss = 0.0;
+    for (float v : h_ox) odd_ss += static_cast<double>(v) * static_cast<double>(v);
+    const double odd_inv = 1.0 / std::sqrt(odd_ss / kOddDim + kEps);
+    std::vector<float> ref_odd_rms(kOddDim), ref_odd_swi(kOddDim);
+    for (uint32_t i = 0; i < kOddDim; ++i) {
+        ref_odd_rms[i] = static_cast<float>(h_ox[i] * odd_inv * h_ow[i]);
+        const double g = h_ox[i];
+        ref_odd_swi[i] = static_cast<float>((g / (1.0 + std::exp(-g))) * h_oup[i]);
+    }
+    float* d_ox = static_cast<float*>(arena.allocate(kOddDim * sizeof(float)));
+    float* d_ow = static_cast<float*>(arena.allocate(kOddDim * sizeof(float)));
+    float* d_oup = static_cast<float*>(arena.allocate(kOddDim * sizeof(float)));
+    float* d_oout = static_cast<float*>(arena.allocate(kOddDim * sizeof(float)));
+    if (!d_ox || !d_ow || !d_oup || !d_oout) {
+        std::fprintf(stderr, "FAIL: odd-dim core ops arena alloc failed\n");
+        return false;
+    }
+    CHECK_CUDA(cudaMemcpy(d_ox, h_ox.data(), kOddDim * sizeof(float), cudaMemcpyHostToDevice));
+    CHECK_CUDA(cudaMemcpy(d_ow, h_ow.data(), kOddDim * sizeof(float), cudaMemcpyHostToDevice));
+    CHECK_CUDA(cudaMemcpy(d_oup, h_oup.data(), kOddDim * sizeof(float), cudaMemcpyHostToDevice));
+    std::vector<float> got_odd(kOddDim);
+    CHECK_CUDA(launch_rmsnorm_f32(d_ox, d_ow, d_oout, 1, kOddDim, kEps));
+    CHECK_CUDA(cudaMemcpy(got_odd.data(), d_oout, kOddDim * sizeof(float), cudaMemcpyDeviceToHost));
+    const QualityMetrics q_odd_rms = compare_vectors(ref_odd_rms, got_odd);
+    CHECK_CUDA(launch_swiglu_f32(d_ox, d_oup, d_oout, kOddDim));
+    CHECK_CUDA(cudaMemcpy(got_odd.data(), d_oout, kOddDim * sizeof(float), cudaMemcpyDeviceToHost));
+    const QualityMetrics q_odd_swi = compare_vectors(ref_odd_swi, got_odd);
+    if (q_odd_rms.max_abs_err > 1e-4 || q_odd_swi.max_abs_err > 1e-4) {
+        std::fprintf(stderr, "FAIL: odd-dim tail core op error exceeded 1e-4 (rms=%.2e swi=%.2e)\n",
+                     q_odd_rms.max_abs_err, q_odd_swi.max_abs_err);
+        return false;
+    }
+
     // Verify strict VRAM partition ceiling enforcement.
     VramPartitionArena tight(PartitionId::Encoder, 1ull * kMiB, 0);
     void* ok_ptr = tight.allocate(512ull * 1024ull);
@@ -397,6 +524,11 @@ bool run_benchmark(uint32_t rows, uint32_t cols, int iters) {
     cudaStream_t stream = nullptr;
     CHECK_CUDA(cudaStreamCreate(&stream));
 
+    // Pin repeatedly read activation vector d_x in Blackwell's persisting L2 set-aside window.
+    const size_t x_bytes = spec.cols_pad * sizeof(float);
+    CHECK_CUDA(configure_l2_persisting_size(std::max<size_t>(x_bytes * 4u, 1ull * kMiB)));
+    CHECK_CUDA(pin_l2_persisting_window(stream, d_x, x_bytes, 1.0f));
+
     // Warmup
     for (int i = 0; i < kLayers * 2; ++i) {
         const auto& m = layers[i % kLayers];
@@ -468,6 +600,7 @@ bool run_benchmark(uint32_t rows, uint32_t cols, int iters) {
     cudaGraphDestroy(graph);
     cudaEventDestroy(t0);
     cudaEventDestroy(t1);
+    reset_l2_persisting_window(stream);
     cudaStreamDestroy(stream);
     for (int l = 0; l < kLayers; ++l) {
         free_device_mxfp8(arena, &layers[l]);
@@ -506,6 +639,8 @@ int main(int argc, char** argv) {
                 static_cast<double>(prop.totalGlobalMem) / (1024.0 * 1024.0 * 1024.0));
 
     if (do_verify) {
+        if (!test_blackwell_ue8m0_hw_parity()) return 1;
+        if (!test_l2_persistence_window()) return 1;
         // Test exact multiple-of-128 shape + ViT non-multiple-of-32 shape (K=4304 -> K_pad=4320) with NaN tail.
         if (!test_mxfp8_codec_and_nan_tail(512, 1024, true)) return 1;
         if (!test_mxfp8_codec_and_nan_tail(256, 4304, false)) return 1;
