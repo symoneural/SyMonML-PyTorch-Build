@@ -1,46 +1,132 @@
-# SyMoNeuRaL / Symon Says LLC — Shared Engineering Instructions
+# AGENTS.md — SyMoNeuRaL Organization Master Rulebook
 
-Apply these rules across all SyMoNeuRaL agents, subagents, skills, worktrees, and scheduled automation loops.
+Applies to the entire `symoneural` GitHub organization (all 34 repositories) and
+local bare-metal workspace under `/home/google/Desktop/Antigravity-Projects/symoneural-org/`.
 
-## 1. Executive Business Priorities
-1. **Protect live production, customers, and revenue first** (`https://symoneural.com/`, `symonstack.service`, `symon-links.service`, `minio.service`, active auth/billing/WAL SQLite databases, Caddy TLS).
-2. **Finish and commercialize the highest-readiness products** (`Symon 27B` web/API, `SyMoNeuRaL`, `SymonControl`, `RavenCalc`, `SymonTV`).
-3. **Build reusable company IP & infrastructure** (`SymonKit`, unified MCP gateway, reproducible build/storage/verification pipelines).
-4. **Assess and capture commercially viable new opportunities** using verified cost, licensing, and market evidence.
-5. **Reserve experimental R&D** (`symoneural-os`, `symonML-miner` XC7010 firmware, experimental SDKs) for bounded, measurable milestones.
+Every AI coding agent (Antigravity, Codex, Claude, or any other tool) and human
+contributor MUST follow these non-negotiable rules before editing or running code.
 
-- **Governance:** **Garrett** owns engineering and technical architecture; **Ben** owns business and financial decisions. Keep non-urgent proposals in `docs/EXECUTIVE-DASHBOARD.md` (Business Review Queue) instead of interrupting execution. Separate verified facts, estimates, and proposals.
+---
 
-## 2. SymonCloud 30 TB Global Development Storage Policy
-- **Primary long-term storage:** Existing `symoncloud:` rclone remote (30 TB Google Drive tier, mounted at `/home/google/symoncloud`, organized under `symoncloud:SymonDev/`).
-- **Local NVMe execution tier:** Keep active runtimes, dependencies, temporary build caches, and compilation scratch on local disk (`/home`, `/tmp`, `/SymonCloud`), then sync completed artifacts to SymonCloud with `bash /home/google/SymonStack/scripts/symoncloud_storage.sh push ...`.
-- **Verify before reclaiming local space:** Confirm transfer completion, server-side SHA-256 match, catalog update (`SymonDev/_catalog/catalog.json`), and recoverability (`restore-test`) before deleting any temporary build output. Never delete unique source code or unverified artifacts.
-- **Disk threshold guard:** Development loops and large builds MUST run `bash /home/google/SymonStack/scripts/symoncloud_storage.sh guard --needed-gb <N>` first and pause automatically if exit code `75` is returned.
-- **Production Exclusion (Strict):** Never relocate, modify, or interfere with live production paths (`/home/google/SymonStack/engine/api/data`, `portal/web/dist`, `/MinIO`, `/SymonCloud/cache`, `/etc/caddy`, `/var/lib/lockdown`, `~/.config/symon`).
-- **Secret & Customer-Data Upload Ban:** Never upload `.env*`, API keys, `.p8`/`.pem`/`.key`/`.keystore`, SSH keys, Apple lockdown plists, Stripe/Twilio secrets, or customer SQLite databases to general development storage (`symoncloud_storage.sh` enforces this).
+## 1. Non-Negotiable Architecture Rules
 
-## 3. Autonomous Development Boundaries
-- **Execute autonomously (use Git commits/worktrees + concise work logs):** routine code edits, refactoring, documentation, local Swift/Python/Node builds, unit/integration tests, dependency updates inside isolated dev `.venv`/`node_modules`/`.build`, offline IPA signing/staging, and verified `symoncloud:SymonDev` artifact sync.
-- **Mandatory manual approval required BEFORE acting:**
-  - Production infrastructure, firewall, SSH, systemd, Caddy, or database changes.
-  - Destructive deletions of unique source, baselines, or repositories.
-  - Financial transactions, live Stripe pricing/account changes, paid subscriptions, or Apple Developer Program enrollment.
-  - New external account authorizations or credential generation.
-  - Public application/App Store/Play Store releases.
-  - Accessing/modifying security-sensitive credentials (`~/.config/symon`, `.p8` keys, `/var/lib/lockdown`).
+### 1.1 Bare-Metal Only (Zero Docker / Zero Containers)
+- All SyMoNeuRaL workloads run directly on bare-metal Linux (Arch Linux, NVIDIA
+  RTX 5070 Ti 16 GiB VRAM) behind our private firewall.
+- NEVER create `docker-compose.yml`, Dockerfiles, or container wrappers.
+- Use native Linux binaries, shared virtual environments (`/home/google/stacks/.venv-src`),
+  POSIX named pipes (`/tmp/symon-pipes`), and shared memory (`/dev/shm/symon`).
 
-## 4. Engineering Completeness & References
-- Every product release requires: working functionality, verified provenance (`placement-triage`), reproducible build command, automated tests, security & license review, docs, versioned SymonCloud artifact, and rollback/recovery path.
-- Executive overview & project registry: [`docs/EXECUTIVE-DASHBOARD.md`](docs/EXECUTIVE-DASHBOARD.md)
-- Portfolio storage skill: [`.agents/skills/symoncloud-storage/SKILL.md`](.agents/skills/symoncloud-storage/SKILL.md) (mirrored at `~/.agents/skills/symoncloud-storage/SKILL.md`)
+### 1.2 Zero-HTTP Local Data Plane (`stdio` Binary Piping & `/dev/shm`)
+- NEVER use HTTP, REST, FastAPI, or OpenAI-compatible web endpoints for local
+  video frame transport, AI quantization/inference data transport, or local
+  storage-to-encoder transfers behind our private firewall.
+- All local machine-to-machine data between MinIO S3, FFmpeg, AI vision/quantization
+  models, and SVT-AV1 MUST use zero-HTTP `stdio` binary piping (`stdin` / `stdout`
+  via `sys.stdin.buffer` / `sys.stdout.buffer` or POSIX named pipes in
+  `/tmp/symon-pipes`) or `/dev/shm/symon` shared memory.
+- Reference zero-HTTP pipeline shape:
+  `mc cat / rclone cat -> ffmpeg -f rawvideo - | symon-pulse stdio worker | SvtAv1EncApp -i stdin ...`
+- For native C++ `llama.cpp` + `mtmd` multimodal vision inference, invoke
+  `symon-stdio` (isolated FD 1 via `dup`, zero TCP sockets, zero HTTP ports).
 
-## 5. Permanent Architectural Standard
-- **Always-active workspace rule:** [`.agents/rules/architecture.md`](.agents/rules/architecture.md) applies recursively across every layer of SymonStack (`root/init`, `config/deps`, `APIs/contracts`, `engines/runtimes`, `apps/libs`, `classes/functions/imports/data`, `frontend/native UIs`, and `tests/packaging/deploy`) regardless of active model or harness.
-- **Functional ownership over feature grouping:** Place capabilities into the authoritative root functional layers (`shared/`, `engine/`, `portal/`, `bridges/`, `training/`, `platform/`, `scripts/`, `tests/`, `docs/`, `systemd/`, `firmware/`, `.agents/`) rather than creating parallel initiative hierarchies, while preserving genuinely independent packages, native apps, and upstream trees.
-- **Cross-agent entrypoints:** [`AGENTS.md`](AGENTS.md) is the single authoritative root governance file discovered natively by Antigravity and Codex, while Claude Code inherits workspace discovery via the global `~/.claude/CLAUDE.md` reference block (`symon-says-llc-global-ops-20261212`). Never create project-level `CLAUDE.md` or `GEMINI.md` files or symlinks, and never duplicate instructions across provider-specific copies.
-- **Methodology skill & coverage ledger:** Consult [`.agents/skills/symoneural-architecture/SKILL.md`](.agents/skills/symoneural-architecture/SKILL.md) and [`docs/ARCHITECTURAL-COVERAGE-REGISTER.md`](docs/ARCHITECTURAL-COVERAGE-REGISTER.md) before placing new code, decomposing monoliths, tagging/reconciling `TEMP-SCAFFOLD` items, or signing off changes beyond functional tests.
-- **Non-clobber reconciliation:** Preserve working contracts, upstream/third-party trees, and existing domain skills (`platform/skills/`).
+### 1.3 Reuse Existing `symoneural` Stack (Zero Generic Placeholder Wrappers)
+- NEVER write generic placeholder AI wrappers or stub model servers from scratch.
+- Always reuse our verified local `symoneural` repositories and patterns:
+  - **Studio, VRAM Fit, Shared PyTorch & S3 Sync:**
+    `/home/google/Desktop/Antigravity-Projects/symon-long-context-studio` (branch
+    `feat/symon-compute-launcher`) — `stack.sh`, `symon-compute.sh`, `fit.py`,
+    `host.sh storage` (`~/.config/symon-stacks/storage.env` + `rclone`), and
+    prebuilt PyTorch 2.17 CUDA 13.5 sm_120 wheels in `/home/google/stacks/.venv-src`.
+  - **Quantization & Native Inference Engines:**
+    `/home/google/stacks/symon-exllamav3` (`convert.py` EXL3 conversion & GPU runtime)
+    and `symon-llama.cpp` + `/home/google/Desktop/Antigravity-Projects/SyMonML-PyTorch-Build/engine/cpp/`
+    (`apply_symon_arch.py` for `general.architecture = "symon"`, `build_symon_stdio.sh`,
+    and `symon_stdio.cpp`).
+  - **Existing `stdio` Bridge & MinIO S3 Patterns:**
+    `/home/google/Desktop/Antigravity-Projects/KalshiLab/linuxfrontend/model_bridge.py`
+    (`StdioModelAdapter`), `SyMonML-PyTorch-Build/engine/api/stdio_server.py`, and
+    `/home/google/Desktop/Antigravity-Projects/KalshiLab/linuxfrontend/s3_storage.py`
+    (zero-dependency AWS SigV4 MinIO client).
 
-## 6. Progressive Development & Contemporaneous Git Checkpoints
-- **Progressive reconciliation skill:** Apply [`.agents/skills/symoneural-progressive-development/SKILL.md`](.agents/skills/symoneural-progressive-development/SKILL.md) continuously across Python, C/C++, JS/TS, Swift/SwiftUI, Kotlin/Java, APIs, AI/ML, OS/embedded, DBs, and shell workflows: establish ownership first, relocate exploratory code to its rightful layer, remove superseded scaffolding, and let architecture govern implementation.
-- **Contemporaneous local commits:** Follow [`.agents/rules/git-checkpoints.md`](.agents/rules/git-checkpoints.md): a commit is a recoverable milestone, not a release. Stage only files for the current coherent task, commit immediately upon completion, preserve unrelated work, never rewrite history or bypass hooks, and keep implementation checkpoints local until validation/deployment approval.
+### 1.4 Unified SyMoNeuRaL Auth, Caddy Routing, GPU Telemetry & Licensing
+- **Strip Upstream Branding:** Every web frontend and proxy (`symon-stage`,
+  `symon-iptv`, `symon-cast`, studios, consoles) MUST strip upstream branding and
+  retain `LICENSE-SYMON-SAYS.md` alongside `THIRD_PARTY_NOTICES.md` for legal
+  compliance with permissive MIT/BSD/Apache 2.0 upstream notices.
+- **Native SyMoNeuRaL Auth:** Reuse `/home/google/Desktop/Antigravity-Projects/KalshiLab/linuxfrontend/user_store.py`
+  (PBKDF2-HMAC-SHA256 in `~/.config/symon/users.json`, mode `0600`, outside git).
+  NEVER hijack frontend user login with external `github.com` redirects.
+- **Unified Caddy Routing:** Follow `/home/google/Desktop/Antigravity-Projects/symoneural-org/Caddyfile.symoneural-web`
+  and `KalshiLab/backend/caddy/Caddyfile.symoneural-kalshilab` (local Unix admin
+  socket `/run/caddy/admin.sock`, HSTS, `flush_interval -1` unbuffered streaming,
+  loopback `127.0.0.1` service binds behind our single SyMoNeuRaL gateway).
+- **Live GPU VRAM Telemetry:** Reuse `/home/google/Desktop/Antigravity-Projects/KalshiLab/linuxfrontend/hardware_telemetry.py`
+  (`nvidia-smi` live reads for VRAM MiB, utilization %, temperature C, power W,
+  P-state). NEVER display synthetic or estimated hardware numbers.
+
+---
+
+## 2. Engineering Discipline, Security & Handover Rules
+
+- **Secret & Credential Hygiene:** Never commit API keys, private `.pem` files,
+  tokens, `~/.config/symon*` files, `.venv*`, `private/`, live trading ledgers,
+  raw model weights, or generated logs into git. Audit `.gitignore` and staged
+  diffs before every commit.
+- **Folder & Branch Discipline:** Respect repository boundaries (for example,
+  never modify `KalshiLab/bensoriginalcode/` without explicit owner approval, and
+  never overwrite active feature branches like `feat/fastapi-stdio-s3-studio` or
+  `feat/symon-compute-launcher`).
+- **Coding Style & Tests:** Use 4-space indentation in Python, `snake_case` for
+  functions/modules, `PascalCase` for classes, `UPPER_CASE` for constants, and
+  `Decimal` or integer cents for money. Run focused unit tests (`unittest` /
+  `pytest` / `bash -n`) before committing.
+- **Commits & Handover:** Use short, clear commit subjects. Before ending or
+  pausing a session, check `git status` and update repo handover notes in place
+  so any next agent can resume cleanly without context loss.
+
+---
+
+## 3. Complete `symoneural` Organization Map (34 Repositories)
+
+### Tier 1: Media, Streaming & Vision Suite (`symon-main`)
+- `symon-pulse` (`https://github.com/symoneural/symon-pulse`) — Zero-HTTP `stdio` AI quantization, psycho-visual QP optimization & SVT-AV1 core encoder (`core-encoder/`, `neural-qp-pipe/`).
+- `symon-iptv` (`https://github.com/symoneural/symon-iptv`) — Bare-metal IPTV channel engine, local MinIO S3 storage sync & adaptive VOD `stdio` AV1 pipeline.
+- `symon-stage` (`https://github.com/symoneural/symon-stage`) — SyMoNeuRaL creator live streaming, OBS RTMP/SRT ingest, live chat & Live-to-VOD MinIO archiving.
+- `symon-cast` (`https://github.com/symoneural/symon-cast`) — Ultra-low-latency WebRTC/SRT/HLS/RTSP bare-metal edge router & `/iptv-routing` M3U8 distribution.
+
+### Tier 2: Studios, Web Consoles & Orchestration
+- `KalshiLab` (`https://github.com/symoneural/KalshiLab`) — SyMoNeuRaL unified web gateway, native auth, RTX 5070 Ti telemetry, RavenCalc, MCP PKCE & KalshiLab trading desk (`bensoriginalcode/` isolated).
+- `symon-long-context-studio` (`https://github.com/symoneural/symon-long-context-studio`) — Primary bare-metal model studio (branch `feat/symon-compute-launcher`), VRAM fit (`fit.py`), HF/MinIO S3 model sync & ExLlamaV3/PyTorch stack builder.
+- `symon-multi-model-workflow-studio` (`https://github.com/symoneural/symon-multi-model-workflow-studio`) — Multi-model orchestration studio UI & pipeline coordinator.
+- `symon-local-model-runner` (`https://github.com/symoneural/symon-local-model-runner`) — Bare-metal local model execution runner.
+- `symon-model-training-studio` (`https://github.com/symoneural/symon-model-training-studio`) — Local fine-tuning, adapter training & dataset preparation studio.
+- `symon-offline-multimodal-server` (`https://github.com/symoneural/symon-offline-multimodal-server`) — Offline vision/audio/text multimodal inference runtime.
+- `symon-distributed-inference-cloud` (`https://github.com/symoneural/symon-distributed-inference-cloud`) — Multi-node private LAN/WireGuard distributed inference orchestration.
+- `symon-agent-serving-api` (`https://github.com/symoneural/symon-agent-serving-api`) — Agent orchestration & serving layer for SyMoNeuRaL workflows.
+- `symon-Multi-Model-Workflows` (`https://github.com/symoneural/symon-Multi-Model-Workflows`) — Multi-model workflow definitions and chained agent pipelines.
+
+### Tier 3: Production Inference & NIM Stacks
+- `symon-sglang-nim-stack` (`https://github.com/symoneural/symon-sglang-nim-stack`) — SGLang production inference stack.
+- `symon-vllm-nim-stack` (`https://github.com/symoneural/symon-vllm-nim-stack`) — vLLM production inference stack.
+- `symon-lmdeploy-stack` (`https://github.com/symoneural/symon-lmdeploy-stack`) — LMDeploy TurboMind/PyTorch inference stack.
+- `symon-nim-deploy` (`https://github.com/symoneural/symon-nim-deploy`) — Bare-metal NIM deployment manifests & tooling.
+- `symon-dynamo` (`https://github.com/symoneural/symon-dynamo`) — Disaggregated serving & KV-cache routing runtime.
+- `symon-tabbyAPI` (`https://github.com/symoneural/symon-tabbyAPI`) — ExLlamaV3 inference host (rebranded model alias `symon`).
+- `symon-lms` (`https://github.com/symoneural/symon-lms`) — Local model management CLI & registry utilities.
+
+### Tier 4: Core Engines, Quantization & ML Runtimes
+- `symon-vllm` (`https://github.com/symoneural/symon-vllm`) — High-throughput PagedAttention inference engine.
+- `symon-vllm-gguf-plugin` (`https://github.com/symoneural/symon-vllm-gguf-plugin`) — GGUF loader plugin for `symon-vllm`.
+- `symon-llmfit` (`https://github.com/symoneural/symon-llmfit`) — Rust hardware & VRAM model-fit calculator.
+- `symon-sglang` (`https://github.com/symoneural/symon-sglang`) — Structured generation & RadixAttention runtime.
+- `symon-LocalAI` (`https://github.com/symoneural/symon-LocalAI`) — Multi-backend local AI runtime.
+- `symon-llama.cpp` (`https://github.com/symoneural/symon-llama.cpp`) — Core C++/CUDA GGUF quantization (`llama-quantize`) and `mtmd` vision engine.
+- `symon-pytorch` (`https://github.com/symoneural/symon-pytorch`) — Source-built PyTorch CUDA 13.5 sm_120 (RTX 5070 Ti Blackwell) runtime.
+- `symon-transformers` (`https://github.com/symoneural/symon-transformers`) — Model architectures, tokenizers & checkpoint conversion utilities.
+- `symon-lmdeploy` (`https://github.com/symoneural/symon-lmdeploy`) — AWQ/FP8 quantization & TurboMind runtime.
+- `symon-mlx` (`https://github.com/symoneural/symon-mlx`) — Apple Silicon array framework for partner/edge nodes.
+- `symon-exllamav3` (`https://github.com/symoneural/symon-exllamav3`) — EXL3 quantization (`convert.py`) & Blackwell CUDA inference kernel library.
+- `SyMonML-PyTorch-Build` (`https://github.com/symoneural/SyMonML-PyTorch-Build`) — Native C++ zero-HTTP `symon-stdio` engine, `apply_symon_arch.py` (`general.architecture = "symon"`), and SyMonML build suite.
+- `symon-mlx-lm` (`https://github.com/symoneural/symon-mlx-lm`) — MLX language model conversion & local runner.
+- `symon-ggml` (`https://github.com/symoneural/symon-ggml`) — Low-level tensor library underlying `symon-llama.cpp`.
