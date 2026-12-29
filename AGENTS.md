@@ -20,6 +20,10 @@ contributor MUST follow these non-negotiable rules before editing or running cod
   - Canonical storage root: `/home/google/symon-storage/{models,raw-media,vod,iptv,live}`.
   - Runs bare-metal MinIO S3 (`192.168.0.151:9000` API / `192.168.0.151:9001` Console, LAN buckets) and unified Caddy web frontend (`Caddyfile.symoneural-web`) serving `KalshiLab`, `symon-long-context-studio`, `symon-stage`, `symon-iptv`, and `symon-cast` while proxying compute calls to MSI (`192.168.0.138`) over the LAN.
 - **Inter-Node Data Plane:** Keyless `ssh symon-storage` binary `stdio` pipes (`stdin`/`stdout`) between `192.168.0.138` and `192.168.0.151` — zero S3 API keys and zero HTTP serialization overhead between our two boxes.
+- **RavenCalc Beta Quantitative Engine (Zero-HTTP `stdio` & POSIX FIFO):**
+  - Compiled C++ binary: `/home/google/Desktop/Antigravity-Projects/SyMonML-PyTorch-Build/engine/app/ravencalc/bin/raven-calc` (`-O3 -march=native`).
+  - Unified `stdio` + FIFO wrapper: `/home/google/Desktop/Antigravity-Projects/SyMonML-PyTorch-Build/engine/app/ravencalc/raven_stdio.py` listening on `/tmp/symon-pipes/raven-ctl.fifo` (reply `/tmp/symon-pipes/raven-ctl.reply`).
+  - Supported NDJSON ops across the org: `kalshi_price` & `wilson_lb` (`KalshiLab`), `pulse_qp` (`symon-pulse` QP/VMAF math), `studio_vram` (`symon-long-context-studio` & `symon-multi-model-workflow-studio` KV-cache/VRAM math), plus SymPy calculus ops (`differentiate`, `integrate`, `limit`, `series`, `solve`, `simplify`, `evaluate`).
 
 ### 1.1 Bare-Metal Only (Zero Docker / Zero Containers)
 - All SyMoNeuRaL workloads run directly on bare-metal Linux (Arch Linux, NVIDIA
