@@ -78,3 +78,9 @@ bash scripts/deploy-react-flask.sh --dry-run
 ```
 
 For full port, transport, and live architecture documentation, see [PORTS.md](PORTS.md), and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## SyMoNeuRaL Two-Node Bare-Metal Integration & License
+
+- **Architecture & Runbook:** See [`ARCHITECTURE.md`](ARCHITECTURE.md) for exact As-Found -> As-Left upgrades, the two-node hardware map (**MSI `192.168.0.138`** GPU/Engine <-> **Alienware R11 `192.168.0.151:22222`** Storage/Frontend), and one-line start/stop/monitor/benchmark commands.
+- **Organization Rules:** See [`AGENTS.md`](AGENTS.md) for bare-metal, zero-HTTP `stdio` data plane, and security rules across all 34 `symoneural` repositories.
+- **License:** MIT License — Copyright (c) 2026 Symon SAYS LLC d/b/a Symoneural (see [`LICENSE`](LICENSE); original upstream open-source notices preserved in `THIRD_PARTY_NOTICES.md` where applicable).

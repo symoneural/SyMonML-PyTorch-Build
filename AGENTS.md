@@ -28,6 +28,13 @@ contributor MUST follow these non-negotiable rules before editing or running cod
   - Engine: `/home/google/Desktop/Antigravity-Projects/symon-media-suite/symon-pulse/symon-filter/symon_filter.py` listening on `/tmp/symon-pipes/filter-ctl.fifo` (reply `/tmp/symon-pipes/filter-ctl.reply`), zero HTTP/TCP.
   - Index: MSI `/dev/shm/symon/rag-index/symon_rag.sqlite3` synced over keyless SSH `stdio` to Alienware `symon-storage:/home/google/symon-storage/rag-index/symon_rag.sqlite3` (RAM-pinned via `vmtouch`).
   - Pipelines: `filter_kalshi` (sub-50ms market + `RavenCalc` EV filter), `filter_video` (VOD scene complexity/QP recall), and `filter_code` (34-repo code & `AGENTS.md` RAG).
+- **VRAM & Process Watchdog (`symon-model-mgr`):**
+  - Engine: `/home/google/Desktop/Antigravity-Projects/symon-media-suite/symon-pulse/scripts/symon_model_mgr.py` listening on `/tmp/symon-pipes/model-ctl.fifo` (reply `/tmp/symon-pipes/model-ctl.reply`).
+  - FIFO Commands: `LOAD <model>`, `UNLOAD`, `SWAP <model>`, `ACQUIRE_VRAM <needed_mib> <job_id> [pid]`, `RELEASE_VRAM <job_id> [RESTORE_NOW]`, `WATCHDOG_STATUS`, `STATUS`, `SHUTDOWN`.
+  - Guards the 16 GiB RTX 5070 Ti against OOM crashes during heavy `symon-pulse` encodes or studio jobs, reaps stale leases, recovers crashed workers, and automatically restores default `9b-uncensored` (`symon-qwen3.5-9b-uncensored-cyber-v3-Q8_0.gguf` + `mmproj`) when idle.
+- **Architecture & 34-Repo Capability Manifest:**
+  - See `ARCHITECTURE.md` for full As-Found -> As-Left transformations, two-node hardware wiring, and one-line start/stop/monitor/benchmark commands.
+  - Live 34-repo registry: `/home/google/Desktop/Antigravity-Projects/symoneural-org/ecosystem_manifest.json` (served at `GET /studio/long-context/api/ecosystem`).
 
 ### 1.1 Bare-Metal Only (Zero Docker / Zero Containers)
 - All SyMoNeuRaL workloads run directly on bare-metal Linux (Arch Linux, NVIDIA
@@ -69,10 +76,11 @@ contributor MUST follow these non-negotiable rules before editing or running cod
     (zero-dependency AWS SigV4 MinIO client).
 
 ### 1.4 Unified SyMoNeuRaL Auth, Caddy Routing, GPU Telemetry & Licensing
-- **Strip Upstream Branding:** Every web frontend and proxy (`symon-stage`,
-  `symon-iptv`, `symon-cast`, studios, consoles) MUST strip upstream branding and
-  retain `LICENSE-SYMON-SAYS.md` alongside `THIRD_PARTY_NOTICES.md` for legal
-  compliance with permissive MIT/BSD/Apache 2.0 upstream notices.
+- **Strip Upstream Branding & Official Licensing:** Every web frontend and proxy
+  (`symon-stage`, `symon-iptv`, `symon-cast`, studios, consoles) MUST strip
+  upstream branding, ship the official `MIT License` (`Copyright (c) 2026 Symon
+  SAYS LLC d/b/a Symoneural`) in root `LICENSE`, and preserve all original
+  upstream MIT/BSD/Apache 2.0 notices verbatim in `THIRD_PARTY_NOTICES.md`.
 - **Native SyMoNeuRaL Auth:** Reuse `/home/google/Desktop/Antigravity-Projects/KalshiLab/linuxfrontend/user_store.py`
   (PBKDF2-HMAC-SHA256 in `~/.config/symon/users.json`, mode `0600`, outside git).
   NEVER hijack frontend user login with external `github.com` redirects.
