@@ -24,6 +24,10 @@ contributor MUST follow these non-negotiable rules before editing or running cod
   - Compiled C++ binary: `/home/google/Desktop/Antigravity-Projects/SyMonML-PyTorch-Build/engine/app/ravencalc/bin/raven-calc` (`-O3 -march=native`).
   - Unified `stdio` + FIFO wrapper: `/home/google/Desktop/Antigravity-Projects/SyMonML-PyTorch-Build/engine/app/ravencalc/raven_stdio.py` listening on `/tmp/symon-pipes/raven-ctl.fifo` (reply `/tmp/symon-pipes/raven-ctl.reply`).
   - Supported NDJSON ops across the org: `kalshi_price` & `wilson_lb` (`KalshiLab`), `pulse_qp` (`symon-pulse` QP/VMAF math), `studio_vram` (`symon-long-context-studio` & `symon-multi-model-workflow-studio` KV-cache/VRAM math), plus SymPy calculus ops (`differentiate`, `integrate`, `limit`, `series`, `solve`, `simplify`, `evaluate`).
+- **Zero-HTTP RAG & Semantic Filter (`symon-filter`):**
+  - Engine: `/home/google/Desktop/Antigravity-Projects/symon-media-suite/symon-pulse/symon-filter/symon_filter.py` listening on `/tmp/symon-pipes/filter-ctl.fifo` (reply `/tmp/symon-pipes/filter-ctl.reply`), zero HTTP/TCP.
+  - Index: MSI `/dev/shm/symon/rag-index/symon_rag.sqlite3` synced over keyless SSH `stdio` to Alienware `symon-storage:/home/google/symon-storage/rag-index/symon_rag.sqlite3` (RAM-pinned via `vmtouch`).
+  - Pipelines: `filter_kalshi` (sub-50ms market + `RavenCalc` EV filter), `filter_video` (VOD scene complexity/QP recall), and `filter_code` (34-repo code & `AGENTS.md` RAG).
 
 ### 1.1 Bare-Metal Only (Zero Docker / Zero Containers)
 - All SyMoNeuRaL workloads run directly on bare-metal Linux (Arch Linux, NVIDIA
