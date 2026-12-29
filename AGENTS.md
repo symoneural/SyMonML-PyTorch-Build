@@ -10,6 +10,17 @@ contributor MUST follow these non-negotiable rules before editing or running cod
 
 ## 1. Non-Negotiable Architecture Rules
 
+### 1.0 Two-Node Bare-Metal Hardware Map (Private LAN)
+- **Compute / Inference Node (`symon` — MSI, `192.168.0.138`):**
+  - Arch Linux bare metal, NVIDIA GeForce RTX 5070 Ti (16 GiB VRAM, CUDA 13.5 sm_120a).
+  - Runs `symon-stdio` (`llama.cpp` + `mtmd` vision), `symon-pulse` (`neural_qp_pipe.py` + `SvtAv1EncApp`), `KalshiLab` gateway (`192.168.0.138:8768`), and `symon-long-context-studio` (`192.168.0.138:5000`).
+  - Default active `symon-pulse` model: `symon-qwen3.5-9b-uncensored-cyber-v3-Q8_0.gguf` + `mmproj` (~10.4 GiB used, ~5.4 GiB free VRAM for SVT-AV1).
+- **Storage & Frontend Node (`symon-alien-archlinux` — Alienware Aurora R11, `192.168.0.151`):**
+  - Arch Linux bare metal, passwordless multiplexed SSH alias `ssh symon-storage` (TCP port `22222`).
+  - Canonical storage root: `/home/google/symon-storage/{models,raw-media,vod,iptv,live}`.
+  - Runs bare-metal MinIO S3 (`192.168.0.151:9000` API / `192.168.0.151:9001` Console, LAN buckets) and unified Caddy web frontend (`Caddyfile.symoneural-web`) serving `KalshiLab`, `symon-long-context-studio`, `symon-stage`, `symon-iptv`, and `symon-cast` while proxying compute calls to MSI (`192.168.0.138`) over the LAN.
+- **Inter-Node Data Plane:** Keyless `ssh symon-storage` binary `stdio` pipes (`stdin`/`stdout`) between `192.168.0.138` and `192.168.0.151` — zero S3 API keys and zero HTTP serialization overhead between our two boxes.
+
 ### 1.1 Bare-Metal Only (Zero Docker / Zero Containers)
 - All SyMoNeuRaL workloads run directly on bare-metal Linux (Arch Linux, NVIDIA
   RTX 5070 Ti 16 GiB VRAM) behind our private firewall.
