@@ -107,3 +107,5 @@ training/symon-14b-coder/rungs/*/data/
 .idea/
 .vscode/
 .DS_Store
+
+engine/app/ravencalc/bin/
